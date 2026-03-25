@@ -1,6 +1,7 @@
 import Foundation
 import LLMServerModels
 import Inference
+import ServerCore
 
 @main
 enum Entry {
@@ -13,9 +14,26 @@ enum Entry {
 
         case .serve(let port, let modelsDir, _):
             let config = loadConfig(port: port, modelsDir: modelsDir)
-            print("Starting LLMServerPlus on port \(config.port)")
-            print("Models directory: \(config.modelsDirectory)")
-            print("Server not yet implemented (Phase 2)")
+            print("Config loaded: port=\(config.port), models=\(config.modelsDirectory)")
+
+            let service = StubModelService(modelsDirectory: config.modelsDirectory)
+            print("Service created")
+
+            let server = LLMServer(config: config, modelService: service)
+            print("Server actor created")
+
+            do {
+                print("Starting server...")
+                let actualPort = try await server.start()
+                print("LLMServerPlus running on http://localhost:\(actualPort)")
+                print("Models directory: \(config.modelsDirectory)")
+                print("Press Ctrl+C to stop")
+
+                // Keep running indefinitely
+                await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in }
+            } catch {
+                print("Server error: \(error)")
+            }
 
         case .list(let modelsDir):
             let config = loadConfig(port: nil, modelsDir: modelsDir)

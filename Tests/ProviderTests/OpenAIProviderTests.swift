@@ -1,0 +1,91 @@
+import Foundation
+import Testing
+import LLMServerModels
+import Providers
+
+@Suite("OpenAIProvider Tests")
+struct OpenAIProviderTests {
+    @Test("completeChat forwards tool fields and response format")
+    func completeChatForwardsRichRequestFields() async throws {
+        let payloadBox = LockedData()
+        let transport = TestHTTPTransport(
+            dataHandler: { request in
+                await payloadBox.set(request.httpBody)
+                let response = HTTPURLResponse(url: try #require(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let body = try JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "gpt-4o",
+                    choices: [.init(index: 0, message: .init(role: "assistant", content: .text("ok")), finishReason: "stop")]
+                ))
+                return (body, response)
+            },
+            streamHandler: { _ in
+                throw ProviderError.notImplemented
+            }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        _ = try await provider.completeChat(request: .init(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("Hi"))],
+            maxTokens: 100,
+            temperature: 0.2,
+            topP: 0.8,
+            stream: false,
+            stop: ["done"],
+            tools: [.init(function: .init(name: "lookup"))],
+            toolChoice: .specific(.init(function: .init(name: "lookup"))),
+            responseFormat: .init(type: "json_object")
+        ))
+
+        let payload = try #require(await payloadBox.get())
+        let json = try #require(try JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        let maxTokens = json["max_tokens"] as? Int
+        #expect(json["tools"] != nil)
+        #expect(json["tool_choice"] != nil)
+        #expect(json["response_format"] != nil)
+        #expect(maxTokens == 100)
+    }
+
+    @Test("streamChat decodes SSE chunks")
+    func streamChatDecodesSSEChunks() async throws {
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}",
+                    "data: [DONE]"
+                ]
+                let stream = AsyncThrowingStream<String, Error> { continuation in
+                    for line in lines { continuation.yield(line) }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamChat(request: .init(model: "gpt-4o", messages: [.init(role: "user", content: .text("Hi"))]))
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
+
+        #expect(chunks.count == 1)
+        #expect(chunks.first?.choices.first?.delta.content == "Hello")
+    }
+}
+
+private actor LockedData {
+    private var value: Data?
+
+    func set(_ value: Data?) {
+        self.value = value
+    }
+
+    func get() -> Data? {
+        value
+    }
+}

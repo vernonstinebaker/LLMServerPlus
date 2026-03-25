@@ -15,12 +15,8 @@ public struct AnthropicHandler {
             return (.badRequest, errorJSON("Missing request body"))
         }
 
-        guard let request = try? JSONDecoder().decode(AnthropicModels.MessagesRequest.self, from: body) else {
+        guard let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else {
             return (.badRequest, errorJSON("Invalid Anthropic request body"))
-        }
-
-        if request.stream == true {
-            return (.badRequest, errorJSON("Streaming requests should use Accept: text/event-stream"))
         }
 
         let openAIRequest = anthropicToOpenAI(request)
@@ -28,8 +24,7 @@ public struct AnthropicHandler {
         do {
             let response = try await modelService.completeChat(request: openAIRequest)
             let anthropicResponse = openAIToAnthropic(response, request: request)
-            let data = try JSONEncoder().encode(anthropicResponse)
-            return (.ok, String(data: data, encoding: .utf8) ?? "{}")
+            return (.ok, try JSONCoding.encodeString(anthropicResponse))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
         }
@@ -37,7 +32,7 @@ public struct AnthropicHandler {
 
     public func handleMessagesStream(body: Data?, context: ChannelHandlerContext, corsHeaders: [(String, String)]) async {
         guard let body,
-              let request = try? JSONDecoder().decode(AnthropicModels.MessagesRequest.self, from: body) else {
+              let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else {
             SSEStream.writeHeaders(context: context, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context)
             SSEStream.writeDone(context: context)
@@ -49,8 +44,23 @@ public struct AnthropicHandler {
 
         let messageId = "msg_\(UUID().uuidString.prefix(8))"
 
-        SSEStream.writeChunk(#"{"type":"message_start","message":{"id":""# + messageId + #"","type":"message","role":"assistant","content":[],"model":""# + SSEStream.jsonEscape(request.model) + #"","usage":{"input_tokens":0,"output_tokens":0}}}"#, context: context)
-        SSEStream.writeChunk(#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#, context: context)
+        let messageStart = AnthropicModels.StreamEvent.MessageStartEvent(
+            type: "message_start",
+            message: AnthropicModels.MessagesResponse(
+                id: messageId,
+                content: [],
+                model: request.model,
+                usage: .init(inputTokens: 0, outputTokens: 0)
+            )
+        )
+        let contentStart = AnthropicModels.StreamEvent.ContentBlockStartEvent(
+            type: "content_block_start",
+            index: 0,
+            contentBlock: .text(AnthropicModels.ContentBlock.TextBlock(text: ""))
+        )
+
+        SSEStream.writeChunk(messageStart, context: context)
+        SSEStream.writeChunk(contentStart, context: context)
 
         do {
             let stream = try await modelService.streamChat(request: openAIRequest)
@@ -59,13 +69,23 @@ public struct AnthropicHandler {
             for try await chunk in stream {
                 for choice in chunk.choices {
                     if let content = choice.delta.content, !content.isEmpty {
-                        let escaped = SSEStream.jsonEscape(content)
-                        SSEStream.writeChunk(#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(escaped)"}}"#, context: context)
+                        SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
+                            type: "content_block_delta",
+                            index: 0,
+                            delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(type: "text_delta", text: content)
+                        ), context: context)
                         outputTokens += 1
                     }
                     if choice.finishReason != nil {
-                        SSEStream.writeChunk(#"{"type":"content_block_stop","index":0}"#, context: context)
-                        SSEStream.writeChunk(#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":\#(outputTokens)}}"#, context: context)
+                        SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                            type: "content_block_stop",
+                            index: 0
+                        ), context: context)
+                        SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageDeltaEvent(
+                            type: "message_delta",
+                            delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: "end_turn"),
+                            usage: .init(inputTokens: 0, outputTokens: outputTokens)
+                        ), context: context)
                         SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context)
                         SSEStream.writeDone(context: context)
                         return
@@ -73,7 +93,10 @@ public struct AnthropicHandler {
                 }
             }
 
-            SSEStream.writeChunk(#"{"type":"content_block_stop","index":0}"#, context: context)
+            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                type: "content_block_stop",
+                index: 0
+            ), context: context)
             SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context)
             SSEStream.writeDone(context: context)
         } catch {

@@ -14,8 +14,7 @@ struct OpenAIModelsTests {
             "stream": true
         }
         """.data(using: .utf8)!
-        let decoder = JSONDecoder()
-        let req = try decoder.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
         #expect(req.model == "gpt-4")
         #expect(req.messages.count == 1)
         #expect(req.messages[0].role == "user")
@@ -37,10 +36,8 @@ struct OpenAIModelsTests {
             )],
             usage: OpenAIModels.Usage(promptTokens: 10, completionTokens: 5, totalTokens: 15)
         )
-        let encoder = JSONEncoder()
-        let decoder = JSONDecoder()
-        let data = try encoder.encode(response)
-        let decoded = try decoder.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
+        let data = try JSONCoding.encode(response)
+        let decoded = try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
         #expect(decoded.id == response.id)
         #expect(decoded.choices.count == 1)
         #expect(decoded.usage?.totalTokens == 15)
@@ -61,8 +58,7 @@ struct OpenAIModelsTests {
             }]
         }
         """.data(using: .utf8)!
-        let decoder = JSONDecoder()
-        let chunk = try decoder.decode(OpenAIModels.ChatCompletionChunk.self, from: json)
+        let chunk = try JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: json)
         #expect(chunk.id == "chatcmpl-456")
         #expect(chunk.choices[0].delta.content == "Hello")
         #expect(chunk.choices[0].finishReason == nil)
@@ -81,8 +77,7 @@ struct OpenAIModelsTests {
             }]
         }
         """.data(using: .utf8)!
-        let decoder = JSONDecoder()
-        let resp = try decoder.decode(OpenAIModels.ModelsResponse.self, from: json)
+        let resp = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: json)
         #expect(resp.data.count == 1)
         #expect(resp.data[0].id == "gpt-4")
     }
@@ -92,11 +87,30 @@ struct OpenAIModelsTests {
         let json = """
         {"role": "user", "content": "Hello"}
         """.data(using: .utf8)!
-        let msg = try JSONDecoder().decode(OpenAIModels.ChatMessage.self, from: json)
+        let msg = try JSONCoding.decode(OpenAIModels.ChatMessage.self, from: json)
         if case .text(let t) = msg.content {
             #expect(t == "Hello")
         } else {
             Issue.record("Expected .text content")
+        }
+    }
+
+    @Test("ToolChoice specific variant round-trip")
+    func toolChoiceSpecificRoundTrip() throws {
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("Hello"))],
+            tools: [.init(function: .init(name: "lookup"))],
+            toolChoice: .specific(.init(function: .init(name: "lookup")))
+        )
+
+        let data = try JSONCoding.encode(request)
+        let decoded = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: data)
+
+        if case .specific(let specific) = decoded.toolChoice {
+            #expect(specific.function.name == "lookup")
+        } else {
+            Issue.record("Expected specific tool choice")
         }
     }
 }

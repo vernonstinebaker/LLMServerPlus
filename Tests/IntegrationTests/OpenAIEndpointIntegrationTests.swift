@@ -1,0 +1,77 @@
+import Foundation
+import Testing
+import LLMServerModels
+import ServerCore
+
+@Suite("OpenAI Endpoint Integration Tests")
+struct OpenAIEndpointIntegrationTests {
+    @Test("models endpoint returns model listing")
+    func modelsEndpointReturnsListing() async throws {
+        let service = EndpointModelService(models: [ModelInfo(id: "mlx-community/test-model", name: "test-model", path: "/tmp/model", sizeBytes: 1)])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+
+        let (data, response) = try await URLSession.shared.data(from: URL(string: "http://127.0.0.1:\(port)/v1/models")!)
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.data.map(\.id) == ["mlx-community/test-model"])
+        try await server.stop()
+    }
+
+    @Test("chat completions endpoint supports non-streaming")
+    func chatCompletionsNonStreaming() async throws {
+        let service = EndpointModelService(models: [])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "mlx-community/test-model",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
+
+        #expect(http.statusCode == 200)
+        if case .text(let text) = payload.choices.first?.message.content {
+            #expect(text == "integration ok")
+        } else {
+            Issue.record("Expected text response content")
+        }
+        try await server.stop()
+    }
+}
+
+private actor EndpointModelService: ModelService {
+    let models: [ModelInfo]
+
+    init(models: [ModelInfo]) {
+        self.models = models
+    }
+
+    func listModels() async -> [ModelInfo] { models }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        OpenAIModels.ChatCompletionResponse(
+            id: "endpoint-response",
+            created: 0,
+            model: request.model,
+            choices: [.init(index: 0, message: .init(role: "assistant", content: .text("integration ok")), finishReason: "stop")]
+        )
+    }
+
+    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        AsyncThrowingStream { continuation in
+            continuation.yield(.init(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(role: "assistant"))]))
+            continuation.yield(.init(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(content: "stream ok"))]))
+            continuation.yield(.init(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(), finishReason: "stop")]))
+            continuation.finish()
+        }
+    }
+}

@@ -1,4 +1,5 @@
 import Foundation
+import LLMServerCLI
 import LLMServerModels
 import Inference
 import Providers
@@ -13,9 +14,9 @@ enum Entry {
         case .help:
             print(CLI.helpText)
 
-        case .serve(let port, let modelsDir, _):
-            let config = loadConfig(port: port, modelsDir: modelsDir)
-            let localService = StubModelService(modelsDirectory: config.modelsDirectory)
+        case .serve(let port, let modelsDir, let expose):
+            let config = loadConfig(port: port, modelsDir: modelsDir, expose: expose)
+            let localService = MLXService(modelsDirectory: config.modelsDirectory)
             let providers = buildProviders(from: config)
             let service: any ModelService = providers.isEmpty
                 ? localService
@@ -28,6 +29,13 @@ enum Entry {
             let server = LLMServer(config: config, modelService: service)
             do {
                 let actualPort = try await server.start()
+                try ServerProcessState(
+                    pid: getpid(),
+                    host: config.listenHost,
+                    port: actualPort,
+                    modelsDirectory: config.modelsDirectory
+                ).save()
+                defer { try? ServerProcessState.remove() }
                 print("LLMServerPlus running on http://localhost:\(actualPort)")
                 print("Models directory: \(config.modelsDirectory)")
                 await withCheckedContinuation { (_: CheckedContinuation<Void, Never>) in }
@@ -62,16 +70,16 @@ enum Entry {
             await testProvider(name: name)
 
         case .status:
-            print("Status: not yet implemented")
+            showStatus()
 
         case .stop:
-            print("Stop: not yet implemented")
+            stopServer()
         }
     }
 
     // MARK: - Config
 
-    private static func loadConfig(port: Int?, modelsDir: String?) -> ServerConfig {
+    private static func loadConfig(port: Int?, modelsDir: String?, expose: Bool = false) -> ServerConfig {
         var config: ServerConfig
         switch ServerConfig.load() {
         case .success(let c): config = c
@@ -79,9 +87,50 @@ enum Entry {
             print("Warning: Could not load config: \(error)")
             config = ServerConfig()
         }
+        if let envModelsDirectory = ProcessInfo.processInfo.environment["LLM_MODELS_DIR"], !envModelsDirectory.isEmpty {
+            config = config.with(modelsDirectory: (envModelsDirectory as NSString).expandingTildeInPath)
+        }
         if let port { config = config.with(port: port) }
         if let modelsDir { config = config.with(modelsDirectory: modelsDir) }
+        if expose { config = config.with(listenHost: "0.0.0.0") }
         return config
+    }
+
+    private static func showStatus() {
+        switch ServerProcessState.load() {
+        case .success(let state):
+            if ServerProcessState.isProcessRunning(state.pid) {
+                print("Status: running")
+                print("  PID: \(state.pid)")
+                print("  Host: \(state.host)")
+                print("  Port: \(state.port)")
+                print("  Models: \(state.modelsDirectory)")
+            } else {
+                try? ServerProcessState.remove()
+                print("Status: stopped")
+            }
+        case .failure:
+            print("Status: stopped")
+        }
+    }
+
+    private static func stopServer() {
+        switch ServerProcessState.load() {
+        case .success(let state):
+            guard ServerProcessState.isProcessRunning(state.pid) else {
+                try? ServerProcessState.remove()
+                print("Server is not running.")
+                return
+            }
+
+            if kill(state.pid, SIGTERM) == 0 {
+                print("Sent stop signal to server process \(state.pid).")
+            } else {
+                print("Failed to stop server process \(state.pid).")
+            }
+        case .failure:
+            print("Server is not running.")
+        }
     }
 
     // MARK: - Provider Management
@@ -89,7 +138,7 @@ enum Entry {
     private static func buildProviders(from config: ServerConfig) -> [String: any ProviderService] {
         var result: [String: any ProviderService] = [:]
         for providerConfig in config.providers where providerConfig.enabled {
-            guard let apiKey = try? ProviderKeychain.retrieve(for: providerConfig.name) else {
+            guard let apiKey = try? ProviderKeychain.retrieve(for: providerConfig.apiKeyRef) else {
                 print("Warning: No API key found for provider '\(providerConfig.name)', skipping")
                 continue
             }
@@ -120,7 +169,7 @@ enum Entry {
             }
             print("Configured providers:")
             for p in config.providers {
-                let hasKey = ProviderKeychain.exists(for: p.name)
+                let hasKey = ProviderKeychain.exists(for: p.apiKeyRef)
                 let status = p.enabled ? (hasKey ? "ready" : "no key") : "disabled"
                 print("  \(p.name) — \(p.baseURL) [\(status)]")
             }
@@ -141,7 +190,7 @@ enum Entry {
         case .failure: config = ServerConfig()
         }
 
-        let providerConfig = RemoteProviderConfig.custom(name: name, baseURL: url, apiKey: key)
+        let providerConfig = RemoteProviderConfig.custom(name: name, baseURL: url)
         var providers = config.providers.filter { $0.name != name }
         providers.append(providerConfig)
         config = config.with(providers: providers)
@@ -196,7 +245,7 @@ enum Entry {
             return
         }
 
-        guard let apiKey = try? ProviderKeychain.retrieve(for: name) else {
+        guard let apiKey = try? ProviderKeychain.retrieve(for: providerConfig.apiKeyRef) else {
             print("No API key stored for '\(name)'. Use 'llmserverplus provider add \(name) ...' to configure.")
             return
         }

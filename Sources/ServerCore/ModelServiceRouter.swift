@@ -1,6 +1,5 @@
 import Foundation
 import LLMServerModels
-import Inference
 import Providers
 
 public final class ModelServiceRouter: ModelService, @unchecked Sendable {
@@ -15,7 +14,7 @@ public final class ModelServiceRouter: ModelService, @unchecked Sendable {
     public func listModels() async -> [ModelInfo] {
         var allModels = await localService.listModels()
 
-        for (name, provider) in providers {
+        for provider in providers.values {
             if let remoteModels = try? await provider.listModels() {
                 allModels.append(contentsOf: remoteModels)
             }
@@ -53,37 +52,29 @@ private struct ProviderAdapter: ModelService, @unchecked Sendable {
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
-        // Strip provider prefix from model name for the upstream request
-        var proxyRequest = request
-        if let slashIdx = request.model.firstIndex(of: "/") {
-            let upstreamModel = String(request.model[request.model.index(after: slashIdx)...])
-            proxyRequest = OpenAIModels.ChatCompletionRequest(
-                model: upstreamModel,
-                messages: request.messages,
-                maxTokens: request.maxTokens,
-                temperature: request.temperature,
-                topP: request.topP,
-                stream: request.stream,
-                stop: request.stop
-            )
-        }
-        return try await provider.completeChat(request: proxyRequest)
+        try await provider.completeChat(request: upstreamRequest(from: request))
     }
 
     func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        var proxyRequest = request
-        if let slashIdx = request.model.firstIndex(of: "/") {
-            let upstreamModel = String(request.model[request.model.index(after: slashIdx)...])
-            proxyRequest = OpenAIModels.ChatCompletionRequest(
-                model: upstreamModel,
-                messages: request.messages,
-                maxTokens: request.maxTokens,
-                temperature: request.temperature,
-                topP: request.topP,
-                stream: request.stream,
-                stop: request.stop
-            )
+        try await provider.streamChat(request: upstreamRequest(from: request))
+    }
+
+    private func upstreamRequest(from request: OpenAIModels.ChatCompletionRequest) -> OpenAIModels.ChatCompletionRequest {
+        guard let slashIdx = request.model.firstIndex(of: "/") else {
+            return request
         }
-        return try await provider.streamChat(request: proxyRequest)
+
+        return OpenAIModels.ChatCompletionRequest(
+            model: String(request.model[request.model.index(after: slashIdx)...]),
+            messages: request.messages,
+            maxTokens: request.maxTokens,
+            temperature: request.temperature,
+            topP: request.topP,
+            stream: request.stream,
+            stop: request.stop,
+            tools: request.tools,
+            toolChoice: request.toolChoice,
+            responseFormat: request.responseFormat
+        )
     }
 }

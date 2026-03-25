@@ -13,7 +13,6 @@ let package = Package(
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", branch: "main"),
         .package(url: "https://github.com/huggingface/swift-transformers", from: "1.1.6"),
         .package(url: "https://github.com/orlandos-nl/IkigaJSON", from: "2.3.2"),
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", .upToNextMinor(from: "0.10.0")),
     ],
     targets: [
         .target(
@@ -45,6 +44,11 @@ let package = Package(
             path: "Sources/Providers"
         ),
         .target(
+            name: "LLMServerCLI",
+            dependencies: ["LLMServerModels"],
+            path: "Sources/LLMServerCLI"
+        ),
+        .target(
             name: "ServerCore",
             dependencies: [
                 "LLMServerModels",
@@ -60,6 +64,7 @@ let package = Package(
         .executableTarget(
             name: "LLMServerPlus",
             dependencies: [
+                "LLMServerCLI",
                 "LLMServerModels",
                 "Inference",
                 "Providers",
@@ -96,6 +101,7 @@ let package = Package(
         .testTarget(
             name: "IntegrationTests",
             dependencies: [
+                "LLMServerCLI",
                 "ServerCore",
                 "LLMServerModels",
                 "Inference",

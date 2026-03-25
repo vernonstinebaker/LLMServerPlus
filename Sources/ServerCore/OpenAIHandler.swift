@@ -16,8 +16,7 @@ public struct OpenAIHandler {
             OpenAIModels.ModelEntry(id: model.id)
         }
         let response = OpenAIModels.ModelsResponse(data: entries)
-        guard let data = try? JSONEncoder().encode(response) else { return "{}" }
-        return String(data: data, encoding: .utf8) ?? "{}"
+        return (try? JSONCoding.encodeString(response)) ?? "{}"
     }
 
     public func handleChatCompletion(body: Data?) async -> (status: HTTPResponseStatus, json: String) {
@@ -25,18 +24,13 @@ public struct OpenAIHandler {
             return (.badRequest, errorJSON("Missing request body"))
         }
 
-        guard let request = try? JSONDecoder().decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
+        guard let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
             return (.badRequest, errorJSON("Invalid request body"))
-        }
-
-        if request.stream == true {
-            return (.badRequest, errorJSON("Streaming requests should use Accept: text/event-stream"))
         }
 
         do {
             let response = try await modelService.completeChat(request: request)
-            let data = try JSONEncoder().encode(response)
-            return (.ok, String(data: data, encoding: .utf8) ?? "{}")
+            return (.ok, try JSONCoding.encodeString(response))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
         }
@@ -44,7 +38,7 @@ public struct OpenAIHandler {
 
     public func handleChatCompletionStream(body: Data?, context: ChannelHandlerContext, corsHeaders: [(String, String)]) async {
         guard let body,
-              let request = try? JSONDecoder().decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
+              let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
             SSEStream.writeHeaders(context: context, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context)
             SSEStream.writeDone(context: context)

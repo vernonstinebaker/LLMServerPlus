@@ -1,0 +1,31 @@
+import Testing
+import NIOHTTP1
+@testable import ServerCore
+
+@Suite("Router Tests")
+struct RouterTests {
+    @Test("normalize strips API prefixes and query")
+    func normalizePrefixes() {
+        #expect(Router.normalize("/v1/chat/completions?stream=true") == "/chat/completions")
+        #expect(Router.normalize("/api/models") == "/models")
+        #expect(Router.normalize("/v1/api/messages") == "/messages")
+        #expect(Router.normalize("/v1") == "/")
+    }
+
+    @Test("route matches supported endpoints")
+    func routeMatchesEndpoints() {
+        #expect(Router.route(method: .GET, path: "/") == .health)
+        #expect(Router.route(method: .GET, path: "/health") == .health)
+        #expect(Router.route(method: .GET, path: "/models") == .models)
+        #expect(Router.route(method: .POST, path: "/chat/completions") == .chatCompletions)
+        #expect(Router.route(method: .POST, path: "/messages") == .anthropicMessages)
+    }
+
+    @Test("HEAD only matches health endpoints")
+    func headOnlyForHealth() {
+        #expect(Router.route(method: .HEAD, path: "/") == .head)
+        #expect(Router.route(method: .HEAD, path: "/health") == .head)
+        #expect(Router.route(method: .HEAD, path: "/models") == .notFound)
+        #expect(Router.route(method: .HEAD, path: "/chat/completions") == .notFound)
+    }
+}

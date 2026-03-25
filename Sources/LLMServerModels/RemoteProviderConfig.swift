@@ -13,15 +13,15 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         self.enabled = enabled
     }
 
-    public static func openai(apiKey: String) -> RemoteProviderConfig {
-        RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com/v1", apiKeyRef: apiKey)
+    public static func openai(apiKeyRef: String = "openai") -> RemoteProviderConfig {
+        RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com/v1", apiKeyRef: apiKeyRef)
     }
 
-    public static func gemini(apiKey: String) -> RemoteProviderConfig {
-        RemoteProviderConfig(name: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta", apiKeyRef: apiKey)
+    public static func gemini(apiKeyRef: String = "gemini") -> RemoteProviderConfig {
+        RemoteProviderConfig(name: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta", apiKeyRef: apiKeyRef)
     }
 
-    public static func custom(name: String, baseURL: String, apiKey: String) -> RemoteProviderConfig {
-        RemoteProviderConfig(name: name, baseURL: baseURL, apiKeyRef: apiKey)
+    public static func custom(name: String, baseURL: String, apiKeyRef: String? = nil) -> RemoteProviderConfig {
+        RemoteProviderConfig(name: name, baseURL: baseURL, apiKeyRef: apiKeyRef ?? name)
     }
 }

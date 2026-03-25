@@ -4,6 +4,10 @@ import LLMServerModels
 
 @Suite("ServerConfig Tests")
 struct ServerConfigTests {
+    private func makeUniqueConfigPath() -> String {
+        NSTemporaryDirectory() + "llmserverplus-config-\(UUID().uuidString).json"
+    }
+
     @Test("Default values")
     func defaults() {
         // Use explicit models dir to avoid env var interference
@@ -48,8 +52,8 @@ struct ServerConfigTests {
             mcpEnabled: false,
             relayEnabled: false
         )
-        let data = try JSONEncoder().encode(config)
-        let decoded = try JSONDecoder().decode(ServerConfig.self, from: data)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
         #expect(decoded.port == 9090)
         #expect(decoded.modelsDirectory == "/test")
         #expect(decoded.authToken == "tok")
@@ -75,5 +79,32 @@ struct ServerConfigTests {
         case .failure(let error):
             Issue.record("Expected success, got \(error)")
         }
+    }
+
+    @Test("save and load round-trip through config file")
+    func saveAndLoadRoundTrip() throws {
+        let configPath = makeUniqueConfigPath()
+
+        defer {
+            try? FileManager.default.removeItem(atPath: configPath)
+        }
+
+        let config = ServerConfig(
+            port: 8081,
+            modelsDirectory: "/tmp/models",
+            authToken: "secret",
+            allowedOrigins: ["https://example.com"],
+            trustLoopback: false,
+            providers: [.custom(name: "openai", baseURL: "https://api.openai.com/v1")]
+        )
+
+        try config.save(to: configPath)
+        let loaded = try ServerConfig.load(from: configPath).get()
+
+        #expect(loaded.port == config.port)
+        #expect(loaded.modelsDirectory == config.modelsDirectory)
+        #expect(loaded.authToken == config.authToken)
+        #expect(loaded.allowedOrigins == config.allowedOrigins)
+        #expect(loaded.providers == config.providers)
     }
 }

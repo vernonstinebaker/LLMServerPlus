@@ -48,15 +48,15 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 return
             }
 
-            let corsHeaders = computeCORSHeaders(for: head)
+            let corsHeaders = RequestPolicy.corsHeaders(for: head, config: config)
 
             if head.method == .OPTIONS {
-                respond(context: context, status: .noContent, headers: computeCORSHeaders(for: head, isPreflight: true), body: "")
+                respond(context: context, status: .noContent, headers: RequestPolicy.corsHeaders(for: head, config: config, isPreflight: true), body: "")
                 resetState()
                 return
             }
 
-            if let error = checkAuth(head: head, context: context) {
+            if let error = RequestPolicy.authError(for: head, config: config, remoteAddress: context.channel.remoteAddress) {
                 respond(context: context, status: .unauthorized,
                        headers: corsHeaders + [("Content-Type", "application/json")], body: error)
                 resetState()
@@ -98,7 +98,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
             case .chatCompletions:
                 let handler = OpenAIHandler(modelService: modelService)
-                if head.headers.first(name: "Accept")?.contains("text/event-stream") ?? false {
+                let isStreamingRequest = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: $0).stream } == true
+                if isStreamingRequest {
                     Task {
                         await handler.handleChatCompletionStream(body: bodyData, context: ctxBound.value, corsHeaders: corsHeaders)
                         loop.execute { ctxBound.value.close(promise: nil) }
@@ -117,7 +118,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
             case .anthropicMessages:
                 let handler = AnthropicHandler(modelService: modelService)
-                if head.headers.first(name: "Accept")?.contains("text/event-stream") ?? false {
+                let isStreamingRequest = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0).stream } == true
+                if isStreamingRequest {
                     Task {
                         await handler.handleMessagesStream(body: bodyData, context: ctxBound.value, corsHeaders: corsHeaders)
                         loop.execute { ctxBound.value.close(promise: nil) }
@@ -162,6 +164,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         headers: [(String, String)],
         body: String
     ) {
+        let loopBoundContext = context.loopBound
         var responseHead = HTTPResponseHead(version: version, status: status)
         var nioHeaders = HTTPHeaders()
         for (name, value) in headers { nioHeaders.add(name: name, value: value) }
@@ -175,52 +178,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         context.write(NIOAny(HTTPServerResponsePart.head(responseHead)), promise: nil)
         context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
         context.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)))
-            .whenComplete { _ in context.close(promise: nil) }
-    }
-
-    // MARK: - CORS
-
-    private func computeCORSHeaders(for head: HTTPRequestHead, isPreflight: Bool = false) -> [(String, String)] {
-        guard !config.allowedOrigins.isEmpty else { return [] }
-        let origin = head.headers.first(name: "Origin")
-        var headers: [(String, String)] = []
-
-        if config.allowedOrigins.contains("*") {
-            headers.append(("Access-Control-Allow-Origin", "*"))
-        } else if let origin, config.allowedOrigins.contains(origin) {
-            headers.append(("Access-Control-Allow-Origin", origin))
-            headers.append(("Vary", "Origin"))
-        } else if origin != nil { return [] }
-
-        if isPreflight {
-            let reqMethod = head.headers.first(name: "Access-Control-Request-Method")
-            headers.append(("Access-Control-Allow-Methods", reqMethod ?? "GET, POST, OPTIONS, HEAD"))
-            let reqHeaders = head.headers.first(name: "Access-Control-Request-Headers")
-            headers.append(("Access-Control-Allow-Headers", reqHeaders ?? "Content-Type, Authorization"))
-            headers.append(("Access-Control-Max-Age", "600"))
-        }
-        return headers
-    }
-
-    // MARK: - Auth
-
-    private func checkAuth(head: HTTPRequestHead, context: ChannelHandlerContext) -> String? {
-        guard let authToken = config.authToken else { return nil }
-        let publicPaths: Set<String> = ["/", "/health"]
-        let path = Router.normalize(head.uri)
-        guard !publicPaths.contains(path) else { return nil }
-
-        if config.trustLoopback, let addr = context.channel.remoteAddress {
-            let desc = addr.description
-            if desc.contains("127.0.0.1") || desc.contains("::1") { return nil }
-        }
-
-        let authHeader = head.headers.first(name: "Authorization") ?? ""
-        let token = authHeader.hasPrefix("Bearer ") ? String(authHeader.dropFirst(7)) : ""
-        if token != authToken {
-            return #"{"error":{"message":"Invalid access key","type":"authentication_error"}}"#
-        }
-        return nil
+            .whenComplete { _ in loopBoundContext.value.close(promise: nil) }
     }
 
     private func resetState() {

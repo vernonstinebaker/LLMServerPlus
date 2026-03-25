@@ -336,6 +336,11 @@ public enum AnthropicModels {
         public struct MessageStartEvent: Codable, Sendable {
             public let type: String
             public let message: MessagesResponse
+
+            public init(type: String, message: MessagesResponse) {
+                self.type = type
+                self.message = message
+            }
         }
 
         public struct ContentBlockStartEvent: Codable, Sendable {
@@ -347,6 +352,12 @@ public enum AnthropicModels {
                 case type, index
                 case contentBlock = "content_block"
             }
+
+            public init(type: String, index: Int, contentBlock: ContentBlock) {
+                self.type = type
+                self.index = index
+                self.contentBlock = contentBlock
+            }
         }
 
         public struct ContentBlockDeltaEvent: Codable, Sendable {
@@ -354,21 +365,43 @@ public enum AnthropicModels {
             public let index: Int
             public let delta: Delta
 
+            public init(type: String, index: Int, delta: Delta) {
+                self.type = type
+                self.index = index
+                self.delta = delta
+            }
+
             public struct Delta: Codable, Sendable {
                 public let type: String
                 public let text: String?
+
+                public init(type: String, text: String? = nil) {
+                    self.type = type
+                    self.text = text
+                }
             }
         }
 
         public struct ContentBlockStopEvent: Codable, Sendable {
             public let type: String
             public let index: Int
+
+            public init(type: String, index: Int) {
+                self.type = type
+                self.index = index
+            }
         }
 
         public struct MessageDeltaEvent: Codable, Sendable {
             public let type: String
             public let delta: Delta
             public let usage: Usage?
+
+            public init(type: String, delta: Delta, usage: Usage? = nil) {
+                self.type = type
+                self.delta = delta
+                self.usage = usage
+            }
 
             public struct Delta: Codable, Sendable {
                 public let stopReason: String?
@@ -378,6 +411,11 @@ public enum AnthropicModels {
                     case stopReason = "stop_reason"
                     case stopSequence = "stop_sequence"
                 }
+
+                public init(stopReason: String? = nil, stopSequence: String? = nil) {
+                    self.stopReason = stopReason
+                    self.stopSequence = stopSequence
+                }
             }
         }
 
@@ -385,9 +423,19 @@ public enum AnthropicModels {
             public let type: String
             public let error: ErrorDetail
 
+            public init(type: String, error: ErrorDetail) {
+                self.type = type
+                self.error = error
+            }
+
             public struct ErrorDetail: Codable, Sendable {
                 public let type: String
                 public let message: String
+
+                public init(type: String, message: String) {
+                    self.type = type
+                    self.message = message
+                }
             }
         }
     }

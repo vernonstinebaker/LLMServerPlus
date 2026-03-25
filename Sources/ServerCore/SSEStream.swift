@@ -30,8 +30,7 @@ public enum SSEStream {
     }
 
     public static func writeChunk<T: Encodable>(_ value: T, context: ChannelHandlerContext) {
-        let data = try? JSONEncoder().encode(value)
-        if let data, let json = String(data: data, encoding: .utf8) {
+        if let json = try? JSONCoding.encodeString(value) {
             writeChunk(json, context: context)
         }
     }

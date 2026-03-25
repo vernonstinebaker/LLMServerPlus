@@ -5,26 +5,26 @@ public struct GeminiProvider: ProviderService {
     public let providerName: String
     private let baseURL: String
     private let apiKey: String
-    private let session: URLSession
+    private let transport: any HTTPTransport
 
-    public init(baseURL: String, apiKey: String, name: String = "gemini") {
+    public init(baseURL: String, apiKey: String, name: String = "gemini", transport: any HTTPTransport = URLSession.shared) {
         self.providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
-        self.session = URLSession.shared
+        self.transport = transport
     }
 
     public func listModels() async throws -> [ModelInfo] {
         var request = URLRequest(url: URL(string: "\(baseURL)/models?key=\(apiKey)")!)
         request.timeoutInterval = 30
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await transport.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ProviderError.requestFailed("Gemini models list failed (HTTP \(code))")
         }
 
-        let decoded = try JSONDecoder().decode(GeminiModelsListResponse.self, from: data)
+        let decoded = try JSONCoding.decode(GeminiModelsListResponse.self, from: data)
         return decoded.models
             .filter { $0.supportedGenerationMethods.contains("generateContent") }
             .map { ModelInfo(
@@ -38,15 +38,23 @@ public struct GeminiProvider: ProviderService {
 
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         let contents = openAIToGeminiContents(request)
-        let geminiRequest = GeminiGenerateRequest(contents: contents)
+        let geminiRequest = GeminiGenerateRequest(
+            contents: contents,
+            generationConfig: .init(
+                temperature: request.temperature,
+                topP: request.topP,
+                maxOutputTokens: request.maxTokens,
+                stopSequences: request.stop
+            )
+        )
 
         var httpRequest = URLRequest(url: URL(string: "\(baseURL)/models/\(request.model):generateContent?key=\(apiKey)")!)
         httpRequest.httpMethod = "POST"
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         httpRequest.timeoutInterval = 120
-        httpRequest.httpBody = try JSONEncoder().encode(geminiRequest)
+        httpRequest.httpBody = try JSONCoding.encode(geminiRequest)
 
-        let (data, response) = try await session.data(for: httpRequest)
+        let (data, response) = try await transport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
             throw ProviderError.requestFailed("No HTTP response")
         }
@@ -55,21 +63,29 @@ public struct GeminiProvider: ProviderService {
             throw ProviderError.requestFailed("Gemini chat failed (HTTP \(http.statusCode)): \(body.prefix(200))")
         }
 
-        let geminiResponse = try JSONDecoder().decode(GeminiGenerateResponse.self, from: data)
+        let geminiResponse = try JSONCoding.decode(GeminiGenerateResponse.self, from: data)
         return geminiToOpenAI(geminiResponse, model: request.model)
     }
 
     public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         let contents = openAIToGeminiContents(request)
-        let geminiRequest = GeminiGenerateRequest(contents: contents)
+        let geminiRequest = GeminiGenerateRequest(
+            contents: contents,
+            generationConfig: .init(
+                temperature: request.temperature,
+                topP: request.topP,
+                maxOutputTokens: request.maxTokens,
+                stopSequences: request.stop
+            )
+        )
 
         var httpRequest = URLRequest(url: URL(string: "\(baseURL)/models/\(request.model):streamGenerateContent?key=\(apiKey)&alt=sse")!)
         httpRequest.httpMethod = "POST"
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         httpRequest.timeoutInterval = 120
-        httpRequest.httpBody = try JSONEncoder().encode(geminiRequest)
+        httpRequest.httpBody = try JSONCoding.encode(geminiRequest)
 
-        let (asyncBytes, response) = try await session.bytes(for: httpRequest)
+        let (lineStream, response) = try await transport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ProviderError.requestFailed("Gemini stream failed (HTTP \(code))")
@@ -81,11 +97,11 @@ public struct GeminiProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    for try await line in asyncBytes.lines {
+                    for try await line in lineStream {
                         guard line.hasPrefix("data: ") else { continue }
                         let payload = String(line.dropFirst(6))
                         if let jsonData = payload.data(using: .utf8),
-                           let chunk = try? JSONDecoder().decode(GeminiStreamChunk.self, from: jsonData) {
+                           let chunk = try? JSONCoding.decode(GeminiStreamChunk.self, from: jsonData) {
                             let text = chunk.candidates?.first?.content?.parts?.first?.text ?? ""
                             if !text.isEmpty {
                                 continuation.yield(OpenAIModels.ChatCompletionChunk(
@@ -171,6 +187,21 @@ private struct GeminiModel: Decodable {
 
 private struct GeminiGenerateRequest: Encodable {
     let contents: [GeminiContent]
+    let generationConfig: GeminiGenerationConfig?
+}
+
+private struct GeminiGenerationConfig: Encodable {
+    let temperature: Double?
+    let topP: Double?
+    let maxOutputTokens: Int?
+    let stopSequences: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case temperature
+        case topP = "topP"
+        case maxOutputTokens = "maxOutputTokens"
+        case stopSequences = "stopSequences"
+    }
 }
 
 private struct GeminiContent: Codable {

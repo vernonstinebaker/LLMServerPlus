@@ -2,7 +2,6 @@ import Testing
 import Foundation
 import Inference
 import LLMServerModels
-import Foundation
 
 @Suite("ModelDiscovery Tests")
 struct ModelDiscoveryTests {

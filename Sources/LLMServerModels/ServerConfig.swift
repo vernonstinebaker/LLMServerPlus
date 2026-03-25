@@ -6,11 +6,24 @@ public struct ServerConfig: Codable, Sendable {
     public let authToken: String?
     public let allowedOrigins: [String]
     public let trustLoopback: Bool
+    public let listenHost: String
     public let mcpEnabled: Bool
     public let relayEnabled: Bool
     public let providers: [RemoteProviderConfig]
 
     public static let defaultPort = 11434
+
+    private enum CodingKeys: String, CodingKey {
+        case port
+        case modelsDirectory
+        case authToken
+        case allowedOrigins
+        case trustLoopback
+        case listenHost
+        case mcpEnabled
+        case relayEnabled
+        case providers
+    }
 
     public static var defaultModelsDirectory: String {
         if let envDir = ProcessInfo.processInfo.environment["LLM_MODELS_DIR"] {
@@ -33,6 +46,7 @@ public struct ServerConfig: Codable, Sendable {
         authToken: String? = nil,
         allowedOrigins: [String] = ["*"],
         trustLoopback: Bool = true,
+        listenHost: String = "127.0.0.1",
         mcpEnabled: Bool = false,
         relayEnabled: Bool = false,
         providers: [RemoteProviderConfig] = []
@@ -42,6 +56,7 @@ public struct ServerConfig: Codable, Sendable {
         self.authToken = authToken
         self.allowedOrigins = allowedOrigins
         self.trustLoopback = trustLoopback
+        self.listenHost = listenHost
         self.mcpEnabled = mcpEnabled
         self.relayEnabled = relayEnabled
         self.providers = providers
@@ -53,6 +68,7 @@ public struct ServerConfig: Codable, Sendable {
         authToken: String?? = nil,
         allowedOrigins: [String]? = nil,
         trustLoopback: Bool? = nil,
+        listenHost: String? = nil,
         mcpEnabled: Bool? = nil,
         relayEnabled: Bool? = nil,
         providers: [RemoteProviderConfig]? = nil
@@ -63,20 +79,37 @@ public struct ServerConfig: Codable, Sendable {
             authToken: authToken ?? self.authToken,
             allowedOrigins: allowedOrigins ?? self.allowedOrigins,
             trustLoopback: trustLoopback ?? self.trustLoopback,
+            listenHost: listenHost ?? self.listenHost,
             mcpEnabled: mcpEnabled ?? self.mcpEnabled,
             relayEnabled: relayEnabled ?? self.relayEnabled,
             providers: providers ?? self.providers
         )
     }
 
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.port = try container.decodeIfPresent(Int.self, forKey: .port) ?? Self.defaultPort
+        self.modelsDirectory = try container.decodeIfPresent(String.self, forKey: .modelsDirectory) ?? Self.defaultModelsDirectory
+        self.authToken = try container.decodeIfPresent(String.self, forKey: .authToken)
+        self.allowedOrigins = try container.decodeIfPresent([String].self, forKey: .allowedOrigins) ?? ["*"]
+        self.trustLoopback = try container.decodeIfPresent(Bool.self, forKey: .trustLoopback) ?? true
+        self.listenHost = try container.decodeIfPresent(String.self, forKey: .listenHost) ?? "127.0.0.1"
+        self.mcpEnabled = try container.decodeIfPresent(Bool.self, forKey: .mcpEnabled) ?? false
+        self.relayEnabled = try container.decodeIfPresent(Bool.self, forKey: .relayEnabled) ?? false
+        self.providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
+    }
+
     public static func load() -> Result<ServerConfig, Error> {
-        let path = configPath
+        load(from: configPath)
+    }
+
+    public static func load(from path: String) -> Result<ServerConfig, Error> {
         guard FileManager.default.fileExists(atPath: path),
               let data = FileManager.default.contents(atPath: path) else {
             return .success(ServerConfig())
         }
         do {
-            let config = try JSONDecoder().decode(ServerConfig.self, from: data)
+            let config = try JSONCoding.decode(ServerConfig.self, from: data)
             return .success(config)
         } catch {
             return .failure(error)
@@ -84,13 +117,15 @@ public struct ServerConfig: Codable, Sendable {
     }
 
     public func save() throws {
-        let dir = Self.configDirectory
+        try save(to: Self.configPath)
+    }
+
+    public func save(to path: String) throws {
+        let dir = URL(fileURLWithPath: path).deletingLastPathComponent().path
         if !FileManager.default.fileExists(atPath: dir) {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         }
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        let data = try encoder.encode(self)
-        try data.write(to: URL(fileURLWithPath: Self.configPath), options: .atomic)
+        let data = try JSONCoding.encode(self)
+        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 }

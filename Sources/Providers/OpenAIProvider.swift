@@ -1,17 +1,41 @@
 import Foundation
 import LLMServerModels
 
+public protocol HTTPTransport: Sendable {
+    func data(for request: URLRequest) async throws -> (Data, URLResponse)
+    func byteStream(for request: URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse)
+}
+
+extension URLSession: HTTPTransport {
+    public func byteStream(for request: URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse) {
+        let (bytes, response) = try await self.bytes(for: request)
+        let stream = AsyncThrowingStream<String, Error> { continuation in
+            Task {
+                do {
+                    for try await line in bytes.lines {
+                        continuation.yield(line)
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+        return (stream, response)
+    }
+}
+
 public struct OpenAIProvider: ProviderService {
     public let providerName: String
     private let baseURL: String
     private let apiKey: String
-    private let session: URLSession
+    private let transport: any HTTPTransport
 
-    public init(baseURL: String, apiKey: String, name: String = "openai") {
+    public init(baseURL: String, apiKey: String, name: String = "openai", transport: any HTTPTransport = URLSession.shared) {
         self.providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
-        self.session = URLSession.shared
+        self.transport = transport
     }
 
     public func listModels() async throws -> [ModelInfo] {
@@ -19,13 +43,13 @@ public struct OpenAIProvider: ProviderService {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.timeoutInterval = 30
 
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await transport.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ProviderError.requestFailed("OpenAI models list failed (HTTP \(code))")
         }
 
-        let decoded = try JSONDecoder().decode(OpenAIModelsListResponse.self, from: data)
+        let decoded = try JSONCoding.decode(OpenAIModelsListResponse.self, from: data)
         return decoded.data.map { ModelInfo(
             id: "\(providerName)/\($0.id)",
             name: $0.id,
@@ -42,10 +66,9 @@ public struct OpenAIProvider: ProviderService {
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         httpRequest.timeoutInterval = 120
 
-        var mutableRequest = request
-        httpRequest.httpBody = try JSONEncoder().encode(ProxyChatRequest(request: mutableRequest, stream: false))
+        httpRequest.httpBody = try JSONCoding.encode(ProxyChatRequest(request: request, stream: false))
 
-        let (data, response) = try await session.data(for: httpRequest)
+        let (data, response) = try await transport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
             throw ProviderError.requestFailed("No HTTP response")
         }
@@ -54,7 +77,7 @@ public struct OpenAIProvider: ProviderService {
             throw ProviderError.requestFailed("OpenAI chat failed (HTTP \(http.statusCode)): \(body.prefix(200))")
         }
 
-        return try JSONDecoder().decode(OpenAIModels.ChatCompletionResponse.self, from: data)
+        return try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
     }
 
     public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
@@ -64,9 +87,9 @@ public struct OpenAIProvider: ProviderService {
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         httpRequest.timeoutInterval = 120
 
-        httpRequest.httpBody = try JSONEncoder().encode(ProxyChatRequest(request: request, stream: true))
+        httpRequest.httpBody = try JSONCoding.encode(ProxyChatRequest(request: request, stream: true))
 
-        let (asyncBytes, response) = try await session.bytes(for: httpRequest)
+        let (lineStream, response) = try await transport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ProviderError.requestFailed("OpenAI stream failed (HTTP \(code))")
@@ -75,7 +98,7 @@ public struct OpenAIProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    for try await line in asyncBytes.lines {
+                    for try await line in lineStream {
                         guard line.hasPrefix("data: ") else { continue }
                         let payload = String(line.dropFirst(6))
                         if payload == "[DONE]" {
@@ -83,7 +106,7 @@ public struct OpenAIProvider: ProviderService {
                             return
                         }
                         if let jsonData = payload.data(using: .utf8),
-                           let chunk = try? JSONDecoder().decode(OpenAIModels.ChatCompletionChunk.self, from: jsonData) {
+                           let chunk = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: jsonData) {
                             continuation.yield(chunk)
                         }
                     }
@@ -112,11 +135,16 @@ private struct ProxyChatRequest: Encodable {
     let topP: Double?
     let stream: Bool
     let stop: [String]?
+    let tools: [OpenAIModels.ToolDefinition]?
+    let toolChoice: OpenAIModels.ToolChoice?
+    let responseFormat: OpenAIModels.ResponseFormat?
 
     enum CodingKeys: String, CodingKey {
-        case model, messages, temperature, stream, stop
+        case model, messages, temperature, stream, stop, tools
         case maxTokens = "max_tokens"
         case topP = "top_p"
+        case toolChoice = "tool_choice"
+        case responseFormat = "response_format"
     }
 
     init(request: OpenAIModels.ChatCompletionRequest, stream: Bool) {
@@ -127,5 +155,8 @@ private struct ProxyChatRequest: Encodable {
         self.topP = request.topP
         self.stream = stream
         self.stop = request.stop
+        self.tools = request.tools
+        self.toolChoice = request.toolChoice
+        self.responseFormat = request.responseFormat
     }
 }

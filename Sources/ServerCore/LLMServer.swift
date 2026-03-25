@@ -3,7 +3,6 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 import LLMServerModels
-import Inference
 
 public actor LLMServer {
     private var group: MultiThreadedEventLoopGroup?
@@ -13,10 +12,10 @@ public actor LLMServer {
     public let modelService: any ModelService
     public let config: ServerConfig
 
-    public init(config: ServerConfig, modelService: (any ModelService)? = nil) {
+    public init(config: ServerConfig, modelService: any ModelService) {
         self.config = config
         self.port = config.port
-        self.modelService = modelService ?? StubModelService(modelsDirectory: config.modelsDirectory)
+        self.modelService = modelService
     }
 
     public func start() async throws -> Int {
@@ -38,7 +37,7 @@ public actor LLMServer {
             .childChannelOption(ChannelOptions.maxMessagesPerRead, value: 16)
             .childChannelOption(ChannelOptions.recvAllocator, value: AdaptiveRecvByteBufferAllocator())
 
-        let ch = try await bootstrap.bind(host: "0.0.0.0", port: port).get()
+        let ch = try await bootstrap.bind(host: config.listenHost, port: port).get()
         self.channel = ch
 
         guard let addr = ch.localAddress, let boundPort = addr.port else {

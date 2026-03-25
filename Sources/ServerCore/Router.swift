@@ -27,7 +27,9 @@ public struct Router {
     }
 
     public static func route(method: HTTPMethod, path: String) -> Route {
-        if method == .HEAD { return .head }
+        if method == .HEAD, path == "/" || path == "/health" {
+            return .head
+        }
 
         switch (method, path) {
         case (.GET, "/health"), (.GET, "/"):

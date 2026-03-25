@@ -8,6 +8,7 @@ public struct ServerConfig: Codable, Sendable {
     public let trustLoopback: Bool
     public let mcpEnabled: Bool
     public let relayEnabled: Bool
+    public let providers: [RemoteProviderConfig]
 
     public static let defaultPort = 11434
 
@@ -33,7 +34,8 @@ public struct ServerConfig: Codable, Sendable {
         allowedOrigins: [String] = ["*"],
         trustLoopback: Bool = true,
         mcpEnabled: Bool = false,
-        relayEnabled: Bool = false
+        relayEnabled: Bool = false,
+        providers: [RemoteProviderConfig] = []
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -42,6 +44,7 @@ public struct ServerConfig: Codable, Sendable {
         self.trustLoopback = trustLoopback
         self.mcpEnabled = mcpEnabled
         self.relayEnabled = relayEnabled
+        self.providers = providers
     }
 
     public func with(
@@ -51,7 +54,8 @@ public struct ServerConfig: Codable, Sendable {
         allowedOrigins: [String]? = nil,
         trustLoopback: Bool? = nil,
         mcpEnabled: Bool? = nil,
-        relayEnabled: Bool? = nil
+        relayEnabled: Bool? = nil,
+        providers: [RemoteProviderConfig]? = nil
     ) -> ServerConfig {
         ServerConfig(
             port: port ?? self.port,
@@ -60,7 +64,8 @@ public struct ServerConfig: Codable, Sendable {
             allowedOrigins: allowedOrigins ?? self.allowedOrigins,
             trustLoopback: trustLoopback ?? self.trustLoopback,
             mcpEnabled: mcpEnabled ?? self.mcpEnabled,
-            relayEnabled: relayEnabled ?? self.relayEnabled
+            relayEnabled: relayEnabled ?? self.relayEnabled,
+            providers: providers ?? self.providers
         )
     }
 

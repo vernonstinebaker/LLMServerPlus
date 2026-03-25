@@ -36,12 +36,47 @@ swift build
 swift test
 ```
 
+## Testing
+
+All contributions must include tests. A pull request without tests will not be accepted.
+
+### Unit Tests (required)
+
+- Pure functions: test happy path + edge cases
+- Codable types: encode/decode round-trip
+- Parsers/formatters: valid, malformed, and empty input
+- Configuration: defaults, persistence, validation
+- Routing: path normalization, route matching
+
+### Integration Tests (required for multi-component features)
+
+- HTTP endpoints: full request → handler → response cycle
+- Model discovery: scan real (temp) directory structures
+- Provider proxying: mock HTTP → provider → response
+- Server lifecycle: start → bind → request → stop
+
+### UI Tests (required for SwiftUI views)
+
+- Onboarding: first launch → directory selection → persistence
+- Menu bar: status item, start/stop toggle
+- Settings: value changes persist
+
+### Running Tests
+
+```bash
+swift test            # Run all tests
+swift test --filter InferenceTests   # Run a specific test target
+```
+
 ## Code Style
 
 - Follow Swift conventions and the existing code style in the project
 - No comments unless explicitly requested
 - Keep functions focused and small
 - Prefer protocols and dependency injection over singletons
+- Use `actor` for thread-safe state
+- All DTOs must be `Codable`
+- Tests mirror source structure: `Sources/Inference/ModelDiscovery.swift` → `Tests/InferenceTests/ModelDiscoveryTests.swift`
 
 ## License
 

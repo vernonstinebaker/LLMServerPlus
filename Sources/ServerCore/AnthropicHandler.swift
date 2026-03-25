@@ -15,21 +15,20 @@ public struct AnthropicHandler {
             return (.badRequest, errorJSON("Missing request body"))
         }
 
-        let decoder = JSONDecoder()
-        guard let request = try? decoder.decode(AnthropicModels.MessagesRequest.self, from: body) else {
+        guard let request = try? JSONDecoder().decode(AnthropicModels.MessagesRequest.self, from: body) else {
             return (.badRequest, errorJSON("Invalid Anthropic request body"))
+        }
+
+        if request.stream == true {
+            return (.badRequest, errorJSON("Streaming requests should use Accept: text/event-stream"))
         }
 
         let openAIRequest = anthropicToOpenAI(request)
 
         do {
-            if request.stream == true {
-                return (.ok, "")
-            }
             let response = try await modelService.completeChat(request: openAIRequest)
             let anthropicResponse = openAIToAnthropic(response, request: request)
-            let encoder = JSONEncoder()
-            let data = try encoder.encode(anthropicResponse)
+            let data = try JSONEncoder().encode(anthropicResponse)
             return (.ok, String(data: data, encoding: .utf8) ?? "{}")
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
@@ -37,9 +36,8 @@ public struct AnthropicHandler {
     }
 
     public func handleMessagesStream(body: Data?, context: ChannelHandlerContext, corsHeaders: [(String, String)]) async {
-        let decoder = JSONDecoder()
         guard let body,
-              let request = try? decoder.decode(AnthropicModels.MessagesRequest.self, from: body) else {
+              let request = try? JSONDecoder().decode(AnthropicModels.MessagesRequest.self, from: body) else {
             SSEStream.writeHeaders(context: context, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context)
             SSEStream.writeDone(context: context)
@@ -51,51 +49,32 @@ public struct AnthropicHandler {
 
         let messageId = "msg_\(UUID().uuidString.prefix(8))"
 
-        // message_start
-        let messageStartJSON = """
-        {"type":"message_start","message":{"id":"\(messageId)","type":"message","role":"assistant","content":[],"model":"\(request.model)","usage":{"input_tokens":0,"output_tokens":0}}}
-        """
-        SSEStream.writeChunk(messageStartJSON, context: context)
-
-        // content_block_start
-        let blockStartJSON = """
-        {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}
-        """
-        SSEStream.writeChunk(blockStartJSON, context: context)
+        SSEStream.writeChunk(#"{"type":"message_start","message":{"id":""# + messageId + #"","type":"message","role":"assistant","content":[],"model":""# + SSEStream.jsonEscape(request.model) + #"","usage":{"input_tokens":0,"output_tokens":0}}}"#, context: context)
+        SSEStream.writeChunk(#"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#, context: context)
 
         do {
             let stream = try await modelService.streamChat(request: openAIRequest)
-
             var outputTokens = 0
+
             for try await chunk in stream {
                 for choice in chunk.choices {
                     if let content = choice.delta.content, !content.isEmpty {
-                        let escaped = content
-                            .replacingOccurrences(of: "\\", with: "\\\\")
-                            .replacingOccurrences(of: "\"", with: "\\\"")
-                            .replacingOccurrences(of: "\n", with: "\\n")
-                        let deltaJSON = """
-                        {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\(escaped)"}}
-                        """
-                        SSEStream.writeChunk(deltaJSON, context: context)
+                        let escaped = SSEStream.jsonEscape(content)
+                        SSEStream.writeChunk(#"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(escaped)"}}"#, context: context)
                         outputTokens += 1
                     }
-                    if choice.finishReason != nil { break }
+                    if choice.finishReason != nil {
+                        SSEStream.writeChunk(#"{"type":"content_block_stop","index":0}"#, context: context)
+                        SSEStream.writeChunk(#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":\#(outputTokens)}}"#, context: context)
+                        SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context)
+                        SSEStream.writeDone(context: context)
+                        return
+                    }
                 }
             }
 
-            // content_block_stop
             SSEStream.writeChunk(#"{"type":"content_block_stop","index":0}"#, context: context)
-
-            // message_delta
-            let messageDeltaJSON = """
-            {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":\(outputTokens)}}
-            """
-            SSEStream.writeChunk(messageDeltaJSON, context: context)
-
-            // message_stop
             SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context)
-
             SSEStream.writeDone(context: context)
         } catch {
             SSEStream.writeError(error.localizedDescription, context: context)
@@ -156,11 +135,11 @@ public struct AnthropicHandler {
             }
         }
 
-        let stopReason: String? = resp.choices.first?.finishReason
-        let anthropicStop = switch stopReason {
+        let anthropicStop: String? = switch resp.choices.first?.finishReason {
         case "stop": "end_turn"
         case "length": "max_tokens"
-        default: stopReason
+        case nil: .none
+        case .some(let other): other
         }
 
         return AnthropicModels.MessagesResponse(
@@ -176,6 +155,7 @@ public struct AnthropicHandler {
     }
 
     private func errorJSON(_ message: String) -> String {
-        #"{"type":"error","error":{"type":"invalid_request_error","message":"\#(message)"}}"#
+        let escaped = SSEStream.jsonEscape(message)
+        return #"{"type":"error","error":{"type":"invalid_request_error","message":"\#(escaped)"}}"#
     }
 }

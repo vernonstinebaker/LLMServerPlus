@@ -1,10 +1,9 @@
 import Foundation
 import NIOCore
 import NIOHTTP1
-import IkigaJSON
 import LLMServerModels
 
-public struct SSEStream {
+public enum SSEStream {
     public static func writeHeaders(context: ChannelHandlerContext, corsHeaders: [(String, String)]) {
         var head = HTTPResponseHead(version: .http1_1, status: .ok)
         var headers = HTTPHeaders()
@@ -31,10 +30,10 @@ public struct SSEStream {
     }
 
     public static func writeChunk<T: Encodable>(_ value: T, context: ChannelHandlerContext) {
-        let encoder = JSONEncoder()
-        guard let data = try? encoder.encode(value),
-              let json = String(data: data, encoding: .utf8) else { return }
-        writeChunk(json, context: context)
+        let data = try? JSONEncoder().encode(value)
+        if let data, let json = String(data: data, encoding: .utf8) {
+            writeChunk(json, context: context)
+        }
     }
 
     public static func writeDone(context: ChannelHandlerContext) {
@@ -45,7 +44,17 @@ public struct SSEStream {
     }
 
     public static func writeError(_ message: String, context: ChannelHandlerContext) {
-        let errorJSON = #"{"error":{"message":"\#(message)","type":"server_error"}}"#
+        let escaped = jsonEscape(message)
+        let errorJSON = #"{"error":{"message":"\#(escaped)","type":"server_error"}}"#
         writeChunk(errorJSON, context: context)
+    }
+
+    public static func jsonEscape(_ string: String) -> String {
+        string
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\n", with: "\\n")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\t", with: "\\t")
     }
 }

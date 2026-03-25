@@ -16,8 +16,7 @@ public struct OpenAIHandler {
             OpenAIModels.ModelEntry(id: model.id)
         }
         let response = OpenAIModels.ModelsResponse(data: entries)
-        let encoder = JSONEncoder()
-        guard let data = try? encoder.encode(response) else { return "{}" }
+        guard let data = try? JSONEncoder().encode(response) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
     }
 
@@ -26,18 +25,17 @@ public struct OpenAIHandler {
             return (.badRequest, errorJSON("Missing request body"))
         }
 
-        let decoder = JSONDecoder()
-        guard let request = try? decoder.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
+        guard let request = try? JSONDecoder().decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
             return (.badRequest, errorJSON("Invalid request body"))
         }
 
+        if request.stream == true {
+            return (.badRequest, errorJSON("Streaming requests should use Accept: text/event-stream"))
+        }
+
         do {
-            if request.stream == true {
-                return (.ok, "") // streaming handled by caller
-            }
             let response = try await modelService.completeChat(request: request)
-            let encoder = JSONEncoder()
-            let data = try encoder.encode(response)
+            let data = try JSONEncoder().encode(response)
             return (.ok, String(data: data, encoding: .utf8) ?? "{}")
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
@@ -45,9 +43,8 @@ public struct OpenAIHandler {
     }
 
     public func handleChatCompletionStream(body: Data?, context: ChannelHandlerContext, corsHeaders: [(String, String)]) async {
-        let decoder = JSONDecoder()
         guard let body,
-              let request = try? decoder.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
+              let request = try? JSONDecoder().decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
             SSEStream.writeHeaders(context: context, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context)
             SSEStream.writeDone(context: context)
@@ -69,6 +66,7 @@ public struct OpenAIHandler {
     }
 
     private func errorJSON(_ message: String) -> String {
-        #"{"error":{"message":"\#(message)","type":"invalid_request_error"}}"#
+        let escaped = SSEStream.jsonEscape(message)
+        return #"{"error":{"message":"\#(escaped)","type":"invalid_request_error"}}"#
     }
 }

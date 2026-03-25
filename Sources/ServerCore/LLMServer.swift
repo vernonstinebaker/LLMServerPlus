@@ -5,7 +5,7 @@ import NIOPosix
 import LLMServerModels
 import Inference
 
-public actor LLMServer: Sendable {
+public actor LLMServer {
     private var group: MultiThreadedEventLoopGroup?
     private var channel: Channel?
 
@@ -41,7 +41,10 @@ public actor LLMServer: Sendable {
         let ch = try await bootstrap.bind(host: "0.0.0.0", port: port).get()
         self.channel = ch
 
-        return ch.localAddress!.port!
+        guard let addr = ch.localAddress, let boundPort = addr.port else {
+            throw ServerError.bindFailed("Could not determine bound port")
+        }
+        return boundPort
     }
 
     public func stop() async throws {
@@ -58,4 +61,8 @@ public actor LLMServer: Sendable {
     public var isRunning: Bool {
         channel?.isActive ?? false
     }
+}
+
+public enum ServerError: Error, Sendable {
+    case bindFailed(String)
 }

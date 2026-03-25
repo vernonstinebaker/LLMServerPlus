@@ -1,0 +1,357 @@
+import Foundation
+
+public struct OpenAIModels {
+    // MARK: - Chat Completion Request
+
+    public struct ChatCompletionRequest: Codable, Sendable {
+        public let model: String
+        public let messages: [ChatMessage]
+        public let maxTokens: Int?
+        public let temperature: Double?
+        public let topP: Double?
+        public let stream: Bool?
+        public let stop: [String]?
+        public let tools: [ToolDefinition]?
+        public let toolChoice: ToolChoice?
+        public let responseFormat: ResponseFormat?
+
+        enum CodingKeys: String, CodingKey {
+            case model, messages, temperature, stream, stop, tools
+            case maxTokens = "max_tokens"
+            case topP = "top_p"
+            case toolChoice = "tool_choice"
+            case responseFormat = "response_format"
+        }
+
+        public init(
+            model: String,
+            messages: [ChatMessage],
+            maxTokens: Int? = nil,
+            temperature: Double? = nil,
+            topP: Double? = nil,
+            stream: Bool? = nil,
+            stop: [String]? = nil,
+            tools: [ToolDefinition]? = nil,
+            toolChoice: ToolChoice? = nil,
+            responseFormat: ResponseFormat? = nil
+        ) {
+            self.model = model
+            self.messages = messages
+            self.maxTokens = maxTokens
+            self.temperature = temperature
+            self.topP = topP
+            self.stream = stream
+            self.stop = stop
+            self.tools = tools
+            self.toolChoice = toolChoice
+            self.responseFormat = responseFormat
+        }
+    }
+
+    // MARK: - Chat Message
+
+    public struct ChatMessage: Codable, Sendable {
+        public let role: String
+        public let content: MessageContent?
+        public let name: String?
+        public let toolCalls: [ToolCall]?
+        public let toolCallId: String?
+
+        enum CodingKeys: String, CodingKey {
+            case role, content, name
+            case toolCalls = "tool_calls"
+            case toolCallId = "tool_call_id"
+        }
+
+        public init(
+            role: String,
+            content: MessageContent? = nil,
+            name: String? = nil,
+            toolCalls: [ToolCall]? = nil,
+            toolCallId: String? = nil
+        ) {
+            self.role = role
+            self.content = content
+            self.name = name
+            self.toolCalls = toolCalls
+            self.toolCallId = toolCallId
+        }
+    }
+
+    public enum MessageContent: Codable, Sendable {
+        case text(String)
+        case parts([ContentPart])
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let text = try? container.decode(String.self) {
+                self = .text(text)
+            } else {
+                let parts = try container.decode([ContentPart].self)
+                self = .parts(parts)
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .text(let text):
+                try container.encode(text)
+            case .parts(let parts):
+                try container.encode(parts)
+            }
+        }
+    }
+
+    public struct ContentPart: Codable, Sendable {
+        public let type: String
+        public let text: String?
+        public let imageUrl: ImageURL?
+
+        enum CodingKeys: String, CodingKey {
+            case type, text
+            case imageUrl = "image_url"
+        }
+
+        public init(type: String, text: String? = nil, imageUrl: ImageURL? = nil) {
+            self.type = type
+            self.text = text
+            self.imageUrl = imageUrl
+        }
+    }
+
+    public struct ImageURL: Codable, Sendable {
+        public let url: String
+        public init(url: String) { self.url = url }
+    }
+
+    // MARK: - Tool Definitions
+
+    public struct ToolDefinition: Codable, Sendable {
+        public let type: String
+        public let function: FunctionDef
+        public init(type: String, function: FunctionDef) {
+            self.type = type
+            self.function = function
+        }
+    }
+
+    public struct FunctionDef: Codable, Sendable {
+        public let name: String
+        public let description: String?
+        public let parameters: [String: String]?
+        public init(name: String, description: String? = nil, parameters: [String: String]? = nil) {
+            self.name = name
+            self.description = description
+            self.parameters = parameters
+        }
+    }
+
+    public struct ToolCall: Codable, Sendable {
+        public let id: String
+        public let type: String
+        public let function: FunctionCall
+        public init(id: String, type: String, function: FunctionCall) {
+            self.id = id
+            self.type = type
+            self.function = function
+        }
+    }
+
+    public struct FunctionCall: Codable, Sendable {
+        public let name: String
+        public let arguments: String
+        public init(name: String, arguments: String) {
+            self.name = name
+            self.arguments = arguments
+        }
+    }
+
+    public enum ToolChoice: Codable, Sendable {
+        case auto
+        case none
+        case required
+        case specific(ToolChoiceSpecific)
+
+        public struct ToolChoiceSpecific: Codable, Sendable {
+            public let type: String
+            public let function: FunctionChoice
+            public init(type: String, function: FunctionChoice) {
+                self.type = type
+                self.function = function
+            }
+        }
+
+        public struct FunctionChoice: Codable, Sendable {
+            public let name: String
+            public init(name: String) { self.name = name }
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let str = try? container.decode(String.self) {
+                switch str {
+                case "auto": self = .auto
+                case "none": self = .none
+                case "required": self = .required
+                default: self = .auto
+                }
+            } else {
+                let specific = try container.decode(ToolChoiceSpecific.self)
+                self = .specific(specific)
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .auto: try container.encode("auto")
+            case .none: try container.encode("none")
+            case .required: try container.encode("required")
+            case .specific(let s): try container.encode(s)
+            }
+        }
+    }
+
+    public struct ResponseFormat: Codable, Sendable {
+        public let type: String
+        public init(type: String) { self.type = type }
+    }
+
+    // MARK: - Chat Completion Response
+
+    public struct ChatCompletionResponse: Codable, Sendable {
+        public let id: String
+        public let object: String
+        public let created: Int64
+        public let model: String
+        public let choices: [Choice]
+        public let usage: Usage?
+
+        public init(id: String, object: String, created: Int64, model: String, choices: [Choice], usage: Usage? = nil) {
+            self.id = id
+            self.object = object
+            self.created = created
+            self.model = model
+            self.choices = choices
+            self.usage = usage
+        }
+    }
+
+    public struct Choice: Codable, Sendable {
+        public let index: Int
+        public let message: ChatMessage
+        public let finishReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case index, message
+            case finishReason = "finish_reason"
+        }
+
+        public init(index: Int, message: ChatMessage, finishReason: String? = nil) {
+            self.index = index
+            self.message = message
+            self.finishReason = finishReason
+        }
+    }
+
+    public struct Usage: Codable, Sendable {
+        public let promptTokens: Int
+        public let completionTokens: Int
+        public let totalTokens: Int
+
+        enum CodingKeys: String, CodingKey {
+            case promptTokens = "prompt_tokens"
+            case completionTokens = "completion_tokens"
+            case totalTokens = "total_tokens"
+        }
+
+        public init(promptTokens: Int, completionTokens: Int, totalTokens: Int) {
+            self.promptTokens = promptTokens
+            self.completionTokens = completionTokens
+            self.totalTokens = totalTokens
+        }
+    }
+
+    // MARK: - Streaming Chunk
+
+    public struct ChatCompletionChunk: Codable, Sendable {
+        public let id: String
+        public let object: String
+        public let created: Int64
+        public let model: String
+        public let choices: [ChunkChoice]
+
+        public init(id: String, object: String, created: Int64, model: String, choices: [ChunkChoice]) {
+            self.id = id
+            self.object = object
+            self.created = created
+            self.model = model
+            self.choices = choices
+        }
+    }
+
+    public struct ChunkChoice: Codable, Sendable {
+        public let index: Int
+        public let delta: Delta
+        public let finishReason: String?
+
+        enum CodingKeys: String, CodingKey {
+            case index, delta
+            case finishReason = "finish_reason"
+        }
+
+        public init(index: Int, delta: Delta, finishReason: String? = nil) {
+            self.index = index
+            self.delta = delta
+            self.finishReason = finishReason
+        }
+    }
+
+    public struct Delta: Codable, Sendable {
+        public let role: String?
+        public let content: String?
+        public let toolCalls: [ToolCall]?
+
+        enum CodingKeys: String, CodingKey {
+            case role, content
+            case toolCalls = "tool_calls"
+        }
+
+        public init(role: String? = nil, content: String? = nil, toolCalls: [ToolCall]? = nil) {
+            self.role = role
+            self.content = content
+            self.toolCalls = toolCalls
+        }
+    }
+
+    // MARK: - Models List Response
+
+    public struct ModelsResponse: Codable, Sendable {
+        public let object: String
+        public let data: [ModelEntry]
+        public init(object: String, data: [ModelEntry]) {
+            self.object = object
+            self.data = data
+        }
+    }
+
+    public struct ModelEntry: Codable, Sendable {
+        public let id: String
+        public let object: String
+        public let created: Int64
+        public let ownedBy: String
+
+        enum CodingKeys: String, CodingKey {
+            case id, object, created
+            case ownedBy = "owned_by"
+        }
+
+        public init(id: String, object: String, created: Int64, ownedBy: String) {
+            self.id = id
+            self.object = object
+            self.created = created
+            self.ownedBy = ownedBy
+        }
+    }
+}

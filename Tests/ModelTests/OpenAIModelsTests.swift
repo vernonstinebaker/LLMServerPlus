@@ -1,0 +1,102 @@
+import Testing
+import Foundation
+import LLMServerModels
+
+@Suite("OpenAI Models Tests")
+struct OpenAIModelsTests {
+    @Test("ChatCompletionRequest decode")
+    func decodeRequest() throws {
+        let json = """
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "max_tokens": 100,
+            "stream": true
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        let req = try decoder.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.model == "gpt-4")
+        #expect(req.messages.count == 1)
+        #expect(req.messages[0].role == "user")
+        #expect(req.maxTokens == 100)
+        #expect(req.stream == true)
+    }
+
+    @Test("ChatCompletionResponse encode/decode round-trip")
+    func roundTripResponse() throws {
+        let response = OpenAIModels.ChatCompletionResponse(
+            id: "chatcmpl-123",
+            object: "chat.completion",
+            created: 1_700_000_000,
+            model: "gpt-4",
+            choices: [OpenAIModels.Choice(
+                index: 0,
+                message: OpenAIModels.ChatMessage(role: "assistant", content: .text("Hi!")),
+                finishReason: "stop"
+            )],
+            usage: OpenAIModels.Usage(promptTokens: 10, completionTokens: 5, totalTokens: 15)
+        )
+        let encoder = JSONEncoder()
+        let decoder = JSONDecoder()
+        let data = try encoder.encode(response)
+        let decoded = try decoder.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
+        #expect(decoded.id == response.id)
+        #expect(decoded.choices.count == 1)
+        #expect(decoded.usage?.totalTokens == 15)
+    }
+
+    @Test("ChatCompletionChunk decode")
+    func decodeChunk() throws {
+        let json = """
+        {
+            "id": "chatcmpl-456",
+            "object": "chat.completion.chunk",
+            "created": 1700000000,
+            "model": "gpt-4",
+            "choices": [{
+                "index": 0,
+                "delta": {"content": "Hello"},
+                "finish_reason": null
+            }]
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        let chunk = try decoder.decode(OpenAIModels.ChatCompletionChunk.self, from: json)
+        #expect(chunk.id == "chatcmpl-456")
+        #expect(chunk.choices[0].delta.content == "Hello")
+        #expect(chunk.choices[0].finishReason == nil)
+    }
+
+    @Test("ModelsResponse decode")
+    func decodeModelsResponse() throws {
+        let json = """
+        {
+            "object": "list",
+            "data": [{
+                "id": "gpt-4",
+                "object": "model",
+                "created": 1700000000,
+                "owned_by": "openai"
+            }]
+        }
+        """.data(using: .utf8)!
+        let decoder = JSONDecoder()
+        let resp = try decoder.decode(OpenAIModels.ModelsResponse.self, from: json)
+        #expect(resp.data.count == 1)
+        #expect(resp.data[0].id == "gpt-4")
+    }
+
+    @Test("MessageContent text variant")
+    func textContent() throws {
+        let json = """
+        {"role": "user", "content": "Hello"}
+        """.data(using: .utf8)!
+        let msg = try JSONDecoder().decode(OpenAIModels.ChatMessage.self, from: json)
+        if case .text(let t) = msg.content {
+            #expect(t == "Hello")
+        } else {
+            Issue.record("Expected .text content")
+        }
+    }
+}

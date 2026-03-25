@@ -1,0 +1,108 @@
+// swift-tools-version: 6.2
+import PackageDescription
+
+let package = Package(
+    name: "LLMServerPlus",
+    platforms: [.macOS(.v15)],
+    products: [
+        .executable(name: "llmserverplus", targets: ["LLMServerPlus"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.88.0"),
+        .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.29.1"),
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm", branch: "main"),
+        .package(url: "https://github.com/huggingface/swift-transformers", from: "1.1.6"),
+        .package(url: "https://github.com/orlandos-nl/IkigaJSON", from: "2.3.2"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk.git", .upToNextMinor(from: "0.10.0")),
+    ],
+    targets: [
+        .target(
+            name: "LLMServerModels",
+            dependencies: [
+                .product(name: "IkigaJSON", package: "IkigaJSON"),
+            ],
+            path: "Sources/LLMServerModels"
+        ),
+        .target(
+            name: "Inference",
+            dependencies: [
+                "LLMServerModels",
+                .product(name: "MLX", package: "mlx-swift"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXVLM", package: "mlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "Hub", package: "swift-transformers"),
+                .product(name: "IkigaJSON", package: "IkigaJSON"),
+            ],
+            path: "Sources/Inference"
+        ),
+        .target(
+            name: "Providers",
+            dependencies: [
+                "LLMServerModels",
+                .product(name: "IkigaJSON", package: "IkigaJSON"),
+            ],
+            path: "Sources/Providers"
+        ),
+        .target(
+            name: "ServerCore",
+            dependencies: [
+                "LLMServerModels",
+                "Inference",
+                "Providers",
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
+                .product(name: "IkigaJSON", package: "IkigaJSON"),
+            ],
+            path: "Sources/ServerCore"
+        ),
+        .executableTarget(
+            name: "LLMServerPlus",
+            dependencies: [
+                "LLMServerModels",
+                "Inference",
+                "Providers",
+                "ServerCore",
+            ],
+            path: "Sources/LLMServerPlus"
+        ),
+        .testTarget(
+            name: "ModelTests",
+            dependencies: ["LLMServerModels"],
+            path: "Tests/ModelTests"
+        ),
+        .testTarget(
+            name: "InferenceTests",
+            dependencies: ["Inference", "LLMServerModels"],
+            path: "Tests/InferenceTests"
+        ),
+        .testTarget(
+            name: "ServerCoreTests",
+            dependencies: [
+                "ServerCore",
+                "LLMServerModels",
+                "Inference",
+                "Providers",
+                .product(name: "NIOEmbedded", package: "swift-nio"),
+            ],
+            path: "Tests/ServerCoreTests"
+        ),
+        .testTarget(
+            name: "ProviderTests",
+            dependencies: ["Providers", "LLMServerModels"],
+            path: "Tests/ProviderTests"
+        ),
+        .testTarget(
+            name: "IntegrationTests",
+            dependencies: [
+                "ServerCore",
+                "LLMServerModels",
+                "Inference",
+                "Providers",
+                .product(name: "NIOEmbedded", package: "swift-nio"),
+            ],
+            path: "Tests/IntegrationTests"
+        ),
+    ]
+)

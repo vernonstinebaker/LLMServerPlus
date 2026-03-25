@@ -1,0 +1,389 @@
+import Foundation
+
+public struct AnthropicModels {
+    // MARK: - Messages Request
+
+    public struct MessagesRequest: Codable, Sendable {
+        public let model: String
+        public let maxTokens: Int
+        public let messages: [Message]
+        public let system: SystemContent?
+        public let stream: Bool?
+        public let temperature: Double?
+        public let topP: Double?
+        public let topK: Int?
+        public let stopSequences: [String]?
+        public let tools: [ToolDefinition]?
+        public let toolChoice: ToolChoice?
+
+        enum CodingKeys: String, CodingKey {
+            case model, messages, system, stream, temperature, tools
+            case maxTokens = "max_tokens"
+            case topP = "top_p"
+            case topK = "top_k"
+            case stopSequences = "stop_sequences"
+            case toolChoice = "tool_choice"
+        }
+
+        public init(
+            model: String,
+            maxTokens: Int,
+            messages: [Message],
+            system: SystemContent? = nil,
+            stream: Bool? = nil,
+            temperature: Double? = nil,
+            topP: Double? = nil,
+            topK: Int? = nil,
+            stopSequences: [String]? = nil,
+            tools: [ToolDefinition]? = nil,
+            toolChoice: ToolChoice? = nil
+        ) {
+            self.model = model
+            self.maxTokens = maxTokens
+            self.messages = messages
+            self.system = system
+            self.stream = stream
+            self.temperature = temperature
+            self.topP = topP
+            self.topK = topK
+            self.stopSequences = stopSequences
+            self.tools = tools
+            self.toolChoice = toolChoice
+        }
+    }
+
+    // MARK: - System Content
+
+    public enum SystemContent: Codable, Sendable {
+        case text(String)
+        case blocks([SystemBlock])
+
+        public struct SystemBlock: Codable, Sendable {
+            public let type: String
+            public let text: String
+            public init(type: String, text: String) {
+                self.type = type
+                self.text = text
+            }
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let text = try? container.decode(String.self) {
+                self = .text(text)
+            } else {
+                let blocks = try container.decode([SystemBlock].self)
+                self = .blocks(blocks)
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .text(let text):
+                try container.encode(text)
+            case .blocks(let blocks):
+                try container.encode(blocks)
+            }
+        }
+    }
+
+    // MARK: - Message
+
+    public struct Message: Codable, Sendable {
+        public let role: String
+        public let content: MessageContent
+
+        public init(role: String, content: MessageContent) {
+            self.role = role
+            self.content = content
+        }
+    }
+
+    public enum MessageContent: Codable, Sendable {
+        case text(String)
+        case blocks([ContentBlock])
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let text = try? container.decode(String.self) {
+                self = .text(text)
+            } else {
+                let blocks = try container.decode([ContentBlock].self)
+                self = .blocks(blocks)
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .text(let text):
+                try container.encode(text)
+            case .blocks(let blocks):
+                try container.encode(blocks)
+            }
+        }
+    }
+
+    public enum ContentBlock: Codable, Sendable {
+        case text(TextBlock)
+        case toolUse(ToolUseBlock)
+        case toolResult(ToolResultBlock)
+
+        public struct TextBlock: Codable, Sendable {
+            public let type: String
+            public let text: String
+            public init(type: String, text: String) {
+                self.type = type
+                self.text = text
+            }
+        }
+
+        public struct ToolUseBlock: Codable, Sendable {
+            public let type: String
+            public let id: String
+            public let name: String
+            public let input: [String: String]
+            public init(type: String, id: String, name: String, input: [String: String]) {
+                self.type = type
+                self.id = id
+                self.name = name
+                self.input = input
+            }
+        }
+
+        public struct ToolResultBlock: Codable, Sendable {
+            public let type: String
+            public let toolUseId: String
+            public let content: String?
+
+            enum CodingKeys: String, CodingKey {
+                case type, content
+                case toolUseId = "tool_use_id"
+            }
+
+            public init(type: String, toolUseId: String, content: String? = nil) {
+                self.type = type
+                self.toolUseId = toolUseId
+                self.content = content
+            }
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: DynamicCodingKey.self)
+            guard let typeKey = DynamicCodingKey(stringValue: "type"),
+                  let type = try container.decodeIfPresent(String.self, forKey: typeKey) else {
+                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing type"))
+            }
+            switch type {
+            case "text":
+                self = .text(try TextBlock(from: decoder))
+            case "tool_use":
+                self = .toolUse(try ToolUseBlock(from: decoder))
+            case "tool_result":
+                self = .toolResult(try ToolResultBlock(from: decoder))
+            default:
+                self = .text(TextBlock(type: type, text: ""))
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            switch self {
+            case .text(let b): try b.encode(to: encoder)
+            case .toolUse(let b): try b.encode(to: encoder)
+            case .toolResult(let b): try b.encode(to: encoder)
+            }
+        }
+    }
+
+    private struct DynamicCodingKey: CodingKey {
+        let stringValue: String
+        let intValue: Int? = nil
+        init?(stringValue: String) { self.stringValue = stringValue }
+        init?(intValue: Int) { self.stringValue = "\(intValue)" }
+    }
+
+    // MARK: - Tool Definition
+
+    public struct ToolDefinition: Codable, Sendable {
+        public let name: String
+        public let description: String?
+        public let inputSchema: [String: String]
+
+        enum CodingKeys: String, CodingKey {
+            case name, description
+            case inputSchema = "input_schema"
+        }
+
+        public init(name: String, description: String? = nil, inputSchema: [String: String]) {
+            self.name = name
+            self.description = description
+            self.inputSchema = inputSchema
+        }
+    }
+
+    // MARK: - Tool Choice
+
+    public enum ToolChoice: Codable, Sendable {
+        case auto
+        case any
+        case none
+        case specific(SpecificToolChoice)
+
+        public struct SpecificToolChoice: Codable, Sendable {
+            public let type: String
+            public let name: String
+            public init(type: String, name: String) {
+                self.type = type
+                self.name = name
+            }
+        }
+
+        public init(from decoder: Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let str = try? container.decode(String.self) {
+                switch str {
+                case "auto": self = .auto
+                case "any": self = .any
+                case "none": self = .none
+                default: self = .auto
+                }
+            } else {
+                let specific = try container.decode(SpecificToolChoice.self)
+                self = .specific(specific)
+            }
+        }
+
+        public func encode(to encoder: Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case .auto: try container.encode("auto")
+            case .any: try container.encode("any")
+            case .none: try container.encode("none")
+            case .specific(let s): try container.encode(s)
+            }
+        }
+    }
+
+    // MARK: - Messages Response
+
+    public struct MessagesResponse: Codable, Sendable {
+        public let id: String
+        public let type: String
+        public let role: String
+        public let content: [ContentBlock]
+        public let model: String
+        public let stopReason: String?
+        public let stopSequence: String?
+        public let usage: Usage
+
+        enum CodingKeys: String, CodingKey {
+            case id, type, role, content, model, usage
+            case stopReason = "stop_reason"
+            case stopSequence = "stop_sequence"
+        }
+
+        public init(id: String, type: String, role: String, content: [ContentBlock], model: String, stopReason: String? = nil, stopSequence: String? = nil, usage: Usage) {
+            self.id = id
+            self.type = type
+            self.role = role
+            self.content = content
+            self.model = model
+            self.stopReason = stopReason
+            self.stopSequence = stopSequence
+            self.usage = usage
+        }
+    }
+
+    public struct Usage: Codable, Sendable {
+        public let inputTokens: Int
+        public let outputTokens: Int
+        public let cacheCreationInputTokens: Int?
+        public let cacheReadInputTokens: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case inputTokens = "input_tokens"
+            case outputTokens = "output_tokens"
+            case cacheCreationInputTokens = "cache_creation_input_tokens"
+            case cacheReadInputTokens = "cache_read_input_tokens"
+        }
+
+        public init(inputTokens: Int, outputTokens: Int, cacheCreationInputTokens: Int? = nil, cacheReadInputTokens: Int? = nil) {
+            self.inputTokens = inputTokens
+            self.outputTokens = outputTokens
+            self.cacheCreationInputTokens = cacheCreationInputTokens
+            self.cacheReadInputTokens = cacheReadInputTokens
+        }
+    }
+
+    // MARK: - Streaming Events
+
+    public enum StreamEvent: Codable, Sendable {
+        case messageStart(MessageStartEvent)
+        case contentBlockStart(ContentBlockStartEvent)
+        case contentBlockDelta(ContentBlockDeltaEvent)
+        case contentBlockStop(ContentBlockStopEvent)
+        case messageDelta(MessageDeltaEvent)
+        case messageStop
+        case ping
+        case error(ErrorEvent)
+
+        public struct MessageStartEvent: Codable, Sendable {
+            public let type: String
+            public let message: MessagesResponse
+        }
+
+        public struct ContentBlockStartEvent: Codable, Sendable {
+            public let type: String
+            public let index: Int
+            public let contentBlock: ContentBlock
+
+            enum CodingKeys: String, CodingKey {
+                case type, index
+                case contentBlock = "content_block"
+            }
+        }
+
+        public struct ContentBlockDeltaEvent: Codable, Sendable {
+            public let type: String
+            public let index: Int
+            public let delta: Delta
+
+            public struct Delta: Codable, Sendable {
+                public let type: String
+                public let text: String?
+            }
+        }
+
+        public struct ContentBlockStopEvent: Codable, Sendable {
+            public let type: String
+            public let index: Int
+        }
+
+        public struct MessageDeltaEvent: Codable, Sendable {
+            public let type: String
+            public let delta: Delta
+            public let usage: Usage?
+
+            public struct Delta: Codable, Sendable {
+                public let stopReason: String?
+                public let stopSequence: String?
+
+                enum CodingKeys: String, CodingKey {
+                    case stopReason = "stop_reason"
+                    case stopSequence = "stop_sequence"
+                }
+            }
+        }
+
+        public struct ErrorEvent: Codable, Sendable {
+            public let type: String
+            public let error: ErrorDetail
+
+            public struct ErrorDetail: Codable, Sendable {
+                public let type: String
+                public let message: String
+            }
+        }
+    }
+}

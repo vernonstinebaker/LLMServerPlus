@@ -1,6 +1,6 @@
 import Foundation
 
-public struct CLI {
+public enum CLI {
     public enum Command: Equatable {
         case serve(port: Int?, modelsDir: String?, expose: Bool)
         case list(modelsDir: String?)

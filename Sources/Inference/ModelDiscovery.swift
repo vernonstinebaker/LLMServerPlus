@@ -9,11 +9,14 @@ public struct ModelDiscovery {
     }
 
     public func scanModels(at rootPath: String) -> [ModelInfo] {
-        let expandedPath = (rootPath as NSString).expandingTildeInPath
-        guard fm.fileExists(atPath: expandedPath) else { return [] }
+        let rootURL = URL(filePath: rootPath, directoryHint: .isDirectory)
+        return scanModels(at: rootURL)
+    }
+
+    public func scanModels(at rootURL: URL) -> [ModelInfo] {
+        guard fm.fileExists(atPath: rootURL.path) else { return [] }
 
         var models: [ModelInfo] = []
-        let rootURL = URL(fileURLWithPath: expandedPath)
 
         guard let orgDirs = try? fm.contentsOfDirectory(
             at: rootURL,
@@ -29,11 +32,11 @@ public struct ModelDiscovery {
             ) else { continue }
 
             for repoDir in repoDirs {
-                if isValidModel(at: repoDir.path) {
+                if isValidModel(at: repoDir) {
                     let orgName = orgDir.lastPathComponent
                     let repoName = repoDir.lastPathComponent
                     let id = "\(orgName)/\(repoName)"
-                    let size = directorySize(at: repoDir.path)
+                    let size = directorySize(at: repoDir)
 
                     models.append(ModelInfo(
                         id: id,
@@ -50,20 +53,22 @@ public struct ModelDiscovery {
     }
 
     public func isValidModel(at path: String) -> Bool {
-        let dirURL = URL(fileURLWithPath: path)
+        isValidModel(at: URL(filePath: path))
+    }
 
-        guard fm.fileExists(atPath: dirURL.appendingPathComponent("config.json").path) else {
+    public func isValidModel(at url: URL) -> Bool {
+        guard fm.fileExists(atPath: url.appendingPathComponent("config.json").path) else {
             return false
         }
 
         let tokenizerNames = ["tokenizer.json", "tokenizer.model", "spiece.model"]
         let hasTokenizer = tokenizerNames.contains { name in
-            fm.fileExists(atPath: dirURL.appendingPathComponent(name).path)
+            fm.fileExists(atPath: url.appendingPathComponent(name).path)
         }
         guard hasTokenizer else { return false }
 
         guard let contents = try? fm.contentsOfDirectory(
-            at: dirURL,
+            at: url,
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         ) else { return false }
@@ -71,14 +76,12 @@ public struct ModelDiscovery {
         return contents.contains { $0.pathExtension == "safetensors" }
     }
 
-    private func directorySize(at path: String) -> Int64 {
-        guard let enumerator = fm.enumerator(atPath: path) else { return 0 }
+    private func directorySize(at url: URL) -> Int64 {
+        guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
         var size: Int64 = 0
-        while let file = enumerator.nextObject() as? String {
-            let fullPath = (path as NSString).appendingPathComponent(file)
-            if let attrs = try? fm.attributesOfItem(atPath: fullPath),
-               let fileSize = attrs[.size] as? Int64 {
-                size += fileSize
+        while let fileURL = enumerator.nextObject() as? URL {
+            if let fileSize = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize {
+                size += Int64(fileSize)
             }
         }
         return size

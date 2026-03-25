@@ -1,6 +1,6 @@
 import Foundation
 
-public struct AnthropicModels {
+public enum AnthropicModels {
     // MARK: - Messages Request
 
     public struct MessagesRequest: Codable, Sendable {
@@ -16,7 +16,7 @@ public struct AnthropicModels {
         public let tools: [ToolDefinition]?
         public let toolChoice: ToolChoice?
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case model, messages, system, stream, temperature, tools
             case maxTokens = "max_tokens"
             case topP = "top_p"
@@ -61,13 +61,13 @@ public struct AnthropicModels {
         public struct SystemBlock: Codable, Sendable {
             public let type: String
             public let text: String
-            public init(type: String, text: String) {
+            public init(type: String = "text", text: String) {
                 self.type = type
                 self.text = text
             }
         }
 
-        public init(from decoder: Decoder) throws {
+        public init(from decoder: any Decoder) throws {
             let container = try decoder.singleValueContainer()
             if let text = try? container.decode(String.self) {
                 self = .text(text)
@@ -77,7 +77,7 @@ public struct AnthropicModels {
             }
         }
 
-        public func encode(to encoder: Encoder) throws {
+        public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
             case .text(let text):
@@ -104,7 +104,7 @@ public struct AnthropicModels {
         case text(String)
         case blocks([ContentBlock])
 
-        public init(from decoder: Decoder) throws {
+        public init(from decoder: any Decoder) throws {
             let container = try decoder.singleValueContainer()
             if let text = try? container.decode(String.self) {
                 self = .text(text)
@@ -114,7 +114,7 @@ public struct AnthropicModels {
             }
         }
 
-        public func encode(to encoder: Encoder) throws {
+        public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
             case .text(let text):
@@ -129,11 +129,12 @@ public struct AnthropicModels {
         case text(TextBlock)
         case toolUse(ToolUseBlock)
         case toolResult(ToolResultBlock)
+        case unknown(type: String)
 
         public struct TextBlock: Codable, Sendable {
             public let type: String
             public let text: String
-            public init(type: String, text: String) {
+            public init(type: String = "text", text: String) {
                 self.type = type
                 self.text = text
             }
@@ -144,7 +145,7 @@ public struct AnthropicModels {
             public let id: String
             public let name: String
             public let input: [String: String]
-            public init(type: String, id: String, name: String, input: [String: String]) {
+            public init(type: String = "tool_use", id: String, name: String, input: [String: String]) {
                 self.type = type
                 self.id = id
                 self.name = name
@@ -157,19 +158,26 @@ public struct AnthropicModels {
             public let toolUseId: String
             public let content: String?
 
-            enum CodingKeys: String, CodingKey {
+            private enum CodingKeys: String, CodingKey {
                 case type, content
                 case toolUseId = "tool_use_id"
             }
 
-            public init(type: String, toolUseId: String, content: String? = nil) {
+            public init(type: String = "tool_result", toolUseId: String, content: String? = nil) {
                 self.type = type
                 self.toolUseId = toolUseId
                 self.content = content
             }
         }
 
-        public init(from decoder: Decoder) throws {
+        private struct DynamicCodingKey: CodingKey {
+            let stringValue: String
+            let intValue: Int? = nil
+            init?(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { self.stringValue = "\(intValue)" }
+        }
+
+        public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: DynamicCodingKey.self)
             guard let typeKey = DynamicCodingKey(stringValue: "type"),
                   let type = try container.decodeIfPresent(String.self, forKey: typeKey) else {
@@ -183,24 +191,18 @@ public struct AnthropicModels {
             case "tool_result":
                 self = .toolResult(try ToolResultBlock(from: decoder))
             default:
-                self = .text(TextBlock(type: type, text: ""))
+                self = .unknown(type: type)
             }
         }
 
-        public func encode(to encoder: Encoder) throws {
+        public func encode(to encoder: any Encoder) throws {
             switch self {
             case .text(let b): try b.encode(to: encoder)
             case .toolUse(let b): try b.encode(to: encoder)
             case .toolResult(let b): try b.encode(to: encoder)
+            case .unknown: break
             }
         }
-    }
-
-    private struct DynamicCodingKey: CodingKey {
-        let stringValue: String
-        let intValue: Int? = nil
-        init?(stringValue: String) { self.stringValue = stringValue }
-        init?(intValue: Int) { self.stringValue = "\(intValue)" }
     }
 
     // MARK: - Tool Definition
@@ -210,7 +212,7 @@ public struct AnthropicModels {
         public let description: String?
         public let inputSchema: [String: String]
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case name, description
             case inputSchema = "input_schema"
         }
@@ -233,28 +235,31 @@ public struct AnthropicModels {
         public struct SpecificToolChoice: Codable, Sendable {
             public let type: String
             public let name: String
-            public init(type: String, name: String) {
+            public init(type: String = "tool", name: String) {
                 self.type = type
                 self.name = name
             }
         }
 
-        public init(from decoder: Decoder) throws {
+        public init(from decoder: any Decoder) throws {
             let container = try decoder.singleValueContainer()
-            if let str = try? container.decode(String.self) {
-                switch str {
-                case "auto": self = .auto
-                case "any": self = .any
-                case "none": self = .none
-                default: self = .auto
-                }
-            } else {
+            guard let str = try? container.decode(String.self) else {
                 let specific = try container.decode(SpecificToolChoice.self)
                 self = .specific(specific)
+                return
+            }
+            switch str {
+            case "auto": self = .auto
+            case "any": self = .any
+            case "none": self = .none
+            default:
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: decoder.codingPath, debugDescription: "Unknown tool_choice: \(str)")
+                )
             }
         }
 
-        public func encode(to encoder: Encoder) throws {
+        public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
             case .auto: try container.encode("auto")
@@ -277,13 +282,13 @@ public struct AnthropicModels {
         public let stopSequence: String?
         public let usage: Usage
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case id, type, role, content, model, usage
             case stopReason = "stop_reason"
             case stopSequence = "stop_sequence"
         }
 
-        public init(id: String, type: String, role: String, content: [ContentBlock], model: String, stopReason: String? = nil, stopSequence: String? = nil, usage: Usage) {
+        public init(id: String, type: String = "message", role: String = "assistant", content: [ContentBlock], model: String, stopReason: String? = nil, stopSequence: String? = nil, usage: Usage) {
             self.id = id
             self.type = type
             self.role = role
@@ -301,7 +306,7 @@ public struct AnthropicModels {
         public let cacheCreationInputTokens: Int?
         public let cacheReadInputTokens: Int?
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case inputTokens = "input_tokens"
             case outputTokens = "output_tokens"
             case cacheCreationInputTokens = "cache_creation_input_tokens"
@@ -338,7 +343,7 @@ public struct AnthropicModels {
             public let index: Int
             public let contentBlock: ContentBlock
 
-            enum CodingKeys: String, CodingKey {
+            private enum CodingKeys: String, CodingKey {
                 case type, index
                 case contentBlock = "content_block"
             }
@@ -369,7 +374,7 @@ public struct AnthropicModels {
                 public let stopReason: String?
                 public let stopSequence: String?
 
-                enum CodingKeys: String, CodingKey {
+                private enum CodingKeys: String, CodingKey {
                     case stopReason = "stop_reason"
                     case stopSequence = "stop_sequence"
                 }

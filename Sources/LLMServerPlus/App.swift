@@ -3,7 +3,7 @@ import LLMServerModels
 import Inference
 
 @main
-struct Main {
+enum Entry {
     static func main() async {
         let command = CLI.parse(CommandLine.arguments)
 
@@ -12,22 +12,13 @@ struct Main {
             print(CLI.helpText)
 
         case .serve(let port, let modelsDir, _):
-            var config = ServerConfig.load()
-            if let port = port { config.port = port }
-            if let dir = modelsDir { config.modelsDirectory = dir }
+            let config = loadConfig(port: port, modelsDir: modelsDir)
             print("Starting LLMServerPlus on port \(config.port)")
             print("Models directory: \(config.modelsDirectory)")
-            do {
-                try config.save()
-            } catch {
-                print("Warning: Could not save config: \(error)")
-            }
-            // TODO: Start server (Phase 2)
             print("Server not yet implemented (Phase 2)")
 
         case .list(let modelsDir):
-            var config = ServerConfig.load()
-            if let dir = modelsDir { config.modelsDirectory = dir }
+            let config = loadConfig(port: nil, modelsDir: modelsDir)
             let discovery = ModelDiscovery()
             let models = discovery.scanModels(at: config.modelsDirectory)
             if models.isEmpty {
@@ -46,5 +37,18 @@ struct Main {
         case .stop:
             print("Stop: not yet implemented")
         }
+    }
+
+    private static func loadConfig(port: Int?, modelsDir: String?) -> ServerConfig {
+        var config: ServerConfig
+        switch ServerConfig.load() {
+        case .success(let c): config = c
+        case .failure(let error):
+            print("Warning: Could not load config: \(error)")
+            config = ServerConfig()
+        }
+        if let port { config = config.with(port: port) }
+        if let modelsDir { config = config.with(modelsDirectory: modelsDir) }
+        return config
     }
 }

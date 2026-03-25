@@ -1,6 +1,6 @@
 import Foundation
 
-public struct OpenAIModels {
+public enum OpenAIModels {
     // MARK: - Chat Completion Request
 
     public struct ChatCompletionRequest: Codable, Sendable {
@@ -15,7 +15,7 @@ public struct OpenAIModels {
         public let toolChoice: ToolChoice?
         public let responseFormat: ResponseFormat?
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, stop, tools
             case maxTokens = "max_tokens"
             case topP = "top_p"
@@ -57,7 +57,7 @@ public struct OpenAIModels {
         public let toolCalls: [ToolCall]?
         public let toolCallId: String?
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case role, content, name
             case toolCalls = "tool_calls"
             case toolCallId = "tool_call_id"
@@ -82,7 +82,7 @@ public struct OpenAIModels {
         case text(String)
         case parts([ContentPart])
 
-        public init(from decoder: Decoder) throws {
+        public init(from decoder: any Decoder) throws {
             let container = try decoder.singleValueContainer()
             if let text = try? container.decode(String.self) {
                 self = .text(text)
@@ -92,7 +92,7 @@ public struct OpenAIModels {
             }
         }
 
-        public func encode(to encoder: Encoder) throws {
+        public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
             case .text(let text):
@@ -108,7 +108,7 @@ public struct OpenAIModels {
         public let text: String?
         public let imageUrl: ImageURL?
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case type, text
             case imageUrl = "image_url"
         }
@@ -130,7 +130,7 @@ public struct OpenAIModels {
     public struct ToolDefinition: Codable, Sendable {
         public let type: String
         public let function: FunctionDef
-        public init(type: String, function: FunctionDef) {
+        public init(type: String = "function", function: FunctionDef) {
             self.type = type
             self.function = function
         }
@@ -140,6 +140,7 @@ public struct OpenAIModels {
         public let name: String
         public let description: String?
         public let parameters: [String: String]?
+
         public init(name: String, description: String? = nil, parameters: [String: String]? = nil) {
             self.name = name
             self.description = description
@@ -151,7 +152,7 @@ public struct OpenAIModels {
         public let id: String
         public let type: String
         public let function: FunctionCall
-        public init(id: String, type: String, function: FunctionCall) {
+        public init(id: String, type: String = "function", function: FunctionCall) {
             self.id = id
             self.type = type
             self.function = function
@@ -176,7 +177,7 @@ public struct OpenAIModels {
         public struct ToolChoiceSpecific: Codable, Sendable {
             public let type: String
             public let function: FunctionChoice
-            public init(type: String, function: FunctionChoice) {
+            public init(type: String = "function", function: FunctionChoice) {
                 self.type = type
                 self.function = function
             }
@@ -187,22 +188,25 @@ public struct OpenAIModels {
             public init(name: String) { self.name = name }
         }
 
-        public init(from decoder: Decoder) throws {
+        public init(from decoder: any Decoder) throws {
             let container = try decoder.singleValueContainer()
-            if let str = try? container.decode(String.self) {
-                switch str {
-                case "auto": self = .auto
-                case "none": self = .none
-                case "required": self = .required
-                default: self = .auto
-                }
-            } else {
+            guard let str = try? container.decode(String.self) else {
                 let specific = try container.decode(ToolChoiceSpecific.self)
                 self = .specific(specific)
+                return
+            }
+            switch str {
+            case "auto": self = .auto
+            case "none": self = .none
+            case "required": self = .required
+            default:
+                throw DecodingError.dataCorrupted(
+                    .init(codingPath: decoder.codingPath, debugDescription: "Unknown tool_choice: \(str)")
+                )
             }
         }
 
-        public func encode(to encoder: Encoder) throws {
+        public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
             case .auto: try container.encode("auto")
@@ -228,7 +232,7 @@ public struct OpenAIModels {
         public let choices: [Choice]
         public let usage: Usage?
 
-        public init(id: String, object: String, created: Int64, model: String, choices: [Choice], usage: Usage? = nil) {
+        public init(id: String, object: String = "chat.completion", created: Int64, model: String, choices: [Choice], usage: Usage? = nil) {
             self.id = id
             self.object = object
             self.created = created
@@ -243,7 +247,7 @@ public struct OpenAIModels {
         public let message: ChatMessage
         public let finishReason: String?
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case index, message
             case finishReason = "finish_reason"
         }
@@ -260,7 +264,7 @@ public struct OpenAIModels {
         public let completionTokens: Int
         public let totalTokens: Int
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case promptTokens = "prompt_tokens"
             case completionTokens = "completion_tokens"
             case totalTokens = "total_tokens"
@@ -282,7 +286,7 @@ public struct OpenAIModels {
         public let model: String
         public let choices: [ChunkChoice]
 
-        public init(id: String, object: String, created: Int64, model: String, choices: [ChunkChoice]) {
+        public init(id: String, object: String = "chat.completion.chunk", created: Int64, model: String, choices: [ChunkChoice]) {
             self.id = id
             self.object = object
             self.created = created
@@ -296,7 +300,7 @@ public struct OpenAIModels {
         public let delta: Delta
         public let finishReason: String?
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case index, delta
             case finishReason = "finish_reason"
         }
@@ -313,7 +317,7 @@ public struct OpenAIModels {
         public let content: String?
         public let toolCalls: [ToolCall]?
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case role, content
             case toolCalls = "tool_calls"
         }
@@ -330,7 +334,7 @@ public struct OpenAIModels {
     public struct ModelsResponse: Codable, Sendable {
         public let object: String
         public let data: [ModelEntry]
-        public init(object: String, data: [ModelEntry]) {
+        public init(object: String = "list", data: [ModelEntry]) {
             self.object = object
             self.data = data
         }
@@ -342,12 +346,12 @@ public struct OpenAIModels {
         public let created: Int64
         public let ownedBy: String
 
-        enum CodingKeys: String, CodingKey {
+        private enum CodingKeys: String, CodingKey {
             case id, object, created
             case ownedBy = "owned_by"
         }
 
-        public init(id: String, object: String, created: Int64, ownedBy: String) {
+        public init(id: String, object: String = "model", created: Int64 = 0, ownedBy: String = "llmserverplus") {
             self.id = id
             self.object = object
             self.created = created

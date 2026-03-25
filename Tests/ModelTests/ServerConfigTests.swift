@@ -48,13 +48,32 @@ struct ServerConfigTests {
             mcpEnabled: false,
             relayEnabled: false
         )
-        let encoder = JSONEncoder()
-        let decoder = JSONDecoder()
-        let data = try encoder.encode(config)
-        let decoded = try decoder.decode(ServerConfig.self, from: data)
-        #expect(decoded.port == config.port)
-        #expect(decoded.modelsDirectory == config.modelsDirectory)
-        #expect(decoded.authToken == config.authToken)
-        #expect(decoded.allowedOrigins == config.allowedOrigins)
+        let data = try JSONEncoder().encode(config)
+        let decoded = try JSONDecoder().decode(ServerConfig.self, from: data)
+        #expect(decoded.port == 9090)
+        #expect(decoded.modelsDirectory == "/test")
+        #expect(decoded.authToken == "tok")
+        #expect(decoded.allowedOrigins == ["*"])
+    }
+
+    @Test("with() returns new instance with changed values")
+    func withBuilder() {
+        let config = ServerConfig(port: 11434, modelsDirectory: "/a")
+        let modified = config.with(port: 8080, modelsDirectory: "/b")
+        #expect(modified.port == 8080)
+        #expect(modified.modelsDirectory == "/b")
+        #expect(config.port == 11434)
+        #expect(config.modelsDirectory == "/a")
+    }
+
+    @Test("load() returns default when no config file exists")
+    func loadDefault() {
+        let result = ServerConfig.load()
+        switch result {
+        case .success(let config):
+            #expect(config.port == ServerConfig.defaultPort)
+        case .failure(let error):
+            Issue.record("Expected success, got \(error)")
+        }
     }
 }

@@ -171,6 +171,71 @@ Optional overrides:
 - `LLMSERVERPLUS_MCP_WEBDAV_COMMAND` to point at a non-default `webdav-mcp` binary
 - `LLMSERVERPLUS_MCP_PLAYWRIGHT_URL` to override the default Playwright MCP endpoint
 
+## Client Recipes
+
+### OpenCat
+
+OpenCat works best against the OpenAI-compatible API surface.
+
+- Provider type: custom OpenAI-compatible provider
+- Base URL: `http://127.0.0.1:11434/v1`
+- API key: any non-empty value unless you enabled `authToken` in `llmserverplus`
+- Model: use an exact id from `GET /v1/models`, such as `mlx-community/...` or `lmstudio-community/...`
+
+Quick sanity check:
+
+```bash
+curl http://127.0.0.1:11434/v1/models
+```
+
+### Claude Code
+
+Claude Code can target a custom Anthropic-format gateway by overriding the base URL.
+
+```bash
+export ANTHROPIC_BASE_URL=http://127.0.0.1:11434
+export ANTHROPIC_AUTH_TOKEN=dummy
+```
+
+Use a local model id exposed by `llmserverplus` when the client lets you choose a model. The Anthropic-compatible endpoint is `POST /v1/messages`.
+
+Quick sanity check:
+
+```bash
+curl -X POST http://127.0.0.1:11434/v1/messages \
+  -H 'content-type: application/json' \
+  -H 'x-api-key: dummy' \
+  -H 'anthropic-version: 2023-06-01' \
+  -d '{"model":"lmstudio-community/Phi-4-mini-reasoning-MLX-4bit","max_tokens":32,"messages":[{"role":"user","content":"Reply with OK."}]}'
+```
+
+### Cursor
+
+For Cursor, add `llmserverplus` as an OpenAI-compatible provider.
+
+- OpenAI base URL: `http://127.0.0.1:11434/v1`
+- API key: any non-empty value unless auth is enabled
+- Model name: one of the model ids returned by `GET /v1/models`
+
+If Cursor insists on listing models itself, start by confirming the server responds correctly:
+
+```bash
+curl http://127.0.0.1:11434/v1/models
+```
+
+## UI Automation
+
+The default `swift test` suite covers the menu bar UI state and onboarding/settings logic through `Tests/UITests/MenuBarViewModelTests.swift` and covers end-to-end HTTP behavior through the integration suites.
+
+For app-process menu bar automation, use an Xcode-built binary and enable the live UI pass explicitly:
+
+```bash
+Scripts/xcode-mlx.sh build
+LLMSERVERPLUS_ENABLE_APP_UI_TESTS=1 swift test --filter MenuBarAppProcessTests
+```
+
+That live UI automation path is intentionally opt-in because it depends on a working macOS app runtime and a machine that allows menu bar process launch during tests.
+
 ## Configuration
 
 TBD

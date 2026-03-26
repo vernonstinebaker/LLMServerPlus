@@ -30,17 +30,17 @@ public struct AnthropicHandler {
         }
     }
 
-    public func handleMessagesStream(body: Data?, context: ChannelHandlerContext, corsHeaders: [(String, String)]) async {
+    public func handleMessagesStream(body: Data?, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) async {
         guard let body,
               let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else {
-            SSEStream.writeHeaders(context: context, corsHeaders: corsHeaders)
-            SSEStream.writeError("Invalid request body", context: context)
-            SSEStream.writeDone(context: context)
+            SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
+            SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
             return
         }
 
         let openAIRequest = anthropicToOpenAI(request)
-        SSEStream.writeHeaders(context: context, corsHeaders: corsHeaders)
+        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
 
         let messageId = "msg_\(UUID().uuidString.prefix(8))"
 
@@ -59,8 +59,8 @@ public struct AnthropicHandler {
             contentBlock: .text(AnthropicModels.ContentBlock.TextBlock(text: ""))
         )
 
-        SSEStream.writeChunk(messageStart, context: context)
-        SSEStream.writeChunk(contentStart, context: context)
+        SSEStream.writeChunk(messageStart, context: context, eventLoop: eventLoop)
+        SSEStream.writeChunk(contentStart, context: context, eventLoop: eventLoop)
 
         do {
             let stream = try await modelService.streamChat(request: openAIRequest)
@@ -73,21 +73,21 @@ public struct AnthropicHandler {
                             type: "content_block_delta",
                             index: 0,
                             delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(type: "text_delta", text: content)
-                        ), context: context)
+                        ), context: context, eventLoop: eventLoop)
                         outputTokens += 1
                     }
                     if choice.finishReason != nil {
                         SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
                             type: "content_block_stop",
                             index: 0
-                        ), context: context)
+                        ), context: context, eventLoop: eventLoop)
                         SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageDeltaEvent(
                             type: "message_delta",
                             delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: "end_turn"),
                             usage: .init(inputTokens: 0, outputTokens: outputTokens)
-                        ), context: context)
-                        SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context)
-                        SSEStream.writeDone(context: context)
+                        ), context: context, eventLoop: eventLoop)
+                        SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
+                        SSEStream.writeDone(context: context, eventLoop: eventLoop)
                         return
                     }
                 }
@@ -96,12 +96,12 @@ public struct AnthropicHandler {
             SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
                 type: "content_block_stop",
                 index: 0
-            ), context: context)
-            SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context)
-            SSEStream.writeDone(context: context)
+            ), context: context, eventLoop: eventLoop)
+            SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
         } catch {
-            SSEStream.writeError(error.localizedDescription, context: context)
-            SSEStream.writeDone(context: context)
+            SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
         }
     }
 

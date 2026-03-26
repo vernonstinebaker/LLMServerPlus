@@ -1,0 +1,138 @@
+import Foundation
+import MLXLMCommon
+import Testing
+import Tokenizers
+import Inference
+import LLMServerModels
+
+private final class StubTokenizer: Tokenizer, @unchecked Sendable {
+    private let decodeMap: [String: String]
+
+    init(decodeMap: [String: String] = [:]) {
+        self.decodeMap = decodeMap
+    }
+
+    func tokenize(text: String) -> [String] { text.map(String.init) }
+    func encode(text: String) -> [Int] { text.unicodeScalars.map { Int($0.value) } }
+    func encode(text: String, addSpecialTokens: Bool) -> [Int] { encode(text: text) }
+    func callAsFunction(_ text: String, addSpecialTokens: Bool) -> [Int] { encode(text: text) }
+    func decode(tokens: [Int]) -> String {
+        let key = tokens.map(String.init).joined(separator: ",")
+        if let mapped = decodeMap[key] {
+            return mapped
+        }
+        return tokens.map { id in
+            guard id >= 32, id <= 126, let scalar = Unicode.Scalar(id) else { return " " }
+            return String(scalar)
+        }.joined()
+    }
+    func decode(tokens: [Int], skipSpecialTokens: Bool) -> String { decode(tokens: tokens) }
+    func convertTokenToId(_ token: String) -> Int? { token.unicodeScalars.first.map { Int($0.value) } }
+    func convertTokensToIds(_ tokens: [String]) -> [Int?] { tokens.map(convertTokenToId) }
+    func convertIdToToken(_ id: Int) -> String? {
+        guard id >= 32, id <= 126, let scalar = Unicode.Scalar(id) else { return nil }
+        return String(scalar)
+    }
+    func convertIdsToTokens(_ ids: [Int]) -> [String?] { ids.map(convertIdToToken) }
+    var bosToken: String? { nil }
+    var bosTokenId: Int? { nil }
+    var eosToken: String? { nil }
+    var eosTokenId: Int? { nil }
+    var unknownToken: String? { nil }
+    var unknownTokenId: Int? { nil }
+    var hasChatTemplate: Bool { false }
+    func applyChatTemplate(messages: [Tokenizers.Message]) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [Tokenizers.Message], tools: [Tokenizers.ToolSpec]?) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [Tokenizers.Message], tools: [Tokenizers.ToolSpec]?, additionalContext: [String : any Sendable]?) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: String) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument?, addGenerationPrompt: Bool, truncation: Bool, maxLength: Int?, tools: [Tokenizers.ToolSpec]?) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument?, addGenerationPrompt: Bool, truncation: Bool, maxLength: Int?, tools: [Tokenizers.ToolSpec]?, additionalContext: [String : any Sendable]?) throws -> [Int] { [] }
+}
+
+@Suite("StreamAccumulator Tests")
+struct StreamAccumulatorTests {
+    private var tokenizer: StubTokenizer { StubTokenizer() }
+
+    private func makeTokenStream(_ events: [TokenGeneration]) -> AsyncStream<TokenGeneration> {
+        AsyncStream { continuation in
+            for event in events {
+                continuation.yield(event)
+            }
+            continuation.finish()
+        }
+    }
+
+    private func drainTokens<S: AsyncSequence>(_ stream: S) async throws -> String where S.Element == ModelRuntimeEvent {
+        var text = ""
+        for try await event in stream {
+            if case .tokens(let chunk) = event {
+                text += chunk
+            }
+        }
+        return text
+    }
+
+    @Test("emits decoded text for tokens")
+    func emitsDecodedText() async throws {
+        let stream = makeTokenStream([.token(72), .token(73)])
+        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil))
+        #expect(text == "HI")
+    }
+
+    @Test("stop sequence truncates output")
+    func stopSequenceTruncates() async throws {
+        let stream = makeTokenStream([65, 66, 67, 68].map(TokenGeneration.token))
+        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: ["BC"], tools: nil))
+        #expect(text == "A")
+    }
+
+    @Test("tool detection emits tool invocation")
+    func detectsToolInvocation() async {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "get_weather", parameters: [:]))
+        let json = #"{"function":{"name":"get_weather","arguments":{"city":"SF"}}}"#
+        let events = StreamAccumulator.accumulate(
+            events: makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) }),
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: [tool]
+        )
+
+        var invocation: (String, String)?
+        for await event in events {
+            if case .toolInvocation(let name, let args) = event {
+                invocation = (name, args)
+            }
+        }
+
+        #expect(invocation?.0 == "get_weather")
+        #expect(invocation?.1.contains("SF") == true)
+    }
+
+    @Test("prefill progress clears after first token")
+    func prefillProgressClears() async throws {
+        await MainActor.run { InferenceProgressManager.shared.prefillWillStart(tokenCount: 5) }
+        _ = try await drainTokens(StreamAccumulator.accumulate(events: makeTokenStream([.token(65)]), tokenizer: tokenizer, stopSequences: [], tools: nil))
+        try await Task.sleep(for: .milliseconds(50))
+        let value = await MainActor.run { InferenceProgressManager.shared.prefillTokenCount }
+        #expect(value == nil)
+    }
+
+    @Test("buffers overlapping partial stop sequence until resolved")
+    func buffersPartialStopSequence() async throws {
+        let stream = makeTokenStream([83, 84, 79, 80, 33].map(TokenGeneration.token))
+        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: ["STOP"], tools: nil))
+        #expect(text.isEmpty)
+    }
+
+    @Test("does not emit replacement character while utf8 sequence is incomplete")
+    func buffersReplacementCharacterTail() async throws {
+        let tokenizer = StubTokenizer(decodeMap: [
+            "1": "A\u{FFFD}",
+            "1,2": "Aé",
+        ])
+        let stream = makeTokenStream([.token(1), .token(2)])
+        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil))
+        #expect(text == "Aé")
+    }
+}

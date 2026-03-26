@@ -9,6 +9,9 @@ public struct Router {
         case models
         case chatCompletions
         case anthropicMessages
+        case mcpHealth
+        case mcpTools
+        case mcpCall
         case notFound
     }
 
@@ -40,6 +43,12 @@ public struct Router {
             return .chatCompletions
         case (.POST, "/messages"):
             return .anthropicMessages
+        case (.GET, "/mcp/health"):
+            return .mcpHealth
+        case (.GET, "/mcp/tools"):
+            return .mcpTools
+        case (.POST, "/mcp/call"):
+            return .mcpCall
         default:
             return .notFound
         }

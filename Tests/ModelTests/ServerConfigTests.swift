@@ -18,6 +18,7 @@ struct ServerConfigTests {
         #expect(config.allowedOrigins == ["*"])
         #expect(config.trustLoopback == true)
         #expect(config.mcpEnabled == false)
+        #expect(config.mcpServers.isEmpty)
         #expect(config.relayEnabled == false)
     }
 
@@ -30,6 +31,7 @@ struct ServerConfigTests {
             allowedOrigins: ["https://example.com"],
             trustLoopback: false,
             mcpEnabled: true,
+            mcpServers: [.init(name: "playwright", transport: .streamableHTTP, url: "http://a Mac:8931/mcp")],
             relayEnabled: true
         )
         #expect(config.port == 8080)
@@ -38,6 +40,7 @@ struct ServerConfigTests {
         #expect(config.allowedOrigins == ["https://example.com"])
         #expect(config.trustLoopback == false)
         #expect(config.mcpEnabled == true)
+        #expect(config.mcpServers.count == 1)
         #expect(config.relayEnabled == true)
     }
 
@@ -49,7 +52,8 @@ struct ServerConfigTests {
             authToken: "tok",
             allowedOrigins: ["*"],
             trustLoopback: true,
-            mcpEnabled: false,
+            mcpEnabled: true,
+            mcpServers: [.init(name: "webdav", transport: .stdio, command: "/Users/user/bin/webdav-mcp")],
             relayEnabled: false
         )
         let data = try JSONCoding.encode(config)
@@ -58,6 +62,8 @@ struct ServerConfigTests {
         #expect(decoded.modelsDirectory == "/test")
         #expect(decoded.authToken == "tok")
         #expect(decoded.allowedOrigins == ["*"])
+        #expect(decoded.mcpEnabled == true)
+        #expect(decoded.mcpServers.count == 1)
     }
 
     @Test("with() returns new instance with changed values")
@@ -95,6 +101,8 @@ struct ServerConfigTests {
             authToken: "secret",
             allowedOrigins: ["https://example.com"],
             trustLoopback: false,
+            mcpEnabled: true,
+            mcpServers: [.init(name: "playwright", transport: .streamableHTTP, url: "http://a Mac:8931/mcp")],
             providers: [.custom(name: "openai", baseURL: "https://api.openai.com/v1")]
         )
 
@@ -105,6 +113,8 @@ struct ServerConfigTests {
         #expect(loaded.modelsDirectory == config.modelsDirectory)
         #expect(loaded.authToken == config.authToken)
         #expect(loaded.allowedOrigins == config.allowedOrigins)
+        #expect(loaded.mcpEnabled == true)
+        #expect(loaded.mcpServers == config.mcpServers)
         #expect(loaded.providers == config.providers)
     }
 }

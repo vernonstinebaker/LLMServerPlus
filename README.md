@@ -15,18 +15,18 @@ If you need the full suite of agentic AI features, use Osaurus. If you want a fo
 
 - Serve local MLX models from `~/MLXModels`
 - OpenAI-compatible endpoint: `POST /v1/chat/completions`
-- Anthropic-compatible endpoint: `POST /v1/messages` (local models only — see note below)
+- Anthropic-compatible endpoint: `POST /v1/messages`
 - Model listing: `GET /v1/models`
 - Remote proxy to **OpenAI** and **Gemini** via API keys
 - MCP stdio server for integration with Claude Desktop, Cursor, and other MCP clients
 - WebSocket relay for internet exposure
 - Minimal macOS menu bar app
 
-## A Note on Anthropic
+## Anthropic Compatibility
 
-LLMServerPlus exposes a `/v1/messages` endpoint that accepts requests in Anthropic's Messages API format. This endpoint exists to let clients that speak the Anthropic format (such as Claude Code pointed at a local server) use locally-running models.
+LLMServerPlus fully supports the Anthropic Messages API format at `POST /v1/messages`, including compatibility with providers and gateways that expose Anthropic-style endpoints for non-Anthropic models.
 
-Due to Anthropic's licensing terms, LLMServerPlus does **not** proxy requests to Anthropic's API. The Anthropic-compatible endpoint routes exclusively to locally-served models. For remote provider proxying, LLMServerPlus supports OpenAI and Gemini.
+The important restriction is narrower: LLMServerPlus should not be used as a direct proxy to Anthropic's own Claude service because of Anthropic licensing and usage terms. Anthropic-format compatibility itself is supported and intentional.
 
 ## Requirements
 
@@ -37,6 +37,36 @@ Due to Anthropic's licensing terms, LLMServerPlus does **not** proxy requests to
 ## Installation
 
 TBD
+
+## MLX Build Caveat
+
+Live local MLX inference currently requires an Xcode or `xcodebuild` build of `llmserverplus`.
+
+Why: upstream `mlx-swift` does not bundle the required Metal shader resources for plain SwiftPM command-line builds, so a binary produced only by `swift build` may compile and most tests may pass, but live inference can still fail at runtime with a `default metallib` loading error.
+
+Recommended workflow for real local inference:
+
+```bash
+xcodebuild -scheme LLMServerPlus -destination 'platform=macOS' build
+```
+
+Convenience helper:
+
+```bash
+Scripts/xcode-mlx.sh build
+Scripts/xcode-mlx.sh run serve --models-dir /Volumes/EnvoyUltra/models
+Scripts/xcode-mlx.sh test-live
+```
+
+If `Scripts/xcode-mlx.sh build` fails before compilation starts with an Xcode plug-in or first-launch error, repair the local Xcode command line environment first:
+
+```bash
+sudo xcodebuild -runFirstLaunch
+```
+
+That is a machine-level Xcode installation issue, not a problem in `llmserverplus` itself.
+
+`swift build` and `swift test` are still useful for normal development and automated verification, but use the Xcode-built binary when you want to actually run local MLX models.
 
 ## Usage
 
@@ -53,6 +83,93 @@ llmserverplus stop               # Stop the running server
 ### Menu Bar App
 
 The menu bar app starts the server automatically and provides quick access to status, settings, and logs.
+
+## MCP
+
+LLMServerPlus can both expose its own MCP stdio server and connect to external MCP servers so their tools can be surfaced through the main API.
+
+Available MCP HTTP endpoints:
+
+- `GET /mcp/health`
+- `GET /mcp/tools`
+- `POST /mcp/call`
+
+### MCP CLI
+
+```bash
+llmserverplus mcp servers
+llmserverplus mcp add-stdio webdav ~/bin/webdav-mcp \
+  --env WEBDAV_URL=http://orangepi:8080/remote.php/dav/files/bot/ \
+  --env WEBDAV_USERNAME=bot \
+  --env WEBDAV_PASSWORD=bot
+llmserverplus mcp add-stdio vikunja ~/bin/vikunja-mcp \
+  --env VIKUNJA_URL=https://plan.agility.plus \
+  --env VIKUNJA_TOKEN=$VIKUNJA_TOKEN
+llmserverplus mcp add-http playwright http://a Mac:8931/mcp
+llmserverplus mcp remove webdav
+```
+
+`~/...` command paths are expanded before the server is launched, so the examples above can be pasted directly.
+
+### Bootstrap Examples
+
+WebDAV stdio server:
+
+```bash
+llmserverplus mcp add-stdio webdav ~/bin/webdav-mcp \
+  --env WEBDAV_URL=http://orangepi:8080/remote.php/dav/files/bot/ \
+  --env WEBDAV_USERNAME=bot \
+  --env WEBDAV_PASSWORD=bot
+```
+
+Vikunja stdio server:
+
+```bash
+export VIKUNJA_TOKEN=your-token
+llmserverplus mcp add-stdio vikunja ~/bin/vikunja-mcp \
+  --env VIKUNJA_URL=https://plan.agility.plus \
+  --env VIKUNJA_TOKEN=$VIKUNJA_TOKEN
+```
+
+Playwright streamable HTTP server:
+
+```bash
+llmserverplus mcp add-http playwright http://a Mac:8931/mcp
+```
+
+After configuration, inspect the registered tool catalog:
+
+```bash
+curl http://127.0.0.1:11434/mcp/tools
+```
+
+And call a tool through the HTTP bridge:
+
+```bash
+curl -X POST http://127.0.0.1:11434/mcp/call \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"vikunja_get_current_user","arguments":{}}'
+```
+
+### Real MCP Test Coverage
+
+The default test suite keeps MCP integration tests hermetic. Real subprocess and remote MCP tests are opt-in through environment variables:
+
+```bash
+LLMSERVERPLUS_ENABLE_REAL_MCP_TESTS=1 \
+LLMSERVERPLUS_MCP_VIKUNJA_URL=https://plan.agility.plus \
+LLMSERVERPLUS_MCP_VIKUNJA_TOKEN=$VIKUNJA_TOKEN \
+LLMSERVERPLUS_MCP_WEBDAV_URL=http://orangepi:8080/remote.php/dav/files/bot/ \
+LLMSERVERPLUS_MCP_WEBDAV_USERNAME=bot \
+LLMSERVERPLUS_MCP_WEBDAV_PASSWORD=bot \
+swift test --filter MCPIntegrationTests
+```
+
+Optional overrides:
+
+- `LLMSERVERPLUS_MCP_VIKUNJA_COMMAND` to point at a non-default `vikunja-mcp` binary
+- `LLMSERVERPLUS_MCP_WEBDAV_COMMAND` to point at a non-default `webdav-mcp` binary
+- `LLMSERVERPLUS_MCP_PLAYWRIGHT_URL` to override the default Playwright MCP endpoint
 
 ## Configuration
 

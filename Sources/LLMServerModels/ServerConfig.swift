@@ -8,6 +8,7 @@ public struct ServerConfig: Codable, Sendable {
     public let trustLoopback: Bool
     public let listenHost: String
     public let mcpEnabled: Bool
+    public let mcpServers: [MCPServerConfig]
     public let relayEnabled: Bool
     public let providers: [RemoteProviderConfig]
 
@@ -21,6 +22,7 @@ public struct ServerConfig: Codable, Sendable {
         case trustLoopback
         case listenHost
         case mcpEnabled
+        case mcpServers = "mcp_servers"
         case relayEnabled
         case providers
     }
@@ -48,6 +50,7 @@ public struct ServerConfig: Codable, Sendable {
         trustLoopback: Bool = true,
         listenHost: String = "127.0.0.1",
         mcpEnabled: Bool = false,
+        mcpServers: [MCPServerConfig] = [],
         relayEnabled: Bool = false,
         providers: [RemoteProviderConfig] = []
     ) {
@@ -58,6 +61,7 @@ public struct ServerConfig: Codable, Sendable {
         self.trustLoopback = trustLoopback
         self.listenHost = listenHost
         self.mcpEnabled = mcpEnabled
+        self.mcpServers = mcpServers
         self.relayEnabled = relayEnabled
         self.providers = providers
     }
@@ -70,6 +74,7 @@ public struct ServerConfig: Codable, Sendable {
         trustLoopback: Bool? = nil,
         listenHost: String? = nil,
         mcpEnabled: Bool? = nil,
+        mcpServers: [MCPServerConfig]? = nil,
         relayEnabled: Bool? = nil,
         providers: [RemoteProviderConfig]? = nil
     ) -> ServerConfig {
@@ -81,6 +86,7 @@ public struct ServerConfig: Codable, Sendable {
             trustLoopback: trustLoopback ?? self.trustLoopback,
             listenHost: listenHost ?? self.listenHost,
             mcpEnabled: mcpEnabled ?? self.mcpEnabled,
+            mcpServers: mcpServers ?? self.mcpServers,
             relayEnabled: relayEnabled ?? self.relayEnabled,
             providers: providers ?? self.providers
         )
@@ -95,6 +101,7 @@ public struct ServerConfig: Codable, Sendable {
         self.trustLoopback = try container.decodeIfPresent(Bool.self, forKey: .trustLoopback) ?? true
         self.listenHost = try container.decodeIfPresent(String.self, forKey: .listenHost) ?? "127.0.0.1"
         self.mcpEnabled = try container.decodeIfPresent(Bool.self, forKey: .mcpEnabled) ?? false
+        self.mcpServers = try container.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? []
         self.relayEnabled = try container.decodeIfPresent(Bool.self, forKey: .relayEnabled) ?? false
         self.providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
     }

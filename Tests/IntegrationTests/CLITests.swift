@@ -1,5 +1,6 @@
 import Testing
 import LLMServerCLI
+import LLMServerModels
 
 @Suite("CLI Parsing Tests")
 struct CLITests {
@@ -22,8 +23,43 @@ struct CLITests {
         #expect(CLI.parse(["llmserverplus", "provider", "test", "gemini"]) == .providerTest(name: "gemini"))
     }
 
+    @Test("parse MCP commands")
+    func parseMCPCommands() {
+        #expect(CLI.parse(["llmserverplus", "mcp", "servers"]) == .mcpServers)
+        #expect(
+            CLI.parse([
+                "llmserverplus", "mcp", "add-stdio", "webdav", "~/bin/webdav-mcp",
+                "--arg", "--verbose",
+                "--env", "WEBDAV_URL=https://dav.example.test/dav",
+                "--env", "WEBDAV_USERNAME=bot"
+            ]) == .mcpAddStdio(
+                name: "webdav",
+                command: "~/bin/webdav-mcp",
+                args: ["--verbose"],
+                env: ["WEBDAV_URL": "https://dav.example.test/dav", "WEBDAV_USERNAME": "bot"]
+            )
+        )
+        #expect(
+            CLI.parse([
+                "llmserverplus", "mcp", "add-http", "playwright", "http://vdsmini:8931/mcp",
+                "--header", "Authorization: Bearer token"
+            ]) == .mcpAddHTTP(
+                name: "playwright",
+                url: "http://vdsmini:8931/mcp",
+                headers: ["Authorization": "Bearer token"]
+            )
+        )
+        #expect(CLI.parse(["llmserverplus", "mcp", "remove", "webdav"]) == .mcpRemove(name: "webdav"))
+    }
+
     @Test("unknown command falls back to help")
     func unknownCommandFallsBackToHelp() {
         #expect(CLI.parse(["llmserverplus", "bogus"]) == .help)
+    }
+
+    @Test("server launch command builder reflects config")
+    func serverLaunchCommandBuilderReflectsConfig() {
+        let config = ServerConfig(port: 18080, modelsDirectory: "/tmp/models", listenHost: "0.0.0.0")
+        #expect(ServerLaunchCommandBuilder.arguments(for: config) == ["serve", "--port", "18080", "--models-dir", "/tmp/models", "--expose"])
     }
 }

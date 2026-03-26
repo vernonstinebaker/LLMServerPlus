@@ -1,0 +1,356 @@
+import Foundation
+import LLMServerModels
+import MLXLMCommon
+import Tokenizers
+
+public struct StreamAccumulator: AsyncSequence, Sendable {
+    public typealias Element = ModelRuntimeEvent
+
+    static let replacementCharacter: Character = "\u{FFFD}"
+
+    private let events: AsyncStream<TokenGeneration>
+    private let tokenizer: any Tokenizer
+    private let stopSequences: [String]
+    private let tools: [OpenAIModels.ToolDefinition]?
+    private let generationTask: Task<Void, Never>?
+    private let onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
+
+    public static func accumulate(
+        events: AsyncStream<TokenGeneration>,
+        tokenizer: any Tokenizer,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition]?,
+        generationTask: Task<Void, Never>? = nil,
+        onGeneratedTokenIds: (@Sendable ([Int]) -> Void)? = nil
+    ) -> StreamAccumulator {
+        StreamAccumulator(
+            events: events,
+            tokenizer: tokenizer,
+            stopSequences: stopSequences,
+            tools: tools,
+            generationTask: generationTask,
+            onGeneratedTokenIds: onGeneratedTokenIds
+        )
+    }
+
+    public func asAsyncThrowingStream() -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let accumulator = self
+        return AsyncThrowingStream { continuation in
+            Task {
+                for await event in accumulator {
+                    continuation.yield(event)
+                }
+                continuation.finish()
+            }
+        }
+    }
+
+    public func makeAsyncIterator() -> Iterator {
+        Iterator(
+            eventIterator: events.makeAsyncIterator(),
+            tokenizer: tokenizer,
+            stopSequences: stopSequences,
+            tools: tools,
+            generationTask: generationTask,
+            onGeneratedTokenIds: onGeneratedTokenIds
+        )
+    }
+
+    public struct Iterator: AsyncIteratorProtocol {
+        private var eventIterator: AsyncStream<TokenGeneration>.AsyncIterator
+        private let tokenizer: any Tokenizer
+        private let stopSequences: [String]
+        private let tools: [OpenAIModels.ToolDefinition]?
+        private let generationTask: Task<Void, Never>?
+        private let onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
+
+        private var rollingBuffer = ""
+        private var bufferStartOffset = 0
+        private var emittedCount = 0
+        private var generatedTokenIds: [Int] = []
+        private var stableDecodedSoFar = ""
+        private var braceDepth = 0
+        private var seenOpenBrace = false
+        private var finished = false
+        private var isMaskingToolBlock = false
+        private var pendingEvents: [ModelRuntimeEvent] = []
+
+        private let maxStopLength: Int
+        private let checksStops: Bool
+        private let hasTools: Bool
+
+        init(
+            eventIterator: AsyncStream<TokenGeneration>.AsyncIterator,
+            tokenizer: any Tokenizer,
+            stopSequences: [String],
+            tools: [OpenAIModels.ToolDefinition]?,
+            generationTask: Task<Void, Never>?,
+            onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
+        ) {
+            self.eventIterator = eventIterator
+            self.tokenizer = tokenizer
+            self.stopSequences = stopSequences
+            self.tools = tools
+            self.generationTask = generationTask
+            self.onGeneratedTokenIds = onGeneratedTokenIds
+            self.maxStopLength = stopSequences.map(\.count).max() ?? 0
+            self.checksStops = !stopSequences.isEmpty
+            self.hasTools = !(tools?.isEmpty ?? true)
+        }
+
+        public mutating func next() async -> ModelRuntimeEvent? {
+            if !pendingEvents.isEmpty {
+                return pendingEvents.removeFirst()
+            }
+
+            if finished {
+                return nil
+            }
+
+            while true {
+                if Task.isCancelled {
+                    await finish(cancelled: true)
+                    return nil
+                }
+
+                if !pendingEvents.isEmpty {
+                    return pendingEvents.removeFirst()
+                }
+
+                guard let event = await eventIterator.next() else {
+                    await finish(cancelled: false)
+                    return pendingEvents.isEmpty ? nil : pendingEvents.removeFirst()
+                }
+
+                if event.info != nil {
+                    continue
+                }
+
+                guard let tokenId = event.token else {
+                    continue
+                }
+
+                if generatedTokenIds.isEmpty {
+                    InferenceProgressManager.shared.prefillDidFinishAsync()
+                }
+
+                generatedTokenIds.append(tokenId)
+                let decoded = tokenizer.decode(tokens: generatedTokenIds)
+                let stableDecoded = trimReplacementTail(decoded)
+                let token = delta(from: stableDecodedSoFar, to: stableDecoded)
+                stableDecodedSoFar = stableDecoded
+
+                guard !token.isEmpty else {
+                    continue
+                }
+
+                rollingBuffer += token
+
+                if rollingBuffer.count > 10_000 {
+                    let removeCount = rollingBuffer.count - 5_000
+                    rollingBuffer.removeFirst(removeCount)
+                    bufferStartOffset += removeCount
+                }
+
+                if hasTools {
+                    for character in token {
+                        if character == "{" {
+                            braceDepth += 1
+                            seenOpenBrace = true
+                        } else if character == "}" {
+                            braceDepth = Swift.max(0, braceDepth - 1)
+                        }
+                    }
+
+                    if seenOpenBrace, braceDepth == 0,
+                       let tools,
+                       let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
+                    {
+                        InferenceProgressManager.shared.prefillDidFinishAsync()
+                        generationTask?.cancel()
+                        finished = true
+                        return .toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1)
+                    }
+
+                    if braceDepth == 0 {
+                        seenOpenBrace = false
+                    }
+                }
+
+                if checksStops {
+                    if let event = processWithStopCheck(token: token) {
+                        return event
+                    }
+                    continue
+                }
+
+                emittedCount += token.count
+                return .tokens(token)
+            }
+        }
+
+        private mutating func processWithStopCheck(token: String) -> ModelRuntimeEvent? {
+            let checkLength = maxStopLength + token.count + 1
+            let searchStart = rollingBuffer.index(
+                rollingBuffer.endIndex,
+                offsetBy: -checkLength,
+                limitedBy: rollingBuffer.startIndex
+            ) ?? rollingBuffer.startIndex
+            let searchRange = searchStart ..< rollingBuffer.endIndex
+
+            if let match = stopSequences.compactMap({ sequence -> (String, Range<String.Index>)? in
+                guard let range = rollingBuffer.range(of: sequence, range: searchRange) else { return nil }
+                return (sequence, range)
+            }).min(by: { $0.1.lowerBound < $1.1.lowerBound }) {
+                let stopRange = match.1
+                let stopLocalIndex = rollingBuffer.distance(from: rollingBuffer.startIndex, to: stopRange.lowerBound)
+                let stopGlobalIndex = bufferStartOffset + stopLocalIndex
+
+                generationTask?.cancel()
+                finished = true
+
+                if hasTools, let tools {
+                    let endIndex = stopRange.upperBound
+                    let bufferWithStop = String(rollingBuffer[rollingBuffer.startIndex ..< endIndex])
+                    if let toolInvocation = ToolDetection.detectInlineToolCall(in: bufferWithStop, tools: tools) {
+                        InferenceProgressManager.shared.prefillDidFinishAsync()
+                        return .toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1)
+                    }
+                }
+
+                if stopGlobalIndex > emittedCount {
+                    let yieldGlobalStart = Swift.max(emittedCount, bufferStartOffset)
+                    let yieldGlobalEnd = stopGlobalIndex
+                    if let content = slice(globalStart: yieldGlobalStart, globalEnd: yieldGlobalEnd), !content.isEmpty {
+                        return .tokens(content)
+                    }
+                }
+
+                return nil
+            }
+
+            var safeEnd = rollingBuffer.count - (maxStopLength - 1)
+            if hasTools {
+                if rollingBuffer.range(of: "<tool_call>") != nil {
+                    isMaskingToolBlock = true
+                }
+
+                if isMaskingToolBlock,
+                   let toolCallRange = rollingBuffer.range(of: "<tool_call>")
+                {
+                    safeEnd = Swift.min(safeEnd, rollingBuffer.distance(from: rollingBuffer.startIndex, to: toolCallRange.lowerBound))
+                }
+            }
+
+            let safeGlobalEnd = bufferStartOffset + safeEnd
+            if safeGlobalEnd > emittedCount,
+               safeEnd > 0,
+               let content = slice(globalStart: Swift.max(emittedCount, bufferStartOffset), globalEnd: safeGlobalEnd),
+               !content.isEmpty
+            {
+                emittedCount += content.count
+                return .tokens(content)
+            }
+
+            return nil
+        }
+
+        private mutating func finish(cancelled: Bool) async {
+            guard !finished else {
+                return
+            }
+
+            finished = true
+
+            if cancelled {
+                InferenceProgressManager.shared.prefillDidFinishAsync()
+                generationTask?.cancel()
+                return
+            }
+
+            if checksStops && emittedCount < bufferStartOffset + rollingBuffer.count {
+                let yieldStart = Swift.max(emittedCount, bufferStartOffset)
+                let yieldEnd = bufferStartOffset + rollingBuffer.count
+                if let content = slice(globalStart: yieldStart, globalEnd: yieldEnd), !content.isEmpty {
+                    if isMaskingToolBlock {
+                        if let regex = try? NSRegularExpression(pattern: "(?s)<function=([^>]+)>") ,
+                           let match = regex.firstMatch(in: content, range: NSRange(content.startIndex..., in: content)),
+                           let nameRange = Range(match.range(at: 1), in: content)
+                        {
+                            let name = String(content[nameRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+                            pendingEvents.append(.toolInvocation(name: name, argsJSON: #"{"error":"Incomplete XML parameter sequence."}"#))
+                        } else {
+                            pendingEvents.append(.toolInvocation(name: "unknown_error", argsJSON: #"{"error":"Unrecoverable parser collapse logic"}"#))
+                        }
+                    } else {
+                        pendingEvents.append(.tokens(content))
+                    }
+                }
+            }
+
+            if let generationTask {
+                await generationTask.value
+            }
+
+            InferenceProgressManager.shared.prefillDidFinishAsync()
+            onGeneratedTokenIds?(generatedTokenIds)
+        }
+
+        private func slice(globalStart: Int, globalEnd: Int) -> String? {
+            guard globalStart < globalEnd else { return nil }
+
+            let localStart = globalStart - bufferStartOffset
+            let localEnd = globalEnd - bufferStartOffset
+            guard localStart >= 0, localEnd <= rollingBuffer.count else { return nil }
+
+            let startIndex = rollingBuffer.index(rollingBuffer.startIndex, offsetBy: localStart)
+            let endIndex = rollingBuffer.index(rollingBuffer.startIndex, offsetBy: localEnd)
+            return String(rollingBuffer[startIndex ..< endIndex])
+        }
+
+        private func trimReplacementTail(_ text: String) -> String {
+            var trimmed = text
+            while trimmed.last == StreamAccumulator.replacementCharacter {
+                trimmed.removeLast()
+            }
+            return trimmed
+        }
+
+        private func delta(from old: String, to new: String) -> String {
+            let prefixLength = commonPrefixLength(old, new)
+            guard prefixLength < new.count else {
+                return ""
+            }
+            let index = new.index(new.startIndex, offsetBy: prefixLength)
+            return String(new[index...])
+        }
+
+        private func commonPrefixLength(_ lhs: String, _ rhs: String) -> Int {
+            var count = 0
+            var left = lhs.startIndex
+            var right = rhs.startIndex
+            while left < lhs.endIndex, right < rhs.endIndex, lhs[left] == rhs[right] {
+                count += 1
+                left = lhs.index(after: left)
+                right = rhs.index(after: right)
+            }
+            return count
+        }
+    }
+
+    private init(
+        events: AsyncStream<TokenGeneration>,
+        tokenizer: any Tokenizer,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition]?,
+        generationTask: Task<Void, Never>?,
+        onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
+    ) {
+        self.events = events
+        self.tokenizer = tokenizer
+        self.stopSequences = stopSequences
+        self.tools = tools
+        self.generationTask = generationTask
+        self.onGeneratedTokenIds = onGeneratedTokenIds
+    }
+}

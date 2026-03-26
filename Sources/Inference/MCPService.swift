@@ -1,0 +1,352 @@
+import Foundation
+import LLMServerModels
+import MCP
+
+public protocol MCPService: Sendable {
+    func startStdioServer() async throws
+    func stopStdioServer() async
+    func refreshServers(_ servers: [MCPServerConfig]) async
+    func listTools() async throws -> MCPToolsResponse
+    func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse
+}
+
+public final actor MCPServiceManager: MCPService {
+    private struct RegisteredTool: Sendable {
+        let serverID: UUID
+        let serverName: String
+        let prefixedName: String
+        let originalName: String
+        let description: String?
+        let inputSchema: JSONValue
+    }
+
+    private enum ClientConnection {
+        case stdio(Process, StdioTransport, Client)
+        case http(HTTPClientTransport, Client)
+
+        var client: Client {
+            switch self {
+            case .stdio(_, _, let client), .http(_, let client):
+                return client
+            }
+        }
+
+        func disconnect() async {
+            switch self {
+            case .stdio(let process, _, let client):
+                await client.disconnect()
+                if process.isRunning {
+                    process.terminate()
+                    process.waitUntilExit()
+                }
+            case .http(_, let client):
+                await client.disconnect()
+            }
+        }
+    }
+
+    private let modelService: any ModelService
+    private var configuredServers: [MCPServerConfig] = []
+    private var states: [UUID: MCPServerState] = [:]
+    private var connections: [UUID: ClientConnection] = [:]
+    private var toolsByName: [String: RegisteredTool] = [:]
+
+    private var stdioServer: Server?
+    private var stdioServerTask: Task<Void, Never>?
+
+    public init(modelService: any ModelService, configuredServers: [MCPServerConfig] = []) {
+        self.modelService = modelService
+        self.configuredServers = configuredServers
+        self.states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
+    }
+
+    public func startStdioServer() async throws {
+        guard stdioServer == nil else {
+            return
+        }
+
+        let server = Server(
+            name: "LLMServerPlus MCP",
+            version: "0.1.0",
+            capabilities: .init(tools: .init(listChanged: true))
+        )
+
+        await server.withMethodHandler(ListTools.self) { _ in
+            let response = await self.currentToolsForMCP()
+            return .init(tools: response)
+        }
+
+        await server.withMethodHandler(CallTool.self) { params in
+            do {
+                let arguments = params.arguments.map { Self.valueObjectToJSONValue(.object($0)) }
+            let response = try await self.callTool(name: params.name, arguments: arguments)
+            return .init(content: response.content.map(Self.toMCPContent), isError: response.isError)
+        } catch {
+                return .init(content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)], isError: true)
+            }
+        }
+
+        stdioServerTask = Task.detached(priority: .userInitiated) {
+            do {
+                try await server.start(transport: StdioTransport())
+                await server.waitUntilCompleted()
+            } catch {
+            }
+        }
+        stdioServer = server
+    }
+
+    public func stopStdioServer() async {
+        stdioServerTask?.cancel()
+        stdioServerTask = nil
+        if let stdioServer {
+            await stdioServer.stop()
+        }
+        stdioServer = nil
+    }
+
+    public func refreshServers(_ servers: [MCPServerConfig]) async {
+        let previousConnections = connections
+        for (_, connection) in previousConnections {
+            await connection.disconnect()
+        }
+
+        configuredServers = servers
+        states = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, MCPServerState(id: $0.id)) })
+        connections.removeAll()
+        toolsByName.removeAll()
+
+        for server in servers where server.enabled && server.autoConnect {
+            do {
+                try await connect(server)
+            } catch {
+                states[server.id] = MCPServerState(id: server.id, isConnected: false, isConnecting: false, toolCount: 0, toolNames: [], lastError: error.localizedDescription)
+            }
+        }
+    }
+
+    public func listTools() async throws -> MCPToolsResponse {
+        let summaries = configuredServers.map { server in
+            let state = states[server.id] ?? MCPServerState(id: server.id)
+            return MCPServerSummary(
+                id: server.id,
+                name: server.name,
+                connected: state.isConnected,
+                toolCount: state.toolCount,
+                lastError: state.lastError
+            )
+        }
+
+        let tools = toolsByName.values.sorted { $0.prefixedName < $1.prefixedName }.map {
+            MCPToolDescriptor(name: $0.prefixedName, description: $0.description, inputSchema: $0.inputSchema)
+        }
+        return MCPToolsResponse(servers: summaries, tools: tools)
+    }
+
+    public func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
+        guard let tool = toolsByName[name] else {
+            throw MCPServiceError.toolNotFound(name)
+        }
+        guard let connection = connections[tool.serverID] else {
+            throw MCPServiceError.serverNotConnected(tool.serverName)
+        }
+
+        let argsObject: [String: Value]?
+        if let arguments {
+            switch arguments {
+            case .object(let object):
+                argsObject = object.mapValues(Self.jsonValueToMCPValue)
+            case .null:
+                argsObject = nil
+            default:
+                throw MCPServiceError.invalidArguments
+            }
+        } else {
+            argsObject = nil
+        }
+
+        let result = try await connection.client.callTool(name: tool.originalName, arguments: argsObject)
+        return MCPCallResponse(content: result.content.map(Self.fromMCPContent), isError: result.isError ?? false)
+    }
+
+    private func connect(_ server: MCPServerConfig) async throws {
+        states[server.id] = MCPServerState(id: server.id, isConnected: false, isConnecting: true, toolCount: 0, toolNames: [], lastError: nil)
+
+        let connection = try await makeConnection(server)
+        connections[server.id] = connection
+
+        let listed = try await connection.client.listTools()
+        let registeredTools = listed.tools.map { tool in
+            RegisteredTool(
+                serverID: server.id,
+                serverName: server.name,
+                prefixedName: server.prefixedToolName(for: tool.name),
+                originalName: tool.name,
+                description: tool.description,
+                inputSchema: Self.valueObjectToJSONValue(tool.inputSchema)
+            )
+        }
+
+        for tool in registeredTools {
+            toolsByName[tool.prefixedName] = tool
+        }
+
+        states[server.id] = MCPServerState(
+            id: server.id,
+            isConnected: true,
+            isConnecting: false,
+            toolCount: registeredTools.count,
+            toolNames: registeredTools.map(\.prefixedName),
+            lastError: nil
+        )
+    }
+
+    private func makeConnection(_ server: MCPServerConfig) async throws -> ClientConnection {
+        let client = Client(name: "LLMServerPlus", version: "0.1.0")
+        switch server.transport {
+        case .stdio:
+            guard let command = server.command, !command.isEmpty else {
+                throw MCPServiceError.invalidConfiguration("Missing stdio command for \(server.name)")
+            }
+            let executablePath = (command as NSString).expandingTildeInPath
+
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: executablePath)
+            process.arguments = server.arguments
+            process.environment = ProcessInfo.processInfo.environment.merging(server.environment) { _, new in new }
+
+            let stdinPipe = Pipe()
+            let stdoutPipe = Pipe()
+            process.standardInput = stdinPipe
+            process.standardOutput = stdoutPipe
+            process.standardError = Pipe()
+            try process.run()
+
+            let transport = StdioTransport(
+                input: .init(rawValue: stdoutPipe.fileHandleForReading.fileDescriptor),
+                output: .init(rawValue: stdinPipe.fileHandleForWriting.fileDescriptor)
+            )
+            _ = try await client.connect(transport: transport)
+            return .stdio(process, transport, client)
+
+        case .streamableHTTP:
+            guard let urlString = server.url, let url = URL(string: urlString) else {
+                throw MCPServiceError.invalidConfiguration("Missing MCP URL for \(server.name)")
+            }
+
+            let transport = HTTPClientTransport(
+                endpoint: url,
+                streaming: true,
+                requestModifier: { request in
+                    var request = request
+                    for (header, value) in server.headers {
+                        request.setValue(value, forHTTPHeaderField: header)
+                    }
+                    return request
+                }
+            )
+            _ = try await client.connect(transport: transport)
+            return .http(transport, client)
+        }
+    }
+
+    private func currentToolsForMCP() async -> [Tool] {
+        toolsByName.values.sorted { $0.prefixedName < $1.prefixedName }.map { tool in
+            Tool(name: tool.prefixedName, description: tool.description, inputSchema: Self.jsonValueToMCPValue(tool.inputSchema))
+        }
+    }
+
+    private static func toMCPContent(_ content: MCPCallResponse.Content) -> Tool.Content {
+        switch content.type {
+        case "resource":
+            return .resource(
+                resource: .text(content.text ?? "", uri: content.uri ?? "", mimeType: content.mimeType),
+                annotations: nil,
+                _meta: nil
+            )
+        case "image":
+            return .image(data: content.data ?? "", mimeType: content.mimeType ?? "application/octet-stream", annotations: nil, _meta: nil)
+        case "audio":
+            return .audio(data: content.data ?? "", mimeType: content.mimeType ?? "application/octet-stream", annotations: nil, _meta: nil)
+        default:
+            return .text(text: content.text ?? "", annotations: nil, _meta: nil)
+        }
+    }
+
+    private static func fromMCPContent(_ content: Tool.Content) -> MCPCallResponse.Content {
+        switch content {
+        case .text(let text, _, _):
+            return .init(type: "text", text: text)
+        case .image(let data, let mimeType, _, _):
+            return .init(type: "image", mimeType: mimeType, data: data)
+        case .audio(let data, let mimeType, _, _):
+            return .init(type: "audio", mimeType: mimeType, data: data)
+        case .resource(let resource, _, _):
+            return .init(type: "resource", text: resource.text, mimeType: resource.mimeType, data: resource.blob, uri: resource.uri)
+        case .resourceLink(let uri, let name, let title, let description, let mimeType, _):
+            let text = [title, description, name].compactMap { $0 }.joined(separator: " - ")
+            return .init(type: "resource", text: text.isEmpty ? nil : text, mimeType: mimeType, uri: uri)
+        }
+    }
+
+    private static func jsonValueToMCPValue(_ value: JSONValue) -> Value {
+        switch value {
+        case .null:
+            return .null
+        case .bool(let bool):
+            return .bool(bool)
+        case .number(let number):
+            if number.rounded() == number {
+                return .int(Int(number))
+            }
+            return .double(number)
+        case .string(let string):
+            return .string(string)
+        case .array(let array):
+            return .array(array.map(jsonValueToMCPValue))
+        case .object(let object):
+            return .object(object.mapValues(jsonValueToMCPValue))
+        }
+    }
+
+    private static func valueObjectToJSONValue(_ value: Value) -> JSONValue {
+        switch value {
+        case .null:
+            return .null
+        case .bool(let bool):
+            return .bool(bool)
+        case .int(let int):
+            return .number(Double(int))
+        case .double(let double):
+            return .number(double)
+        case .string(let string):
+            return .string(string)
+        case .data(_, let data):
+            return .string(data.base64EncodedString())
+        case .array(let array):
+            return .array(array.map(valueObjectToJSONValue))
+        case .object(let object):
+            return .object(object.mapValues(valueObjectToJSONValue))
+        }
+    }
+}
+
+public enum MCPServiceError: Error, Sendable, LocalizedError {
+    case invalidConfiguration(String)
+    case toolNotFound(String)
+    case serverNotConnected(String)
+    case invalidArguments
+
+    public var errorDescription: String? {
+        switch self {
+        case .invalidConfiguration(let detail):
+            return detail
+        case .toolNotFound(let name):
+            return "MCP tool not found: \(name)"
+        case .serverNotConnected(let name):
+            return "MCP server not connected: \(name)"
+        case .invalidArguments:
+            return "MCP tool arguments must be a JSON object"
+        }
+    }
+}

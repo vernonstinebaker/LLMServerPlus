@@ -112,29 +112,41 @@ llmserverplus/
 
 **Goal:** Actually run local models. Port from osaurus.
 
+Status: Mostly complete. The runtime, cache store, stream accumulator, tool detection, generation engine, `ModelRuntime`, `MLXService` wiring, and LLM/VLM dispatch are implemented and covered by unit/integration tests. Live local inference is verified with real models when the app is built with Xcode or `xcodebuild`, which is required because upstream `mlx-swift` does not produce Metal shader bundles for plain `swift build` command-line executables.
+
 | # | Task | Details | Tests |
 |---|------|---------|-------|
-| 4.1 | Port `RuntimeConfig.swift` | Auto-tuned prefills step, max KV cache, quantization based on system RAM. | Unit: config generation |
-| 4.2 | Port `KVCacheStore.swift` | Two-tier cache (hot RAM + cold SSD), LRU eviction, prefix caching. Parameterize cache directory. | Unit: cache operations, eviction |
-| 4.3 | Port `StreamAccumulator.swift` | Token accumulation, stop sequence detection, tool call detection. | Unit: accumulation, stop sequences |
-| 4.4 | Port `ToolDetection.swift` | Streaming tool call detection from token stream. | Unit: tool call parsing |
-| 4.5 | Port `MLXGenerationEngine.swift` | Prompt preparation, generation stream construction. | Unit: prompt building |
-| 4.6 | Implement `ModelRuntime.swift` | Model lifecycle (load, unload, cache), KV session management, `generateEventStream()`. Inject dependencies (cache dir, config, progress). | Integration: load model, generate tokens |
-| 4.7 | Wire `MLXService` to real `ModelRuntime` | Replace mocks from Phase 2 with actual inference. | Integration: end-to-end generation |
-| 4.8 | Model loading dispatch | LLM vs VLM detection from `config.json`, appropriate factory selection. | Unit: model type detection |
+| 4.1 | Port `RuntimeConfig.swift` | Auto-tuned prefills step, max KV cache, quantization based on system RAM. | Done - `RuntimeConfigTests` |
+| 4.2 | Port `KVCacheStore.swift` | Two-tier cache (hot RAM + cold SSD), LRU eviction, prefix caching. Parameterize cache directory. | Done - `KVCacheStoreTests` |
+| 4.3 | Port `StreamAccumulator.swift` | Token accumulation, stop sequence detection, tool call detection. | Done - `StreamAccumulatorTests` |
+| 4.4 | Port `ToolDetection.swift` | Streaming tool call detection from token stream. | Done - `ToolDetectionTests` |
+| 4.5 | Port `MLXGenerationEngine.swift` | Prompt preparation, generation stream construction. | Done - `MLXGenerationEngineTests` |
+| 4.6 | Implement `ModelRuntime.swift` | Model lifecycle (load, unload, cache), KV session management, `generateEventStream()`. Inject dependencies (cache dir, config, progress). | Done - `ModelRuntimeTests` + live smoke |
+| 4.7 | Wire `MLXService` to real `ModelRuntime` | Replace mocks from Phase 2 with actual inference. | Done - `MLXServiceTests` + live smoke |
+| 4.8 | Model loading dispatch | LLM vs VLM detection from `config.json`, appropriate factory selection. | Done - `ModelRuntimeTests` |
+
+Notes:
+- Live inference is verified against real local models using an Xcode-built `llmserverplus` binary plus MLX shader resources.
+- For command-line development and CI, `swift build`/`swift test` remain useful for compile/test coverage, but SwiftPM-built executables cannot perform live MLX inference until upstream `mlx-swift` supports shader bundling for that workflow.
 
 ### Phase 5: MCP Server
 
 **Goal:** Expose local inference as MCP tools for Claude Desktop/Cursor.
 
+Status: Core MCP support is in place. The app now supports a stdio MCP server, HTTP MCP bridge endpoints, persisted MCP server configuration, CLI management, stdio subprocess MCP clients, and streamable HTTP MCP clients. Unit and integration coverage exists for handler wiring and tool invocation, with opt-in live coverage for Vikunja, WebDAV, and Playwright MCP servers.
+
 | # | Task | Details | Tests |
 |---|------|---------|-------|
-| 5.1 | Implement MCP stdio server | Use MCP SDK. Expose `chat_completion` tool. Handle `ListTools` and `CallTool`. | Integration: MCP client connects, lists tools, calls tool |
-| 5.2 | Implement HTTP-MCP endpoints | `GET /mcp/tools`, `POST /mcp/call` on the main server port. | Integration: HTTP MCP calls |
+ | 5.1 | Implement MCP stdio server | Use MCP SDK. Expose `chat_completion` tool. Handle `ListTools` and `CallTool`. | Done - `MCPIntegrationTests`, `MCPServiceTests` |
+ | 5.2 | Implement HTTP-MCP endpoints | `GET /mcp/tools`, `POST /mcp/call` on the main server port. | Done - `MCPHandlerTests`, `MCPIntegrationTests` |
+ | 5.3 | Add MCP server bootstrap flows | Document and support known stdio/HTTP MCP server setup from CLI/config so this can later surface in menu bar settings. | Done - README bootstrap examples + CLI/config persistence |
+ | 5.4 | Add opt-in live MCP coverage | Verify real subprocess/remote MCP integrations without making default CI brittle. | Done - env-gated Vikunja/WebDAV/Playwright integration tests |
 
 ### Phase 6: Relay & Networking
 
 **Goal:** Expose server to internet via WebSocket relay.
+
+Status: Deferred unless a non-Tailscale remote-access requirement appears. For devices already on the same tailnet, direct access to `llmserverplus` over Tailscale covers the practical networking need with less complexity and lower maintenance risk than a custom relay.
 
 | # | Task | Details | Tests |
 |---|------|---------|-------|
@@ -202,11 +214,12 @@ Post-MVP (Phase 3+): remote providers, MCP, relay, menu bar polish.
 | Date | Decision | Rationale |
 |------|----------|-----------|
 | 2026-03-25 | Separate repo from osaurus | Clean architecture, different scope, different deps |
-| 2026-03-25 | No Anthropic API proxying | Anthropic licensing terms restrict third-party proxying |
+| 2026-03-25 | Support Anthropic-compatible API format broadly | Anthropic Messages compatibility is supported for local models and third-party providers that implement the format; avoid direct Anthropic/Claude proxying due to Anthropic licensing/usage terms |
 | 2026-03-25 | OpenAI + Anthropic API formats, no Ollama | Replace Ollama entirely; two formats suffice |
-| 2026-03-25 | Remote providers: OpenAI + Gemini only | Anthropic excluded per licensing; two providers for MVP |
+| 2026-03-25 | Remote providers start with OpenAI + Gemini | Anthropic-format provider support remains allowed where the upstream provider is not Anthropic itself |
 | 2026-03-25 | Model dir defaults to `~/MLXModels` | Matches Osaurus pattern; LM Studio dir selectable in onboarding |
 | 2026-03-25 | MIT license | Permissive, matches Osaurus |
+| 2026-03-26 | Defer Phase 6 relay when Tailscale already satisfies remote access | Tailscale removes the immediate need for a custom relay layer; keep relay optional for future non-tailnet exposure |
 
 ---
 

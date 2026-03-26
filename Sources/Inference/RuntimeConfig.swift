@@ -46,7 +46,12 @@ public struct RuntimeConfig: Sendable {
         )
     }
 
-    public func makeParameters(temperature: Float, maxTokens: Int, repetitionPenalty: Float? = nil) -> MLXLMCommon.GenerateParameters {
+    public func makeParameters(
+        temperature: Float,
+        maxTokens: Int,
+        topP: Float? = nil,
+        repetitionPenalty: Float? = nil
+    ) -> MLXLMCommon.GenerateParameters {
         var p = MLXLMCommon.GenerateParameters(
             maxTokens: maxTokens,
             maxKVSize: maxKV,
@@ -54,7 +59,7 @@ public struct RuntimeConfig: Sendable {
             kvGroupSize: kvGroup,
             quantizedKVStart: quantStart,
             temperature: temperature,
-            topP: topP,
+            topP: topP ?? self.topP,
             repetitionPenalty: repetitionPenalty,
             repetitionContextSize: 20
         )

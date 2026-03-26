@@ -1,4 +1,5 @@
 import Foundation
+import Inference
 import NIOCore
 import NIOHTTP1
 import NIOPosix
@@ -10,12 +11,14 @@ public actor LLMServer {
 
     public let port: Int
     public let modelService: any ModelService
+    public let mcpService: (any MCPService)?
     public let config: ServerConfig
 
-    public init(config: ServerConfig, modelService: any ModelService) {
+    public init(config: ServerConfig, modelService: any ModelService, mcpService: (any MCPService)? = nil) {
         self.config = config
         self.port = config.port
         self.modelService = modelService
+        self.mcpService = mcpService
     }
 
     public func start() async throws -> Int {
@@ -25,10 +28,10 @@ public actor LLMServer {
         let bootstrap = ServerBootstrap(group: group)
             .serverChannelOption(ChannelOptions.backlog, value: 256)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
-            .childChannelInitializer { [modelService, config] channel in
+            .childChannelInitializer { [modelService, config, mcpService] channel in
                 channel.pipeline.configureHTTPServerPipeline().flatMap {
                     channel.pipeline.addHandler(
-                        RequestHandler(modelService: modelService, config: config)
+                        RequestHandler(modelService: modelService, config: config, mcpService: mcpService)
                     )
                 }
             }

@@ -1,5 +1,5 @@
 {
-  "originHash" : "4d2f9fa14b4582d1c94ccab16bdb0ef40cd7dc2976112414a198900be75acb54",
+  "originHash" : "3b7ef84eac2335c58265c93d2583bd77cf0b93bb5b63a33c88a923489e052fb7",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -92,6 +92,15 @@
       }
     },
     {
+      "identity" : "swift-log",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-log.git",
+      "state" : {
+        "revision" : "bbd81b6725ae874c69e9b8c8804d462356b55523",
+        "version" : "1.10.1"
+      }
+    },
+    {
       "identity" : "swift-nio",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-nio.git",
@@ -107,6 +116,15 @@
       "state" : {
         "revision" : "0c0290ff6b24942dadb83a929ffaaa1481df04a2",
         "version" : "1.1.1"
+      }
+    },
+    {
+      "identity" : "swift-sdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/modelcontextprotocol/swift-sdk",
+      "state" : {
+        "branch" : "main",
+        "revision" : "6132fd4b5b4217ce4717c4775e4607f5c3120129"
       }
     },
     {

@@ -8,6 +8,10 @@ public enum CLI {
         case providerAdd(name: String, url: String, key: String)
         case providerRemove(name: String)
         case providerTest(name: String)
+        case mcpServers
+        case mcpAddStdio(name: String, command: String, args: [String], env: [String: String])
+        case mcpAddHTTP(name: String, url: String, headers: [String: String])
+        case mcpRemove(name: String)
         case status
         case stop
         case help
@@ -79,6 +83,57 @@ public enum CLI {
         case "status":
             return .status
 
+        case "mcp":
+            guard arguments.count > 2 else { return .help }
+            switch arguments[2] {
+            case "servers":
+                return .mcpServers
+            case "remove":
+                guard arguments.count >= 4 else { return .help }
+                return .mcpRemove(name: arguments[3])
+            case "add-stdio":
+                guard arguments.count >= 5 else { return .help }
+                let name = arguments[3]
+                let command = arguments[4]
+                var args: [String] = []
+                var env: [String: String] = [:]
+                var index = 5
+                while index < arguments.count {
+                    switch arguments[index] {
+                    case "--arg" where index + 1 < arguments.count:
+                        args.append(arguments[index + 1])
+                        index += 2
+                    case "--env" where index + 1 < arguments.count:
+                        let pair = arguments[index + 1].split(separator: "=", maxSplits: 1).map(String.init)
+                        if pair.count == 2 { env[pair[0]] = pair[1] }
+                        index += 2
+                    default:
+                        index += 1
+                    }
+                }
+                return .mcpAddStdio(name: name, command: command, args: args, env: env)
+            case "add-http":
+                guard arguments.count >= 5 else { return .help }
+                let name = arguments[3]
+                let url = arguments[4]
+                var headers: [String: String] = [:]
+                var index = 5
+                while index < arguments.count {
+                    if arguments[index] == "--header", index + 1 < arguments.count {
+                        let pair = arguments[index + 1].split(separator: ":", maxSplits: 1).map(String.init)
+                        if pair.count == 2 {
+                            headers[pair[0]] = pair[1].trimmingCharacters(in: .whitespaces)
+                        }
+                        index += 2
+                    } else {
+                        index += 1
+                    }
+                }
+                return .mcpAddHTTP(name: name, url: url, headers: headers)
+            default:
+                return .help
+            }
+
         case "stop":
             return .stop
 
@@ -103,6 +158,10 @@ public enum CLI {
       provider add            Add a remote provider
       provider remove         Remove a remote provider
       provider test           Test a provider connection
+      mcp servers             List configured MCP servers
+      mcp add-stdio          Add a stdio MCP server
+      mcp add-http           Add a streamable HTTP MCP server
+      mcp remove             Remove a configured MCP server
       status                  Check server status
       stop                    Stop the running server
       help                    Show this help
@@ -119,6 +178,9 @@ public enum CLI {
       llmserverplus providers
       llmserverplus provider test openai
       llmserverplus provider remove openai
+      llmserverplus mcp add-stdio webdav /Users/vds/bin/webdav-mcp --env WEBDAV_URL=http://orangepi:8080/remote.php/dav/files/bot --env WEBDAV_USERNAME=bot --env WEBDAV_PASSWORD=bot
+      llmserverplus mcp add-http playwright http://vdsmini:8931/mcp
+      llmserverplus mcp servers
 
     Model Access:
       Local:    Use model name directly (e.g., mlx-community/Qwen3.5-9B-MLX-4bit)

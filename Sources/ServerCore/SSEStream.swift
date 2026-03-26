@@ -4,48 +4,57 @@ import NIOHTTP1
 import LLMServerModels
 
 public enum SSEStream {
-    public static func writeHeaders(context: ChannelHandlerContext, corsHeaders: [(String, String)]) {
-        var head = HTTPResponseHead(version: .http1_1, status: .ok)
-        var headers = HTTPHeaders()
-        headers.add(name: "Content-Type", value: "text/event-stream")
-        headers.add(name: "Cache-Control", value: "no-cache, no-transform")
-        headers.add(name: "Connection", value: "keep-alive")
-        headers.add(name: "X-Accel-Buffering", value: "no")
-        headers.add(name: "Transfer-Encoding", value: "chunked")
-        for (name, value) in corsHeaders {
-            headers.add(name: name, value: value)
+    public static func writeHeaders(context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) {
+        eventLoop.execute {
+            let context = context.value
+            var head = HTTPResponseHead(version: .http1_1, status: .ok)
+            var headers = HTTPHeaders()
+            headers.add(name: "Content-Type", value: "text/event-stream")
+            headers.add(name: "Cache-Control", value: "no-cache, no-transform")
+            headers.add(name: "Connection", value: "keep-alive")
+            headers.add(name: "X-Accel-Buffering", value: "no")
+            headers.add(name: "Transfer-Encoding", value: "chunked")
+            for (name, value) in corsHeaders {
+                headers.add(name: name, value: value)
+            }
+            head.headers = headers
+            context.write(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
+            context.flush()
         }
-        head.headers = headers
-        context.write(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
-        context.flush()
     }
 
-    public static func writeChunk(_ json: String, context: ChannelHandlerContext) {
-        var buffer = context.channel.allocator.buffer(capacity: json.utf8.count + 20)
-        buffer.writeString("data: ")
-        buffer.writeString(json)
-        buffer.writeString("\n\n")
-        context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
-        context.flush()
+    public static func writeChunk(_ json: String, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
+        eventLoop.execute {
+            let context = context.value
+            var buffer = context.channel.allocator.buffer(capacity: json.utf8.count + 20)
+            buffer.writeString("data: ")
+            buffer.writeString(json)
+            buffer.writeString("\n\n")
+            context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
+            context.flush()
+        }
     }
 
-    public static func writeChunk<T: Encodable>(_ value: T, context: ChannelHandlerContext) {
+    public static func writeChunk<T: Encodable>(_ value: T, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
         if let json = try? JSONCoding.encodeString(value) {
-            writeChunk(json, context: context)
+            writeChunk(json, context: context, eventLoop: eventLoop)
         }
     }
 
-    public static func writeDone(context: ChannelHandlerContext) {
-        var buffer = context.channel.allocator.buffer(capacity: 20)
-        buffer.writeString("data: [DONE]\n\n")
-        context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
-        context.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)), promise: nil)
+    public static func writeDone(context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
+        eventLoop.execute {
+            let context = context.value
+            var buffer = context.channel.allocator.buffer(capacity: 20)
+            buffer.writeString("data: [DONE]\n\n")
+            context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
+            context.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)), promise: nil)
+        }
     }
 
-    public static func writeError(_ message: String, context: ChannelHandlerContext) {
+    public static func writeError(_ message: String, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
         let escaped = jsonEscape(message)
         let errorJSON = #"{"error":{"message":"\#(escaped)","type":"server_error"}}"#
-        writeChunk(errorJSON, context: context)
+        writeChunk(errorJSON, context: context, eventLoop: eventLoop)
     }
 
     public static func jsonEscape(_ string: String) -> String {

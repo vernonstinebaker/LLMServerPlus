@@ -46,6 +46,31 @@ struct OpenAIEndpointIntegrationTests {
         }
         try await server.stop()
     }
+
+    @Test("chat completions endpoint supports streaming")
+    func chatCompletionsStreaming() async throws {
+        let service = EndpointModelService(models: [])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "mlx-community/test-model",
+            messages: [.init(role: "user", content: .text("Hi"))],
+            stream: true
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let body = String(decoding: data, as: UTF8.self)
+
+        #expect(http.statusCode == 200)
+        #expect(body.contains("stream ok"))
+        #expect(body.contains("[DONE]"))
+    }
 }
 
 private actor EndpointModelService: ModelService {

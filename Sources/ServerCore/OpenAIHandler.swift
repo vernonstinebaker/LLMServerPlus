@@ -36,26 +36,26 @@ public struct OpenAIHandler {
         }
     }
 
-    public func handleChatCompletionStream(body: Data?, context: ChannelHandlerContext, corsHeaders: [(String, String)]) async {
+    public func handleChatCompletionStream(body: Data?, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) async {
         guard let body,
               let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
-            SSEStream.writeHeaders(context: context, corsHeaders: corsHeaders)
-            SSEStream.writeError("Invalid request body", context: context)
-            SSEStream.writeDone(context: context)
+            SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
+            SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
             return
         }
 
-        SSEStream.writeHeaders(context: context, corsHeaders: corsHeaders)
+        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
 
         do {
             let stream = try await modelService.streamChat(request: request)
             for try await chunk in stream {
-                SSEStream.writeChunk(chunk, context: context)
+                SSEStream.writeChunk(chunk, context: context, eventLoop: eventLoop)
             }
-            SSEStream.writeDone(context: context)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
         } catch {
-            SSEStream.writeError(error.localizedDescription, context: context)
-            SSEStream.writeDone(context: context)
+            SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
         }
     }
 

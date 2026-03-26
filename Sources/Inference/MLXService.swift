@@ -3,13 +3,13 @@ import LLMServerModels
 
 public final class MLXService: ModelService, @unchecked Sendable {
     private let discovery: ModelDiscovery
-    private let runtime: ModelRuntime
+    private let runtime: any ModelRuntimeServing
     private let modelsDirectory: String
 
     public init(
         modelsDirectory: String,
         discovery: ModelDiscovery = ModelDiscovery(),
-        runtime: ModelRuntime = ModelRuntime()
+        runtime: any ModelRuntimeServing = ModelRuntime()
     ) {
         self.discovery = discovery
         self.runtime = runtime
@@ -25,25 +25,57 @@ public final class MLXService: ModelService, @unchecked Sendable {
             throw MLXServiceError.modelNotFound(request.model)
         }
 
-        let text = try await runtime.complete(
-            modelPath: modelPath,
-            modelName: request.model,
-            messages: request.messages,
+        let generation = GenerationParameters(
+            temperature: Float(request.temperature ?? 0.7),
             maxTokens: request.maxTokens ?? 2048,
-            temperature: Float(request.temperature ?? 0.7)
+            topPOverride: request.topP.map(Float.init)
         )
 
-        return OpenAIModels.ChatCompletionResponse(
-            id: "chatcmpl-\(UUID().uuidString.prefix(8))",
-            created: Int64(Date().timeIntervalSince1970),
-            model: request.model,
-            choices: [OpenAIModels.Choice(
-                index: 0,
-                message: OpenAIModels.ChatMessage(role: "assistant", content: .text(text)),
-                finishReason: "stop"
-            )],
-            usage: OpenAIModels.Usage(promptTokens: 0, completionTokens: 0, totalTokens: 0)
-        )
+        do {
+            let text = try await runtime.respondWithTools(
+                modelPath: modelPath,
+                modelName: request.model,
+                messages: request.messages,
+                generation: generation,
+                stopSequences: request.stop ?? [],
+                tools: request.tools ?? [],
+                toolChoice: request.toolChoice?.runtimeChoice
+            )
+
+            return OpenAIModels.ChatCompletionResponse(
+                id: "chatcmpl-\(UUID().uuidString.prefix(8))",
+                created: Int64(Date().timeIntervalSince1970),
+                model: request.model,
+                choices: [OpenAIModels.Choice(
+                    index: 0,
+                    message: OpenAIModels.ChatMessage(role: "assistant", content: .text(text)),
+                    finishReason: "stop"
+                )],
+                usage: OpenAIModels.Usage(promptTokens: 0, completionTokens: 0, totalTokens: 0)
+            )
+        } catch let invocation as ServiceToolInvocation {
+            let toolCallID = invocation.toolCallId ?? "call_\(UUID().uuidString.prefix(8))"
+            return OpenAIModels.ChatCompletionResponse(
+                id: "chatcmpl-\(UUID().uuidString.prefix(8))",
+                created: Int64(Date().timeIntervalSince1970),
+                model: request.model,
+                choices: [OpenAIModels.Choice(
+                    index: 0,
+                    message: OpenAIModels.ChatMessage(
+                        role: "assistant",
+                        content: .text(""),
+                        toolCalls: [
+                            .init(
+                                id: toolCallID,
+                                function: .init(name: invocation.toolName, arguments: invocation.jsonArguments)
+                            )
+                        ]
+                    ),
+                    finishReason: "tool_calls"
+                )],
+                usage: OpenAIModels.Usage(promptTokens: 0, completionTokens: 0, totalTokens: 0)
+            )
+        }
     }
 
     public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
@@ -51,12 +83,18 @@ public final class MLXService: ModelService, @unchecked Sendable {
             throw MLXServiceError.modelNotFound(request.model)
         }
 
-        let tokenStream = try await runtime.stream(
+        let tokenStream = try await runtime.streamWithTools(
             modelPath: modelPath,
             modelName: request.model,
             messages: request.messages,
-            maxTokens: request.maxTokens ?? 2048,
-            temperature: Float(request.temperature ?? 0.7)
+            generation: GenerationParameters(
+                temperature: Float(request.temperature ?? 0.7),
+                maxTokens: request.maxTokens ?? 2048,
+                topPOverride: request.topP.map(Float.init)
+            ),
+            stopSequences: request.stop ?? [],
+            tools: request.tools ?? [],
+            toolChoice: request.toolChoice?.runtimeChoice
         )
 
         let id = "chatcmpl-\(UUID().uuidString.prefix(8))"
@@ -75,8 +113,20 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     )]
                 ))
 
+                var toolName: String?
+                var toolArgs: String?
                 do {
                     for try await token in tokenStream {
+                        if let decodedToolName = StreamingToolHint.decode(token) {
+                            toolName = decodedToolName
+                            continue
+                        }
+
+                        if let decodedArgs = StreamingToolHint.decodeArgs(token) {
+                            toolArgs = decodedArgs
+                            continue
+                        }
+
                         continuation.yield(OpenAIModels.ChatCompletionChunk(
                             id: id,
                             created: created,
@@ -97,6 +147,24 @@ public final class MLXService: ModelService, @unchecked Sendable {
                             index: 0,
                             delta: OpenAIModels.Delta(),
                             finishReason: "stop"
+                        )]
+                    ))
+                    continuation.finish()
+                } catch let invocation as ServiceToolInvocation {
+                    let toolCallID = invocation.toolCallId ?? "call_\(UUID().uuidString.prefix(8))"
+                    let name = toolName ?? invocation.toolName
+                    let args = toolArgs ?? invocation.jsonArguments
+
+                    continuation.yield(OpenAIModels.ChatCompletionChunk(
+                        id: id,
+                        created: created,
+                        model: request.model,
+                        choices: [OpenAIModels.ChunkChoice(
+                            index: 0,
+                            delta: OpenAIModels.Delta(toolCalls: [
+                                .init(id: toolCallID, function: .init(name: name, arguments: args))
+                            ]),
+                            finishReason: "tool_calls"
                         )]
                     ))
                     continuation.finish()

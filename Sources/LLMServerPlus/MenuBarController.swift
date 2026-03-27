@@ -63,8 +63,8 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
         await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
     }
 
-    nonisolated private static func startServerDetached(config: ServerConfig) async throws -> ApplicationRuntime.RuntimeServerHandle {
-        try await ApplicationRuntime.startRuntimeServer(config: config)
+    nonisolated private static func startServerDetached(config: ServerConfig) async throws -> CLICommandRunner.ServerHandle {
+        try await CLICommandRunner.startServer(config: config)
     }
 
     func stopServer() async {
@@ -119,9 +119,9 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
 }
 
 private actor ManagedRuntimeController {
-    private var handle: ApplicationRuntime.RuntimeServerHandle?
+    private var handle: CLICommandRunner.ServerHandle?
 
-    func install(_ handle: ApplicationRuntime.RuntimeServerHandle) {
+    func install(_ handle: CLICommandRunner.ServerHandle) {
         self.handle = handle
     }
 

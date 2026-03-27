@@ -20,9 +20,11 @@ public actor ModelRuntime {
     private var kvCacheStore: KVCacheStore
     private var cachedConfig: RuntimeConfig?
     private var activeGenerationTask: Task<Void, Never>?
+    private let progressTracker: any InferenceProgress
 
-    public init(cacheDirectory: URL? = nil) {
+    public init(cacheDirectory: URL? = nil, progressTracker: any InferenceProgress = InferenceProgressManager.shared) {
         self.kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory)
+        self.progressTracker = progressTracker
     }
 
     public func unloadModel(name: String) async {
@@ -213,7 +215,7 @@ public actor ModelRuntime {
         let cachedTokens = existingCacheInfo.1
 
         do {
-            InferenceProgressManager.shared.prefillWillStartAsync(tokenCount: 0)
+            await progressTracker.prefillWillStart(tokenCount: 0)
             let (rawStream, tokenizer, cache, promptTokens, generationTask) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: holder.container,
                 buildChat: buildChat,
@@ -223,7 +225,7 @@ public actor ModelRuntime {
                 existingCache: existingCache,
                 cachedTokens: cachedTokens
             )
-            InferenceProgressManager.shared.prefillWillStartAsync(tokenCount: promptTokens.count)
+            await progressTracker.prefillWillStart(tokenCount: promptTokens.count)
             activeGenerationTask = generationTask
             nonisolated(unsafe) var generatedTokenIDs: [Int] = []
 
@@ -233,7 +235,8 @@ public actor ModelRuntime {
                 stopSequences: effectiveStopSequences(stopSequences, tools: tools),
                 tools: tools,
                 generationTask: generationTask,
-                onGeneratedTokenIds: { ids in generatedTokenIDs = ids }
+                onGeneratedTokenIds: { ids in generatedTokenIDs = ids },
+                progressTracker: progressTracker
             ).asAsyncThrowingStream()
 
             let withStore = wrapWithCacheStore(
@@ -257,7 +260,7 @@ public actor ModelRuntime {
 
             return withStore
         } catch {
-            InferenceProgressManager.shared.prefillDidFinishAsync()
+            await progressTracker.prefillDidFinish()
             if existingCacheInfo.0 != nil {
                 invalidateCaches(sessionId: parameters.sessionId, modelName: modelName, prefixHash: prefixHash)
                 return try await generateEventStream(

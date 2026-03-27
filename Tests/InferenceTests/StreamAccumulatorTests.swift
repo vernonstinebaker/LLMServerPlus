@@ -18,9 +18,7 @@ private final class StubTokenizer: Tokenizer, @unchecked Sendable {
     func callAsFunction(_ text: String, addSpecialTokens: Bool) -> [Int] { encode(text: text) }
     func decode(tokens: [Int]) -> String {
         let key = tokens.map(String.init).joined(separator: ",")
-        if let mapped = decodeMap[key] {
-            return mapped
-        }
+        if let mapped = decodeMap[key] { return mapped }
         return tokens.map { id in
             guard id >= 32, id <= 126, let scalar = Unicode.Scalar(id) else { return " " }
             return String(scalar)
@@ -43,11 +41,26 @@ private final class StubTokenizer: Tokenizer, @unchecked Sendable {
     var hasChatTemplate: Bool { false }
     func applyChatTemplate(messages: [Tokenizers.Message]) throws -> [Int] { [] }
     func applyChatTemplate(messages: [Tokenizers.Message], tools: [Tokenizers.ToolSpec]?) throws -> [Int] { [] }
-    func applyChatTemplate(messages: [Tokenizers.Message], tools: [Tokenizers.ToolSpec]?, additionalContext: [String : any Sendable]?) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [Tokenizers.Message], tools: [Tokenizers.ToolSpec]?, additionalContext: [String: any Sendable]?) throws -> [Int] { [] }
     func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument) throws -> [Int] { [] }
     func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: String) throws -> [Int] { [] }
     func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument?, addGenerationPrompt: Bool, truncation: Bool, maxLength: Int?, tools: [Tokenizers.ToolSpec]?) throws -> [Int] { [] }
-    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument?, addGenerationPrompt: Bool, truncation: Bool, maxLength: Int?, tools: [Tokenizers.ToolSpec]?, additionalContext: [String : any Sendable]?) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument?, addGenerationPrompt: Bool, truncation: Bool, maxLength: Int?, tools: [Tokenizers.ToolSpec]?, additionalContext: [String: any Sendable]?) throws -> [Int] { [] }
+}
+
+private final class SpyInferenceProgress: InferenceProgress, @unchecked Sendable {
+    var prefillStartCount = 0
+    var prefillFinishCount = 0
+    var lastTokenCount: Int?
+
+    func prefillWillStart(tokenCount: Int) async {
+        prefillStartCount += 1
+        lastTokenCount = tokenCount
+    }
+
+    func prefillDidFinish() async {
+        prefillFinishCount += 1
+    }
 }
 
 @Suite("StreamAccumulator Tests")
@@ -56,9 +69,7 @@ struct StreamAccumulatorTests {
 
     private func makeTokenStream(_ events: [TokenGeneration]) -> AsyncStream<TokenGeneration> {
         AsyncStream { continuation in
-            for event in events {
-                continuation.yield(event)
-            }
+            for event in events { continuation.yield(event) }
             continuation.finish()
         }
     }
@@ -66,9 +77,7 @@ struct StreamAccumulatorTests {
     private func drainTokens<S: AsyncSequence>(_ stream: S) async throws -> String where S.Element == ModelRuntimeEvent {
         var text = ""
         for try await event in stream {
-            if case .tokens(let chunk) = event {
-                text += chunk
-            }
+            if case .tokens(let chunk) = event { text += chunk }
         }
         return text
     }
@@ -97,14 +106,10 @@ struct StreamAccumulatorTests {
             stopSequences: [],
             tools: [tool]
         )
-
         var invocation: (String, String)?
         for await event in events {
-            if case .toolInvocation(let name, let args) = event {
-                invocation = (name, args)
-            }
+            if case .toolInvocation(let name, let args) = event { invocation = (name, args) }
         }
-
         #expect(invocation?.0 == "get_weather")
         #expect(invocation?.1.contains("SF") == true)
     }
@@ -134,5 +139,55 @@ struct StreamAccumulatorTests {
         let stream = makeTokenStream([.token(1), .token(2)])
         let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil))
         #expect(text == "Aé")
+    }
+
+    @Test("injected progress tracker receives prefillDidFinish on first token")
+    func injectedTrackerReceivesFinishOnFirstToken() async throws {
+        let spy = SpyInferenceProgress()
+        let stream = makeTokenStream([.token(65), .token(66)])
+        _ = try await drainTokens(StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil,
+            progressTracker: spy
+        ))
+        #expect(spy.prefillFinishCount >= 1)
+    }
+
+    @Test("injected progress tracker receives prefillDidFinish on tool invocation via stop")
+    func injectedTrackerFinishOnToolStop() async {
+        let spy = SpyInferenceProgress()
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "lookup", parameters: .object([:])))
+        let json = #"{"function":{"name":"lookup","arguments":{}}}</function>"#
+        let stream = makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: ["</function>"],
+            tools: [tool],
+            progressTracker: spy
+        )
+        for await _ in events {}
+        #expect(spy.prefillFinishCount >= 1)
+    }
+
+    @Test("masking tool_call block emits toolInvocation on finish")
+    func maskingToolCallBlockEmitsInvocation() async {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "search", parameters: .object([:])))
+        let xml = #"<tool_call>{"function":{"name":"search","arguments":{"q":"hello"}}}</tool_call>"#
+        let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: ["</tool_call>"],
+            tools: [tool]
+        )
+        var invocations: [(String, String)] = []
+        for await event in events {
+            if case .toolInvocation(let name, let args) = event { invocations.append((name, args)) }
+        }
+        #expect(invocations.count >= 1)
+        #expect(invocations.first?.0 == "search")
     }
 }

@@ -14,6 +14,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     private let tools: [OpenAIModels.ToolDefinition]?
     private let generationTask: Task<Void, Never>?
     private let onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
+    private let progressTracker: any InferenceProgress
 
     public static func accumulate(
         events: AsyncStream<TokenGeneration>,
@@ -21,7 +22,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
         generationTask: Task<Void, Never>? = nil,
-        onGeneratedTokenIds: (@Sendable ([Int]) -> Void)? = nil
+        onGeneratedTokenIds: (@Sendable ([Int]) -> Void)? = nil,
+        progressTracker: any InferenceProgress = InferenceProgressManager.shared
     ) -> StreamAccumulator {
         StreamAccumulator(
             events: events,
@@ -29,7 +31,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             stopSequences: stopSequences,
             tools: tools,
             generationTask: generationTask,
-            onGeneratedTokenIds: onGeneratedTokenIds
+            onGeneratedTokenIds: onGeneratedTokenIds,
+            progressTracker: progressTracker
         )
     }
 
@@ -52,7 +55,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             stopSequences: stopSequences,
             tools: tools,
             generationTask: generationTask,
-            onGeneratedTokenIds: onGeneratedTokenIds
+            onGeneratedTokenIds: onGeneratedTokenIds,
+            progressTracker: progressTracker
         )
     }
 
@@ -63,6 +67,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private let tools: [OpenAIModels.ToolDefinition]?
         private let generationTask: Task<Void, Never>?
         private let onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
+        private let progressTracker: any InferenceProgress
 
         private var rollingBuffer = ""
         private var bufferStartOffset = 0
@@ -85,7 +90,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             stopSequences: [String],
             tools: [OpenAIModels.ToolDefinition]?,
             generationTask: Task<Void, Never>?,
-            onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
+            onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?,
+            progressTracker: any InferenceProgress = InferenceProgressManager.shared
         ) {
             self.eventIterator = eventIterator
             self.tokenizer = tokenizer
@@ -93,6 +99,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             self.tools = tools
             self.generationTask = generationTask
             self.onGeneratedTokenIds = onGeneratedTokenIds
+            self.progressTracker = progressTracker
             self.maxStopLength = stopSequences.map(\.count).max() ?? 0
             self.checksStops = !stopSequences.isEmpty
             self.hasTools = !(tools?.isEmpty ?? true)
@@ -131,7 +138,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 }
 
                 if generatedTokenIds.isEmpty {
-                    InferenceProgressManager.shared.prefillDidFinishAsync()
+                    await progressTracker.prefillDidFinish()
                 }
 
                 generatedTokenIds.append(tokenId)
@@ -166,7 +173,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                        let tools,
                        let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
                     {
-                        InferenceProgressManager.shared.prefillDidFinishAsync()
+                        await progressTracker.prefillDidFinish()
                         generationTask?.cancel()
                         finished = true
                         return .toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1)
@@ -178,7 +185,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 }
 
                 if checksStops {
-                    if let event = processWithStopCheck(token: token) {
+                    if let (event, needsFinish) = processWithStopCheck(token: token) {
+                        if needsFinish { await progressTracker.prefillDidFinish() }
                         return event
                     }
                     continue
@@ -189,7 +197,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             }
         }
 
-        private mutating func processWithStopCheck(token: String) -> ModelRuntimeEvent? {
+        private mutating func processWithStopCheck(token: String) -> (ModelRuntimeEvent, Bool)? {
             let checkLength = maxStopLength + token.count + 1
             let searchStart = rollingBuffer.index(
                 rollingBuffer.endIndex,
@@ -213,8 +221,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                     let endIndex = stopRange.upperBound
                     let bufferWithStop = String(rollingBuffer[rollingBuffer.startIndex ..< endIndex])
                     if let toolInvocation = ToolDetection.detectInlineToolCall(in: bufferWithStop, tools: tools) {
-                        InferenceProgressManager.shared.prefillDidFinishAsync()
-                        return .toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1)
+                        return (.toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1), true)
                     }
                 }
 
@@ -222,7 +229,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                     let yieldGlobalStart = Swift.max(emittedCount, bufferStartOffset)
                     let yieldGlobalEnd = stopGlobalIndex
                     if let content = slice(globalStart: yieldGlobalStart, globalEnd: yieldGlobalEnd), !content.isEmpty {
-                        return .tokens(content)
+                        return (.tokens(content), false)
                     }
                 }
 
@@ -249,7 +256,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                !content.isEmpty
             {
                 emittedCount += content.count
-                return .tokens(content)
+                return (.tokens(content), false)
             }
 
             return nil
@@ -263,24 +270,28 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             finished = true
 
             if cancelled {
-                InferenceProgressManager.shared.prefillDidFinishAsync()
+                await progressTracker.prefillDidFinish()
                 generationTask?.cancel()
                 return
             }
+
+            await progressTracker.prefillDidFinish()
 
             if checksStops && emittedCount < bufferStartOffset + rollingBuffer.count {
                 let yieldStart = Swift.max(emittedCount, bufferStartOffset)
                 let yieldEnd = bufferStartOffset + rollingBuffer.count
                 if let content = slice(globalStart: yieldStart, globalEnd: yieldEnd), !content.isEmpty {
-                    if isMaskingToolBlock {
-                        if let regex = try? NSRegularExpression(pattern: "(?s)<function=([^>]+)>") ,
+                    if isMaskingToolBlock, let tools {
+                        if let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools) {
+                            pendingEvents.append(.toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1))
+                        } else if let regex = try? NSRegularExpression(pattern: "(?s)<function=([^>]+)>") ,
                            let match = regex.firstMatch(in: content, range: NSRange(content.startIndex..., in: content)),
                            let nameRange = Range(match.range(at: 1), in: content)
                         {
                             let name = String(content[nameRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            pendingEvents.append(.toolInvocation(name: name, argsJSON: #"{"error":"Incomplete XML parameter sequence."}"#))
+                            pendingEvents.append(.toolInvocation(name: name, argsJSON: "{\"error\":\"Incomplete tool call.\"}"))
                         } else {
-                            pendingEvents.append(.toolInvocation(name: "unknown_error", argsJSON: #"{"error":"Unrecoverable parser collapse logic"}"#))
+                            pendingEvents.append(.toolInvocation(name: "unknown", argsJSON: "{\"error\":\"Unrecoverable parser collapse.\"}"))
                         }
                     } else {
                         pendingEvents.append(.tokens(content))
@@ -292,7 +303,6 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 await generationTask.value
             }
 
-            InferenceProgressManager.shared.prefillDidFinishAsync()
             onGeneratedTokenIds?(generatedTokenIds)
         }
 
@@ -344,7 +354,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
         generationTask: Task<Void, Never>?,
-        onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
+        onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?,
+        progressTracker: any InferenceProgress = InferenceProgressManager.shared
     ) {
         self.events = events
         self.tokenizer = tokenizer
@@ -352,5 +363,6 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         self.tools = tools
         self.generationTask = generationTask
         self.onGeneratedTokenIds = onGeneratedTokenIds
+        self.progressTracker = progressTracker
     }
 }

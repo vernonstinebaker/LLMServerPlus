@@ -62,7 +62,8 @@ struct MCPIntegrationTests {
             MCPServerConfig(
                 name: "playwright",
                 transport: .streamableHTTP,
-                url: playwrightURL
+                url: playwrightURL,
+                autoConnect: true
             )
         ])
 
@@ -89,7 +90,8 @@ struct MCPIntegrationTests {
                 environment: [
                     "VIKUNJA_URL": url,
                     "VIKUNJA_TOKEN": token,
-                ]
+                ],
+                autoConnect: true
             )
         ])
 
@@ -123,7 +125,8 @@ struct MCPIntegrationTests {
                     "WEBDAV_URL": url,
                     "WEBDAV_USERNAME": username,
                     "WEBDAV_PASSWORD": password,
-                ]
+                ],
+                autoConnect: true
             )
         ])
 
@@ -173,6 +176,9 @@ private actor StubHTTPMCPService: MCPService {
     func startStdioServer() async throws {}
     func stopStdioServer() async {}
     func refreshServers(_ servers: [MCPServerConfig]) async {}
+    func status() async throws -> MCPStatusResponse {
+        MCPStatusResponse(servers: [.init(id: UUID(), name: "demo", connected: true, toolCount: 1)])
+    }
 
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(

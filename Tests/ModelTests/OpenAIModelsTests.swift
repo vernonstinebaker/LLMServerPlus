@@ -22,6 +22,37 @@ struct OpenAIModelsTests {
         #expect(req.stream == true)
     }
 
+    @Test("ChatCompletionRequest decodes string stop and JSON schema parameters")
+    func decodeRequestWithStringStopAndToolSchema() throws {
+        let json = """
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "stop": "DONE",
+            "tools": [{
+                "type": "function",
+                "function": {
+                    "name": "lookup",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "city": {"type": "string"}
+                        }
+                    }
+                }
+            }]
+        }
+        """.data(using: .utf8)!
+
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.stop == ["DONE"])
+        if case .object(let schema)? = req.tools?.first?.function.parameters {
+            #expect(schema["type"] == .string("object"))
+        } else {
+            Issue.record("Expected tool schema object")
+        }
+    }
+
     @Test("ChatCompletionResponse encode/decode round-trip")
     func roundTripResponse() throws {
         let response = OpenAIModels.ChatCompletionResponse(
@@ -100,7 +131,7 @@ struct OpenAIModelsTests {
         let request = OpenAIModels.ChatCompletionRequest(
             model: "gpt-4o",
             messages: [.init(role: "user", content: .text("Hello"))],
-            tools: [.init(function: .init(name: "lookup"))],
+            tools: [.init(function: .init(name: "lookup", parameters: .object([:])))],
             toolChoice: .specific(.init(function: .init(name: "lookup")))
         )
 

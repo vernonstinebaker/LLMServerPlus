@@ -17,8 +17,11 @@ struct RouterTests {
         #expect(Router.route(method: .GET, path: "/") == .health)
         #expect(Router.route(method: .GET, path: "/health") == .health)
         #expect(Router.route(method: .GET, path: "/models") == .models)
+        #expect(Router.route(method: .GET, path: "/mcp/status") == .mcpStatus)
+        #expect(Router.route(method: .GET, path: "/mcp/tools") == .mcpTools)
         #expect(Router.route(method: .POST, path: "/chat/completions") == .chatCompletions)
         #expect(Router.route(method: .POST, path: "/messages") == .anthropicMessages)
+        #expect(Router.route(method: .POST, path: "/mcp/call") == .mcpCall)
     }
 
     @Test("HEAD only matches health endpoints")

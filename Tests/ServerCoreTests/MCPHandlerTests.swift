@@ -22,6 +22,15 @@ struct MCPHandlerTests {
         #expect(result.1.contains("webdav_list"))
     }
 
+    @Test("status returns encoded server summaries")
+    func statusReturnsResponse() async {
+        let handler = MCPHandler(mcpService: StubMCPService())
+        let result = await handler.handleStatus()
+        #expect(result.0.code == 200)
+        #expect(result.1.contains("webdav"))
+        #expect(!result.1.contains("webdav_list"))
+    }
+
     @Test("call tool forwards arguments")
     func callToolForwardsArguments() async throws {
         let service = StubMCPService()
@@ -41,6 +50,9 @@ private actor StubMCPService: MCPService {
     func startStdioServer() async throws {}
     func stopStdioServer() async {}
     func refreshServers(_ servers: [MCPServerConfig]) async {}
+    func status() async throws -> MCPStatusResponse {
+        MCPStatusResponse(servers: [.init(id: UUID(), name: "webdav", connected: true, toolCount: 1)])
+    }
 
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(

@@ -6,7 +6,7 @@ import LLMServerModels
 @Suite("ToolDetection Tests")
 struct ToolDetectionTests {
     private func tool(_ name: String) -> OpenAIModels.ToolDefinition {
-        .init(function: .init(name: name, description: "Test tool", parameters: [:]))
+        .init(function: .init(name: name, description: "Test tool", parameters: .object([:])))
     }
 
     @Test("detects plain JSON tool call")

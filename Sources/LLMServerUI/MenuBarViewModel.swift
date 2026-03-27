@@ -4,12 +4,47 @@ import LLMServerCLI
 import LLMServerModels
 import Providers
 
+public enum ServiceIndicatorState: Equatable, Sendable {
+    case unknown
+    case healthy
+    case unhealthy
+    case unavailable
+
+    public var label: String {
+        switch self {
+        case .unknown: return "Checking"
+        case .healthy: return "Healthy"
+        case .unhealthy: return "Issue"
+        case .unavailable: return "Not Configured"
+        }
+    }
+}
+
+public struct RuntimeDiagnostics: Equatable, Sendable {
+    public let endpointReachable: Bool
+    public let providerState: ServiceIndicatorState
+    public let mcpState: ServiceIndicatorState
+
+    public init(
+        endpointReachable: Bool = false,
+        providerState: ServiceIndicatorState = .unavailable,
+        mcpState: ServiceIndicatorState = .unavailable
+    ) {
+        self.endpointReachable = endpointReachable
+        self.providerState = providerState
+        self.mcpState = mcpState
+    }
+}
+
 @MainActor
 public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var config: ServerConfig
     @Published public private(set) var launchState: AppLaunchState
     @Published public private(set) var serverState: ServerProcessState?
     @Published public private(set) var isBusy = false
+    @Published public private(set) var endpointReachable = false
+    @Published public private(set) var providerState: ServiceIndicatorState = .unavailable
+    @Published public private(set) var mcpState: ServiceIndicatorState = .unavailable
     @Published public var lastError: String?
     @Published public var editablePort: String
     @Published public var editableModelsDirectory: String
@@ -25,38 +60,36 @@ public final class MenuBarViewModel: ObservableObject {
 
     private let store: any AppStateStore
     private let processStatus: (Int32) -> Bool
-    private let launchServer: (ServerConfig) throws -> Void
-    private let stopServerAction: () -> Void
     private let openPath: (String) -> Void
     private let revealPath: (String) -> Void
     private let quitAction: () -> Void
+    private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
         processStatus: @escaping (Int32) -> Bool = { ServerProcessState.isProcessRunning($0) },
-        launchServer: @escaping (ServerConfig) throws -> Void,
-        stopServerAction: @escaping () -> Void,
         openPath: @escaping (String) -> Void,
         revealPath: @escaping (String) -> Void,
-        quitAction: @escaping () -> Void
+        quitAction: @escaping () -> Void,
+        diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics
     ) {
         self.store = store
         self.processStatus = processStatus
-        self.launchServer = launchServer
-        self.stopServerAction = stopServerAction
         self.openPath = openPath
         self.revealPath = revealPath
         self.quitAction = quitAction
+        self.diagnosticsProvider = diagnosticsProvider
 
         let initialConfig = (try? store.loadConfig()) ?? ServerConfig()
         let initialLaunchState = (try? store.loadLaunchState()) ?? AppLaunchState()
         self.config = initialConfig
         self.launchState = initialLaunchState
         self.editablePort = String(initialConfig.port)
-        self.editableModelsDirectory = initialConfig.modelsDirectory
+        self.editableModelsDirectory = ServerConfig.defaultModelsDirectory
         self.editableListenHost = initialConfig.listenHost
         self.editableMCPEnabled = initialConfig.mcpEnabled
         self.serverState = nil
+        syncEditableFields()
         refreshStatus()
     }
 
@@ -65,8 +98,38 @@ public final class MenuBarViewModel: ObservableObject {
         return processStatus(serverState.pid)
     }
 
+    public var hasUnmanagedRunningServer: Bool {
+        endpointReachable && !isRunning
+    }
+
+    public var isServerAvailable: Bool {
+        isRunning || endpointReachable
+    }
+
+    public var serverActionTitle: String {
+        if isRunning {
+            return "Stop"
+        }
+        if hasUnmanagedRunningServer {
+            return "Running"
+        }
+        return "Start"
+    }
+
+    public var canToggleServer: Bool {
+        !hasUnmanagedRunningServer && !isBusy
+    }
+
     public var needsOnboarding: Bool {
         !launchState.hasCompletedOnboarding
+    }
+
+    public var effectiveProviderState: ServiceIndicatorState {
+        config.providers.isEmpty ? .unavailable : (providerState == .unavailable ? .unknown : providerState)
+    }
+
+    public var effectiveMCPState: ServiceIndicatorState {
+        config.mcpServers.isEmpty ? .unavailable : (mcpState == .unavailable ? .unknown : mcpState)
     }
 
     public var endpointText: String {
@@ -76,7 +139,13 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public var serverStatusText: String {
-        isRunning ? "Running" : "Stopped"
+        if isRunning {
+            return "Running"
+        }
+        if hasUnmanagedRunningServer {
+            return "Running (detected)"
+        }
+        return "Stopped"
     }
 
     public var mcpSummaryText: String {
@@ -90,6 +159,7 @@ public final class MenuBarViewModel: ObservableObject {
         syncEditableFields()
         refreshStatus()
         lastError = nil
+        scheduleDiagnosticsRefresh()
     }
 
     public func refreshStatus() {
@@ -102,6 +172,13 @@ public final class MenuBarViewModel: ObservableObject {
         case .failure:
             serverState = nil
         }
+    }
+
+    public func refreshDiagnostics() async {
+        let diagnostics = await diagnosticsProvider(config)
+        endpointReachable = diagnostics.endpointReachable
+        providerState = diagnostics.providerState
+        mcpState = diagnostics.mcpState
     }
 
     public func completeOnboarding(modelsDirectory: String, port: String, expose: Bool) throws {
@@ -128,6 +205,7 @@ public final class MenuBarViewModel: ObservableObject {
         try store.saveConfig(updated)
         config = updated
         lastError = nil
+        scheduleDiagnosticsRefresh()
     }
 
     public func addProvider() throws {
@@ -147,6 +225,8 @@ public final class MenuBarViewModel: ObservableObject {
         editableProviderName = ""
         editableProviderURL = ""
         editableProviderKey = ""
+        lastError = nil
+        scheduleDiagnosticsRefresh()
     }
 
     public func removeProvider(name: String) throws {
@@ -154,6 +234,8 @@ public final class MenuBarViewModel: ObservableObject {
         try store.saveConfig(updated)
         try? ProviderKeychain.delete(for: name)
         config = updated
+        lastError = nil
+        scheduleDiagnosticsRefresh()
     }
 
     public func addMCPServer() throws {
@@ -184,6 +266,8 @@ public final class MenuBarViewModel: ObservableObject {
         editableMCPName = ""
         editableMCPCommand = ""
         editableMCPURL = ""
+        lastError = nil
+        scheduleDiagnosticsRefresh()
     }
 
     public func removeMCPServer(name: String) throws {
@@ -192,49 +276,8 @@ public final class MenuBarViewModel: ObservableObject {
         try store.saveConfig(updated)
         config = updated
         editableMCPEnabled = updated.mcpEnabled
-    }
-
-    public func toggleServer() async {
-        if isRunning {
-            await stopServer()
-        } else {
-            await startServer()
-        }
-    }
-
-    public func startServer() async {
-        guard !isRunning else {
-            refreshStatus()
-            return
-        }
-        isBusy = true
-        defer { isBusy = false }
-
-        do {
-            try saveSettings()
-            try launchServer(config)
-            try await waitForServerStart()
-            refreshStatus()
-        } catch {
-            lastError = error.localizedDescription
-            refreshStatus()
-        }
-    }
-
-    public func stopServer() async {
-        isBusy = true
-        defer { isBusy = false }
-
-        stopServerAction()
-        for _ in 0..<20 {
-            refreshStatus()
-            if !isRunning {
-                lastError = nil
-                return
-            }
-            try? await Task.sleep(for: .milliseconds(150))
-        }
-        refreshStatus()
+        lastError = nil
+        scheduleDiagnosticsRefresh()
     }
 
     public func openModelsDirectory() {
@@ -249,23 +292,103 @@ public final class MenuBarViewModel: ObservableObject {
         quitAction()
     }
 
-    private func waitForServerStart() async throws {
-        for _ in 0..<40 {
-            refreshStatus()
-            if isRunning {
-                return
-            }
-            try await Task.sleep(for: .milliseconds(250))
-        }
-        throw MenuBarViewModelError.launchTimedOut
-    }
-
     private func syncEditableFields() {
         editablePort = String(config.port)
         editableModelsDirectory = config.modelsDirectory
         editableListenHost = config.listenHost
         editableMCPEnabled = config.mcpEnabled
     }
+
+    private func scheduleDiagnosticsRefresh() {
+        Task { await refreshDiagnostics() }
+    }
+
+    public static func loadRuntimeDiagnostics(config: ServerConfig) async -> RuntimeDiagnostics {
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        guard let healthURL = URL(string: "http://\(host):\(config.port)/health") else {
+            return RuntimeDiagnostics(
+                endpointReachable: false,
+                providerState: config.providers.isEmpty ? .unavailable : .unknown,
+                mcpState: config.mcpServers.isEmpty ? .unavailable : .unknown
+            )
+        }
+
+        var request = URLRequest(url: healthURL)
+        request.timeoutInterval = 1.5
+        let endpointReachable: Bool
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            endpointReachable = (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            return RuntimeDiagnostics(
+                endpointReachable: false,
+                providerState: config.providers.isEmpty ? .unavailable : .unhealthy,
+                mcpState: config.mcpServers.isEmpty ? .unavailable : .unhealthy
+            )
+        }
+
+        async let providerState = loadProviderState(config: config, host: host)
+        async let mcpState = loadMCPState(config: config, host: host)
+        return await RuntimeDiagnostics(
+            endpointReachable: endpointReachable,
+            providerState: providerState,
+            mcpState: mcpState
+        )
+    }
+
+    private static func loadProviderState(config: ServerConfig, host: String) async -> ServiceIndicatorState {
+        guard !config.providers.isEmpty else {
+            return .unavailable
+        }
+        guard let url = URL(string: "http://\(host):\(config.port)/v1/models") else {
+            return .unhealthy
+        }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 2
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                return .unhealthy
+            }
+            let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
+            let availableIDs = Set(models.data.map(\.id))
+            let configuredNames = config.providers.map(\.name)
+            let allPresent = configuredNames.allSatisfy { name in
+                availableIDs.contains { $0.hasPrefix(name + "/") }
+            }
+            return allPresent ? .healthy : .unhealthy
+        } catch {
+            return .unhealthy
+        }
+    }
+
+    private static func loadMCPState(config: ServerConfig, host: String) async -> ServiceIndicatorState {
+        guard !config.mcpServers.isEmpty else {
+            return .unavailable
+        }
+        guard let url = URL(string: "http://\(host):\(config.port)/mcp/status") else {
+            return .unhealthy
+        }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 2
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                return .unhealthy
+            }
+            let statusResponse = try JSONCoding.decode(MCPStatusResponse.self, from: data)
+            let allConnected = !statusResponse.servers.isEmpty && statusResponse.servers.allSatisfy(\.connected)
+            return allConnected ? .healthy : .unhealthy
+        } catch {
+            return .unhealthy
+        }
+    }
+}
+
+private func defaultRuntimeDiagnosticsProvider(_ config: ServerConfig) async -> RuntimeDiagnostics {
+    await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
 }
 
 public enum MenuBarViewModelError: LocalizedError {

@@ -110,6 +110,14 @@ public struct MCPToolsResponse: Codable, Sendable, Equatable {
     }
 }
 
+public struct MCPStatusResponse: Codable, Sendable, Equatable {
+    public let servers: [MCPServerSummary]
+
+    public init(servers: [MCPServerSummary]) {
+        self.servers = servers
+    }
+}
+
 public struct MCPServerSummary: Codable, Sendable, Equatable {
     public let id: UUID
     public let name: String

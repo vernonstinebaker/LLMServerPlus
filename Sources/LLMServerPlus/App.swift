@@ -11,80 +11,63 @@ import ServerCore
 
 @main
 enum Entry {
-    static func main() async {
-        if CommandLine.arguments.count > 1 {
-            await ApplicationRuntime.runCLI()
+    static func main() {
+        if isCLIInvocation(arguments: CommandLine.arguments) {
+            ApplicationRuntime.runCLIFromMain()
             return
         }
 
-        await MainActor.run {
-            let app = NSApplication.shared
-            let delegate = MenuBarApplicationDelegate()
-            app.setActivationPolicy(.accessory)
-            app.delegate = delegate
-            _ = Unmanaged.passRetained(delegate)
-            app.run()
-        }
+        LLMServerPlusMenuBarApp.main()
+    }
+
+    private static func isCLIInvocation(arguments: [String]) -> Bool {
+        arguments.dropFirst().contains { !$0.hasPrefix("-psn_") }
     }
 }
 
 @MainActor
-private final class MenuBarApplicationDelegate: NSObject, NSApplicationDelegate {
-    private let controller = MenuBarController()
-    private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-    private let popover = NSPopover()
-    private var refreshTimer: Timer?
+private struct LLMServerPlusMenuBarApp: App {
+    @StateObject private var controller = MenuBarController()
 
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        if let button = statusItem.button {
-            button.target = self
-            button.action = #selector(togglePopover)
-        }
-
-        popover.behavior = .transient
-        popover.contentSize = NSSize(width: 400, height: 640)
-        popover.contentViewController = NSHostingController(rootView: MenuBarRootView(viewModel: controller.viewModel))
-
-        updateStatusItem()
-        refreshTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.controller.viewModel.refreshStatus()
-                self?.updateStatusItem()
-            }
-        }
+    init() {
+        NSApplication.shared.setActivationPolicy(.accessory)
     }
 
-    func applicationWillTerminate(_ notification: Notification) {
-        refreshTimer?.invalidate()
-        refreshTimer = nil
+    var body: some Scene {
+        MenuBarExtra {
+            MenuBarRootView(viewModel: controller.viewModel, actions: controller)
+        } label: {
+            MenuBarExtraLabelView(viewModel: controller.viewModel)
+        }
+        .menuBarExtraStyle(.window)
     }
+}
 
-    @objc private func togglePopover() {
-        controller.viewModel.reload()
-        updateStatusItem()
+private struct MenuBarExtraLabelView: View {
+    @ObservedObject var viewModel: MenuBarViewModel
 
-        guard let button = statusItem.button else {
-            return
-        }
-
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-            popover.contentViewController?.view.window?.makeKey()
-        }
-    }
-
-    private func updateStatusItem() {
-        guard let button = statusItem.button else {
-            return
-        }
-        button.image = NSImage(systemSymbolName: controller.viewModel.isRunning ? "bolt.circle.fill" : "bolt.circle", accessibilityDescription: "LLMServerPlus")
-        button.contentTintColor = controller.viewModel.isRunning ? .systemGreen : .systemRed
+    var body: some View {
+        Image(systemName: viewModel.isServerAvailable ? "bolt.circle.fill" : "bolt.circle")
+            .help("LLMServerPlus")
     }
 }
 
 enum ApplicationRuntime {
+    struct RuntimeServerHandle: Sendable {
+        let config: ServerConfig
+        let server: LLMServer
+        let mcpService: MCPServiceManager?
+    }
+
+    static func runCLIFromMain() {
+        let semaphore = DispatchSemaphore(value: 0)
+        Task.detached(priority: .userInitiated) {
+            await runCLI()
+            semaphore.signal()
+        }
+        semaphore.wait()
+    }
+
     static func runCLI() async {
         let command = CLI.parse(CommandLine.arguments)
 
@@ -94,35 +77,14 @@ enum ApplicationRuntime {
 
         case .serve(let port, let modelsDir, let expose):
             let config = loadConfig(port: port, modelsDir: modelsDir, expose: expose)
-            let localService = MLXService(modelsDirectory: config.modelsDirectory)
-            let providers = buildProviders(from: config)
-            let service: any ModelService = providers.isEmpty
-                ? localService
-                : ModelServiceRouter(localService: localService, providers: providers)
-            let mcpService: MCPServiceManager? = config.mcpEnabled ? MCPServiceManager(modelService: service, configuredServers: config.mcpServers) : nil
-
-            if !providers.isEmpty {
-                print("Remote providers: \(providers.keys.joined(separator: ", "))")
-            }
-
-            if let mcpService {
-                await mcpService.refreshServers(config.mcpServers)
-                try? await mcpService.startStdioServer()
-            }
-
-            let server = LLMServer(config: config, modelService: service, mcpService: mcpService)
             do {
-                let actualPort = try await server.start()
-                try ServerProcessState(
-                    pid: getpid(),
-                    host: config.listenHost,
-                    port: actualPort,
-                    modelsDirectory: config.modelsDirectory
-                ).save()
+                let runtime = try await startRuntimeServer(config: config)
                 defer { try? ServerProcessState.remove() }
-                print("LLMServerPlus running on http://localhost:\(actualPort)")
-                print("Models directory: \(config.modelsDirectory)")
-                dispatchMain()
+                print("LLMServerPlus running on http://localhost:\(runtime.config.port)")
+                print("Models directory: \(runtime.config.modelsDirectory)")
+                while true {
+                    try? await Task.sleep(for: .seconds(3600))
+                }
             } catch {
                 print("Server error: \(error)")
             }
@@ -188,6 +150,34 @@ enum ApplicationRuntime {
         if let modelsDir { config = config.with(modelsDirectory: modelsDir) }
         if expose { config = config.with(listenHost: "0.0.0.0") }
         return config
+    }
+
+    static func startRuntimeServer(config: ServerConfig) async throws -> RuntimeServerHandle {
+        let localService = MLXService(modelsDirectory: config.modelsDirectory)
+        let providers = buildProviders(from: config)
+        let service: any ModelService = providers.isEmpty
+            ? localService
+            : ModelServiceRouter(localService: localService, providers: providers)
+        let mcpService: MCPServiceManager? = config.mcpEnabled ? MCPServiceManager(modelService: service, configuredServers: config.mcpServers) : nil
+
+        if !providers.isEmpty {
+            print("Remote providers: \(providers.keys.joined(separator: ", "))")
+        }
+
+        if let mcpService {
+            await mcpService.refreshServers(config.mcpServers)
+            try? await mcpService.startStdioServer()
+        }
+
+        let server = LLMServer(config: config, modelService: service, mcpService: mcpService)
+        let actualPort = try await server.start()
+        try ServerProcessState(
+            pid: getpid(),
+            host: config.listenHost,
+            port: actualPort,
+            modelsDirectory: config.modelsDirectory
+        ).save()
+        return RuntimeServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService)
     }
 
     static func showStatus() {

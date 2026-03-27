@@ -15,6 +15,15 @@ public struct MCPHandler {
         return (.ok, body)
     }
 
+    public func handleStatus() async -> (HTTPResponseStatus, String) {
+        do {
+            let response = try await mcpService.status()
+            return (.ok, try JSONCoding.encodeString(response))
+        } catch {
+            return (.internalServerError, errorJSON(error.localizedDescription))
+        }
+    }
+
     public func handleListTools() async -> (HTTPResponseStatus, String) {
         do {
             let response = try await mcpService.listTools()

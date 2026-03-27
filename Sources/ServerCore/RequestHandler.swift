@@ -145,6 +145,23 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 respond(context: context, status: status,
                        headers: corsHeaders + [("Content-Type", "application/json")], body: body)
 
+            case .mcpStatus:
+                guard config.mcpEnabled, let mcpService else {
+                    respond(context: context, status: .notFound, headers: corsHeaders,
+                           body: #"{"error":"MCP disabled"}"#)
+                    break
+                }
+                let handler = MCPHandler(mcpService: mcpService)
+                Task {
+                    let (status, json) = await handler.handleStatus()
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.writeResponse(context: ctx, status: status,
+                                          headers: corsHeaders + [("Content-Type", "application/json")], body: json)
+                    }
+                }
+
             case .mcpTools:
                 guard config.mcpEnabled, let mcpService else {
                     respond(context: context, status: .notFound, headers: corsHeaders,
@@ -237,6 +254,7 @@ private struct NullMCPService: MCPService {
     func startStdioServer() async throws {}
     func stopStdioServer() async {}
     func refreshServers(_ servers: [MCPServerConfig]) async {}
+    func status() async throws -> MCPStatusResponse { MCPStatusResponse(servers: []) }
     func listTools() async throws -> MCPToolsResponse { MCPToolsResponse(servers: [], tools: []) }
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
         throw MCPServiceError.serverNotConnected("disabled")

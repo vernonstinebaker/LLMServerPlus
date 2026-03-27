@@ -6,6 +6,7 @@ public protocol MCPService: Sendable {
     func startStdioServer() async throws
     func stopStdioServer() async
     func refreshServers(_ servers: [MCPServerConfig]) async
+    func status() async throws -> MCPStatusResponse
     func listTools() async throws -> MCPToolsResponse
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse
 }
@@ -115,27 +116,35 @@ public final actor MCPServiceManager: MCPService {
         states = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, MCPServerState(id: $0.id)) })
         connections.removeAll()
         toolsByName.removeAll()
+    }
 
-        for server in servers where server.enabled && server.autoConnect {
+    private func connectInBackground(_ server: MCPServerConfig) async {
+        states[server.id] = MCPServerState(id: server.id, isConnected: false, isConnecting: true, toolCount: 0, toolNames: [], lastError: nil)
+
+        Task {
             do {
-                try await connect(server)
+                try await self.connect(server)
             } catch {
-                states[server.id] = MCPServerState(id: server.id, isConnected: false, isConnecting: false, toolCount: 0, toolNames: [], lastError: error.localizedDescription)
+                self.recordConnectionError(error, for: server)
             }
         }
     }
 
+    private func recordConnectionError(_ error: Error, for server: MCPServerConfig) {
+        states[server.id] = MCPServerState(
+            id: server.id,
+            isConnected: false,
+            isConnecting: false,
+            toolCount: 0,
+            toolNames: [],
+            lastError: error.localizedDescription
+        )
+    }
+
     public func listTools() async throws -> MCPToolsResponse {
-        let summaries = configuredServers.map { server in
-            let state = states[server.id] ?? MCPServerState(id: server.id)
-            return MCPServerSummary(
-                id: server.id,
-                name: server.name,
-                connected: state.isConnected,
-                toolCount: state.toolCount,
-                lastError: state.lastError
-            )
-        }
+        try await ensureAutoConnectedServersAreConnected()
+
+        let summaries = currentServerSummaries()
 
         let tools = toolsByName.values.sorted { $0.prefixedName < $1.prefixedName }.map {
             MCPToolDescriptor(name: $0.prefixedName, description: $0.description, inputSchema: $0.inputSchema)
@@ -143,10 +152,24 @@ public final actor MCPServiceManager: MCPService {
         return MCPToolsResponse(servers: summaries, tools: tools)
     }
 
+    public func status() async throws -> MCPStatusResponse {
+        MCPStatusResponse(servers: currentServerSummaries())
+    }
+
     public func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
+        if toolsByName[name] == nil {
+            try await ensureAutoConnectedServersAreConnected()
+        }
+
         guard let tool = toolsByName[name] else {
             throw MCPServiceError.toolNotFound(name)
         }
+
+        if connections[tool.serverID] == nil,
+           let server = configuredServers.first(where: { $0.id == tool.serverID }) {
+            try await connectIfNeeded(server)
+        }
+
         guard let connection = connections[tool.serverID] else {
             throw MCPServiceError.serverNotConnected(tool.serverName)
         }
@@ -201,6 +224,27 @@ public final actor MCPServiceManager: MCPService {
         )
     }
 
+    private func ensureAutoConnectedServersAreConnected() async throws {
+        for server in configuredServers where server.enabled && server.autoConnect {
+            try await connectIfNeeded(server)
+        }
+    }
+
+    private func connectIfNeeded(_ server: MCPServerConfig) async throws {
+        guard server.enabled else { return }
+
+        if let state = states[server.id], state.isConnected || state.isConnecting {
+            return
+        }
+
+        do {
+            try await connect(server)
+        } catch {
+            recordConnectionError(error, for: server)
+            throw error
+        }
+    }
+
     private func makeConnection(_ server: MCPServerConfig) async throws -> ClientConnection {
         let client = Client(name: "LLMServerPlus", version: "0.1.0")
         switch server.transport {
@@ -253,6 +297,19 @@ public final actor MCPServiceManager: MCPService {
     private func currentToolsForMCP() async -> [Tool] {
         toolsByName.values.sorted { $0.prefixedName < $1.prefixedName }.map { tool in
             Tool(name: tool.prefixedName, description: tool.description, inputSchema: Self.jsonValueToMCPValue(tool.inputSchema))
+        }
+    }
+
+    private func currentServerSummaries() -> [MCPServerSummary] {
+        configuredServers.map { server in
+            let state = states[server.id] ?? MCPServerState(id: server.id)
+            return MCPServerSummary(
+                id: server.id,
+                name: server.name,
+                connected: state.isConnected,
+                toolCount: state.toolCount,
+                lastError: state.lastError
+            )
         }
     }
 

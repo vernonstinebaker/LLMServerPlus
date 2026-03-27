@@ -89,7 +89,7 @@ struct StreamAccumulatorTests {
 
     @Test("tool detection emits tool invocation")
     func detectsToolInvocation() async {
-        let tool = OpenAIModels.ToolDefinition(function: .init(name: "get_weather", parameters: [:]))
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "get_weather", parameters: .object([:])))
         let json = #"{"function":{"name":"get_weather","arguments":{"city":"SF"}}}"#
         let events = StreamAccumulator.accumulate(
             events: makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) }),

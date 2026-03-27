@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import LLMServerModels
+import Providers
 
 @Suite("Live Inference Integration Tests")
 struct LiveInferenceIntegrationTests {
@@ -18,6 +19,10 @@ struct LiveInferenceIntegrationTests {
 
     private var liveToolTranscriptEnabled: Bool {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_LIVE_TOOL_TRANSCRIPT_TESTS"] == "1"
+    }
+
+    private var remoteProviderTestsEnabled: Bool {
+        ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_REAL_REMOTE_PROVIDER_TESTS"] == "1"
     }
 
     @Test("xcode built server can run live local inference")
@@ -112,18 +117,106 @@ struct LiveInferenceIntegrationTests {
         #expect(content.localizedCaseInsensitiveContains("sunny") || content.localizedCaseInsensitiveContains("68"))
     }
 
+    @Test("xcode built server streams local model tokens")
+    func liveInferenceStreamingSmoke() async throws {
+        guard let executablePath, let frameworkPath else {
+            return
+        }
+
+        let serverPort = 18084
+        let process = Process()
+        _ = try await startServer(process: process, executablePath: executablePath, frameworkPath: frameworkPath, port: serverPort)
+        defer { stopServer(process) }
+
+        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+            messages: [.init(role: "user", content: .text("Reply with the single word OK."))],
+            maxTokens: 8,
+            temperature: 0,
+            stream: true
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let body = String(decoding: data, as: UTF8.self)
+        #expect(http.statusCode == 200)
+        #expect(body.contains("data: "))
+        #expect(body.contains("[DONE]"))
+    }
+
+    @Test("xcode built server proxies OpenRouter free model when enabled")
+    func liveOpenRouterProxySmoke() async throws {
+        guard remoteProviderTestsEnabled,
+              let executablePath,
+              let frameworkPath else {
+            return
+        }
+
+        let apiKey = try #require(ProcessInfo.processInfo.environment["LLMSERVERPLUS_OPENROUTER_API_KEY"])
+        let model = ProcessInfo.processInfo.environment["LLMSERVERPLUS_OPENROUTER_MODEL"] ?? "meta-llama/llama-3.3-8b-instruct:free"
+        let providerRef = "openrouter-live-\(UUID().uuidString)"
+        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("llmserverplus-live-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
+        defer {
+            try? ProviderKeychain.delete(for: providerRef)
+            try? FileManager.default.removeItem(at: configDirectory)
+        }
+
+        try ProviderKeychain.store(apiKey, for: providerRef)
+        let config = ServerConfig(
+            port: 18085,
+            modelsDirectory: modelsDirectory,
+            providers: [
+                .custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1", apiKeyRef: providerRef)
+            ]
+        )
+        try config.save(to: configDirectory.appendingPathComponent("config.json").path)
+
+        let process = Process()
+        _ = try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: 18085,
+            extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
+        )
+        defer { stopServer(process) }
+
+        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:18085/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "openrouter/\(model)",
+            messages: [.init(role: "user", content: .text("Reply with the single word OK."))],
+            maxTokens: 16,
+            temperature: 0
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+
+        let chat = try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
+        let content = textContent(from: chat.choices.first?.message.content)
+        #expect(!content.isEmpty)
+    }
+
     private func startServer(
         process: Process,
         executablePath: String,
         frameworkPath: String,
-        port: Int
+        port: Int,
+        extraEnvironment: [String: String] = [:]
     ) async throws -> Pipe {
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = ["serve", "--port", String(port), "--models-dir", modelsDirectory]
         process.environment = ProcessInfo.processInfo.environment.merging([
             "DYLD_FRAMEWORK_PATH": frameworkPath,
             "DYLD_LIBRARY_PATH": frameworkPath,
-        ]) { _, new in new }
+        ].merging(extraEnvironment) { _, new in new }) { _, new in new }
 
         let outputPipe = Pipe()
         process.standardOutput = outputPipe

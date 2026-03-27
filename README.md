@@ -236,6 +236,28 @@ LLMSERVERPLUS_ENABLE_APP_UI_TESTS=1 swift test --filter MenuBarAppProcessTests
 
 That live UI automation path is intentionally opt-in because it depends on a working macOS app runtime and a machine that allows menu bar process launch during tests.
 
+## Live Smoke Tests
+
+The default suite stays deterministic and mock-friendly. Real model smoke tests are opt-in.
+
+Local MLX smoke tests:
+
+```bash
+Scripts/xcode-mlx.sh build
+export LLMSERVERPLUS_XCODE_BINARY="$PWD/.build-xcode/Build/Products/Debug/llmserverplus"
+export LLMSERVERPLUS_XCODE_FRAMEWORKS="$PWD/.build-xcode/Build/Products/Debug/PackageFrameworks"
+swift test --filter LiveInferenceIntegrationTests
+```
+
+Optional real remote provider smoke test through OpenRouter free models:
+
+```bash
+export LLMSERVERPLUS_ENABLE_REAL_REMOTE_PROVIDER_TESTS=1
+export LLMSERVERPLUS_OPENROUTER_API_KEY=your-openrouter-key
+export LLMSERVERPLUS_OPENROUTER_MODEL=meta-llama/llama-3.3-8b-instruct:free
+swift test --filter LiveInferenceIntegrationTests
+```
+
 ## Configuration
 
 TBD

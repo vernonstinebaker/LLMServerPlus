@@ -3,30 +3,20 @@ import Foundation
 import LLMServerCLI
 import LLMServerModels
 import LLMServerUI
+import Inference
+import ServerCore
 
 @MainActor
-final class MenuBarController {
+final class MenuBarController: ObservableObject, MenuBarActionPerforming {
     let viewModel: MenuBarViewModel
+    private let runtime = ManagedRuntimeController()
+    private var refreshTask: Task<Void, Never>?
+    private var startTask: Task<Void, Never>?
 
     init() {
         self.viewModel = MenuBarViewModel(
-            launchServer: { config in
-                guard let executableURL = Bundle.main.executableURL else {
-                    throw MenuBarControllerError.missingExecutable
-                }
-
-                let process = Process()
-                process.executableURL = executableURL
-                process.arguments = ServerLaunchCommandBuilder.arguments(for: config)
-                process.standardInput = Pipe()
-
-                let logHandle = try MenuBarController.makeLogHandle()
-                process.standardOutput = logHandle
-                process.standardError = logHandle
-                try process.run()
-            },
-            stopServerAction: {
-                ApplicationRuntime.stopServer()
+            processStatus: { pid in
+                ServerProcessState.isProcessRunning(pid)
             },
             openPath: { path in
                 NSWorkspace.shared.open(URL(fileURLWithPath: path))
@@ -45,34 +35,104 @@ final class MenuBarController {
             },
             quitAction: {
                 NSApplication.shared.terminate(nil)
+            },
+            diagnosticsProvider: { config in
+                await MenuBarController.loadRuntimeDiagnostics(config: config)
             }
         )
+
+        refreshTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.viewModel.refreshStatus()
+            await self.viewModel.refreshDiagnostics()
+
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                self.viewModel.refreshStatus()
+                await self.viewModel.refreshDiagnostics()
+            }
+        }
     }
 
-    nonisolated private static func makeLogHandle() throws -> FileHandle {
-        let directoryURL = URL(fileURLWithPath: ServerConfig.configDirectory)
-        if !FileManager.default.fileExists(atPath: directoryURL.path) {
-            try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
+    deinit {
+        startTask?.cancel()
+        refreshTask?.cancel()
+    }
+
+    nonisolated private static func loadRuntimeDiagnostics(config: ServerConfig) async -> RuntimeDiagnostics {
+        await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+    }
+
+    nonisolated private static func startServerDetached(config: ServerConfig) async throws -> ApplicationRuntime.RuntimeServerHandle {
+        try await ApplicationRuntime.startRuntimeServer(config: config)
+    }
+
+    func stopServer() async {
+        await runtime.stop()
+        viewModel.refreshStatus()
+        await viewModel.refreshDiagnostics()
+    }
+
+    func startServerFromUI() {
+        startTask?.cancel()
+
+        do {
+            try viewModel.saveSettings()
+        } catch {
+            viewModel.lastError = error.localizedDescription
+            return
         }
 
-        let logURL = directoryURL.appendingPathComponent("server.log")
-        if !FileManager.default.fileExists(atPath: logURL.path) {
-            FileManager.default.createFile(atPath: logURL.path, contents: nil)
-        }
+        let config = viewModel.config
+        startTask = Task.detached(priority: .userInitiated) { [weak self] in
+            guard let self else { return }
 
-        let handle = try FileHandle(forWritingTo: logURL)
-        try handle.seekToEnd()
-        return handle
+            do {
+                let handle = try await Self.startServerDetached(config: config)
+                try Task.checkCancellation()
+                await self.runtime.install(handle)
+
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.viewModel.refreshStatus()
+                    await self.viewModel.refreshDiagnostics()
+                    self.startTask = nil
+                }
+            } catch is CancellationError {
+                await MainActor.run {
+                    self.startTask = nil
+                }
+            } catch {
+                await MainActor.run {
+                    self.viewModel.lastError = error.localizedDescription
+                    self.startTask = nil
+                }
+            }
+        }
+    }
+
+    func stopServerFromUI() {
+        Task { @MainActor in
+            await self.stopServer()
+        }
     }
 }
 
-private enum MenuBarControllerError: LocalizedError {
-    case missingExecutable
+private actor ManagedRuntimeController {
+    private var handle: ApplicationRuntime.RuntimeServerHandle?
 
-    var errorDescription: String? {
-        switch self {
-        case .missingExecutable:
-            return "Could not locate the llmserverplus executable."
+    func install(_ handle: ApplicationRuntime.RuntimeServerHandle) {
+        self.handle = handle
+    }
+
+    func stop() async {
+        guard let handle else {
+            try? ServerProcessState.remove()
+            return
         }
+        try? await handle.server.stop()
+        await handle.mcpService?.stopStdioServer()
+        self.handle = nil
+        try? ServerProcessState.remove()
     }
 }

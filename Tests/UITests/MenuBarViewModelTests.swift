@@ -13,11 +13,10 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore()
         let viewModel = MenuBarViewModel(
             store: store,
-            launchServer: { _ in },
-            stopServerAction: {},
             openPath: { _ in },
             revealPath: { _ in },
-            quitAction: {}
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
         #expect(viewModel.needsOnboarding)
@@ -35,11 +34,10 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore(config: ServerConfig(port: 11434, modelsDirectory: "/a"), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
-            launchServer: { _ in },
-            stopServerAction: {},
             openPath: { _ in },
             revealPath: { _ in },
-            quitAction: {}
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
         viewModel.editablePort = "18090"
@@ -55,6 +53,43 @@ struct MenuBarViewModelTests {
         #expect(config.mcpEnabled)
     }
 
+    @Test("successful settings actions clear stale errors")
+    func successfulActionsClearErrors() async throws {
+        let providerName = "proxy-\(UUID().uuidString)"
+        defer { try? Providers.ProviderKeychain.delete(for: providerName) }
+
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            openPath: { _ in },
+            revealPath: { _ in },
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy) }
+        )
+
+        viewModel.lastError = "stale"
+        viewModel.editablePort = "18090"
+        try viewModel.saveSettings()
+        await Task.yield()
+        #expect(viewModel.lastError == nil)
+
+        viewModel.lastError = "stale"
+        viewModel.editableProviderName = providerName
+        viewModel.editableProviderURL = "http://localhost:8080/v1"
+        viewModel.editableProviderKey = "secret"
+        try viewModel.addProvider()
+        await Task.yield()
+        #expect(viewModel.lastError == nil)
+
+        viewModel.lastError = "stale"
+        viewModel.editableMCPTransport = MCPServerConfig.Transport.stdio
+        viewModel.editableMCPName = "webdav"
+        viewModel.editableMCPCommand = "~/bin/webdav-mcp"
+        try viewModel.addMCPServer()
+        await Task.yield()
+        #expect(viewModel.lastError == nil)
+    }
+
     @Test("provider management updates config")
     func providerManagement() throws {
         let providerName = "proxy-\(UUID().uuidString)"
@@ -63,11 +98,10 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
-            launchServer: { _ in },
-            stopServerAction: {},
             openPath: { _ in },
             revealPath: { _ in },
-            quitAction: {}
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
         viewModel.editableProviderName = providerName
@@ -85,14 +119,13 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
-            launchServer: { _ in },
-            stopServerAction: {},
             openPath: { _ in },
             revealPath: { _ in },
-            quitAction: {}
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        viewModel.editableMCPTransport = .stdio
+        viewModel.editableMCPTransport = MCPServerConfig.Transport.stdio
         viewModel.editableMCPName = "webdav"
         viewModel.editableMCPCommand = "~/bin/webdav-mcp"
         try viewModel.addMCPServer()
@@ -104,47 +137,87 @@ struct MenuBarViewModelTests {
         #expect((try store.loadConfig().mcpServers).isEmpty)
     }
 
-    @Test("start server invokes launcher with saved config")
-    func startServerInvokesLauncher() async throws {
+    @Test("diagnostics can mark server reachable without process state")
+    func diagnosticsExposeReachability() async {
         let store = InMemoryAppStateStore(config: ServerConfig(port: 11434, modelsDirectory: "/models"), launchState: .init(hasCompletedOnboarding: true))
-        let launched = LockedBox<ServerConfig?>(nil)
         let viewModel = MenuBarViewModel(
             store: store,
-            processStatus: { _ in true },
-            launchServer: { config in launched.set(config) },
-            stopServerAction: {},
+            processStatus: { _ in false },
             openPath: { _ in },
             revealPath: { _ in },
-            quitAction: {}
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .unhealthy) }
         )
 
-        let state = ServerProcessState(pid: 999, host: "127.0.0.1", port: 11434, modelsDirectory: "/models")
-        try state.save()
-        defer { try? ServerProcessState.remove() }
+        await viewModel.refreshDiagnostics()
 
-        await viewModel.startServer()
-        #expect(launched.value?.modelsDirectory == "/models")
-    }
-}
-
-private final class LockedBox<Value>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var storage: Value
-
-    init(_ value: Value) {
-        self.storage = value
+        #expect(viewModel.isServerAvailable)
+        #expect(viewModel.hasUnmanagedRunningServer)
+        #expect(viewModel.serverStatusText == "Running (detected)")
+        #expect(viewModel.serverActionTitle == "Running")
+        #expect(!viewModel.canToggleServer)
+        #expect(viewModel.providerState == ServiceIndicatorState.healthy)
+        #expect(viewModel.mcpState == ServiceIndicatorState.unhealthy)
     }
 
-    var value: Value {
-        lock.lock()
-        defer { lock.unlock() }
-        return storage
+    @Test("saved config is loaded into editable directory field")
+    func savedModelsDirectoryLoadsIntoEditableField() {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 11434, modelsDirectory: "/Users/vds/MLXModels"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            openPath: { _ in },
+            revealPath: { _ in },
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        #expect(viewModel.editableModelsDirectory == "/Users/vds/MLXModels")
     }
 
-    func set(_ value: Value) {
-        lock.lock()
-        storage = value
-        lock.unlock()
+    @Test("configured MCP servers report as unknown until diagnostics run")
+    func configuredMCPServersDefaultToUnknownState() {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(
+                port: 11434,
+                modelsDirectory: "/models",
+                mcpEnabled: true,
+                mcpServers: [MCPServerConfig(name: "playwright", transport: .streamableHTTP, url: "http://example.com/mcp")]
+            ),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            openPath: { _ in },
+            revealPath: { _ in },
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        #expect(viewModel.effectiveMCPState == .unknown)
+    }
+
+    @Test("configured providers report as unknown until diagnostics run")
+    func configuredProvidersDefaultToUnknownState() {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(
+                port: 11434,
+                modelsDirectory: "/models",
+                providers: [.custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1")]
+            ),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            openPath: { _ in },
+            revealPath: { _ in },
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        #expect(viewModel.effectiveProviderState == .unknown)
     }
 }
 

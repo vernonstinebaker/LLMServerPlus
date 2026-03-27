@@ -10,6 +10,7 @@ public struct Router {
         case chatCompletions
         case anthropicMessages
         case mcpHealth
+        case mcpStatus
         case mcpTools
         case mcpCall
         case notFound
@@ -45,6 +46,8 @@ public struct Router {
             return .anthropicMessages
         case (.GET, "/mcp/health"):
             return .mcpHealth
+        case (.GET, "/mcp/status"):
+            return .mcpStatus
         case (.GET, "/mcp/tools"):
             return .mcpTools
         case (.POST, "/mcp/call"):

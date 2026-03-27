@@ -23,6 +23,27 @@ public enum OpenAIModels {
             case responseFormat = "response_format"
         }
 
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            model = try container.decode(String.self, forKey: .model)
+            messages = try container.decode([ChatMessage].self, forKey: .messages)
+            maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens)
+            temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
+            topP = try container.decodeIfPresent(Double.self, forKey: .topP)
+            stream = try container.decodeIfPresent(Bool.self, forKey: .stream)
+            tools = try container.decodeIfPresent([ToolDefinition].self, forKey: .tools)
+            toolChoice = try container.decodeIfPresent(ToolChoice.self, forKey: .toolChoice)
+            responseFormat = try container.decodeIfPresent(ResponseFormat.self, forKey: .responseFormat)
+
+            if let stops = try? container.decode([String].self, forKey: .stop) {
+                stop = stops
+            } else if let stopString = try? container.decode(String.self, forKey: .stop) {
+                stop = [stopString]
+            } else {
+                stop = nil
+            }
+        }
+
         public init(
             model: String,
             messages: [ChatMessage],
@@ -139,9 +160,9 @@ public enum OpenAIModels {
     public struct FunctionDef: Codable, Sendable {
         public let name: String
         public let description: String?
-        public let parameters: [String: String]?
+        public let parameters: JSONValue?
 
-        public init(name: String, description: String? = nil, parameters: [String: String]? = nil) {
+        public init(name: String, description: String? = nil, parameters: JSONValue? = nil) {
             self.name = name
             self.description = description
             self.parameters = parameters

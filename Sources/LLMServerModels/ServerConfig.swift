@@ -35,11 +35,17 @@ public struct ServerConfig: Codable, Sendable {
     }
 
     public static var configDirectory: String {
-        ("~/.llmserverplus" as NSString).expandingTildeInPath
+        if let override = ProcessInfo.processInfo.environment["LLMSERVERPLUS_CONFIG_DIR"], !override.isEmpty {
+            return (override as NSString).expandingTildeInPath
+        }
+        return ("~/.llmserverplus" as NSString).expandingTildeInPath
     }
 
     public static var configPath: String {
-        configDirectory + "/config.json"
+        if let override = ProcessInfo.processInfo.environment["LLMSERVERPLUS_CONFIG_PATH"], !override.isEmpty {
+            return (override as NSString).expandingTildeInPath
+        }
+        return configDirectory + "/config.json"
     }
 
     public init(

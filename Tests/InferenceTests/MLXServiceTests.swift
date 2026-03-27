@@ -18,7 +18,7 @@ struct MLXServiceTests {
         let response = try await service.completeChat(request: .init(
             model: "org/model",
             messages: [.init(role: "user", content: .text("hi"))],
-            tools: [.init(function: .init(name: "lookup_weather", parameters: [:]))]
+            tools: [.init(function: .init(name: "lookup_weather", parameters: .object([:]))) ]
         ))
 
         #expect(response.choices.first?.finishReason == "tool_calls")
@@ -44,7 +44,7 @@ struct MLXServiceTests {
         let stream = try await service.streamChat(request: .init(
             model: "org/model",
             messages: [.init(role: "user", content: .text("hi"))],
-            tools: [.init(function: .init(name: "lookup_weather", parameters: [:]))]
+            tools: [.init(function: .init(name: "lookup_weather", parameters: .object([:]))) ]
         ))
 
         var chunks: [OpenAIModels.ChatCompletionChunk] = []

@@ -25,6 +25,46 @@ struct RequestPolicyTests {
         #expect(dictionary["Access-Control-Allow-Headers"] == "Authorization, Content-Type")
     }
 
+    @Test("CORS wildcard allows any origin")
+    func corsWildcardAllowsAnyOrigin() {
+        var head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/v1/models")
+        head.headers.add(name: "Origin", value: "https://any.site.com")
+
+        let headers = RequestPolicy.corsHeaders(
+            for: head,
+            config: ServerConfig(allowedOrigins: ["*"])
+        )
+
+        let dictionary = Dictionary(uniqueKeysWithValues: headers)
+        #expect(dictionary["Access-Control-Allow-Origin"] == "*")
+    }
+
+    @Test("CORS returns empty headers for non-listed origin")
+    func corsRejectsNonListedOrigin() {
+        var head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/v1/models")
+        head.headers.add(name: "Origin", value: "https://evil.com")
+
+        let headers = RequestPolicy.corsHeaders(
+            for: head,
+            config: ServerConfig(allowedOrigins: ["https://example.com"])
+        )
+
+        #expect(headers.isEmpty)
+    }
+
+    @Test("auth public path bypasses token check")
+    func authPublicPathBypassesTokenCheck() {
+        let head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/health")
+
+        let error = RequestPolicy.authError(
+            for: head,
+            config: ServerConfig(authToken: "secret", trustLoopback: false),
+            remoteAddress: nil
+        )
+
+        #expect(error == nil)
+    }
+
     @Test("auth rejects invalid bearer token")
     func authRejectsInvalidBearerToken() {
         var head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/v1/models")
@@ -39,6 +79,20 @@ struct RequestPolicyTests {
         #expect(error?.contains("Invalid access key") == true)
     }
 
+    @Test("auth accepts valid bearer token")
+    func authAcceptsValidBearerToken() {
+        var head = HTTPRequestHead(version: .http1_1, method: .POST, uri: "/v1/chat/completions")
+        head.headers.add(name: "Authorization", value: "Bearer secret")
+
+        let error = RequestPolicy.authError(
+            for: head,
+            config: ServerConfig(authToken: "secret", trustLoopback: false),
+            remoteAddress: nil
+        )
+
+        #expect(error == nil)
+    }
+
     @Test("auth allows loopback when trusted")
     func authAllowsTrustedLoopback() throws {
         let head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/v1/models")
@@ -51,5 +105,34 @@ struct RequestPolicyTests {
         )
 
         #expect(error == nil)
+    }
+
+    @Test("auth allows IPv6 loopback when trusted")
+    func authAllowsIPv6LoopbackWhenTrusted() throws {
+        let head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/v1/models")
+        let address = try SocketAddress(ipAddress: "::1", port: 8080)
+
+        let error = RequestPolicy.authError(
+            for: head,
+            config: ServerConfig(authToken: "secret", trustLoopback: true),
+            remoteAddress: address
+        )
+
+        #expect(error == nil)
+    }
+
+    @Test("auth does not trust non-loopback even with trustLoopback enabled")
+    func authDoesNotTrustNonLoopback() throws {
+        var head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/v1/models")
+        head.headers.add(name: "Authorization", value: "Bearer wrong")
+        let address = try SocketAddress(ipAddress: "192.168.1.5", port: 8080)
+
+        let error = RequestPolicy.authError(
+            for: head,
+            config: ServerConfig(authToken: "secret", trustLoopback: true),
+            remoteAddress: address
+        )
+
+        #expect(error?.contains("Invalid access key") == true)
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 import LLMServerModels
 import Providers
 
-public final class ModelServiceRouter: ModelService, @unchecked Sendable {
+public struct ModelServiceRouter: ModelService {
     private let localService: any ModelService
     private let providers: [String: any ProviderService]
 
@@ -34,7 +34,6 @@ public final class ModelServiceRouter: ModelService, @unchecked Sendable {
     }
 
     private func resolveService(for modelId: String) -> any ModelService {
-        // Check if model ID has a provider prefix (e.g., "openai/gpt-4o")
         for (name, provider) in providers {
             if modelId.hasPrefix("\(name)/") {
                 return ProviderAdapter(provider: provider)
@@ -44,7 +43,7 @@ public final class ModelServiceRouter: ModelService, @unchecked Sendable {
     }
 }
 
-private struct ProviderAdapter: ModelService, @unchecked Sendable {
+private struct ProviderAdapter: ModelService {
     let provider: any ProviderService
 
     func listModels() async -> [ModelInfo] {

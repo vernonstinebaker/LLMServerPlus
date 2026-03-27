@@ -46,7 +46,11 @@ public struct KVCacheStore {
     private let ssdCacheDir: URL
     private let maxSSDBytes: Int
 
+    #if DEBUG
     public var lastSaveTask: Task<Void, Never>?
+    #else
+    var lastSaveTask: Task<Void, Never>?
+    #endif
 
     public init(ssdCacheDir: URL? = nil, maxSSDBytes: Int = 4 * 1024 * 1024 * 1024) {
         let cacheRoot = ssdCacheDir ?? Self.defaultCacheDirectory()

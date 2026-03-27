@@ -51,7 +51,7 @@ public struct MCPHandler {
     }
 
     private func errorJSON(_ message: String) -> String {
-        let escaped = message.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: #"""#, with: #"\""#)
-        return #"{"error":""# + escaped + #""}"#
+        let escaped = SSEStream.jsonEscape(message)
+        return #"{"error":{"message":"\#(escaped)","type":"server_error"}}"#
     }
 }

@@ -1,4 +1,7 @@
 import Testing
+import NIOCore
+import NIOEmbedded
+import NIOHTTP1
 @testable import ServerCore
 
 @Suite("SSEStream Tests")
@@ -7,5 +10,50 @@ struct SSEStreamTests {
     func jsonEscapeEscapesControlCharacters() {
         let escaped = SSEStream.jsonEscape("a\n\t\"b\\c")
         #expect(escaped == "a\\n\\t\\\"b\\\\c")
+    }
+
+    @Test("buffered writer flushes once for multiple small chunks")
+    func bufferedWriterFlushesCombinedChunk() throws {
+        let channel = EmbeddedChannel()
+        let eventLoop = channel.eventLoop
+        final class ContextCaptureHandler: ChannelDuplexHandler {
+            typealias InboundIn = ByteBuffer
+            typealias OutboundIn = HTTPServerResponsePart
+            typealias OutboundOut = HTTPServerResponsePart
+
+            var capturedContext: ChannelHandlerContext?
+
+            func handlerAdded(context: ChannelHandlerContext) {
+                capturedContext = context
+            }
+        }
+
+        let capture = ContextCaptureHandler()
+        try channel.pipeline.syncOperations.addHandler(capture)
+        guard let context = capture.capturedContext else {
+            Issue.record("Expected captured channel context")
+            return
+        }
+        let bound = NIOLoopBound(context, eventLoop: eventLoop)
+        var flushed: [ByteBuffer] = []
+
+        let writer = SSEStream.BufferedWriter(
+            context: bound,
+            eventLoop: eventLoop,
+            flushThresholdBytes: 1024,
+            emitBody: { flushed.append($0) }
+        )
+        writer.writeChunk("{\"n\":1}")
+        writer.writeChunk("{\"n\":2}")
+        writer.flush()
+
+        guard let buffer = flushed.first else {
+            Issue.record("Expected flushed buffered body")
+            return
+        }
+        #expect(flushed.count == 1)
+        let text = String(buffer: buffer)
+        #expect(text.contains("data: {\"n\":1}\n\n"))
+        #expect(text.contains("data: {\"n\":2}\n\n"))
     }
 }

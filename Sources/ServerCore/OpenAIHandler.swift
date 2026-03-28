@@ -46,14 +46,18 @@ public struct OpenAIHandler {
         }
 
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
+        let writer = SSEStream.BufferedWriter(context: context, eventLoop: eventLoop)
 
         do {
             let stream = try await modelService.streamChat(request: request)
             for try await chunk in stream {
-                SSEStream.writeChunk(chunk, context: context, eventLoop: eventLoop)
+                if let json = try? JSONCoding.encodeString(chunk) {
+                    writer.writeChunk(json)
+                }
             }
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            writer.writeDone()
         } catch {
+            writer.flush()
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         }

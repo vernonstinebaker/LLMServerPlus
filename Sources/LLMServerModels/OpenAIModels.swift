@@ -6,6 +6,7 @@ public enum OpenAIModels {
     public struct ChatCompletionRequest: Codable, Sendable {
         public let model: String
         public let messages: [ChatMessage]
+        public let sessionId: String?
         public let maxTokens: Int?
         public let temperature: Double?
         public let topP: Double?
@@ -18,6 +19,7 @@ public enum OpenAIModels {
         private enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, stop, tools
             case maxTokens = "max_tokens"
+            case sessionId = "session_id"
             case topP = "top_p"
             case toolChoice = "tool_choice"
             case responseFormat = "response_format"
@@ -27,6 +29,7 @@ public enum OpenAIModels {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             model = try container.decode(String.self, forKey: .model)
             messages = try container.decode([ChatMessage].self, forKey: .messages)
+            sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
             maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens)
             temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
             topP = try container.decodeIfPresent(Double.self, forKey: .topP)
@@ -47,6 +50,7 @@ public enum OpenAIModels {
         public init(
             model: String,
             messages: [ChatMessage],
+            sessionId: String? = nil,
             maxTokens: Int? = nil,
             temperature: Double? = nil,
             topP: Double? = nil,
@@ -58,6 +62,7 @@ public enum OpenAIModels {
         ) {
             self.model = model
             self.messages = messages
+            self.sessionId = sessionId
             self.maxTokens = maxTokens
             self.temperature = temperature
             self.topP = topP

@@ -116,10 +116,39 @@ struct OpenAIEndpointIntegrationTests {
             Issue.record("Expected text response content")
         }
     }
+
+    @Test("chat completions endpoint forwards session_id")
+    func chatCompletionsForwardSessionID() async throws {
+        let service = EndpointModelService(models: [])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let body = """
+        {
+          "model": "mlx-community/test-model",
+          "messages": [{"role": "user", "content": "Hi"}],
+          "session_id": "bench-session"
+        }
+        """.data(using: .utf8)!
+
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+
+        #expect(http.statusCode == 200)
+        let lastRequest = await service.lastRequest
+        #expect(lastRequest?.sessionId == "bench-session")
+    }
 }
 
 private actor EndpointModelService: ModelService {
     let models: [ModelInfo]
+    private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
 
     init(models: [ModelInfo]) {
         self.models = models
@@ -128,7 +157,8 @@ private actor EndpointModelService: ModelService {
     func listModels() async -> [ModelInfo] { models }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
-        OpenAIModels.ChatCompletionResponse(
+        lastRequest = request
+        return OpenAIModels.ChatCompletionResponse(
             id: "endpoint-response",
             created: 0,
             model: request.model,
@@ -137,10 +167,11 @@ private actor EndpointModelService: ModelService {
     }
 
     func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        AsyncThrowingStream { continuation in
-            continuation.yield(.init(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(role: "assistant"))]))
-            continuation.yield(.init(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(content: "stream ok"))]))
-            continuation.yield(.init(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(), finishReason: "stop")]))
+        lastRequest = request
+        return AsyncThrowingStream { continuation in
+            continuation.yield(OpenAIModels.ChatCompletionChunk(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(role: "assistant"))]))
+            continuation.yield(OpenAIModels.ChatCompletionChunk(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(content: "stream ok"))]))
+            continuation.yield(OpenAIModels.ChatCompletionChunk(id: "chunk-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(), finishReason: "stop")]))
             continuation.finish()
         }
     }

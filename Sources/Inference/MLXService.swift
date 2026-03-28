@@ -28,7 +28,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         let generation = GenerationParameters(
             temperature: Float(request.temperature ?? 0.7),
             maxTokens: request.maxTokens ?? 2048,
-            topPOverride: request.topP.map(Float.init)
+            topPOverride: request.topP.map(Float.init),
+            sessionId: request.sessionId
         )
 
         do {
@@ -90,7 +91,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             generation: GenerationParameters(
                 temperature: Float(request.temperature ?? 0.7),
                 maxTokens: request.maxTokens ?? 2048,
-                topPOverride: request.topP.map(Float.init)
+                topPOverride: request.topP.map(Float.init),
+                sessionId: request.sessionId
             ),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],

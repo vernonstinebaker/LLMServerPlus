@@ -157,6 +157,11 @@ public enum MLXGenerationEngine {
                     )
                 }
 
+                let arraysToEval = cache.flatMap(\.state)
+                if !arraysToEval.isEmpty {
+                    eval(arraysToEval)
+                }
+
                 let (stream, generationTask) = MLXLMCommon.generateTokenTask(
                     promptTokenCount: newPromptTokens.count,
                     modelConfiguration: contextWithEOS.configuration,

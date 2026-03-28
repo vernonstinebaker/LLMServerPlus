@@ -78,7 +78,7 @@ public struct KVCacheStore {
 
         if let cache = entry.cache {
             touchLRU(sessionId)
-            return (cache, entry.tokens)
+            return (Self.deepCopyCache(cache), entry.tokens)
         }
 
         guard let ssdPath = entry.ssdPath else {
@@ -102,7 +102,7 @@ public struct KVCacheStore {
             totalHotBytes += bytes
             entry.lastAccess = Date()
             touchLRU(sessionId)
-            return (cache, entry.tokens)
+            return (Self.deepCopyCache(cache), entry.tokens)
         } catch {
             evictEntry(sessionId: sessionId, saveSSD: false)
             return (nil, nil)
@@ -252,7 +252,7 @@ public struct KVCacheStore {
                 entry.tokens = try? JSONCoding.decode([Int].self, from: data)
             }
 
-            return (cache, entry.tokens)
+            return (Self.deepCopyCache(cache), entry.tokens)
         } catch {
             evictEntry(sessionId: key, saveSSD: false)
             return (nil, nil)
@@ -261,9 +261,10 @@ public struct KVCacheStore {
 
     public mutating func putPrefixCache(_ cache: [any KVCache], tokens: [Int]?, modelName: String, hash: String) {
         let key = Self.prefixKey(modelName: modelName, hash: hash)
-        putCache(sessionId: key, cache: cache, tokens: tokens, modelName: modelName)
+        let snapshot = Self.deepCopyCache(cache)
+        putCache(sessionId: key, cache: snapshot, tokens: tokens, modelName: modelName)
         entries[key]?.contentHash = hash
-        saveToDisk(sessionId: key, cache: cache, tokens: tokens, modelName: modelName)
+        saveToDisk(sessionId: key, cache: snapshot, tokens: tokens, modelName: modelName)
         prunePrefixCaches(modelName: modelName, keepKey: key)
     }
 
@@ -279,6 +280,60 @@ public struct KVCacheStore {
 
     public static func cacheBytes(_ cache: [any KVCache]) -> Int {
         cache.flatMap(\.state).reduce(0) { $0 + $1.nbytes }
+    }
+
+    public static func deepCopyCache(_ source: [any KVCache]) -> [any KVCache] {
+        source.map { layer in
+            switch layer {
+            case let src as ChunkedKVCache:
+                let dst = ChunkedKVCache()
+                dst.state = src.state
+                dst.metaState = src.metaState
+                return dst
+
+            case let src as KVCacheSimple:
+                let dst = KVCacheSimple()
+                let state = src.state
+                if !state.isEmpty {
+                    dst.state = state
+                }
+                return dst
+
+            case let src as RotatingKVCache:
+                let meta = src.metaState
+                let maxSize = meta.count >= 2 ? (Int(meta[1]) ?? 4096) : 4096
+                let dst = RotatingKVCache(maxSize: maxSize)
+                let state = src.state
+                if !state.isEmpty {
+                    dst.state = state
+                }
+                dst.metaState = meta
+                return dst
+
+            case let src as QuantizedKVCache:
+                let dst = QuantizedKVCache()
+                dst.state = src.state
+                dst.metaState = src.metaState
+                return dst
+
+            case let src as MambaCache:
+                let dst = MambaCache()
+                dst.state = src.state
+                return dst
+
+            case let src as ArraysCache:
+                let state = src.state
+                let dst = ArraysCache(size: state.count)
+                dst.state = state
+                return dst
+
+            default:
+                assertionFailure("Unhandled KVCache subtype: \(type(of: layer))")
+                let dst = KVCacheSimple()
+                dst.state = layer.state
+                return dst
+            }
+        }
     }
 
     #if DEBUG

@@ -108,4 +108,56 @@ struct KVCacheStoreTests {
         kv.state = [MLX.zeros([1, 1, 8, 1]), MLX.zeros([1, 1, 8, 1])]
         #expect(KVCacheStore._testIsValidCache([mamba, kv]))
     }
+
+    @Test("deep copy cache clones KVCacheSimple")
+    func deepCopyCacheClonesKVCacheSimple() {
+        guard hasMLXRuntime else { return }
+
+        let src = KVCacheSimple()
+        src.state = [MLX.zeros([1, 1, 4, 1]), MLX.zeros([1, 1, 4, 1])]
+
+        let copies = KVCacheStore.deepCopyCache([src])
+        #expect(copies.count == 1)
+        guard let copy = copies[0] as? KVCacheSimple else {
+            Issue.record("Expected KVCacheSimple copy")
+            return
+        }
+        #expect(copy !== src)
+        #expect(copy.offset == src.offset)
+    }
+
+    @Test("deep copy cache clones mamba cache")
+    func deepCopyCacheClonesMambaCache() {
+        guard hasMLXRuntime else { return }
+
+        let src = MambaCache()
+        src.state = [MLX.zeros([2, 4]), MLX.zeros([2, 4])]
+
+        let copies = KVCacheStore.deepCopyCache([src])
+        #expect(copies.count == 1)
+        guard let copy = copies[0] as? MambaCache else {
+            Issue.record("Expected MambaCache copy")
+            return
+        }
+        #expect(copy !== src)
+    }
+
+    @Test("get cache returns isolated copy")
+    func getCacheReturnsIsolatedCopy() {
+        guard hasMLXRuntime else { return }
+
+        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory())
+        let src = KVCacheSimple()
+        src.state = [MLX.zeros([1, 1, 4, 1]), MLX.zeros([1, 1, 4, 1])]
+        store.putCache(sessionId: "s1", cache: [src], tokens: [1], modelName: "m")
+
+        let first = store.getCache(sessionId: "s1", modelName: "m").0
+        let second = store.getCache(sessionId: "s1", modelName: "m").0
+
+        let firstSimple = first?.first as? KVCacheSimple
+        let secondSimple = second?.first as? KVCacheSimple
+        #expect(firstSimple != nil)
+        #expect(secondSimple != nil)
+        #expect(firstSimple !== secondSimple)
+    }
 }

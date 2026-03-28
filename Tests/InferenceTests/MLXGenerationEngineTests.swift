@@ -24,4 +24,47 @@ struct MLXGenerationEngineTests {
         kv.state = [MLX.zeros([1, 1, 4, 1]), MLX.zeros([1, 1, 4, 1])]
         #expect(effectiveCacheOffset([mamba, kv]) == 4)
     }
+
+    @Test("two-phase prefill requires non-trimmable cache, gen prefix, and existing cache")
+    func twoPhasePrefillDecision() {
+        #expect(
+            MLXGenerationEngine._testShouldUseTwoPhasePrefill(
+                canAttemptTwoPhase: true,
+                modelCacheIsNonTrimmable: true,
+                promptTokenCount: 12,
+                stableTokenCount: 9,
+                hasExistingCache: true
+            )
+        )
+
+        #expect(
+            !MLXGenerationEngine._testShouldUseTwoPhasePrefill(
+                canAttemptTwoPhase: true,
+                modelCacheIsNonTrimmable: false,
+                promptTokenCount: 12,
+                stableTokenCount: 9,
+                hasExistingCache: true
+            )
+        )
+
+        #expect(
+            !MLXGenerationEngine._testShouldUseTwoPhasePrefill(
+                canAttemptTwoPhase: true,
+                modelCacheIsNonTrimmable: true,
+                promptTokenCount: 12,
+                stableTokenCount: 12,
+                hasExistingCache: true
+            )
+        )
+
+        #expect(
+            !MLXGenerationEngine._testShouldUseTwoPhasePrefill(
+                canAttemptTwoPhase: true,
+                modelCacheIsNonTrimmable: true,
+                promptTokenCount: 12,
+                stableTokenCount: 9,
+                hasExistingCache: false
+            )
+        )
+    }
 }

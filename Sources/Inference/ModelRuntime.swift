@@ -249,7 +249,7 @@ public actor ModelRuntime {
 
         do {
             await progressTracker.prefillWillStart(tokenCount: 0)
-            let (rawStream, tokenizer, cache, promptTokens, generationTask) = try await MLXGenerationEngine.prepareAndGenerate(
+            let (rawStream, tokenizer, cache, promptTokens, generationTask, snapshotCache, snapshotTokens) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: holder.container,
                 buildChat: buildChat,
                 buildToolsSpec: buildTools,
@@ -260,7 +260,17 @@ public actor ModelRuntime {
             )
             await progressTracker.prefillWillStart(tokenCount: promptTokens.count)
             activeGenerationTask = generationTask
-            nonisolated(unsafe) var generatedTokenIDs: [Int] = []
+
+            if let sessionId = parameters.sessionId {
+                let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
+                let tokensToStore = snapshotTokens ?? promptTokens
+                let arraysToEval = cacheToStore.flatMap(\.state)
+                if !arraysToEval.isEmpty {
+                    eval(arraysToEval)
+                }
+                kvCacheStore.putCache(sessionId: sessionId, cache: cacheToStore, tokens: tokensToStore, modelName: modelName)
+                kvCacheStore.ensureBudget(KVCacheStore.computeBudget(modelWeightsBytes: totalWeightsBytes()))
+            }
 
             let events = StreamAccumulator.accumulate(
                 events: rawStream,
@@ -268,30 +278,19 @@ public actor ModelRuntime {
                 stopSequences: effectiveStopSequences(stopSequences, tools: tools),
                 tools: tools,
                 generationTask: generationTask,
-                onGeneratedTokenIds: { ids in generatedTokenIDs = ids },
                 progressTracker: progressTracker
             ).asAsyncThrowingStream()
 
-            let withStore = wrapWithCacheStore(
-                events,
-                sessionId: parameters.sessionId,
-                cache: cache,
-                promptTokens: promptTokens,
-                generatedTokenIDs: { generatedTokenIDs },
-                prefixHash: prefixHash,
-                modelName: modelName
-            )
-
             if existingCacheInfo.0 != nil {
                 return wrapWithCacheInvalidation(
-                    withStore,
+                    events,
                     sessionId: parameters.sessionId,
                     modelName: modelName,
                     prefixHash: prefixHash
                 )
             }
 
-            return withStore
+            return events
         } catch {
             await progressTracker.prefillDidFinish()
             if existingCacheInfo.0 != nil {
@@ -315,40 +314,6 @@ public actor ModelRuntime {
             }
             throw error
         }
-    }
-
-    private func wrapWithCacheStore(
-        _ stream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
-        sessionId: String?,
-        cache: [any KVCache],
-        promptTokens: [Int],
-        generatedTokenIDs: @escaping @Sendable () -> [Int],
-        prefixHash: String,
-        modelName: String
-    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        guard let sessionId else {
-            return stream
-        }
-
-        let (wrapped, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
-        let task = Task {
-            do {
-                for try await event in stream {
-                    continuation.yield(event)
-                }
-                let fullTokens = promptTokens + generatedTokenIDs()
-                kvCacheStore.putCache(sessionId: sessionId, cache: cache, tokens: fullTokens, modelName: modelName)
-                kvCacheStore.ensureBudget(KVCacheStore.computeBudget(modelWeightsBytes: totalWeightsBytes()))
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-
-        continuation.onTermination = { @Sendable _ in
-            task.cancel()
-        }
-        return wrapped
     }
 
     private func wrapWithCacheInvalidation(
@@ -401,7 +366,7 @@ public actor ModelRuntime {
         let generation = GenerationParameters(temperature: 0, maxTokens: 1)
 
         do {
-            let (stream, _, cache, promptTokens, generationTask) = try await MLXGenerationEngine.prepareAndGenerate(
+            let (stream, _, cache, promptTokens, generationTask, snapshotCache, snapshotTokens) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: holder.container,
                 buildChat: { messages },
                 buildToolsSpec: { Self.makeTokenizerTools(tools: tools, toolChoice: toolChoice) },
@@ -417,16 +382,19 @@ public actor ModelRuntime {
             for await _ in stream {}
             _ = await generationTask.value
 
-            guard cache.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
+            let cacheToStore = snapshotCache ?? cache
+            let tokensToStore = snapshotTokens ?? promptTokens
+
+            guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
                 return
             }
 
-            let arraysToEval = cache.flatMap(\.state)
+            let arraysToEval = cacheToStore.flatMap(\.state)
             if !arraysToEval.isEmpty {
                 eval(arraysToEval)
             }
 
-            kvCacheStore.putPrefixCache(cache, tokens: promptTokens, modelName: modelName, hash: hash)
+            kvCacheStore.putPrefixCache(cacheToStore, tokens: tokensToStore, modelName: modelName, hash: hash)
         } catch {
         }
     }

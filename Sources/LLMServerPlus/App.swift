@@ -1,5 +1,4 @@
 import AppKit
-import Dispatch
 import Foundation
 import SwiftUI
 import LLMServerCLI
@@ -11,25 +10,18 @@ import ServerCore
 
 @main
 enum Entry {
-    static func main() {
+    static func main() async {
         if isCLIInvocation(arguments: CommandLine.arguments) {
-            runCLIFromMain()
+            await CLICommandRunner.run()
             return
         }
-        LLMServerPlusMenuBarApp.main()
+        await MainActor.run {
+            LLMServerPlusMenuBarApp.main()
+        }
     }
 
     private static func isCLIInvocation(arguments: [String]) -> Bool {
         arguments.dropFirst().contains { !$0.hasPrefix("-psn_") }
-    }
-
-    private static func runCLIFromMain() {
-        let semaphore = DispatchSemaphore(value: 0)
-        Task.detached(priority: .userInitiated) {
-            await CLICommandRunner.run()
-            semaphore.signal()
-        }
-        semaphore.wait()
     }
 }
 

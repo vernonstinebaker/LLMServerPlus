@@ -31,7 +31,7 @@ struct MenuBarViewModelTests {
 
     @Test("settings save updates persisted config")
     func settingsSave() throws {
-        let store = InMemoryAppStateStore(config: ServerConfig(port: 11434, modelsDirectory: "/a"), launchState: .init(hasCompletedOnboarding: true))
+        let store = InMemoryAppStateStore(config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/a"), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
             openPath: { _ in },
@@ -56,7 +56,6 @@ struct MenuBarViewModelTests {
     @Test("successful settings actions clear stale errors")
     func successfulActionsClearErrors() async throws {
         let providerName = "proxy-\(UUID().uuidString)"
-        defer { try? Providers.ProviderKeychain.delete(for: providerName) }
 
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
@@ -90,10 +89,36 @@ struct MenuBarViewModelTests {
         #expect(viewModel.lastError == nil)
     }
 
+    @Test("latest explicit diagnostics refresh result wins")
+    func latestExplicitDiagnosticsRefreshResultWins() async throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let callCount = LockedCounter()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            openPath: { _ in },
+            revealPath: { _ in },
+            quitAction: {},
+            diagnosticsProvider: { _ in
+                let index = await callCount.increment()
+                if index == 1 {
+                    try? await Task.sleep(for: .milliseconds(80))
+                    return RuntimeDiagnostics(endpointReachable: false, providerState: .unhealthy, mcpState: .unhealthy)
+                }
+                return RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy)
+            }
+        )
+
+        await viewModel.refreshDiagnostics()
+        await viewModel.refreshDiagnostics()
+
+        #expect(viewModel.endpointReachable)
+        #expect(viewModel.providerState == .healthy)
+        #expect(viewModel.mcpState == .healthy)
+    }
+
     @Test("provider management updates config")
     func providerManagement() throws {
         let providerName = "proxy-\(UUID().uuidString)"
-        defer { try? Providers.ProviderKeychain.delete(for: providerName) }
 
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
@@ -109,6 +134,7 @@ struct MenuBarViewModelTests {
         viewModel.editableProviderKey = "secret"
         try viewModel.addProvider()
         #expect(try store.loadConfig().providers.contains { $0.name == providerName })
+        #expect(try store.loadConfig().providers.first(where: { $0.name == providerName })?.apiKey == "secret")
 
         try viewModel.removeProvider(name: providerName)
         #expect(!(try store.loadConfig().providers.contains { $0.name == providerName }))
@@ -139,7 +165,7 @@ struct MenuBarViewModelTests {
 
     @Test("diagnostics can mark server reachable without process state")
     func diagnosticsExposeReachability() async {
-        let store = InMemoryAppStateStore(config: ServerConfig(port: 11434, modelsDirectory: "/models"), launchState: .init(hasCompletedOnboarding: true))
+        let store = InMemoryAppStateStore(config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/models"), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
             processStatus: { _ in false },
@@ -163,7 +189,7 @@ struct MenuBarViewModelTests {
     @Test("saved config is loaded into editable directory field")
     func savedModelsDirectoryLoadsIntoEditableField() {
         let store = InMemoryAppStateStore(
-            config: ServerConfig(port: 11434, modelsDirectory: "/Users/user/MLXModels"),
+            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/Users/user/MLXModels"),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let viewModel = MenuBarViewModel(
@@ -181,7 +207,7 @@ struct MenuBarViewModelTests {
     func configuredMCPServersDefaultToUnknownState() {
         let store = InMemoryAppStateStore(
             config: ServerConfig(
-                port: 11434,
+                port: ServerConfig.defaultPort,
                 modelsDirectory: "/models",
                 mcpEnabled: true,
                 mcpServers: [MCPServerConfig(name: "playwright", transport: .streamableHTTP, url: "http://example.com/mcp")]
@@ -203,7 +229,7 @@ struct MenuBarViewModelTests {
     func configuredProvidersDefaultToUnknownState() {
         let store = InMemoryAppStateStore(
             config: ServerConfig(
-                port: 11434,
+                port: ServerConfig.defaultPort,
                 modelsDirectory: "/models",
                 providers: [.custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1")]
             ),
@@ -234,4 +260,13 @@ private final class InMemoryAppStateStore: AppStateStore, @unchecked Sendable {
     func saveConfig(_ config: ServerConfig) throws { self.config = config }
     func loadLaunchState() throws -> AppLaunchState { launchState }
     func saveLaunchState(_ state: AppLaunchState) throws { self.launchState = state }
+}
+
+private actor LockedCounter {
+    private var value = 0
+
+    func increment() -> Int {
+        value += 1
+        return value
+    }
 }

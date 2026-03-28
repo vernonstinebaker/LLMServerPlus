@@ -105,8 +105,8 @@ struct OnboardingView: View {
                                 DirectoryPickerField(path: $viewModel.editableModelsDirectory)
                             }
 
-                            SettingsField(label: "Port", hint: "Default OpenAI-compatible port is 11434") {
-                                StyledSettingsTextField(text: $port, placeholder: "11434")
+                            SettingsField(label: "Port", hint: "Default OpenAI-compatible port is 5801") {
+                                StyledSettingsTextField(text: $port, placeholder: "5801")
                             }
 
                             SettingsToggle(
@@ -287,8 +287,8 @@ struct MenuBarContentView: View {
                 VStack(alignment: .leading, spacing: 18) {
                     SettingsSubsection(label: "Network") {
                         VStack(alignment: .leading, spacing: 12) {
-                            SettingsField(label: "Port", hint: "Default is 11434") {
-                                StyledSettingsTextField(text: $viewModel.editablePort, placeholder: "11434")
+                            SettingsField(label: "Port", hint: "Default is 5801") {
+                                StyledSettingsTextField(text: $viewModel.editablePort, placeholder: "5801")
                             }
 
                             SettingsField(label: "Listen Host", hint: "Use 127.0.0.1 for local only or 0.0.0.0 for LAN") {

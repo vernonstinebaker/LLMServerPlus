@@ -71,6 +71,51 @@ struct OpenAIEndpointIntegrationTests {
         #expect(body.contains("stream ok"))
         #expect(body.contains("[DONE]"))
     }
+
+    @Test("chat completions endpoint accepts string stop and JSON tool schema")
+    func chatCompletionsAcceptsCompatibleRequestShapes() async throws {
+        let service = EndpointModelService(models: [])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let body = """
+        {
+          "model": "mlx-community/test-model",
+          "messages": [{"role": "user", "content": "Hi"}],
+          "stop": "DONE",
+          "tools": [{
+            "type": "function",
+            "function": {
+              "name": "lookup",
+              "parameters": {
+                "type": "object",
+                "properties": {
+                  "city": {"type": "string"}
+                }
+              }
+            }
+          }],
+          "tool_choice": "auto"
+        }
+        """.data(using: .utf8)!
+
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
+
+        #expect(http.statusCode == 200)
+        if case .text(let text) = payload.choices.first?.message.content {
+            #expect(text == "integration ok")
+        } else {
+            Issue.record("Expected text response content")
+        }
+    }
 }
 
 private actor EndpointModelService: ModelService {

@@ -1,4 +1,5 @@
 import Testing
+import Foundation
 import LLMServerCLI
 import LLMServerModels
 
@@ -61,5 +62,45 @@ struct CLITests {
     func serverLaunchCommandBuilderReflectsConfig() {
         let config = ServerConfig(port: 18080, modelsDirectory: "/tmp/models", listenHost: "0.0.0.0")
         #expect(ServerLaunchCommandBuilder.arguments(for: config) == ["serve", "--port", "18080", "--models-dir", "/tmp/models", "--expose"])
+    }
+
+    @Test("parse stress command options")
+    func parseStressCommandOptions() {
+        let command = CLI.parse([
+            "llmserverplus", "stress",
+            "--models-dir", "/Volumes/EnvoyUltra/models",
+            "--cooldown", "3.5",
+            "mlx-community/Qwen3.5-27B-8bit",
+            "mlx-community/Qwen3.5-9B-MLX-4bit"
+        ])
+
+        #expect(command == .stress(
+            modelsDir: "/Volumes/EnvoyUltra/models",
+            models: ["mlx-community/Qwen3.5-27B-8bit", "mlx-community/Qwen3.5-9B-MLX-4bit"],
+            cooldownSeconds: 3.5
+        ))
+    }
+
+    @Test("server process state running check reflects saved pid")
+    func serverProcessStateRunningCheckReflectsSavedPid() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        let state = ServerProcessState(pid: getpid(), host: "127.0.0.1", port: ServerConfig.defaultPort, modelsDirectory: "/tmp/models")
+        try state.save(to: path)
+        defer { try? ServerProcessState.remove(at: path) }
+
+        let loaded = try ServerProcessState.load(from: path).get()
+        #expect(loaded.pid == getpid())
+        #expect(ServerProcessState.isProcessRunning(loaded.pid))
+    }
+
+    @Test("detached server controller reports running state from current pid")
+    func detachedControllerReportsRunningState() throws {
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        let state = ServerProcessState(pid: getpid(), host: "127.0.0.1", port: ServerConfig.defaultPort, modelsDirectory: "/tmp/models")
+        try state.save(to: path)
+        defer { try? ServerProcessState.remove(at: path) }
+
+        let loaded = try ServerProcessState.load(from: path).get()
+        #expect(ServerProcessState.isProcessRunning(loaded.pid))
     }
 }

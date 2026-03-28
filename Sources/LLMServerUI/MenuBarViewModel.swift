@@ -64,6 +64,7 @@ public final class MenuBarViewModel: ObservableObject {
     private let revealPath: (String) -> Void
     private let quitAction: () -> Void
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
+    private var diagnosticsTask: Task<Void, Never>?
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
@@ -166,8 +167,8 @@ public final class MenuBarViewModel: ObservableObject {
         switch ServerProcessState.load() {
         case .success(let state) where processStatus(state.pid):
             serverState = state
-        case .success:
-            try? ServerProcessState.remove()
+        case .success(let state):
+            try? ServerProcessState.removeIfOwnedByProcess(state.pid)
             serverState = nil
         case .failure:
             serverState = nil
@@ -179,6 +180,10 @@ public final class MenuBarViewModel: ObservableObject {
         endpointReachable = diagnostics.endpointReachable
         providerState = diagnostics.providerState
         mcpState = diagnostics.mcpState
+    }
+
+    public func setBusy(_ value: Bool) {
+        isBusy = value
     }
 
     public func completeOnboarding(modelsDirectory: String, port: String, expose: Bool) throws {
@@ -216,9 +221,8 @@ public final class MenuBarViewModel: ObservableObject {
             throw MenuBarViewModelError.invalidProviderKey
         }
 
-        try ProviderKeychain.store(editableProviderKey, for: editableProviderName)
         var providers = config.providers.filter { $0.name != editableProviderName }
-        providers.append(.custom(name: editableProviderName, baseURL: editableProviderURL))
+        providers.append(.custom(name: editableProviderName, baseURL: editableProviderURL, apiKey: editableProviderKey))
         let updated = config.with(providers: providers)
         try store.saveConfig(updated)
         config = updated
@@ -232,7 +236,6 @@ public final class MenuBarViewModel: ObservableObject {
     public func removeProvider(name: String) throws {
         let updated = config.with(providers: config.providers.filter { $0.name != name })
         try store.saveConfig(updated)
-        try? ProviderKeychain.delete(for: name)
         config = updated
         lastError = nil
         scheduleDiagnosticsRefresh()
@@ -300,7 +303,15 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     private func scheduleDiagnosticsRefresh() {
-        Task { await refreshDiagnostics() }
+        diagnosticsTask?.cancel()
+        diagnosticsTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await self.refreshDiagnostics()
+        }
+    }
+
+    deinit {
+        diagnosticsTask?.cancel()
     }
 
     public static func loadRuntimeDiagnostics(config: ServerConfig) async -> RuntimeDiagnostics {

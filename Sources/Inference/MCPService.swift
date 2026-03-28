@@ -80,9 +80,9 @@ public final actor MCPServiceManager: MCPService {
         await server.withMethodHandler(CallTool.self) { params in
             do {
                 let arguments = params.arguments.map { Self.valueObjectToJSONValue(.object($0)) }
-            let response = try await self.callTool(name: params.name, arguments: arguments)
-            return .init(content: response.content.map(Self.toMCPContent), isError: response.isError)
-        } catch {
+                let response = try await self.callTool(name: params.name, arguments: arguments)
+                return .init(content: response.content.map(Self.toMCPContent), isError: response.isError)
+            } catch {
                 return .init(content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)], isError: true)
             }
         }
@@ -116,18 +116,6 @@ public final actor MCPServiceManager: MCPService {
         states = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, MCPServerState(id: $0.id)) })
         connections.removeAll()
         toolsByName.removeAll()
-    }
-
-    private func connectInBackground(_ server: MCPServerConfig) async {
-        states[server.id] = MCPServerState(id: server.id, isConnected: false, isConnecting: true, toolCount: 0, toolNames: [], lastError: nil)
-
-        Task {
-            do {
-                try await self.connect(server)
-            } catch {
-                self.recordConnectionError(error, for: server)
-            }
-        }
     }
 
     private func recordConnectionError(_ error: Error, for server: MCPServerConfig) {

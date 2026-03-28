@@ -73,7 +73,7 @@ That is a machine-level Xcode installation issue, not a problem in `llmserverplu
 ### CLI
 
 ```bash
-llmserverplus serve              # Start the server (default port 11434)
+llmserverplus serve              # Start the server (default port 5801)
 llmserverplus serve --port 8080  # Start on a custom port
 llmserverplus list               # List available local models
 llmserverplus status             # Check server status
@@ -140,13 +140,13 @@ llmserverplus mcp add-http playwright http://a Mac:8931/mcp
 After configuration, inspect the registered tool catalog:
 
 ```bash
-curl http://127.0.0.1:11434/mcp/tools
+curl http://127.0.0.1:5801/mcp/tools
 ```
 
 And call a tool through the HTTP bridge:
 
 ```bash
-curl -X POST http://127.0.0.1:11434/mcp/call \
+curl -X POST http://127.0.0.1:5801/mcp/call \
   -H 'Content-Type: application/json' \
   -d '{"name":"vikunja_get_current_user","arguments":{}}'
 ```
@@ -178,14 +178,14 @@ Optional overrides:
 OpenCat works best against the OpenAI-compatible API surface.
 
 - Provider type: custom OpenAI-compatible provider
-- Base URL: `http://127.0.0.1:11434/v1`
+- Base URL: `http://127.0.0.1:5801/v1`
 - API key: any non-empty value unless you enabled `authToken` in `llmserverplus`
 - Model: use an exact id from `GET /v1/models`, such as `mlx-community/...` or `lmstudio-community/...`
 
 Quick sanity check:
 
 ```bash
-curl http://127.0.0.1:11434/v1/models
+curl http://127.0.0.1:5801/v1/models
 ```
 
 ### Claude Code
@@ -193,7 +193,7 @@ curl http://127.0.0.1:11434/v1/models
 Claude Code can target a custom Anthropic-format gateway by overriding the base URL.
 
 ```bash
-export ANTHROPIC_BASE_URL=http://127.0.0.1:11434
+export ANTHROPIC_BASE_URL=http://127.0.0.1:5801
 export ANTHROPIC_AUTH_TOKEN=dummy
 ```
 
@@ -202,7 +202,7 @@ Use a local model id exposed by `llmserverplus` when the client lets you choose 
 Quick sanity check:
 
 ```bash
-curl -X POST http://127.0.0.1:11434/v1/messages \
+curl -X POST http://127.0.0.1:5801/v1/messages \
   -H 'content-type: application/json' \
   -H 'x-api-key: dummy' \
   -H 'anthropic-version: 2023-06-01' \
@@ -213,14 +213,14 @@ curl -X POST http://127.0.0.1:11434/v1/messages \
 
 For Cursor, add `llmserverplus` as an OpenAI-compatible provider.
 
-- OpenAI base URL: `http://127.0.0.1:11434/v1`
+- OpenAI base URL: `http://127.0.0.1:5801/v1`
 - API key: any non-empty value unless auth is enabled
 - Model name: one of the model ids returned by `GET /v1/models`
 
 If Cursor insists on listing models itself, start by confirming the server responds correctly:
 
 ```bash
-curl http://127.0.0.1:11434/v1/models
+curl http://127.0.0.1:5801/v1/models
 ```
 
 ## UI Automation

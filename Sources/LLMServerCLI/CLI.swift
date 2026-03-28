@@ -4,6 +4,7 @@ public enum CLI {
     public enum Command: Equatable {
         case serve(port: Int?, modelsDir: String?, expose: Bool)
         case list(modelsDir: String?)
+        case stress(modelsDir: String?, models: [String], cooldownSeconds: Double)
         case providers
         case providerAdd(name: String, url: String, key: String)
         case providerRemove(name: String)
@@ -49,6 +50,26 @@ public enum CLI {
                 modelsDir = arguments[idx + 1]
             }
             return .list(modelsDir: modelsDir)
+
+        case "stress":
+            var modelsDir: String?
+            var cooldownSeconds = 2.0
+            var models: [String] = []
+            var index = 2
+            while index < arguments.count {
+                switch arguments[index] {
+                case "--models-dir" where index + 1 < arguments.count:
+                    modelsDir = arguments[index + 1]
+                    index += 2
+                case "--cooldown" where index + 1 < arguments.count:
+                    cooldownSeconds = Double(arguments[index + 1]) ?? cooldownSeconds
+                    index += 2
+                default:
+                    models.append(arguments[index])
+                    index += 1
+                }
+            }
+            return .stress(modelsDir: modelsDir, models: models, cooldownSeconds: cooldownSeconds)
 
         case "providers":
             return .providers
@@ -154,6 +175,7 @@ public enum CLI {
     Commands:
       serve                   Start the server
       list                    List available local models
+      stress                  Run sequential local-model inference stress checks
       providers               List configured remote providers
       provider add            Add a remote provider
       provider remove         Remove a remote provider
@@ -167,9 +189,13 @@ public enum CLI {
       help                    Show this help
 
     Serve Options:
-      --port <port>          Server port (default: 11434)
+      --port <port>          Server port (default: 5801)
       --models-dir <path>    Models directory (default: ~/MLXModels)
       --expose               Allow LAN connections
+
+    Stress Options:
+      --models-dir <path>    Models directory override
+      --cooldown <seconds>   Delay between model runs (default: 2.0)
 
     Provider Examples:
       llmserverplus provider add openai https://api.openai/v1 sk-...

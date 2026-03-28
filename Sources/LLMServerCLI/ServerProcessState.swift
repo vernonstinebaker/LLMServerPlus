@@ -44,9 +44,39 @@ public struct ServerProcessState: Codable, Equatable, Sendable {
         try data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 
+    @discardableResult
+    public func claim(to path: String = statePath) throws -> Bool {
+        switch Self.load(from: path) {
+        case .success(let existing):
+            if existing.pid == pid {
+                try save(to: path)
+                return true
+            }
+
+            if Self.isProcessRunning(existing.pid) {
+                return false
+            }
+
+            try? Self.remove(at: path)
+        case .failure:
+            break
+        }
+
+        try save(to: path)
+        return true
+    }
+
     public static func remove(at path: String = statePath) throws {
         guard FileManager.default.fileExists(atPath: path) else { return }
         try FileManager.default.removeItem(atPath: path)
+    }
+
+    public static func removeIfOwnedByProcess(_ pid: Int32, at path: String = statePath) throws {
+        guard case .success(let state) = load(from: path), state.pid == pid else {
+            return
+        }
+
+        try remove(at: path)
     }
 
     public static func isProcessRunning(_ pid: Int32) -> Bool {

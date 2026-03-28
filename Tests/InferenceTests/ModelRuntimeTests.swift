@@ -69,4 +69,22 @@ struct ModelRuntimeTests {
         #expect(mapped[0].content.contains("lookup_weather") == true)
         #expect(mapped[1].content.contains("<tool_call_id>call_1</tool_call_id>") == true)
     }
+
+    @Test("prepareForModelSwitch is safe across sequential model names")
+    func prepareForModelSwitchIsSafe() async {
+        let runtime = ModelRuntime()
+        await runtime.prepareForModelSwitch(to: "model-a")
+        await runtime.prepareForModelSwitch(to: "model-b")
+        await runtime.prepareForModelSwitch(to: "model-b")
+        await runtime.prepareForModelSwitch(to: "model-c")
+    }
+
+    @Test("model runtime remains an actor")
+    func modelRuntimeIsActor() {
+        func requireActorType(_ type: any Actor.Type) {
+            #expect(type == ModelRuntime.self)
+        }
+
+        requireActorType(ModelRuntime.self)
+    }
 }

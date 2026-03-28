@@ -31,7 +31,12 @@ public actor LLMServer {
             .childChannelInitializer { [modelService, config, mcpService] channel in
                 channel.pipeline.configureHTTPServerPipeline().flatMap {
                     channel.pipeline.addHandler(
-                        RequestHandler(modelService: modelService, config: config, mcpService: mcpService)
+                        RequestHandler(
+                            modelService: modelService,
+                            config: config,
+                            eventLoop: channel.eventLoop,
+                            mcpService: mcpService
+                        )
                     )
                 }
             }

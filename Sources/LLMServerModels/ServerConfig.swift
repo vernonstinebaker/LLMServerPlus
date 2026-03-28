@@ -12,7 +12,7 @@ public struct ServerConfig: Codable, Sendable {
     public let relayEnabled: Bool
     public let providers: [RemoteProviderConfig]
 
-    public static let defaultPort = 11434
+    public static let defaultPort = 5801
 
     private enum CodingKeys: String, CodingKey {
         case port

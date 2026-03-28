@@ -65,4 +65,62 @@ public enum SSEStream {
             .replacingOccurrences(of: "\r", with: "\\r")
             .replacingOccurrences(of: "\t", with: "\\t")
     }
+
+    public final class BufferedWriter: @unchecked Sendable {
+        private let context: NIOLoopBound<ChannelHandlerContext>
+        private let eventLoop: EventLoop
+        private let flushThresholdBytes: Int
+        private let allocator: ByteBufferAllocator
+        private let emitBody: ((ByteBuffer) -> Void)?
+        private var buffer: ByteBuffer
+
+        public init(
+            context: NIOLoopBound<ChannelHandlerContext>,
+            eventLoop: EventLoop,
+            flushThresholdBytes: Int = 2048,
+            emitBody: ((ByteBuffer) -> Void)? = nil
+        ) {
+            self.context = context
+            self.eventLoop = eventLoop
+            self.flushThresholdBytes = flushThresholdBytes
+            self.allocator = ByteBufferAllocator()
+            self.emitBody = emitBody
+            self.buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
+        }
+
+        public func writeChunk(_ json: String) {
+            buffer.writeString("data: ")
+            buffer.writeString(json)
+            buffer.writeString("\n\n")
+
+            if buffer.readableBytes >= flushThresholdBytes {
+                flush()
+            }
+        }
+
+        public func flush() {
+            guard buffer.readableBytes > 0 else { return }
+
+            let chunk = buffer
+            buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
+
+            if let emitBody {
+                emitBody(chunk)
+                return
+            }
+
+            eventLoop.execute {
+                let context = self.context.value
+                guard context.channel.isActive else { return }
+                context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(chunk))), promise: nil)
+                context.flush()
+            }
+        }
+
+        public func writeDone() {
+            flush()
+            guard emitBody == nil else { return }
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+        }
+    }
 }

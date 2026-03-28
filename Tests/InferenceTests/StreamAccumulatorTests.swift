@@ -159,6 +159,22 @@ struct StreamAccumulatorTests {
         #expect(text == "ABCDEFGHI")
     }
 
+    @Test("clears MLX cache periodically during long generation")
+    func clearsCachePeriodicallyDuringGeneration() async throws {
+        let stream = makeTokenStream((1...65).map(TokenGeneration.token))
+        let clearCounter = LockedCounter()
+
+        _ = try await drainTokens(StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil,
+            clearCache: { clearCounter.increment() }
+        ))
+
+        #expect(clearCounter.value == 2)
+    }
+
     @Test("injected progress tracker receives prefillDidFinish on first token")
     func injectedTrackerReceivesFinishOnFirstToken() async throws {
         let spy = SpyInferenceProgress()
@@ -207,5 +223,22 @@ struct StreamAccumulatorTests {
         }
         #expect(invocations.count >= 1)
         #expect(invocations.first?.0 == "search")
+    }
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage = 0
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return storage
+    }
+
+    func increment() {
+        lock.lock()
+        storage += 1
+        lock.unlock()
     }
 }

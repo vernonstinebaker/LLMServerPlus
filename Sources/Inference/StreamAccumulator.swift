@@ -1,5 +1,6 @@
 import Foundation
 import LLMServerModels
+import MLX
 import MLXLMCommon
 import Tokenizers
 
@@ -7,6 +8,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     public typealias Element = ModelRuntimeEvent
 
     static let replacementCharacter: Character = "\u{FFFD}"
+    static let cacheClearInterval = 32
 
     private let events: AsyncStream<TokenGeneration>
     private let tokenizer: any Tokenizer
@@ -15,6 +17,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     private let generationTask: Task<Void, Never>?
     private let onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
     private let progressTracker: any InferenceProgress
+    private let clearCache: @Sendable () -> Void
 
     public static func accumulate(
         events: AsyncStream<TokenGeneration>,
@@ -23,7 +26,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         tools: [OpenAIModels.ToolDefinition]?,
         generationTask: Task<Void, Never>? = nil,
         onGeneratedTokenIds: (@Sendable ([Int]) -> Void)? = nil,
-        progressTracker: any InferenceProgress = InferenceProgressManager.shared
+        progressTracker: any InferenceProgress = InferenceProgressManager.shared,
+        clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
     ) -> StreamAccumulator {
         StreamAccumulator(
             events: events,
@@ -32,7 +36,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             tools: tools,
             generationTask: generationTask,
             onGeneratedTokenIds: onGeneratedTokenIds,
-            progressTracker: progressTracker
+            progressTracker: progressTracker,
+            clearCache: clearCache
         )
     }
 
@@ -56,7 +61,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             tools: tools,
             generationTask: generationTask,
             onGeneratedTokenIds: onGeneratedTokenIds,
-            progressTracker: progressTracker
+            progressTracker: progressTracker,
+            clearCache: clearCache
         )
     }
 
@@ -70,12 +76,14 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private let generationTask: Task<Void, Never>?
         private let onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?
         private let progressTracker: any InferenceProgress
+        private let clearCache: @Sendable () -> Void
 
         private var rollingBuffer = ""
         private var bufferStartOffset = 0
         private var emittedCount = 0
         private var generatedTokenIds: [Int] = []
         private var decodeContextIds: [Int] = []
+        private var tokensSinceLastClear = 0
         private var stableDecodedSoFar = ""
         private var braceDepth = 0
         private var seenOpenBrace = false
@@ -94,7 +102,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             tools: [OpenAIModels.ToolDefinition]?,
             generationTask: Task<Void, Never>?,
             onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?,
-            progressTracker: any InferenceProgress = InferenceProgressManager.shared
+            progressTracker: any InferenceProgress = InferenceProgressManager.shared,
+            clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
         ) {
             self.eventIterator = eventIterator
             self.tokenizer = tokenizer
@@ -103,6 +112,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             self.generationTask = generationTask
             self.onGeneratedTokenIds = onGeneratedTokenIds
             self.progressTracker = progressTracker
+            self.clearCache = clearCache
             self.maxStopLength = stopSequences.map(\.count).max() ?? 0
             self.checksStops = !stopSequences.isEmpty
             self.hasTools = !(tools?.isEmpty ?? true)
@@ -164,6 +174,11 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 }
 
                 stableDecodedSoFar += token
+                tokensSinceLastClear += 1
+                if tokensSinceLastClear >= StreamAccumulator.cacheClearInterval {
+                    tokensSinceLastClear = 0
+                    clearCache()
+                }
 
                 rollingBuffer += token
 
@@ -369,7 +384,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         tools: [OpenAIModels.ToolDefinition]?,
         generationTask: Task<Void, Never>?,
         onGeneratedTokenIds: (@Sendable ([Int]) -> Void)?,
-        progressTracker: any InferenceProgress = InferenceProgressManager.shared
+        progressTracker: any InferenceProgress = InferenceProgressManager.shared,
+        clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
     ) {
         self.events = events
         self.tokenizer = tokenizer
@@ -378,5 +394,6 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         self.generationTask = generationTask
         self.onGeneratedTokenIds = onGeneratedTokenIds
         self.progressTracker = progressTracker
+        self.clearCache = clearCache
     }
 }

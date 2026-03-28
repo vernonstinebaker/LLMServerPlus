@@ -141,6 +141,24 @@ struct StreamAccumulatorTests {
         #expect(text == "Aé")
     }
 
+    @Test("incremental decode uses bounded context instead of full generated sequence")
+    func incrementalDecodeUsesBoundedContext() async throws {
+        let tokenizer = StubTokenizer(decodeMap: [
+            "1": "A",
+            "1,2": "AB",
+            "1,2,3": "ABC",
+            "1,2,3,4": "ABCD",
+            "1,2,3,4,5": "ABCDE",
+            "1,2,3,4,5,6": "ABCDEF",
+            "1,2,3,4,5,6,7": "ABCDEFG",
+            "1,2,3,4,5,6,7,8": "ABCDEFGH",
+            "1,2,3,4,5,6,7,8,9": "ABCDEFGHI",
+        ])
+        let stream = makeTokenStream((1...9).map(TokenGeneration.token))
+        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil))
+        #expect(text == "ABCDEFGHI")
+    }
+
     @Test("injected progress tracker receives prefillDidFinish on first token")
     func injectedTrackerReceivesFinishOnFirstToken() async throws {
         let spy = SpyInferenceProgress()

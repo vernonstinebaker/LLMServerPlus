@@ -61,6 +61,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     }
 
     public struct Iterator: AsyncIteratorProtocol {
+        private static let decodeContextSize = 8
+
         private var eventIterator: AsyncStream<TokenGeneration>.AsyncIterator
         private let tokenizer: any Tokenizer
         private let stopSequences: [String]
@@ -73,6 +75,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private var bufferStartOffset = 0
         private var emittedCount = 0
         private var generatedTokenIds: [Int] = []
+        private var decodeContextIds: [Int] = []
         private var stableDecodedSoFar = ""
         private var braceDepth = 0
         private var seenOpenBrace = false
@@ -142,14 +145,25 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 }
 
                 generatedTokenIds.append(tokenId)
-                let decoded = tokenizer.decode(tokens: generatedTokenIds)
-                let stableDecoded = trimReplacementTail(decoded)
-                let token = delta(from: stableDecodedSoFar, to: stableDecoded)
-                stableDecodedSoFar = stableDecoded
+
+                let contextWithNew = decodeContextIds + [tokenId]
+                let decodedWithNew = tokenizer.decode(tokens: contextWithNew)
+                let contextDecoded = decodeContextIds.isEmpty ? "" : tokenizer.decode(tokens: decodeContextIds)
+                let stableContext = trimReplacementTail(contextDecoded)
+                let stableDecoded = trimReplacementTail(decodedWithNew)
+                let token = delta(from: stableContext, to: stableDecoded)
+
+                decodeContextIds.append(tokenId)
+                if decodeContextIds.count > Self.decodeContextSize {
+                    decodeContextIds.removeFirst()
+                }
 
                 guard !token.isEmpty else {
+                    stableDecodedSoFar = stableDecoded
                     continue
                 }
+
+                stableDecodedSoFar += token
 
                 rollingBuffer += token
 

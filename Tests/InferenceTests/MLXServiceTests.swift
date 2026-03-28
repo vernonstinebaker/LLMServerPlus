@@ -57,6 +57,24 @@ struct MLXServiceTests {
         #expect(toolChunk.choices.first?.delta.toolCalls?.first?.function.name == "lookup_weather")
     }
 
+    @Test("session id is propagated into runtime generation parameters")
+    func sessionIdPropagation() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            sessionId: "bench-session"
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.sessionId == "bench-session")
+    }
+
     private func makeModelRoot() throws -> String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)
@@ -74,6 +92,7 @@ private actor StubRuntime: ModelRuntimeServing {
 
     private let response: Response
     private let streamFactory: () -> AsyncThrowingStream<String, Error>
+    private(set) var lastGeneration: GenerationParameters?
 
     init(
         response: Response = .success("ok"),
@@ -97,6 +116,7 @@ private actor StubRuntime: ModelRuntimeServing {
         tools: [OpenAIModels.ToolDefinition],
         toolChoice: ToolChoiceOption?
     ) async throws -> String {
+        lastGeneration = generation
         switch response {
         case .success(let text):
             return text
@@ -114,6 +134,7 @@ private actor StubRuntime: ModelRuntimeServing {
         tools: [OpenAIModels.ToolDefinition],
         toolChoice: ToolChoiceOption?
     ) async throws -> AsyncThrowingStream<String, Error> {
-        streamFactory()
+        lastGeneration = generation
+        return streamFactory()
     }
 }

@@ -421,6 +421,11 @@ public actor ModelRuntime {
                 return
             }
 
+            let arraysToEval = cache.flatMap(\.state)
+            if !arraysToEval.isEmpty {
+                eval(arraysToEval)
+            }
+
             kvCacheStore.putPrefixCache(cache, tokens: promptTokens, modelName: modelName, hash: hash)
         } catch {
         }

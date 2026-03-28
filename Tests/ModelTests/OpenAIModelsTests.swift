@@ -10,6 +10,7 @@ struct OpenAIModelsTests {
         {
             "model": "gpt-4",
             "messages": [{"role": "user", "content": "Hello"}],
+            "session_id": "bench-session",
             "max_tokens": 100,
             "stream": true
         }
@@ -18,6 +19,7 @@ struct OpenAIModelsTests {
         #expect(req.model == "gpt-4")
         #expect(req.messages.count == 1)
         #expect(req.messages[0].role == "user")
+        #expect(req.sessionId == "bench-session")
         #expect(req.maxTokens == 100)
         #expect(req.stream == true)
     }
@@ -131,6 +133,7 @@ struct OpenAIModelsTests {
         let request = OpenAIModels.ChatCompletionRequest(
             model: "gpt-4o",
             messages: [.init(role: "user", content: .text("Hello"))],
+            sessionId: "session-123",
             tools: [.init(function: .init(name: "lookup", parameters: .object([:])))],
             toolChoice: .specific(.init(function: .init(name: "lookup")))
         )
@@ -143,5 +146,6 @@ struct OpenAIModelsTests {
         } else {
             Issue.record("Expected specific tool choice")
         }
+        #expect(decoded.sessionId == "session-123")
     }
 }

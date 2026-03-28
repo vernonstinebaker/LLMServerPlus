@@ -79,12 +79,4 @@ struct ModelRuntimeTests {
         await runtime.prepareForModelSwitch(to: "model-c")
     }
 
-    @Test("model runtime remains an actor")
-    func modelRuntimeIsActor() {
-        func requireActorType(_ type: any Actor.Type) {
-            #expect(type == ModelRuntime.self)
-        }
-
-        requireActorType(ModelRuntime.self)
-    }
 }

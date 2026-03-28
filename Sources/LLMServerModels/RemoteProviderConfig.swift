@@ -3,25 +3,55 @@ import Foundation
 public struct RemoteProviderConfig: Codable, Sendable, Equatable {
     public let name: String
     public let baseURL: String
-    public let apiKeyRef: String
+    public let apiKey: String?
+    public let apiKeyEnvironmentVariable: String?
     public let enabled: Bool
 
-    public init(name: String, baseURL: String, apiKeyRef: String, enabled: Bool = true) {
+    public init(
+        name: String,
+        baseURL: String,
+        apiKey: String? = nil,
+        apiKeyEnvironmentVariable: String? = nil,
+        enabled: Bool = true
+    ) {
         self.name = name
         self.baseURL = baseURL
-        self.apiKeyRef = apiKeyRef
+        self.apiKey = apiKey
+        self.apiKeyEnvironmentVariable = apiKeyEnvironmentVariable
         self.enabled = enabled
     }
 
-    public static func openai(apiKeyRef: String = "openai") -> RemoteProviderConfig {
-        RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com/v1", apiKeyRef: apiKeyRef)
+    public static func openai(apiKey: String? = nil, apiKeyEnvironmentVariable: String? = "OPENAI_API_KEY") -> RemoteProviderConfig {
+        RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com/v1", apiKey: apiKey, apiKeyEnvironmentVariable: apiKeyEnvironmentVariable)
     }
 
-    public static func gemini(apiKeyRef: String = "gemini") -> RemoteProviderConfig {
-        RemoteProviderConfig(name: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta", apiKeyRef: apiKeyRef)
+    public static func gemini(apiKey: String? = nil, apiKeyEnvironmentVariable: String? = "GEMINI_API_KEY") -> RemoteProviderConfig {
+        RemoteProviderConfig(name: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta", apiKey: apiKey, apiKeyEnvironmentVariable: apiKeyEnvironmentVariable)
     }
 
-    public static func custom(name: String, baseURL: String, apiKeyRef: String? = nil) -> RemoteProviderConfig {
-        RemoteProviderConfig(name: name, baseURL: baseURL, apiKeyRef: apiKeyRef ?? name)
+    public static func custom(
+        name: String,
+        baseURL: String,
+        apiKey: String? = nil,
+        apiKeyEnvironmentVariable: String? = nil
+    ) -> RemoteProviderConfig {
+        RemoteProviderConfig(
+            name: name,
+            baseURL: baseURL,
+            apiKey: apiKey,
+            apiKeyEnvironmentVariable: apiKeyEnvironmentVariable
+        )
+    }
+
+    public func resolvedAPIKey(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
+        if let apiKey, !apiKey.isEmpty {
+            return apiKey
+        }
+        if let apiKeyEnvironmentVariable,
+           let value = environment[apiKeyEnvironmentVariable],
+           !value.isEmpty {
+            return value
+        }
+        return nil
     }
 }

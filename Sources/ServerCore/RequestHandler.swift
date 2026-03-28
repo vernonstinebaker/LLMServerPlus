@@ -12,11 +12,13 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private let modelService: any ModelService
     private let mcpService: (any MCPService)?
     private let config: ServerConfig
+    private let stateRef: NIOLoopBound<RequestState>
 
-    init(modelService: any ModelService, config: ServerConfig, mcpService: (any MCPService)? = nil) {
+    init(modelService: any ModelService, config: ServerConfig, eventLoop: EventLoop, mcpService: (any MCPService)? = nil) {
         self.modelService = modelService
         self.config = config
         self.mcpService = mcpService
+        self.stateRef = NIOLoopBound(RequestState(), eventLoop: eventLoop)
     }
 
     private final class RequestState {
@@ -24,29 +26,29 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var requestBodyBuffer: ByteBuffer?
     }
 
-    private var state = RequestState()
-
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         let part = unwrapInboundIn(data)
 
         switch part {
         case .head(let head):
-            state.requestHead = head
+            stateRef.value.requestHead = head
             if let lengthStr = head.headers.first(name: "Content-Length"),
                let length = Int(lengthStr), length > 0 {
-                state.requestBodyBuffer = context.channel.allocator.buffer(capacity: length)
+                stateRef.value.requestBodyBuffer = context.channel.allocator.buffer(capacity: length)
+            } else {
+                stateRef.value.requestBodyBuffer = context.channel.allocator.buffer(capacity: 0)
             }
 
         case .body(var buffer):
-            if var existing = state.requestBodyBuffer {
+            if var existing = stateRef.value.requestBodyBuffer {
                 existing.writeBuffer(&buffer)
-                state.requestBodyBuffer = existing
+                stateRef.value.requestBodyBuffer = existing
             } else {
-                state.requestBodyBuffer = buffer
+                stateRef.value.requestBodyBuffer = buffer
             }
 
         case .end:
-            guard let head = state.requestHead else {
+            guard let head = stateRef.value.requestHead else {
                 respond(context: context, status: .badRequest, headers: [], body: "Bad Request")
                 return
             }
@@ -69,7 +71,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             let path = Router.normalize(head.uri)
             let route = Router.route(method: head.method, path: path)
 
-            let bodyData: Data? = state.requestBodyBuffer.flatMap { buf in
+            let bodyData: Data? = stateRef.value.requestBodyBuffer.flatMap { buf in
                 var copy = buf
                 let bytes = copy.readBytes(length: copy.readableBytes) ?? []
                 return Data(bytes)
@@ -242,7 +244,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     }
 
     private func resetState() {
-        state = RequestState()
+        stateRef.value.requestHead = nil
+        stateRef.value.requestBodyBuffer = nil
     }
 
     func errorCaught(context: ChannelHandlerContext, error: Error) {

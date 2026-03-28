@@ -63,11 +63,13 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
         await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
     }
 
-    nonisolated private static func startServerDetached(config: ServerConfig) async throws -> CLICommandRunner.ServerHandle {
+    nonisolated private static func startServerDetached(config: ServerConfig) async throws -> DetachedServerHandle {
         try await CLICommandRunner.startServer(config: config)
     }
 
     func stopServer() async {
+        viewModel.setBusy(true)
+        defer { viewModel.setBusy(false) }
         await runtime.stop()
         viewModel.refreshStatus()
         await viewModel.refreshDiagnostics()
@@ -75,11 +77,24 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
 
     func startServerFromUI() {
         startTask?.cancel()
+        viewModel.lastError = nil
+        viewModel.setBusy(true)
+
+        if CLICommandRunner.isDetachedServerRunning() {
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.viewModel.refreshStatus()
+                await self.viewModel.refreshDiagnostics()
+                self.viewModel.setBusy(false)
+            }
+            return
+        }
 
         do {
             try viewModel.saveSettings()
         } catch {
             viewModel.lastError = error.localizedDescription
+            viewModel.setBusy(false)
             return
         }
 
@@ -97,15 +112,18 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
                     self.viewModel.refreshStatus()
                     await self.viewModel.refreshDiagnostics()
                     self.startTask = nil
+                    self.viewModel.setBusy(false)
                 }
             } catch is CancellationError {
                 await MainActor.run {
                     self.startTask = nil
+                    self.viewModel.setBusy(false)
                 }
             } catch {
                 await MainActor.run {
                     self.viewModel.lastError = error.localizedDescription
                     self.startTask = nil
+                    self.viewModel.setBusy(false)
                 }
             }
         }
@@ -119,20 +137,17 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
 }
 
 private actor ManagedRuntimeController {
-    private var handle: CLICommandRunner.ServerHandle?
+    private var handle: DetachedServerHandle?
 
-    func install(_ handle: CLICommandRunner.ServerHandle) {
+    func install(_ handle: DetachedServerHandle) {
         self.handle = handle
     }
 
     func stop() async {
         guard let handle else {
-            try? ServerProcessState.remove()
             return
         }
-        try? await handle.server.stop()
-        await handle.mcpService?.stopStdioServer()
+        await handle.stop()
         self.handle = nil
-        try? ServerProcessState.remove()
     }
 }

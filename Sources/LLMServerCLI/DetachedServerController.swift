@@ -1,0 +1,112 @@
+import Darwin
+import Foundation
+import LLMServerModels
+
+public struct DetachedServerHandle: Sendable {
+    public let config: ServerConfig
+    public let processIdentifier: Int32
+    private let stopClosure: @Sendable () async -> Void
+
+    public init(config: ServerConfig, processIdentifier: Int32, stop: @escaping @Sendable () async -> Void) {
+        self.config = config
+        self.processIdentifier = processIdentifier
+        self.stopClosure = stop
+    }
+
+    public func stop() async {
+        await stopClosure()
+    }
+}
+
+public enum DetachedServerController {
+    public static func isRunning() -> Bool {
+        guard case .success(let state) = ServerProcessState.load() else {
+            return false
+        }
+        return ServerProcessState.isProcessRunning(state.pid)
+    }
+
+    public static func attachToRunningServer(config: ServerConfig) -> DetachedServerHandle? {
+        guard case .success(let state) = ServerProcessState.load(),
+              ServerProcessState.isProcessRunning(state.pid) else {
+            return nil
+        }
+
+        return DetachedServerHandle(
+            config: config.with(port: state.port),
+            processIdentifier: state.pid,
+            stop: {
+                await stopProcess(pid: state.pid)
+            }
+        )
+    }
+
+    public static func stopRunningServer() async {
+        guard case .success(let state) = ServerProcessState.load() else { return }
+        await stopProcess(pid: state.pid)
+    }
+
+    public static func launchDetachedServer(config: ServerConfig, executablePath: String, environment: [String: String]) async throws -> DetachedServerHandle {
+        if let existing = attachToRunningServer(config: config) {
+            return existing
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = ServerLaunchCommandBuilder.arguments(for: config)
+        process.standardOutput = Pipe()
+        process.standardError = Pipe()
+        process.environment = environment
+
+        try process.run()
+
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline {
+            if process.isRunning,
+               case .success(let state) = ServerProcessState.load(),
+               state.pid == process.processIdentifier,
+               ServerProcessState.isProcessRunning(state.pid) {
+                return DetachedServerHandle(
+                    config: config.with(port: state.port),
+                    processIdentifier: process.processIdentifier,
+                    stop: {
+                        if process.isRunning {
+                            process.terminate()
+                        }
+                        await stopRunningServer()
+                    }
+                )
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+
+        if process.isRunning {
+            process.terminate()
+        }
+
+        throw NSError(
+            domain: "DetachedServerController",
+            code: 1,
+            userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for detached server process to start"]
+        )
+    }
+
+    private static func stopProcess(pid: Int32) async {
+        guard ServerProcessState.isProcessRunning(pid) else {
+            try? ServerProcessState.removeIfOwnedByProcess(pid)
+            return
+        }
+
+        if kill(pid, SIGTERM) == 0 {
+            var attempts = 0
+            while attempts < 50, ServerProcessState.isProcessRunning(pid) {
+                try? await Task.sleep(for: .milliseconds(100))
+                attempts += 1
+            }
+        }
+
+        if !ServerProcessState.isProcessRunning(pid) {
+            try? ServerProcessState.removeIfOwnedByProcess(pid)
+        }
+    }
+}

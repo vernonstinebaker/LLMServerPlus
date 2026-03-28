@@ -74,7 +74,7 @@ llmserverplus/
 | 1.1 | Create `Package.swift` | 6 dependencies, 3 targets (LLMServerPlus, ServerCore, Inference, Providers, Models) | Compiles |
 | 1.2 | Implement `ModelInfo` | Struct: id, name, path, size, format (safetensors). Codable. | Unit |
 | 1.3 | Implement `ModelDiscovery` | Scan `<root>/<org>/<repo>/` for `config.json` + tokenizer + `*.safetensors`. Support custom root dir. Match Osaurus's `scanLocalModels()` pattern. | Unit: mock dirs, missing files, nested structure |
-| 1.4 | Implement `ServerConfig` | Port (default 11434), models directory (default `~/MLXModels`), auth token, allowed origins, trust loopback. Persist to `~/.llmserverplus/config.json`. | Unit: defaults, persistence, round-trip |
+| 1.4 | Implement `ServerConfig` | Port (default 5801), models directory (default `~/MLXModels`), auth token, allowed origins, trust loopback. Persist to `~/.llmserverplus/config.json`. | Unit: defaults, persistence, round-trip |
 | 1.5 | Implement directory selection | Accept custom models dir via CLI flag `--models-dir`, env var `LLM_MODELS_DIR`, or config file. If none specified, default to `~/MLXModels`. | Unit: precedence, fallback |
 | 1.6 | Implement `CLI.swift` | Commands: `serve` (--port, --models-dir, --expose), `list`, `status`, `stop`. Use Swift Argument Parser or manual parsing. | Unit: arg parsing |
 | 1.7 | Create `Models/` DTOs | OpenAI: `ChatCompletionRequest`, `ChatCompletionResponse`, `ChatCompletionChunk`, `ModelsResponse`, `OpenAIModel`. Anthropic: `AnthropicMessagesRequest`, `AnthropicMessagesResponse`, `AnthropicStreamEvent`. All Codable. | Unit: encode/decode round-trips |

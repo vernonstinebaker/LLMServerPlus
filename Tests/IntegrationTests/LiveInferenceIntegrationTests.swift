@@ -157,20 +157,17 @@ struct LiveInferenceIntegrationTests {
 
         let apiKey = try #require(ProcessInfo.processInfo.environment["LLMSERVERPLUS_OPENROUTER_API_KEY"])
         let model = ProcessInfo.processInfo.environment["LLMSERVERPLUS_OPENROUTER_MODEL"] ?? "meta-llama/llama-3.3-8b-instruct:free"
-        let providerRef = "openrouter-live-\(UUID().uuidString)"
         let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("llmserverplus-live-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
         defer {
-            try? ProviderKeychain.delete(for: providerRef)
             try? FileManager.default.removeItem(at: configDirectory)
         }
 
-        try ProviderKeychain.store(apiKey, for: providerRef)
         let config = ServerConfig(
             port: 18085,
             modelsDirectory: modelsDirectory,
             providers: [
-                .custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1", apiKeyRef: providerRef)
+                .custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1", apiKey: apiKey)
             ]
         )
         try config.save(to: configDirectory.appendingPathComponent("config.json").path)

@@ -7,7 +7,7 @@ import Providers
 import ServerCore
 
 enum CLICommandRunner {
-    struct ServerHandle: Sendable {
+    struct EmbeddedServerHandle: Sendable {
         let config: ServerConfig
         let server: LLMServer
         let mcpService: MCPServiceManager?
@@ -23,8 +23,8 @@ enum CLICommandRunner {
         case .serve(let port, let modelsDir, let expose):
             let config = loadConfig(port: port, modelsDir: modelsDir, expose: expose)
             do {
-                let handle = try await startServer(config: config)
-                defer { try? ServerProcessState.remove() }
+                let handle = try await startEmbeddedServer(config: config)
+                defer { try? ServerProcessState.removeIfOwnedByProcess(getpid()) }
                 print("LLMServerPlus running on http://localhost:\(handle.config.port)")
                 print("Models directory: \(handle.config.modelsDirectory)")
                 while true {
@@ -47,6 +47,10 @@ enum CLICommandRunner {
                     print("  \(model.id) (\(String(format: "%.0f", sizeMB)) MB)")
                 }
             }
+
+        case .stress(let modelsDir, let models, let cooldownSeconds):
+            let config = loadConfig(port: nil, modelsDir: modelsDir)
+            await runStress(models: models, config: config, cooldownSeconds: cooldownSeconds)
 
         case .providers:
             listProviders()
@@ -99,7 +103,19 @@ enum CLICommandRunner {
         return config
     }
 
-    static func startServer(config: ServerConfig) async throws -> ServerHandle {
+    static func startServer(config: ServerConfig) async throws -> DetachedServerHandle {
+        try await DetachedServerController.launchDetachedServer(
+            config: config,
+            executablePath: CommandLine.arguments[0],
+            environment: ProcessInfo.processInfo.environment
+        )
+    }
+
+    static func isDetachedServerRunning() -> Bool {
+        DetachedServerController.isRunning()
+    }
+
+    static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
         let localService = MLXService(modelsDirectory: config.modelsDirectory)
         let providers = buildProviders(from: config)
         let service: any ModelService = providers.isEmpty
@@ -120,20 +136,60 @@ enum CLICommandRunner {
 
         let server = LLMServer(config: config, modelService: service, mcpService: mcpService)
         let actualPort = try await server.start()
-        try ServerProcessState(
+        _ = try ServerProcessState(
             pid: getpid(),
             host: config.listenHost,
             port: actualPort,
             modelsDirectory: config.modelsDirectory
-        ).save()
-        return ServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService)
+        ).claim()
+        return EmbeddedServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService)
+    }
+
+    private static func runStress(models: [String], config: ServerConfig, cooldownSeconds: Double) async {
+        let discovery = ModelDiscovery()
+        let available = discovery.scanModels(at: config.modelsDirectory).map(\.id)
+        let targets = models.isEmpty ? available : models
+        let service = MLXService(modelsDirectory: config.modelsDirectory)
+
+        for model in targets {
+            guard available.contains(model) else {
+                print("Skipping unknown model: \(model)")
+                continue
+            }
+
+            do {
+                let response = try await service.completeChat(request: .init(
+                    model: model,
+                    messages: [.init(role: "user", content: .text("Reply with the single word OK."))],
+                    maxTokens: 8,
+                    temperature: 0,
+                    stop: ["DONE"]
+                ))
+                let content: String
+                switch response.choices.first?.message.content {
+                case .text(let text):
+                    content = text
+                case .parts(let parts):
+                    content = parts.compactMap(\.text).joined(separator: "\n")
+                case .none:
+                    content = ""
+                }
+                print("[stress] \(model): ok :: \(content.prefix(80))")
+            } catch {
+                print("[stress] \(model): error :: \(error.localizedDescription)")
+            }
+
+            if cooldownSeconds > 0 {
+                try? await Task.sleep(for: .seconds(cooldownSeconds))
+            }
+        }
     }
 
     static func buildProviders(from config: ServerConfig) -> [String: any ProviderService] {
         var result: [String: any ProviderService] = [:]
         for providerConfig in config.providers where providerConfig.enabled {
-            guard let apiKey = try? ProviderKeychain.retrieve(for: providerConfig.apiKeyRef) else {
-                print("Warning: No API key found for provider '\(providerConfig.name)', skipping")
+            guard let apiKey = providerConfig.resolvedAPIKey(), !apiKey.isEmpty else {
+                print("Warning: No API key configured for provider '\(providerConfig.name)', skipping")
                 continue
             }
             switch providerConfig.name {
@@ -164,7 +220,7 @@ enum CLICommandRunner {
                 print("  Port: \(state.port)")
                 print("  Models: \(state.modelsDirectory)")
             } else {
-                try? ServerProcessState.remove()
+                try? ServerProcessState.removeIfOwnedByProcess(state.pid)
                 print("Status: stopped")
             }
         case .failure:
@@ -176,7 +232,7 @@ enum CLICommandRunner {
         switch ServerProcessState.load() {
         case .success(let state):
             guard ServerProcessState.isProcessRunning(state.pid) else {
-                try? ServerProcessState.remove()
+                try? ServerProcessState.removeIfOwnedByProcess(state.pid)
                 print("Server is not running.")
                 return
             }
@@ -202,7 +258,7 @@ enum CLICommandRunner {
             }
             print("Configured providers:")
             for p in config.providers {
-                let hasKey = ProviderKeychain.exists(for: p.apiKeyRef)
+                let hasKey = p.resolvedAPIKey() != nil
                 let status = p.enabled ? (hasKey ? "ready" : "no key") : "disabled"
                 print("  \(p.name) — \(p.baseURL) [\(status)]")
             }
@@ -217,16 +273,15 @@ enum CLICommandRunner {
             return
         }
         var config = (try? ServerConfig.load().get()) ?? ServerConfig()
-        let providerConfig = RemoteProviderConfig.custom(name: name, baseURL: url)
+        let providerConfig = RemoteProviderConfig.custom(name: name, baseURL: url, apiKey: key)
         var providers = config.providers.filter { $0.name != name }
         providers.append(providerConfig)
         config = config.with(providers: providers)
         do {
             try config.save()
-            try ProviderKeychain.store(key, for: name)
             print("Provider '\(name)' added successfully.")
             print("  URL: \(url)")
-            print("  Key: stored in Keychain")
+            print("  Key: stored in config")
             print("  Models will be available as: \(name)/<model-id>")
         } catch {
             print("Error adding provider: \(error)")
@@ -243,7 +298,6 @@ enum CLICommandRunner {
         }
         do {
             try config.save()
-            try? ProviderKeychain.delete(for: name)
             print("Provider '\(name)' removed.")
         } catch {
             print("Error removing provider: \(error)")
@@ -262,8 +316,8 @@ enum CLICommandRunner {
             print("Provider '\(name)' not found. Use 'llmserverplus providers' to list.")
             return
         }
-        guard let apiKey = try? ProviderKeychain.retrieve(for: providerConfig.apiKeyRef) else {
-            print("No API key stored for '\(name)'. Use 'llmserverplus provider add \(name) ...' to configure.")
+        guard let apiKey = providerConfig.resolvedAPIKey(), !apiKey.isEmpty else {
+            print("No API key configured for '\(name)'. Use 'llmserverplus provider add \(name) ...' to configure.")
             return
         }
         print("Testing provider '\(name)' (\(providerConfig.baseURL))...")

@@ -68,11 +68,11 @@ struct ServerConfigTests {
 
     @Test("with() returns new instance with changed values")
     func withBuilder() {
-        let config = ServerConfig(port: 11434, modelsDirectory: "/a")
+        let config = ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/a")
         let modified = config.with(port: 8080, modelsDirectory: "/b")
         #expect(modified.port == 8080)
         #expect(modified.modelsDirectory == "/b")
-        #expect(config.port == 11434)
+        #expect(config.port == ServerConfig.defaultPort)
         #expect(config.modelsDirectory == "/a")
     }
 

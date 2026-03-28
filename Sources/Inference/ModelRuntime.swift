@@ -21,6 +21,7 @@ public actor ModelRuntime {
     private var cachedConfig: RuntimeConfig?
     private var activeGenerationTask: Task<Void, Never>?
     private let progressTracker: any InferenceProgress
+    private var activeModelName: String?
 
     public init(cacheDirectory: URL? = nil, progressTracker: any InferenceProgress = InferenceProgressManager.shared) {
         self.kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory)
@@ -33,6 +34,31 @@ public actor ModelRuntime {
         modelCache.removeValue(forKey: name)
         loadingTasks[name]?.cancel()
         loadingTasks.removeValue(forKey: name)
+        if activeModelName == name {
+            activeModelName = nil
+        }
+        cachedConfig = nil
+        Stream.gpu.synchronize()
+        Memory.clearCache()
+    }
+
+    public func unloadAllModels(except name: String? = nil) async {
+        await cancelActiveGeneration()
+
+        for modelName in modelCache.keys where modelName != name {
+            kvCacheStore.invalidateModel(modelName)
+            modelCache.removeValue(forKey: modelName)
+        }
+
+        for (modelName, task) in loadingTasks where modelName != name {
+            task.cancel()
+            loadingTasks.removeValue(forKey: modelName)
+        }
+
+        if activeModelName != name {
+            activeModelName = name
+        }
+
         cachedConfig = nil
         Stream.gpu.synchronize()
         Memory.clearCache()
@@ -150,6 +176,12 @@ public actor ModelRuntime {
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
+    public func prepareForModelSwitch(to name: String) async {
+        if activeModelName != name {
+            await unloadAllModels(except: name)
+        }
+    }
+
     private func cancelActiveGeneration() async {
         activeGenerationTask?.cancel()
         _ = await activeGenerationTask?.value
@@ -190,7 +222,8 @@ public actor ModelRuntime {
                     tools: tools,
                     toolChoice: toolChoice,
                     hash: prefixHash,
-                    runtimeConfig: runtimeConfig
+                    runtimeConfig: runtimeConfig,
+                    background: true
                 )
             }
         }
@@ -357,7 +390,8 @@ public actor ModelRuntime {
         tools: [OpenAIModels.ToolDefinition],
         toolChoice: ToolChoiceOption?,
         hash: String,
-        runtimeConfig: RuntimeConfig
+        runtimeConfig: RuntimeConfig,
+        background: Bool = false
     ) async {
         let messages: [MLXLMCommon.Chat.Message] = [
             .init(role: .system, content: systemContent, images: [], videos: []),
@@ -377,7 +411,9 @@ public actor ModelRuntime {
                 cachedTokens: nil
             )
 
-            activeGenerationTask = generationTask
+            if !background {
+                activeGenerationTask = generationTask
+            }
             for await _ in stream {}
             _ = await generationTask.value
 
@@ -406,7 +442,10 @@ public actor ModelRuntime {
     }
 
     private func loadContainer(modelPath: String, name: String) async throws -> SessionHolder {
+        await prepareForModelSwitch(to: name)
+
         if let existing = modelCache[name] {
+            activeModelName = name
             return existing
         }
 
@@ -438,6 +477,7 @@ public actor ModelRuntime {
             let holder = try await task.value
             modelCache[name] = holder
             loadingTasks[name] = nil
+            activeModelName = name
             cachedConfig = nil
             return holder
         } catch {

@@ -27,6 +27,34 @@ public enum MLXGenerationEngine {
         }
     }
 
+    private final class ResultBox: @unchecked Sendable {
+        let stream: AsyncStream<MLXLMCommon.TokenGeneration>
+        let tokenizer: any Tokenizer
+        let cache: CacheBox
+        let promptTokens: [Int]
+        let generationTask: Task<Void, Never>
+        let snapshotCache: CacheBox?
+        let snapshotTokens: [Int]?
+
+        init(
+            stream: AsyncStream<MLXLMCommon.TokenGeneration>,
+            tokenizer: any Tokenizer,
+            cache: CacheBox,
+            promptTokens: [Int],
+            generationTask: Task<Void, Never>,
+            snapshotCache: CacheBox?,
+            snapshotTokens: [Int]?
+        ) {
+            self.stream = stream
+            self.tokenizer = tokenizer
+            self.cache = cache
+            self.promptTokens = promptTokens
+            self.generationTask = generationTask
+            self.snapshotCache = snapshotCache
+            self.snapshotTokens = snapshotTokens
+        }
+    }
+
     private static func downscaleIfNeeded(_ image: CIImage) -> CIImage {
         let widthScale = maxImageSize.width / image.extent.width
         let heightScale = maxImageSize.height / image.extent.height
@@ -57,6 +85,36 @@ public enum MLXGenerationEngine {
         }
     }
 
+    private static func shouldUseTwoPhasePrefill(
+        canAttemptTwoPhase: Bool,
+        modelCacheIsNonTrimmable: Bool,
+        promptTokenCount: Int,
+        stableTokenCount: Int,
+        hasExistingCache: Bool
+    ) -> Bool {
+        let clampedStableTokenCount = min(stableTokenCount, promptTokenCount)
+        let generationPrefixLength = promptTokenCount - clampedStableTokenCount
+        return canAttemptTwoPhase && modelCacheIsNonTrimmable && generationPrefixLength > 0 && hasExistingCache
+    }
+
+    #if DEBUG
+        public static func _testShouldUseTwoPhasePrefill(
+            canAttemptTwoPhase: Bool,
+            modelCacheIsNonTrimmable: Bool,
+            promptTokenCount: Int,
+            stableTokenCount: Int,
+            hasExistingCache: Bool
+        ) -> Bool {
+            shouldUseTwoPhasePrefill(
+                canAttemptTwoPhase: canAttemptTwoPhase,
+                modelCacheIsNonTrimmable: modelCacheIsNonTrimmable,
+                promptTokenCount: promptTokenCount,
+                stableTokenCount: stableTokenCount,
+                hasExistingCache: hasExistingCache
+            )
+        }
+    #endif
+
     public static func prepareAndGenerate(
         container: ModelContainer,
         buildChat: @Sendable () -> [MLXLMCommon.Chat.Message],
@@ -65,10 +123,19 @@ public enum MLXGenerationEngine {
         runtime: RuntimeConfig,
         existingCache: [any KVCache]?,
         cachedTokens: [Int]?
-    ) async throws -> (AsyncStream<MLXLMCommon.TokenGeneration>, any Tokenizer, [any KVCache], [Int], Task<Void, Never>) {
-        let result: (AsyncStream<MLXLMCommon.TokenGeneration>, any Tokenizer, CacheBox, [Int], Task<Void, Never>) =
+    ) async throws -> (
+        AsyncStream<MLXLMCommon.TokenGeneration>,
+        any Tokenizer,
+        [any KVCache],
+        [Int],
+        Task<Void, Never>,
+        [any KVCache]?,
+        [Int]?
+    ) {
+        let result: ResultBox =
             try await container.perform { (context: MLXLMCommon.ModelContext) in
                 let chat = preprocessImages(in: buildChat())
+                let toolsSpec = buildToolsSpec()
                 let parameters = runtime.makeParameters(
                     temperature: generation.temperature ?? 0.7,
                     maxTokens: generation.maxTokens,
@@ -78,7 +145,7 @@ public enum MLXGenerationEngine {
                 let fullInput = MLXLMCommon.UserInput(
                     chat: chat,
                     processing: .init(),
-                    tools: buildToolsSpec()
+                    tools: toolsSpec
                 )
                 let fullLMInput = try await context.processor.prepare(input: fullInput)
 
@@ -148,6 +215,216 @@ public enum MLXGenerationEngine {
                     cache = makePromptCache(model: context.model, parameters: parameters)
                 }
 
+                let canAttemptTwoPhase = fullLMInput.image == nil && fullLMInput.video == nil
+                let modelCacheIsNonTrimmable: Bool = {
+                    if let existingCache {
+                        return !canTrimPromptCache(existingCache)
+                    }
+
+                    let probe = makePromptCache(model: context.model, parameters: parameters)
+                    return !canTrimPromptCache(probe)
+                }()
+
+                var stableTokenCount = newPromptTokens.count
+                if canAttemptTwoPhase, modelCacheIsNonTrimmable {
+                    let stableInput = MLXLMCommon.UserInput(
+                        chat: chat,
+                        processing: .init(),
+                        tools: toolsSpec,
+                        additionalContext: ["add_generation_prompt": false]
+                    )
+                    if let stableLMInput = try? await context.processor.prepare(input: stableInput) {
+                        stableTokenCount = stableLMInput.text.tokens.asArray(Int.self).count
+                    }
+                }
+                stableTokenCount = min(stableTokenCount, newPromptTokens.count)
+
+                if shouldUseTwoPhasePrefill(
+                    canAttemptTwoPhase: canAttemptTwoPhase,
+                    modelCacheIsNonTrimmable: modelCacheIsNonTrimmable,
+                    promptTokenCount: newPromptTokens.count,
+                    stableTokenCount: stableTokenCount,
+                    hasExistingCache: existingCache != nil
+                ) {
+                    let currentOffset = effectiveCacheOffset(cache)
+                    if currentOffset < stableTokenCount {
+                        let stableSlice = Array(newPromptTokens[currentOffset ..< stableTokenCount])
+                        let stableInput = LMInput(text: .init(tokens: MLXArray(stableSlice)[.newAxis]))
+                        _ = try withError {
+                            try TokenIterator(
+                                input: stableInput,
+                                model: contextWithEOS.model,
+                                cache: cache,
+                                parameters: parameters
+                            )
+                        }
+                    }
+
+                    let snapshotCache = KVCacheStore.deepCopyCache(cache)
+                    let snapshotTokens = Array(newPromptTokens[..<stableTokenCount])
+
+                    let generationPrefixTokens = Array(newPromptTokens[stableTokenCount...])
+                    let generationPrefixText = LMInput.Text(tokens: MLXArray(generationPrefixTokens)[.newAxis])
+                    let generationPrefixOutput = contextWithEOS.model(
+                        generationPrefixText,
+                        cache: cache.isEmpty ? nil : cache,
+                        state: nil
+                    )
+
+                    let arraysToEval = cache.flatMap(\.state)
+                    if !arraysToEval.isEmpty {
+                        eval(arraysToEval)
+                    }
+
+                    let sampler = parameters.sampler()
+                    var processor = parameters.processor()
+                    processor?.prompt(MLXArray(newPromptTokens))
+
+                    var generationLogits = generationPrefixOutput.logits[0, -1, 0...]
+                    generationLogits = processor?.process(logits: generationLogits) ?? generationLogits
+                    let firstTokenArray = sampler.sample(logits: generationLogits)
+                    processor?.didSample(token: firstTokenArray)
+                    let firstToken = firstTokenArray.item(Int.self)
+
+                    var stopTokenIDs: Set<Int> = contextWithEOS.configuration.eosTokenIds
+                    if let tokenizerEOS = contextWithEOS.tokenizer.eosTokenId {
+                        stopTokenIDs.insert(tokenizerEOS)
+                    }
+                    for token in contextWithEOS.configuration.extraEOSTokens {
+                        if let tokenId = contextWithEOS.tokenizer.convertTokenToId(token) {
+                            stopTokenIDs.insert(tokenId)
+                        }
+                    }
+
+                    final class GenerationContext: @unchecked Sendable {
+                        let model: any LanguageModel
+                        let cache: [any KVCache]
+                        let tokenizer: any Tokenizer
+                        let stopTokenIDs: Set<Int>
+                        var processor: (any LogitProcessor)?
+                        let sampler: any LogitSampler
+                        let promptTokenCount: Int
+                        let maxTokens: Int?
+
+                        init(
+                            model: any LanguageModel,
+                            cache: [any KVCache],
+                            tokenizer: any Tokenizer,
+                            stopTokenIDs: Set<Int>,
+                            processor: (any LogitProcessor)?,
+                            sampler: any LogitSampler,
+                            promptTokenCount: Int,
+                            maxTokens: Int?
+                        ) {
+                            self.model = model
+                            self.cache = cache
+                            self.tokenizer = tokenizer
+                            self.stopTokenIDs = stopTokenIDs
+                            self.processor = processor
+                            self.sampler = sampler
+                            self.promptTokenCount = promptTokenCount
+                            self.maxTokens = maxTokens
+                        }
+                    }
+
+                    let generationContext = GenerationContext(
+                        model: contextWithEOS.model,
+                        cache: cache,
+                        tokenizer: contextWithEOS.tokenizer,
+                        stopTokenIDs: stopTokenIDs,
+                        processor: processor,
+                        sampler: sampler,
+                        promptTokenCount: newPromptTokens.count,
+                        maxTokens: parameters.maxTokens
+                    )
+
+                    let (stream, continuation) = AsyncStream<MLXLMCommon.TokenGeneration>.makeStream()
+                    let generationTask = Task {
+                        let generationStart = Date.timeIntervalSinceReferenceDate
+                        var generationTokenCount = 0
+                        var currentToken = firstToken
+                        var stopReason: MLXLMCommon.GenerateStopReason = .stop
+
+                        let firstTokenIsStop =
+                            currentToken == generationContext.tokenizer.unknownTokenId
+                            || generationContext.stopTokenIDs.contains(currentToken)
+                        if !firstTokenIsStop {
+                            continuation.yield(.token(currentToken))
+                            generationTokenCount += 1
+                        }
+
+                        if !firstTokenIsStop {
+                            while true {
+                                if Task.isCancelled {
+                                    stopReason = .cancelled
+                                    break
+                                }
+
+                                if let maxTokens = generationContext.maxTokens,
+                                   generationTokenCount >= maxTokens
+                                {
+                                    stopReason = .length
+                                    break
+                                }
+
+                                let stepInput = MLXArray([currentToken])[.newAxis]
+                                let stepLogits = generationContext.model(
+                                    stepInput,
+                                    cache: generationContext.cache.isEmpty ? nil : generationContext.cache
+                                )
+
+                                let stepArraysToEval = generationContext.cache.flatMap(\.state)
+                                if !stepArraysToEval.isEmpty {
+                                    eval(stepArraysToEval)
+                                }
+
+                                var nextLogits = stepLogits[0, -1, 0...]
+                                nextLogits = generationContext.processor?.process(logits: nextLogits) ?? nextLogits
+                                let nextTokenArray = generationContext.sampler.sample(logits: nextLogits)
+                                generationContext.processor?.didSample(token: nextTokenArray)
+                                let nextToken = nextTokenArray.item(Int.self)
+
+                                let isStop =
+                                    nextToken == generationContext.tokenizer.unknownTokenId
+                                    || generationContext.stopTokenIDs.contains(nextToken)
+                                if isStop {
+                                    stopReason = .stop
+                                    break
+                                }
+
+                                continuation.yield(.token(nextToken))
+                                generationTokenCount += 1
+                                currentToken = nextToken
+                            }
+                        }
+
+                        let generationTime = Date.timeIntervalSinceReferenceDate - generationStart
+                        let info = MLXLMCommon.GenerateCompletionInfo(
+                            promptTokenCount: generationContext.promptTokenCount,
+                            generationTokenCount: generationTokenCount,
+                            promptTime: 0,
+                            generationTime: generationTime,
+                            stopReason: stopReason
+                        )
+                        continuation.yield(.info(info))
+                        continuation.finish()
+                    }
+
+                    continuation.onTermination = { @Sendable _ in
+                        generationTask.cancel()
+                    }
+
+                    return ResultBox(
+                        stream: stream,
+                        tokenizer: contextWithEOS.tokenizer,
+                        cache: CacheBox(cache),
+                        promptTokens: newPromptTokens,
+                        generationTask: generationTask,
+                        snapshotCache: CacheBox(snapshotCache),
+                        snapshotTokens: snapshotTokens
+                    )
+                }
+
                 let iterator = try withError {
                     try TokenIterator(
                         input: effectiveInput,
@@ -169,9 +446,25 @@ public enum MLXGenerationEngine {
                     iterator: iterator
                 )
 
-                return (stream, contextWithEOS.tokenizer, CacheBox(cache), newPromptTokens, generationTask)
+                return ResultBox(
+                    stream: stream,
+                    tokenizer: contextWithEOS.tokenizer,
+                    cache: CacheBox(cache),
+                    promptTokens: newPromptTokens,
+                    generationTask: generationTask,
+                    snapshotCache: nil,
+                    snapshotTokens: nil
+                )
             }
 
-        return (result.0, result.1, result.2.cache, result.3, result.4)
+        return (
+            result.stream,
+            result.tokenizer,
+            result.cache.cache,
+            result.promptTokens,
+            result.generationTask,
+            result.snapshotCache?.cache,
+            result.snapshotTokens
+        )
     }
 }

@@ -348,6 +348,114 @@ struct LiveInferenceIntegrationTests {
         #expect(!content.isEmpty)
     }
 
+    @Test("xcode built server proxies infini-ai Anthropic-format model when enabled")
+    func liveInfiniAIAnthropicProxySmoke() async throws {
+        guard remoteProviderTestsEnabled,
+              let executablePath,
+              let frameworkPath else {
+            return
+        }
+
+        let apiKey = try #require(ProcessInfo.processInfo.environment["LLMSERVERPLUS_INFINI_API_KEY"])
+        let model = ProcessInfo.processInfo.environment["LLMSERVERPLUS_INFINI_MODEL"] ?? "deepseek-v3"
+        let serverPort = 18088
+        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("llmserverplus-infini-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: configDirectory) }
+
+        let config = ServerConfig(
+            port: serverPort,
+            modelsDirectory: modelsDirectory,
+            providers: [
+                RemoteProviderConfig(name: "anthropic", baseURL: "https://cloud.infini-ai.com/maas/v1", apiKey: apiKey)
+            ]
+        )
+        try config.save(to: configDirectory.appendingPathComponent("config.json").path)
+
+        let process = Process()
+        _ = try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort,
+            extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
+        )
+        defer { stopServer(process) }
+
+        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "anthropic/\(model)",
+            maxTokens: 16,
+            messages: [.init(role: "user", content: .text("Reply with the single word OK."))]
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+
+        let chat = try JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: data)
+        let content: String
+        switch chat.content.first {
+        case .text(let block): content = block.text
+        default: content = ""
+        }
+        #expect(!content.isEmpty)
+    }
+
+    @Test("xcode built server streams infini-ai Anthropic-format model when enabled")
+    func liveInfiniAIAnthropicStreamSmoke() async throws {
+        guard remoteProviderTestsEnabled,
+              let executablePath,
+              let frameworkPath else {
+            return
+        }
+
+        let apiKey = try #require(ProcessInfo.processInfo.environment["LLMSERVERPLUS_INFINI_API_KEY"])
+        let model = ProcessInfo.processInfo.environment["LLMSERVERPLUS_INFINI_MODEL"] ?? "deepseek-v3"
+        let serverPort = 18089
+        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("llmserverplus-infini-stream-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: configDirectory) }
+
+        let config = ServerConfig(
+            port: serverPort,
+            modelsDirectory: modelsDirectory,
+            providers: [
+                RemoteProviderConfig(name: "anthropic", baseURL: "https://cloud.infini-ai.com/maas/v1", apiKey: apiKey)
+            ]
+        )
+        try config.save(to: configDirectory.appendingPathComponent("config.json").path)
+
+        let process = Process()
+        _ = try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort,
+            extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
+        )
+        defer { stopServer(process) }
+
+        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "anthropic/\(model)",
+            maxTokens: 16,
+            messages: [.init(role: "user", content: .text("Reply with the single word OK."))],
+            stream: true
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let body = String(decoding: data, as: UTF8.self)
+        #expect(http.statusCode == 200)
+        #expect(body.contains("content_block_delta"))
+        #expect(body.contains("message_stop"))
+    }
+
     private func startServer(
         process: Process,
         executablePath: String,

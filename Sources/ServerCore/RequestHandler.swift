@@ -158,6 +158,21 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                         }
                     }
 
+                case .geminiGenerateContent(let model):
+                    let handler = GeminiHandler(modelService: modelService)
+                    let (status, json) = await handler.handleGenerateContent(model: model, body: bodyData)
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.writeResponse(context: ctx, status: status,
+                                          headers: corsHeaders + [("Content-Type", "application/json")], body: json)
+                    }
+
+                case .geminiStreamGenerateContent(let model):
+                    let handler = GeminiHandler(modelService: modelService)
+                    await handler.handleStreamGenerateContent(model: model, body: bodyData, context: ctxBound, eventLoop: loop, corsHeaders: corsHeaders)
+                    loop.execute { ctxBound.value.close(promise: nil) }
+
                 case .mcpHealth:
                     let handler = MCPHandler(mcpService: mcpService ?? NullMCPService())
                     let (status, body) = handler.handleHealth()

@@ -21,14 +21,6 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         self.enabled = enabled
     }
 
-    public static func openai(apiKey: String? = nil, apiKeyEnvironmentVariable: String? = "OPENAI_API_KEY") -> RemoteProviderConfig {
-        RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com/v1", apiKey: apiKey, apiKeyEnvironmentVariable: apiKeyEnvironmentVariable)
-    }
-
-    public static func gemini(apiKey: String? = nil, apiKeyEnvironmentVariable: String? = "GEMINI_API_KEY") -> RemoteProviderConfig {
-        RemoteProviderConfig(name: "gemini", baseURL: "https://generativelanguage.googleapis.com/v1beta", apiKey: apiKey, apiKeyEnvironmentVariable: apiKeyEnvironmentVariable)
-    }
-
     public static func custom(
         name: String,
         baseURL: String,

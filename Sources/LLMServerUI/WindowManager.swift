@@ -61,9 +61,4 @@ public final class WindowManager {
 
         self.onboardingWindow = window
     }
-
-    public func closeOnboarding() {
-        onboardingWindow?.close()
-        onboardingWindow = nil
-    }
 }

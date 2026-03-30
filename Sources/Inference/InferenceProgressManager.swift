@@ -32,12 +32,4 @@ public final class InferenceProgressManager: @unchecked Sendable, InferenceProgr
     public func prefillDidFinish() async {
         await MainActor.run { self.prefillDidFinish() }
     }
-
-    public func prefillWillStartAsync(tokenCount: Int) {
-        Task { await self.prefillWillStart(tokenCount: tokenCount) }
-    }
-
-    public func prefillDidFinishAsync() {
-        Task { await self.prefillDidFinish() }
-    }
 }

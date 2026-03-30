@@ -51,8 +51,6 @@ struct StatusPanelTests {
         )
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -68,8 +66,6 @@ struct StatusPanelTests {
         )
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -85,8 +81,6 @@ struct StatusPanelTests {
         let viewModel = MenuBarViewModel(
             store: store,
             processStatus: { _ in false },
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: false) }
         )
@@ -104,8 +98,6 @@ struct StatusPanelTests {
         )
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) }
         )
@@ -140,8 +132,6 @@ struct MenuBarActionProtocolTests {
         let store = InMemoryAppStateStore()
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -156,8 +146,6 @@ struct MenuBarActionProtocolTests {
         )
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )

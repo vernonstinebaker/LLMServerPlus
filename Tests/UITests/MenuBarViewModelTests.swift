@@ -13,8 +13,6 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore()
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -34,8 +32,6 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore(config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/a"), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -60,8 +56,6 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy) }
         )
@@ -95,8 +89,6 @@ struct MenuBarViewModelTests {
         let callCount = LockedCounter()
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in
                 let index = await callCount.increment()
@@ -123,8 +115,6 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -145,8 +135,6 @@ struct MenuBarViewModelTests {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -169,8 +157,6 @@ struct MenuBarViewModelTests {
         let viewModel = MenuBarViewModel(
             store: store,
             processStatus: { _ in false },
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .unhealthy) }
         )
@@ -194,8 +180,6 @@ struct MenuBarViewModelTests {
         )
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -216,8 +200,6 @@ struct MenuBarViewModelTests {
         )
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
@@ -237,8 +219,6 @@ struct MenuBarViewModelTests {
         )
         let viewModel = MenuBarViewModel(
             store: store,
-            openPath: { _ in },
-            revealPath: { _ in },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )

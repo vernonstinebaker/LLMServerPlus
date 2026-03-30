@@ -2,6 +2,7 @@ import Foundation
 import LLMServerModels
 
 public protocol AppStateStore: Sendable {
+    var configFilePath: String { get }
     func loadConfig() throws -> ServerConfig
     func saveConfig(_ config: ServerConfig) throws
     func loadLaunchState() throws -> AppLaunchState
@@ -10,6 +11,8 @@ public protocol AppStateStore: Sendable {
 
 public struct FileAppStateStore: AppStateStore {
     public init() {}
+
+    public var configFilePath: String { ServerConfig.configPath }
 
     public func loadConfig() throws -> ServerConfig {
         try ServerConfig.load().get()

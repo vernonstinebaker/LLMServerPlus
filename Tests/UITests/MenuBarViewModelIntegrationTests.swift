@@ -1,0 +1,126 @@
+import Foundation
+import Testing
+import LLMServerCLI
+import LLMServerModels
+import LLMServerUI
+
+@Suite("Model Scan Integration Tests")
+@MainActor
+struct ModelScanIntegrationTests {
+    @Test("scanModels discovers directories containing config.json")
+    func scanModelsFindsValidModels() async throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("llmtest-scan-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let modelA = tmp.appendingPathComponent("model-a")
+        let modelB = tmp.appendingPathComponent("model-b")
+        let notAModel = tmp.appendingPathComponent("not-a-model")
+        try FileManager.default.createDirectory(at: modelA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: modelB, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: notAModel, withIntermediateDirectories: true)
+
+        try Data().write(to: modelA.appendingPathComponent("config.json"))
+        try Data().write(to: modelB.appendingPathComponent("config.json"))
+
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: tmp.path),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(200))
+
+        let ids = viewModel.discoveredModels.map(\.name).sorted()
+        #expect(ids == ["model-a", "model-b"])
+        #expect(!viewModel.discoveredModels.contains { $0.name == "not-a-model" })
+    }
+
+    @Test("scanModels returns empty for non-existent directory")
+    func scanModelsEmptyForMissingDir() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/tmp/does-not-exist-\(UUID().uuidString)"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(viewModel.discoveredModels.isEmpty)
+    }
+
+    @Test("saveSettings expands tilde in models directory")
+    func saveSettingsExpandsTilde() throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.editableModelsDirectory = "~/MLXModels"
+        try viewModel.saveSettings()
+
+        let saved = try store.loadConfig()
+        #expect(!saved.modelsDirectory.hasPrefix("~"))
+        #expect(saved.modelsDirectory.hasSuffix("/MLXModels"))
+    }
+
+    @Test("completeOnboarding expands tilde in models directory")
+    func onboardingExpandsTilde() throws {
+        let store = InMemoryAppStateStore()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        try viewModel.completeOnboarding(modelsDirectory: "~/MyModels", port: "5801", expose: false)
+
+        let saved = try store.loadConfig()
+        #expect(!saved.modelsDirectory.hasPrefix("~"))
+        #expect(saved.modelsDirectory.hasSuffix("/MyModels"))
+    }
+
+    @Test("scanModels picks up newly saved config directory")
+    func scanModelsUsesExpandedPath() async throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("llmtest-tilde-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let modelDir = tmp.appendingPathComponent("my-model")
+        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+        try Data().write(to: modelDir.appendingPathComponent("config.json"))
+
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: tmp.path),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(viewModel.discoveredModels.count == 1)
+        #expect(viewModel.discoveredModels.first?.name == "my-model")
+    }
+}

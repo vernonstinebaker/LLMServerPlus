@@ -14,6 +14,24 @@ public struct Router {
         case mcpStatus
         case mcpTools
         case mcpCall
+        case log
+        // Management API
+        case v1Shutdown
+        case v1Reload
+        case v1SettingsGet
+        case v1SettingsPut
+        case v1SettingsPatch
+        case v1ProvidersGet
+        case v1ProvidersUpsert
+        case v1ProvidersDelete(name: String)
+        case v1ProvidersHealth
+        case v1ProviderHealth(name: String)
+        case v1ModelsHealth
+        case v1MCPServersGet
+        case v1MCPServersUpsert
+        case v1MCPServersDelete(name: String)
+        case v1MCPHealthGet
+        case v1MCPServerHealth(name: String)
         case notFound
     }
 
@@ -42,6 +60,8 @@ public struct Router {
             return .health
         case (.GET, "/models"):
             return .models
+        case (.GET, "/models/health"):
+            return .v1ModelsHealth
         case (.POST, "/chat/completions"):
             return .chatCompletions
         case (.POST, "/messages"):
@@ -54,6 +74,28 @@ public struct Router {
             return .mcpTools
         case (.POST, "/mcp/call"):
             return .mcpCall
+        case (.GET, "/mcp/servers"):
+            return .v1MCPServersGet
+        case (.POST, "/mcp/servers"):
+            return .v1MCPServersUpsert
+        case (.GET, "/log"):
+            return .log
+        case (.POST, "/shutdown"):
+            return .v1Shutdown
+        case (.POST, "/reload"):
+            return .v1Reload
+        case (.GET, "/settings"):
+            return .v1SettingsGet
+        case (.PUT, "/settings"):
+            return .v1SettingsPut
+        case (.PATCH, "/settings"):
+            return .v1SettingsPatch
+        case (.GET, "/providers"):
+            return .v1ProvidersGet
+        case (.POST, "/providers"):
+            return .v1ProvidersUpsert
+        case (.GET, "/providers/health"):
+            return .v1ProvidersHealth
         default:
             if method == .POST {
                 if let model = extractGeminiModel(path, suffix: ":generateContent") {
@@ -63,8 +105,40 @@ public struct Router {
                     return .geminiStreamGenerateContent(model: model)
                 }
             }
+            if method == .DELETE {
+                if let name = extractSegment(path, under: "/providers/") {
+                    return .v1ProvidersDelete(name: name)
+                }
+                if let name = extractSegment(path, under: "/mcp/servers/") {
+                    return .v1MCPServersDelete(name: name)
+                }
+            }
+            if method == .GET {
+                if let name = extractSegment(path, under: "/providers/", suffix: "/health") {
+                    return .v1ProviderHealth(name: name)
+                }
+                if let name = extractSegment(path, under: "/providers/") {
+                    return .v1ProviderHealth(name: name)
+                }
+                if let name = extractSegment(path, under: "/mcp/servers/", suffix: "/health") {
+                    return .v1MCPServerHealth(name: name)
+                }
+            }
             return .notFound
         }
+    }
+
+    static func extractSegment(_ path: String, under prefix: String, suffix: String? = nil) -> String? {
+        guard path.hasPrefix(prefix) else { return nil }
+        let afterPrefix = String(path[path.index(path.startIndex, offsetBy: prefix.count)...])
+        if let suf = suffix {
+            guard afterPrefix.hasSuffix(suf) else { return nil }
+            let name = String(afterPrefix[afterPrefix.startIndex..<afterPrefix.index(afterPrefix.endIndex, offsetBy: -suf.count)])
+            guard !name.isEmpty, !name.contains("/") else { return nil }
+            return name
+        }
+        guard !afterPrefix.isEmpty, !afterPrefix.contains("/") else { return nil }
+        return afterPrefix
     }
 
     static func extractGeminiModel(_ path: String, suffix: String) -> String? {

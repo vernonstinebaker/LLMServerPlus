@@ -6,6 +6,7 @@ import LLMServerModels
 public protocol MenuBarActionPerforming: AnyObject {
     func startServerFromUI()
     func stopServerFromUI()
+    func quitAndStopServerFromUI()
     func reloadServerFromUI()
     func showSettings()
     func showOnboarding()
@@ -324,10 +325,63 @@ struct StyledSecureSettingsTextField: View {
     }
 }
 
+struct ServiceDot: View {
+    let state: ServiceIndicatorState
+
+    private var color: Color {
+        switch state {
+        case .healthy: return .green
+        case .unhealthy: return .red
+        case .unknown: return .orange
+        case .unavailable: return .secondary
+        }
+    }
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: 7, height: 7)
+            .shadow(color: state == .healthy ? .green.opacity(0.5) : .clear, radius: 3)
+    }
+}
+
+struct ServiceHealthPill: View {
+    let label: String
+    let state: ServiceIndicatorState
+
+    private var color: Color {
+        switch state {
+        case .healthy: return .green
+        case .unhealthy: return .red
+        case .unknown: return .orange
+        case .unavailable: return .secondary
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            ServiceDot(state: state)
+            Text(label)
+                .font(.system(size: 11, weight: .medium))
+            Text(state.label)
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background {
+            Capsule()
+                .fill(color.opacity(0.08))
+                .overlay(Capsule().stroke(color.opacity(0.18), lineWidth: 1))
+        }
+    }
+}
+
 struct ProviderCard: View {
     let title: String
     let detail: String
     let badge: String
+    var healthState: ServiceIndicatorState? = nil
     let onRemove: () -> Void
 
     var body: some View {
@@ -337,6 +391,9 @@ struct ProviderCard: View {
                     Text(title)
                         .font(.system(size: 14, weight: .semibold, design: .rounded))
                     TagBadge(text: badge)
+                    if let state = healthState {
+                        ServiceDot(state: state)
+                    }
                 }
 
                 Text(detail)

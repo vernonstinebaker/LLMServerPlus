@@ -11,6 +11,7 @@ public struct ServerConfig: Codable, Sendable {
     public let mcpServers: [MCPServerConfig]
     public let relayEnabled: Bool
     public let providers: [RemoteProviderConfig]
+    public let logLevel: LogLevel
 
     public static let defaultPort = 5801
 
@@ -25,6 +26,7 @@ public struct ServerConfig: Codable, Sendable {
         case mcpServers = "mcp_servers"
         case relayEnabled
         case providers
+        case logLevel
     }
 
     public static var defaultModelsDirectory: String {
@@ -58,7 +60,8 @@ public struct ServerConfig: Codable, Sendable {
         mcpEnabled: Bool = false,
         mcpServers: [MCPServerConfig] = [],
         relayEnabled: Bool = false,
-        providers: [RemoteProviderConfig] = []
+        providers: [RemoteProviderConfig] = [],
+        logLevel: LogLevel = .info
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -70,6 +73,7 @@ public struct ServerConfig: Codable, Sendable {
         self.mcpServers = mcpServers
         self.relayEnabled = relayEnabled
         self.providers = providers
+        self.logLevel = logLevel
     }
 
     public func with(
@@ -82,7 +86,8 @@ public struct ServerConfig: Codable, Sendable {
         mcpEnabled: Bool? = nil,
         mcpServers: [MCPServerConfig]? = nil,
         relayEnabled: Bool? = nil,
-        providers: [RemoteProviderConfig]? = nil
+        providers: [RemoteProviderConfig]? = nil,
+        logLevel: LogLevel? = nil
     ) -> ServerConfig {
         ServerConfig(
             port: port ?? self.port,
@@ -94,7 +99,8 @@ public struct ServerConfig: Codable, Sendable {
             mcpEnabled: mcpEnabled ?? self.mcpEnabled,
             mcpServers: mcpServers ?? self.mcpServers,
             relayEnabled: relayEnabled ?? self.relayEnabled,
-            providers: providers ?? self.providers
+            providers: providers ?? self.providers,
+            logLevel: logLevel ?? self.logLevel
         )
     }
 
@@ -110,6 +116,7 @@ public struct ServerConfig: Codable, Sendable {
         self.mcpServers = try container.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? []
         self.relayEnabled = try container.decodeIfPresent(Bool.self, forKey: .relayEnabled) ?? false
         self.providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
+        self.logLevel = try container.decodeIfPresent(LogLevel.self, forKey: .logLevel) ?? .info
     }
 
     public static func load() -> Result<ServerConfig, Error> {

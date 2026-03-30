@@ -25,6 +25,7 @@ struct RouterTests {
         #expect(Router.route(method: .POST, path: "/chat/completions") == .chatCompletions)
         #expect(Router.route(method: .POST, path: "/messages") == .anthropicMessages)
         #expect(Router.route(method: .POST, path: "/mcp/call") == .mcpCall)
+        #expect(Router.route(method: .GET, path: "/log") == .log)
     }
 
     @Test("HEAD only matches health endpoints")

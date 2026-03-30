@@ -1,0 +1,126 @@
+import Testing
+import Foundation
+import LLMServerModels
+@testable import ServerCore
+
+@Suite("ProvidersHandler Tests")
+struct ProvidersHandlerTests {
+
+    @Test("GET providers returns empty array when no providers configured")
+    func getProvidersEmpty() async {
+        let config = ServerConfig(providers: [])
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, body) = await handler.handleGet()
+        #expect(status.code == 200)
+        #expect(body == "[]")
+    }
+
+    @Test("GET providers returns configured providers as JSON array")
+    func getProvidersReturnsList() async {
+        let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")
+        let config = ServerConfig(providers: [provider])
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, body) = await handler.handleGet()
+        #expect(status.code == 200)
+        #expect(body.contains("openai"))
+        #expect(body.contains("api.openai.com"))
+    }
+
+    @Test("POST provider upserts by name and returns 200")
+    func upsertProviderNew() async {
+        let config = ServerConfig(providers: [])
+        let spy = ConfigSpy()
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let body = #"{"name":"openai","baseURL":"https://api.openai.com","enabled":true}"#
+        let (status, _) = await handler.handleUpsert(body: body.data(using: .utf8))
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.providers.count == 1)
+        #expect(received?.providers.first?.name == "openai")
+    }
+
+    @Test("POST provider replaces existing provider with same name")
+    func upsertProviderReplaces() async {
+        let existing = RemoteProviderConfig(name: "openai", baseURL: "https://old.openai.com")
+        let config = ServerConfig(providers: [existing])
+        let spy = ConfigSpy()
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let body = #"{"name":"openai","baseURL":"https://api.openai.com","enabled":true}"#
+        let (status, _) = await handler.handleUpsert(body: body.data(using: .utf8))
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.providers.count == 1)
+        #expect(received?.providers.first?.baseURL == "https://api.openai.com")
+    }
+
+    @Test("POST provider with nil body returns 400")
+    func upsertProviderNilBodyReturns400() async {
+        let config = ServerConfig()
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, _) = await handler.handleUpsert(body: nil)
+        #expect(status.code == 400)
+    }
+
+    @Test("DELETE provider removes provider by name and returns 204")
+    func deleteProviderReturns204() async {
+        let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")
+        let config = ServerConfig(providers: [provider])
+        let spy = ConfigSpy()
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let (status, _) = await handler.handleDelete(name: "openai")
+        #expect(status.code == 204)
+        let received = await spy.received
+        #expect(received?.providers.isEmpty == true)
+    }
+
+    @Test("DELETE nonexistent provider returns 404")
+    func deleteNonexistentReturns404() async {
+        let config = ServerConfig(providers: [])
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, _) = await handler.handleDelete(name: "ghost")
+        #expect(status.code == 404)
+    }
+
+    @Test("GET providers/health returns health for all providers")
+    func getAllProvidersHealth() async {
+        let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")
+        let config = ServerConfig(providers: [provider])
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, body) = await handler.handleAllHealth()
+        #expect(status.code == 200)
+        #expect(body.contains("openai"))
+        #expect(body.contains("reachable"))
+    }
+
+    @Test("GET providers/openai/health returns health for single provider")
+    func getSingleProviderHealth() async {
+        let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")
+        let config = ServerConfig(providers: [provider])
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, body) = await handler.handleHealth(name: "openai")
+        #expect(status.code == 200)
+        #expect(body.contains("openai"))
+    }
+
+    @Test("GET providers/ghost/health returns 404 for unknown provider")
+    func getSingleProviderHealthNotFound() async {
+        let config = ServerConfig(providers: [])
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, _) = await handler.handleHealth(name: "ghost")
+        #expect(status.code == 404)
+    }
+}
+
+private actor ConfigSpy {
+    private(set) var received: ServerConfig?
+    func record(_ config: ServerConfig) { received = config }
+}

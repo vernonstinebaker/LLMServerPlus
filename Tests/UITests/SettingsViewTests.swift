@@ -12,10 +12,13 @@ struct SettingsViewTests {
     @Test("SettingsTab has expected cases")
     func settingsTabCases() {
         let allCases = SettingsTab.allCases
-        #expect(allCases.count == 3)
+        #expect(allCases.count == 6)
         #expect(allCases.contains(.server))
         #expect(allCases.contains(.providers))
         #expect(allCases.contains(.mcp))
+        #expect(allCases.contains(.diagnostics))
+        #expect(allCases.contains(.models))
+        #expect(allCases.contains(.logs))
     }
 
     @Test("SettingsTab icons are non-empty strings")
@@ -30,6 +33,9 @@ struct SettingsViewTests {
         #expect(SettingsTab.server.rawValue == "Server")
         #expect(SettingsTab.providers.rawValue == "Providers")
         #expect(SettingsTab.mcp.rawValue == "MCP")
+        #expect(SettingsTab.diagnostics.rawValue == "Diagnostics")
+        #expect(SettingsTab.models.rawValue == "Models")
+        #expect(SettingsTab.logs.rawValue == "Logs")
     }
 
     @Test("SettingsTab descriptions are non-empty")
@@ -159,6 +165,7 @@ private final class MockMenuBarActions: MenuBarActionPerforming {
 
     func startServerFromUI() {}
     func stopServerFromUI() {}
+    func quitAndStopServerFromUI() {}
     func reloadServerFromUI() {}
     func showSettings() { settingsCallCount += 1 }
     func showOnboarding() { onboardingCallCount += 1 }

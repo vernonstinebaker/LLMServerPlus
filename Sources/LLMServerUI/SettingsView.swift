@@ -6,22 +6,31 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case server = "Server"
     case providers = "Providers"
     case mcp = "MCP"
+    case diagnostics = "Diagnostics"
+    case models = "Models"
+    case logs = "Logs"
 
     public var id: String { rawValue }
 
     public var icon: String {
         switch self {
-        case .server: return "network"
-        case .providers: return "cloud"
-        case .mcp: return "server.rack"
+        case .server: return "gearshape.2"
+        case .providers: return "cloud.fill"
+        case .mcp: return "wrench.and.screwdriver.fill"
+        case .diagnostics: return "stethoscope"
+        case .models: return "cube.fill"
+        case .logs: return "clock.arrow.circlepath"
         }
     }
 
     public var description: String {
         switch self {
-        case .server: return "Networking and storage"
+        case .server: return "Networking, storage, and security"
         case .providers: return "Remote provider connections and API credentials"
         case .mcp: return "Connected MCP servers and bridge routing"
+        case .diagnostics: return "Live health status for providers and MCP servers"
+        case .models: return "Local MLX models in your models directory"
+        case .logs: return "Recent API request history"
         }
     }
 }
@@ -42,7 +51,7 @@ public struct SettingsView: View {
             divider
             contentArea
         }
-        .frame(minWidth: 780, minHeight: 520)
+        .frame(minWidth: 900, minHeight: 520)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -120,6 +129,8 @@ public struct SettingsView: View {
                         withAnimation(.easeOut(duration: 0.2)) {
                             selectedTab = tab
                         }
+                        if tab == .models { viewModel.scanModels() }
+                        if tab == .logs { Task { await viewModel.fetchLog() } }
                     }
                 }
             }
@@ -136,63 +147,110 @@ public struct SettingsView: View {
 
     private var contentArea: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsHeader(title: selectedTab.rawValue, description: selectedTab.description)
+            SettingsHeader(title: selectedTab.rawValue, description: selectedTab.description) {
+                headerTrailingAction
+            }
 
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 0) {
                     if let lastError = viewModel.lastError, !lastError.isEmpty {
                         InlineErrorView(message: lastError)
+                            .padding(.bottom, 16)
                     }
 
                     switch selectedTab {
                     case .server: serverContent
                     case .providers: providersContent
                     case .mcp: mcpContent
+                    case .diagnostics: diagnosticsContent
+                    case .models: modelsContent
+                    case .logs: logsContent
                     }
                 }
-                .padding(22)
+                .padding(.horizontal, 24)
+                .padding(.top, 20)
+                .padding(.bottom, 24)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
+    @ViewBuilder
+    private var headerTrailingAction: some View {
+        switch selectedTab {
+        case .logs:
+            Button("Refresh") { Task { await viewModel.fetchLog() } }
+                .buttonStyle(SettingsButtonStyle(isPrimary: true))
+        case .models:
+            Button("Rescan") { viewModel.scanModels() }
+                .buttonStyle(SettingsButtonStyle(isPrimary: true))
+        case .diagnostics:
+            Button("Refresh") { Task { await viewModel.refreshDiagnostics() } }
+                .buttonStyle(SettingsButtonStyle(isPrimary: true))
+        default:
+            EmptyView()
+        }
+    }
+
+    // MARK: - Server Tab
+
     private var serverContent: some View {
         VStack(alignment: .leading, spacing: 20) {
-            SettingsSection(title: "Server", icon: "network") {
-                VStack(alignment: .leading, spacing: 18) {
-                    SettingsSubsection(label: "Network") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            SettingsField(label: "Port", hint: "Default is 5801") {
-                                StyledSettingsTextField(text: $viewModel.editablePort, placeholder: "5801")
-                            }
-
-                            SettingsField(label: "Listen Host", hint: "Use 127.0.0.1 for local only or 0.0.0.0 for LAN") {
-                                StyledSettingsTextField(text: $viewModel.editableListenHost, placeholder: "127.0.0.1")
-                            }
-                        }
+            SettingsSubsection(label: "Network") {
+                VStack(alignment: .leading, spacing: 12) {
+                    SettingsField(label: "Port", hint: "Default is 5801") {
+                        StyledSettingsTextField(text: $viewModel.editablePort, placeholder: "5801")
                     }
 
-                    SettingsDivider()
-
-                    SettingsSubsection(label: "Storage") {
-                        SettingsField(label: "Models Directory", hint: "Folder that contains local MLX model directories") {
-                            DirectoryPickerField(path: $viewModel.editableModelsDirectory)
-                        }
-                    }
-
-                    SettingsDivider()
-
-                    SettingsSubsection(label: "Features") {
-                        SettingsToggle(
-                            title: "Enable MCP bridge",
-                            description: "Expose configured MCP tools through the server endpoints.",
-                            isOn: $viewModel.editableMCPEnabled
-                        )
+                    SettingsField(label: "Listen Host", hint: "Use 127.0.0.1 for local only or 0.0.0.0 for LAN") {
+                        StyledSettingsTextField(text: $viewModel.editableListenHost, placeholder: "127.0.0.1")
                     }
                 }
             }
 
-            HStack {
+            SettingsDivider()
+
+            SettingsSubsection(label: "Storage") {
+                SettingsField(label: "Models Directory", hint: "Folder that contains local MLX model directories") {
+                    DirectoryPickerField(path: $viewModel.editableModelsDirectory)
+                }
+            }
+
+            SettingsDivider()
+
+            SettingsSubsection(label: "Security") {
+                SettingsField(label: "Auth Token", hint: "Require Bearer token on all requests. Leave empty to disable.") {
+                    StyledSecureSettingsTextField(text: $viewModel.editableAuthToken, placeholder: "Optional secret token")
+                }
+            }
+
+            SettingsDivider()
+
+            SettingsSubsection(label: "Logging") {
+                SettingsField(label: "Log Level") {
+                    Picker("Log Level", selection: $viewModel.editableLogLevel) {
+                        ForEach(LogLevel.allCases, id: \.self) { level in
+                            Text(level.rawValue.capitalized).tag(level)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                }
+            }
+
+            SettingsDivider()
+
+            SettingsSubsection(label: "Features") {
+                SettingsToggle(
+                    title: "Enable MCP bridge",
+                    description: "Expose configured MCP tools through the server endpoints.",
+                    isOn: $viewModel.editableMCPEnabled
+                )
+            }
+
+            SettingsDivider()
+
+            HStack(spacing: 10) {
                 Button("Save Settings") {
                     do {
                         try viewModel.saveSettings()
@@ -201,130 +259,201 @@ public struct SettingsView: View {
                     }
                 }
                 .buttonStyle(SettingsButtonStyle(isPrimary: true))
+
+                Button("Open Config in Finder") {
+                    viewModel.openConfigInFinder()
+                }
+                .buttonStyle(SettingsButtonStyle())
+
                 Spacer()
+
+                Button("Reset to Defaults") {
+                    do {
+                        try viewModel.resetToDefaults()
+                    } catch {
+                        viewModel.lastError = error.localizedDescription
+                    }
+                }
+                .buttonStyle(SettingsButtonStyle())
             }
         }
     }
+
+    // MARK: - Providers Tab
 
     private var providersContent: some View {
         VStack(alignment: .leading, spacing: 20) {
-            SettingsSection(title: "Providers", icon: "cloud") {
-                VStack(alignment: .leading, spacing: 18) {
-                    SettingsSubsection(label: "Configured") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if viewModel.config.providers.isEmpty {
-                                SettingsEmptyState(
-                                    title: "No providers configured",
-                                    subtitle: "Add a remote OpenAI-compatible or Anthropic-compatible provider.",
-                                    systemImage: "cloud.slash"
-                                )
-                            } else {
-                                ForEach(viewModel.config.providers, id: \.name) { provider in
-                                    ProviderCard(title: provider.name, detail: provider.baseURL, badge: "Remote") {
-                                        try? viewModel.removeProvider(name: provider.name)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    SettingsDivider()
-
-                    SettingsSubsection(label: "Add Provider") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            SettingsField(label: "Provider Name", hint: "Used as the model namespace prefix") {
-                                StyledSettingsTextField(text: $viewModel.editableProviderName, placeholder: "openrouter")
-                            }
-
-                            SettingsField(label: "Base URL", hint: "Example: https://openrouter.ai/api/v1") {
-                                StyledSettingsTextField(text: $viewModel.editableProviderURL, placeholder: "https://openrouter.ai/api/v1")
-                            }
-
-                            SettingsField(label: "API Key", hint: "Stored securely in the keychain") {
-                                StyledSecureSettingsTextField(text: $viewModel.editableProviderKey, placeholder: "sk-...")
-                            }
-
-                            HStack {
-                                Button("Add Provider") {
-                                    do {
-                                        try viewModel.addProvider()
-                                    } catch {
-                                        viewModel.lastError = error.localizedDescription
-                                    }
-                                }
-                                .buttonStyle(SettingsButtonStyle(isPrimary: true))
-                                Spacer()
+            SettingsSubsection(label: "Configured") {
+                VStack(alignment: .leading, spacing: 10) {
+                    if viewModel.config.providers.isEmpty {
+                        SettingsEmptyState(
+                            title: "No providers configured",
+                            subtitle: "Add a remote OpenAI-compatible or Anthropic-compatible provider.",
+                            systemImage: "cloud.slash"
+                        )
+                    } else {
+                        ForEach(viewModel.config.providers, id: \.name) { provider in
+                            let health = viewModel.providerDiagnostics.first(where: { $0.name == provider.name })?.state
+                            ProviderCard(
+                                title: provider.name,
+                                detail: provider.baseURL,
+                                badge: "Remote",
+                                healthState: health
+                            ) {
+                                try? viewModel.removeProvider(name: provider.name)
                             }
                         }
                     }
                 }
             }
+
+            SettingsDivider()
+
+            SettingsSubsection(label: "Add Provider") {
+                VStack(alignment: .leading, spacing: 12) {
+                    SettingsField(label: "Provider Name", hint: "Used as the model namespace prefix") {
+                        StyledSettingsTextField(text: $viewModel.editableProviderName, placeholder: "openrouter")
+                    }
+
+                    SettingsField(label: "Base URL", hint: "Example: https://openrouter.ai/api/v1") {
+                        StyledSettingsTextField(text: $viewModel.editableProviderURL, placeholder: "https://openrouter.ai/api/v1")
+                    }
+
+                    SettingsField(label: "API Key", hint: "Stored securely in the keychain") {
+                        StyledSecureSettingsTextField(text: $viewModel.editableProviderKey, placeholder: "sk-...")
+                    }
+
+                    HStack {
+                        Button("Add Provider") {
+                            do {
+                                try viewModel.addProvider()
+                            } catch {
+                                viewModel.lastError = error.localizedDescription
+                            }
+                        }
+                        .buttonStyle(SettingsButtonStyle(isPrimary: true))
+                        Spacer()
+                    }
+                }
+            }
         }
     }
+
+    // MARK: - MCP Tab
 
     private var mcpContent: some View {
         VStack(alignment: .leading, spacing: 20) {
-            SettingsSection(title: "MCP", icon: "server.rack") {
-                VStack(alignment: .leading, spacing: 18) {
-                    SettingsSubsection(label: "Configured") {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if viewModel.config.mcpServers.isEmpty {
-                                SettingsEmptyState(
-                                    title: "No MCP servers configured",
-                                    subtitle: "Add stdio or HTTP MCP servers to expose more tools.",
-                                    systemImage: "server.rack"
-                                )
-                            } else {
-                                ForEach(viewModel.config.mcpServers, id: \.name) { server in
-                                    ProviderCard(
-                                        title: server.name,
-                                        detail: server.transport == .stdio ? (server.command ?? "") : (server.url ?? ""),
-                                        badge: server.transport == .stdio ? "stdio" : "http"
-                                    ) {
-                                        try? viewModel.removeMCPServer(name: server.name)
-                                    }
-                                }
+            SettingsSubsection(label: "Configured") {
+                VStack(alignment: .leading, spacing: 10) {
+                    if viewModel.config.mcpServers.isEmpty {
+                        SettingsEmptyState(
+                            title: "No MCP servers configured",
+                            subtitle: "Add stdio or HTTP MCP servers to expose more tools.",
+                            systemImage: "wrench.and.screwdriver"
+                        )
+                    } else {
+                        ForEach(viewModel.config.mcpServers, id: \.name) { server in
+                            ProviderCard(
+                                title: server.name,
+                                detail: server.transport == .stdio ? (server.command ?? "") : (server.url ?? ""),
+                                badge: server.transport == .stdio ? "stdio" : "http"
+                            ) {
+                                try? viewModel.removeMCPServer(name: server.name)
                             }
                         }
                     }
+                }
+            }
 
-                    SettingsDivider()
+            SettingsDivider()
 
-                    SettingsSubsection(label: "Add Server") {
-                        VStack(alignment: .leading, spacing: 12) {
-                            SettingsField(label: "Transport") {
-                                Picker("Transport", selection: $viewModel.editableMCPTransport) {
-                                    Text("stdio").tag(MCPServerConfig.Transport.stdio)
-                                    Text("http").tag(MCPServerConfig.Transport.streamableHTTP)
-                                }
-                                .pickerStyle(.segmented)
-                                .labelsHidden()
+            SettingsSubsection(label: "Add Server") {
+                VStack(alignment: .leading, spacing: 12) {
+                    SettingsField(label: "Transport") {
+                        Picker("Transport", selection: $viewModel.editableMCPTransport) {
+                            Text("stdio").tag(MCPServerConfig.Transport.stdio)
+                            Text("http").tag(MCPServerConfig.Transport.streamableHTTP)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+
+                    SettingsField(label: "Name") {
+                        StyledSettingsTextField(text: $viewModel.editableMCPName, placeholder: "playwright")
+                    }
+
+                    if viewModel.editableMCPTransport == .stdio {
+                        SettingsField(label: "Command", hint: "Executable path used to launch the MCP server") {
+                            StyledSettingsTextField(text: $viewModel.editableMCPCommand, placeholder: "~/bin/webdav-mcp")
+                        }
+                    } else {
+                        SettingsField(label: "URL", hint: "Streamable HTTP endpoint for the MCP server") {
+                            StyledSettingsTextField(text: $viewModel.editableMCPURL, placeholder: "http://a Mac:8931/mcp")
+                        }
+                    }
+
+                    HStack {
+                        Button("Add MCP Server") {
+                            do {
+                                try viewModel.addMCPServer()
+                            } catch {
+                                viewModel.lastError = error.localizedDescription
                             }
+                        }
+                        .buttonStyle(SettingsButtonStyle(isPrimary: true))
+                        Spacer()
+                    }
+                }
+            }
+        }
+    }
 
-                            SettingsField(label: "Name") {
-                                StyledSettingsTextField(text: $viewModel.editableMCPName, placeholder: "playwright")
+    // MARK: - Diagnostics Tab
+
+    private var diagnosticsContent: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            SettingsSubsection(label: "Server") {
+                HStack(spacing: 10) {
+                    ServiceHealthPill(
+                        label: "Endpoint",
+                        state: viewModel.endpointReachable ? .healthy : .unhealthy
+                    )
+                    Spacer()
+                }
+            }
+
+            if !viewModel.config.providers.isEmpty {
+                SettingsDivider()
+                SettingsSubsection(label: "Providers") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if viewModel.providerDiagnostics.isEmpty {
+                            Text("Run diagnostics to see provider status")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(viewModel.providerDiagnostics, id: \.name) { pd in
+                                DiagnosticRow(
+                                    name: pd.name,
+                                    detail: pd.baseURL,
+                                    state: pd.state
+                                )
                             }
+                        }
+                    }
+                }
+            }
 
-                            if viewModel.editableMCPTransport == .stdio {
-                                SettingsField(label: "Command", hint: "Executable path used to launch the MCP server") {
-                                    StyledSettingsTextField(text: $viewModel.editableMCPCommand, placeholder: "~/bin/webdav-mcp")
-                                }
-                            } else {
-                                SettingsField(label: "URL", hint: "Streamable HTTP endpoint for the MCP server") {
-                                    StyledSettingsTextField(text: $viewModel.editableMCPURL, placeholder: "http://a Mac:8931/mcp")
-                                }
-                            }
-
-                            HStack {
-                                Button("Add MCP Server") {
-                                    do {
-                                        try viewModel.addMCPServer()
-                                    } catch {
-                                        viewModel.lastError = error.localizedDescription
-                                    }
-                                }
-                                .buttonStyle(SettingsButtonStyle(isPrimary: true))
-                                Spacer()
+            if !viewModel.config.mcpServers.isEmpty {
+                SettingsDivider()
+                SettingsSubsection(label: "MCP Servers") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        if viewModel.mcpDiagnostics.isEmpty {
+                            Text("Run diagnostics to see MCP server status")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(viewModel.mcpDiagnostics, id: \.name) { md in
+                                MCPDiagnosticRow(diagnostic: md)
                             }
                         }
                     }
@@ -332,7 +461,51 @@ public struct SettingsView: View {
             }
         }
     }
+
+    // MARK: - Models Tab
+
+    private var modelsContent: some View {
+        SettingsSubsection(label: "Local MLX Models") {
+            VStack(alignment: .leading, spacing: 10) {
+                if viewModel.discoveredModels.isEmpty {
+                    SettingsEmptyState(
+                        title: "No models found",
+                        subtitle: "Place MLX model directories (containing config.json) in your models directory.",
+                        systemImage: "cube.transparent"
+                    )
+                } else {
+                    ForEach(viewModel.discoveredModels) { model in
+                        ModelRow(model: model)
+                    }
+                }
+            }
+        }
+        .onAppear { viewModel.scanModels() }
+    }
+
+    // MARK: - Logs Tab
+
+    private var logsContent: some View {
+        SettingsSubsection(label: "Recent Requests") {
+            VStack(alignment: .leading, spacing: 6) {
+                if viewModel.requestLog.isEmpty {
+                    SettingsEmptyState(
+                        title: "No requests logged",
+                        subtitle: "Requests appear here after they are handled by the server.",
+                        systemImage: "clock.arrow.circlepath"
+                    )
+                } else {
+                    ForEach(viewModel.requestLog) { entry in
+                        LogEntryRow(entry: entry)
+                    }
+                }
+            }
+        }
+        .onAppear { Task { await viewModel.fetchLog() } }
+    }
 }
+
+// MARK: - Sidebar Item
 
 private struct SidebarItemView: View {
     let tab: SettingsTab
@@ -410,5 +583,147 @@ private struct SidebarItemView: View {
             }
         )
         .contentShape(RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+// MARK: - Diagnostics Rows
+
+private struct DiagnosticRow: View {
+    let name: String
+    let detail: String
+    let state: ServiceIndicatorState
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ServiceDot(state: state)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                    .font(.system(size: 13, weight: .medium))
+                Text(detail)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer()
+            Text(state.label)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .background { InputSurface(cornerRadius: 12) }
+    }
+}
+
+private struct MCPDiagnosticRow: View {
+    let diagnostic: MCPServerDiagnostic
+
+    var body: some View {
+        HStack(spacing: 10) {
+            ServiceDot(state: diagnostic.connected ? .healthy : .unhealthy)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(diagnostic.name)
+                    .font(.system(size: 13, weight: .medium))
+                if let err = diagnostic.lastError {
+                    Text(err)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.red.opacity(0.8))
+                        .lineLimit(1)
+                } else {
+                    Text(diagnostic.connected ? "\(diagnostic.toolCount) tool\(diagnostic.toolCount == 1 ? "" : "s")" : "Disconnected")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer()
+            Text(diagnostic.connected ? "Connected" : "Disconnected")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(diagnostic.connected ? .green : .secondary)
+        }
+        .padding(10)
+        .background { InputSurface(cornerRadius: 12) }
+    }
+}
+
+// MARK: - Model Row
+
+private struct ModelRow: View {
+    let model: LocalModelInfo
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "cube")
+                .font(.system(size: 14, weight: .medium))
+                .foregroundStyle(Color.accentColor)
+                .frame(width: 24)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(model.name)
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                Text(model.path)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+            Spacer()
+            Text(model.formattedSize)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .background { InputSurface(cornerRadius: 12) }
+    }
+}
+
+// MARK: - Log Entry Row
+
+private struct LogEntryRow: View {
+    let entry: RequestLogEntry
+
+    private var statusColor: Color {
+        switch entry.statusCode {
+        case 200..<300: return .green
+        case 400..<500: return .orange
+        case 500...: return .red
+        default: return .secondary
+        }
+    }
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Text(String(entry.statusCode))
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(statusColor)
+                .frame(width: 36, alignment: .trailing)
+
+            Text(entry.method)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, alignment: .leading)
+
+            Text(entry.path)
+                .font(.system(size: 12, design: .monospaced))
+                .lineLimit(1)
+                .truncationMode(.middle)
+
+            Spacer()
+
+            Text(String(format: "%.0f ms", entry.durationMs))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+
+            Text(Self.timeFormatter.string(from: entry.timestamp))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.tertiary)
+                .frame(width: 60, alignment: .trailing)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background { InputSurface(cornerRadius: 10) }
     }
 }

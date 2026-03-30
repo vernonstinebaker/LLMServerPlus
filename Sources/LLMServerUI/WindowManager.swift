@@ -1,13 +1,14 @@
 import AppKit
 import SwiftUI
-import LLMServerUI
 
 @MainActor
-final class WindowManager {
+public final class WindowManager {
+    public init() {}
+
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
 
-    func showSettings(viewModel: MenuBarViewModel) {
+    public func showSettings(viewModel: MenuBarViewModel) {
         if let window = settingsWindow {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -34,7 +35,7 @@ final class WindowManager {
         self.settingsWindow = window
     }
 
-    func showOnboarding(viewModel: MenuBarViewModel) {
+    public func showOnboarding(viewModel: MenuBarViewModel) {
         if let window = onboardingWindow {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -61,7 +62,7 @@ final class WindowManager {
         self.onboardingWindow = window
     }
 
-    func closeOnboarding() {
+    public func closeOnboarding() {
         onboardingWindow?.close()
         onboardingWindow = nil
     }

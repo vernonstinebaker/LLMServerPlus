@@ -19,6 +19,10 @@ public struct AnthropicHandler {
             return (.badRequest, errorJSON("Invalid Anthropic request body"))
         }
 
+        if request.tools != nil || request.toolChoice != nil {
+            return (.badRequest, errorJSON("Tool use is not supported"))
+        }
+
         let openAIRequest = anthropicToOpenAI(request)
 
         do {
@@ -35,6 +39,13 @@ public struct AnthropicHandler {
               let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return
+        }
+
+        if request.tools != nil || request.toolChoice != nil {
+            SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
+            SSEStream.writeError("Tool use is not supported", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
             return
         }

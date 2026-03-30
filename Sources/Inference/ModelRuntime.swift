@@ -575,7 +575,8 @@ public actor ModelRuntime {
                         topPOverride: parameters.topPOverride,
                         repetitionPenalty: parameters.repetitionPenalty,
                         sessionId: parameters.sessionId,
-                        cacheHint: parameters.cacheHint
+                        cacheHint: parameters.cacheHint,
+                        priority: parameters.priority
                     ),
                     stopSequences: stopSequences,
                     tools: tools,
@@ -888,7 +889,15 @@ public actor ModelRuntime {
     }
 }
 
-extension ModelRuntime: ModelRuntimeServing {}
+extension ModelRuntime: ModelRuntimeServing {
+    public func pendingQueueDepth() async -> Int {
+        pendingRequests.count
+    }
+
+    public func activeSlotCount() async -> Int {
+        activeSlots.count
+    }
+}
 
 #if DEBUG
     extension ModelRuntime {

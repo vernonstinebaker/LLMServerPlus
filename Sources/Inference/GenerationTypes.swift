@@ -128,6 +128,14 @@ public protocol ModelRuntimeServing: Sendable {
         tools: [OpenAIModels.ToolDefinition],
         toolChoice: ToolChoiceOption?
     ) async throws -> AsyncThrowingStream<String, Error>
+
+    func pendingQueueDepth() async -> Int
+    func activeSlotCount() async -> Int
+}
+
+extension ModelRuntimeServing {
+    public func pendingQueueDepth() async -> Int { 0 }
+    public func activeSlotCount() async -> Int { 0 }
 }
 
 extension OpenAIModels.ToolChoice {

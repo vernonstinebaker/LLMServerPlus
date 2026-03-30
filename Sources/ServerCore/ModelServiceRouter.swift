@@ -34,7 +34,7 @@ public struct ModelServiceRouter: ModelService {
     }
 
     private func resolveService(for modelId: String) -> any ModelService {
-        for (name, provider) in providers {
+        for (name, provider) in providers.sorted(by: { $0.key.count > $1.key.count }) {
             if modelId.hasPrefix("\(name)/") {
                 return ProviderAdapter(provider: provider)
             }

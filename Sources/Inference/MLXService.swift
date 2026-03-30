@@ -177,6 +177,14 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
     }
 
+    public func pendingQueueDepth() async -> Int {
+        await runtime.pendingQueueDepth()
+    }
+
+    public func activeSlotCount() async -> Int {
+        await runtime.activeSlotCount()
+    }
+
     private func resolveModelPath(_ modelID: String) -> String? {
         let parts = modelID.split(separator: "/").map(String.init)
         let url = parts.reduce(URL(fileURLWithPath: modelsDirectory)) { partial, component in

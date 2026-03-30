@@ -3,14 +3,6 @@ import LLMServerModels
 import MLX
 @preconcurrency import MLXLMCommon
 
-private final class CacheBox: @unchecked Sendable {
-    let cache: [any KVCache]
-
-    init(_ cache: [any KVCache]) {
-        self.cache = cache
-    }
-}
-
 public struct KVCacheStore {
     public final class Entry {
         var cache: [any KVCache]?

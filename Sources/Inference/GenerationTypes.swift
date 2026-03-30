@@ -1,6 +1,43 @@
 import Foundation
 import LLMServerModels
 
+// MARK: - Scheduler types
+
+public protocol GenerationBackend: Sendable {
+    func generate(
+        requestId: String,
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        parameters: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error>
+}
+
+public enum SchedulerError: Error, Sendable {
+    case queueFull
+}
+
+public enum GenerationScheduler {
+    private static let bytesPerSlot: Int = 2 * 1024 * 1024 * 1024
+    private static let maxSlotCap: Int = 16
+
+    public static func maxSlots(headroomBytes: Int) -> Int {
+        guard headroomBytes > 0 else { return 1 }
+        let derived = headroomBytes / bytesPerSlot
+        return max(1, min(derived, maxSlotCap))
+    }
+}
+
+struct GenerationSlot: Sendable {
+    let id: String
+    let task: Task<Void, Never>
+}
+
+// MARK: -
+
 public struct GenerationParameters: Sendable {
     public let temperature: Float?
     public let maxTokens: Int
@@ -8,6 +45,7 @@ public struct GenerationParameters: Sendable {
     public let repetitionPenalty: Float?
     public let sessionId: String?
     public let cacheHint: String?
+    public let priority: RequestPriority
 
     public init(
         temperature: Float?,
@@ -15,7 +53,8 @@ public struct GenerationParameters: Sendable {
         topPOverride: Float? = nil,
         repetitionPenalty: Float? = nil,
         sessionId: String? = nil,
-        cacheHint: String? = nil
+        cacheHint: String? = nil,
+        priority: RequestPriority = .normal
     ) {
         self.temperature = temperature
         self.maxTokens = maxTokens
@@ -23,6 +62,7 @@ public struct GenerationParameters: Sendable {
         self.repetitionPenalty = repetitionPenalty
         self.sessionId = sessionId
         self.cacheHint = cacheHint
+        self.priority = priority
     }
 }
 

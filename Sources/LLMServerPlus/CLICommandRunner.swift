@@ -27,6 +27,7 @@ enum CLICommandRunner {
                 defer { try? ServerProcessState.removeIfOwnedByProcess(getpid()) }
                 print("LLMServerPlus running on http://localhost:\(handle.config.port)")
                 print("Models directory: \(handle.config.modelsDirectory)")
+                installSIGHUPHandler(server: handle.server, initialPort: handle.config.port, initialHost: handle.config.listenHost)
                 while true {
                     try? await Task.sleep(for: .seconds(3600))
                 }
@@ -79,12 +80,40 @@ enum CLICommandRunner {
         case .status:
             showStatus()
 
+        case .reload:
+            reloadServer()
+
         case .stop:
             stopServer()
         }
     }
 
     // MARK: - Server bootstrap
+
+    static func installSIGHUPHandler(server: LLMServer, initialPort: Int, initialHost: String) {
+        signal(SIGHUP, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .global())
+        source.setEventHandler {
+            Task {
+                print("Received SIGHUP — reloading config...")
+                let newConfig = loadConfig(port: initialPort, modelsDir: nil, expose: initialHost == "0.0.0.0")
+                let providers = buildProviders(from: newConfig)
+                let localService = MLXService(modelsDirectory: newConfig.modelsDirectory)
+                let service: any ModelService = providers.isEmpty
+                    ? localService
+                    : ModelServiceRouter(localService: localService, providers: providers)
+                let mcpService: MCPServiceManager? = newConfig.mcpEnabled
+                    ? MCPServiceManager(modelService: service, configuredServers: newConfig.mcpServers)
+                    : nil
+                if let mcpService {
+                    await mcpService.refreshServers(newConfig.mcpServers)
+                }
+                await server.applyReload(config: newConfig, mcpService: mcpService, modelService: service)
+                print("Config reloaded.")
+            }
+        }
+        source.resume()
+    }
 
     static func loadConfig(port: Int?, modelsDir: String?, expose: Bool = false) -> ServerConfig {
         var config: ServerConfig
@@ -240,6 +269,24 @@ enum CLICommandRunner {
                 print("Sent stop signal to server process \(state.pid).")
             } else {
                 print("Failed to stop server process \(state.pid).")
+            }
+        case .failure:
+            print("Server is not running.")
+        }
+    }
+
+    static func reloadServer() {
+        switch ServerProcessState.load() {
+        case .success(let state):
+            guard ServerProcessState.isProcessRunning(state.pid) else {
+                try? ServerProcessState.removeIfOwnedByProcess(state.pid)
+                print("Server is not running.")
+                return
+            }
+            if kill(state.pid, SIGHUP) == 0 {
+                print("Sent reload signal to server process \(state.pid).")
+            } else {
+                print("Failed to send reload signal to server process \(state.pid).")
             }
         case .failure:
             print("Server is not running.")

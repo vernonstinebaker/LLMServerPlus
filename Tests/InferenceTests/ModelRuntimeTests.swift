@@ -70,6 +70,17 @@ struct ModelRuntimeTests {
         #expect(mapped[1].content.contains("<tool_call_id>call_1</tool_call_id>") == true)
     }
 
+    @Test("cacheLimitForLoad returns min of model size and system max")
+    func cacheLimitForLoad() {
+        let smallModel: Int64 = 2 * 1024 * 1024 * 1024
+        let largeSystem = 8 * 1024 * 1024 * 1024
+        #expect(ModelRuntime.cacheLimitForLoad(weightsSizeBytes: smallModel, systemMax: largeSystem) == Int(smallModel))
+
+        let largeModel: Int64 = 16 * 1024 * 1024 * 1024
+        let smallSystem = 4 * 1024 * 1024 * 1024
+        #expect(ModelRuntime.cacheLimitForLoad(weightsSizeBytes: largeModel, systemMax: smallSystem) == smallSystem)
+    }
+
     @Test("prepareForModelSwitch is safe across sequential model names")
     func prepareForModelSwitchIsSafe() async {
         let runtime = ModelRuntime()

@@ -31,16 +31,25 @@ public struct OpenAIProvider: ProviderService {
     private let apiKey: String
     private let transport: any HTTPTransport
 
-    public init(baseURL: String, apiKey: String, name: String = "openai", transport: any HTTPTransport = URLSession.shared) {
+    public static func makePooledSession() -> URLSession {
+        let config = URLSessionConfiguration.default
+        config.httpMaximumConnectionsPerHost = 20
+        config.timeoutIntervalForRequest = 120
+        config.httpShouldUsePipelining = true
+        return URLSession(configuration: config)
+    }
+
+    public init(baseURL: String, apiKey: String, name: String = "openai", transport: (any HTTPTransport)? = nil) {
         self.providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
-        self.transport = transport
+        self.transport = transport ?? OpenAIProvider.makePooledSession()
     }
 
     public func listModels() async throws -> [ModelInfo] {
         var request = URLRequest(url: URL(string: "\(baseURL)/models")!)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         request.timeoutInterval = 30
 
         let (data, response) = try await transport.data(for: request)
@@ -64,6 +73,7 @@ public struct OpenAIProvider: ProviderService {
         httpRequest.httpMethod = "POST"
         httpRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         httpRequest.timeoutInterval = 120
 
         httpRequest.httpBody = try JSONCoding.encode(ProxyChatRequest(request: request, stream: false))
@@ -85,6 +95,7 @@ public struct OpenAIProvider: ProviderService {
         httpRequest.httpMethod = "POST"
         httpRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         httpRequest.timeoutInterval = 120
 
         httpRequest.httpBody = try JSONCoding.encode(ProxyChatRequest(request: request, stream: true))

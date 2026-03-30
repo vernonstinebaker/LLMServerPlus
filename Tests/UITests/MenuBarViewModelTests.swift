@@ -181,7 +181,7 @@ struct MenuBarViewModelTests {
         #expect(viewModel.hasUnmanagedRunningServer)
         #expect(viewModel.serverStatusText == "Running (detected)")
         #expect(viewModel.serverActionTitle == "Running")
-        #expect(!viewModel.canToggleServer)
+        #expect(viewModel.canToggleServer)
         #expect(viewModel.providerState == ServiceIndicatorState.healthy)
         #expect(viewModel.mcpState == ServiceIndicatorState.unhealthy)
     }

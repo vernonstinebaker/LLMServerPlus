@@ -1,5 +1,6 @@
 import Testing
 import NIOHTTP1
+import NIOPosix
 @testable import ServerCore
 
 @Suite("Router Tests")
@@ -30,5 +31,11 @@ struct RouterTests {
         #expect(Router.route(method: .HEAD, path: "/health") == .head)
         #expect(Router.route(method: .HEAD, path: "/models") == .notFound)
         #expect(Router.route(method: .HEAD, path: "/chat/completions") == .notFound)
+    }
+
+    @Test("event loop thread count is capped at 4")
+    func eventLoopThreadCountCappedAt4() {
+        #expect(LLMServer.eventLoopThreadCount() <= 4)
+        #expect(LLMServer.eventLoopThreadCount() >= 1)
     }
 }

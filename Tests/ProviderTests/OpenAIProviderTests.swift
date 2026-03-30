@@ -48,6 +48,39 @@ struct OpenAIProviderTests {
         #expect(maxTokens == 100)
     }
 
+    @Test("pooledSession uses expected URLSessionConfiguration")
+    func pooledSessionConfiguration() {
+        let session = OpenAIProvider.makePooledSession()
+        let config = session.configuration
+        #expect(config.httpMaximumConnectionsPerHost == 20)
+        #expect(config.timeoutIntervalForRequest == 120)
+        #expect(config.httpShouldUsePipelining == true)
+    }
+
+    @Test("completeChat sets Accept-Encoding gzip header")
+    func completeChatSetsAcceptEncodingHeader() async throws {
+        let headerBox = LockedData()
+        let transport = TestHTTPTransport(
+            dataHandler: { request in
+                await headerBox.set(request.value(forHTTPHeaderField: "Accept-Encoding")?.data(using: .utf8))
+                let response = HTTPURLResponse(url: try #require(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let body = try JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "gpt-4o",
+                    choices: [.init(index: 0, message: .init(role: "assistant", content: .text("ok")), finishReason: "stop")]
+                ))
+                return (body, response)
+            },
+            streamHandler: { _ in throw ProviderError.notImplemented }
+        )
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        _ = try await provider.completeChat(request: .init(model: "gpt-4o", messages: [.init(role: "user", content: .text("Hi"))]))
+        let headerData = try #require(await headerBox.get())
+        let header = String(data: headerData, encoding: .utf8)
+        #expect(header == "gzip")
+    }
+
     @Test("streamChat decodes SSE chunks")
     func streamChatDecodesSSEChunks() async throws {
         let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!

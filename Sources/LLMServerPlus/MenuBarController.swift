@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import LLMServerCLI
 import LLMServerModels
@@ -10,11 +11,13 @@ import ServerCore
 final class MenuBarController: ObservableObject, MenuBarActionPerforming {
     let viewModel: MenuBarViewModel
     private let runtime = ManagedRuntimeController()
+    private let windowManager = WindowManager()
     private var refreshTask: Task<Void, Never>?
     private var startTask: Task<Void, Never>?
+    private var cancellables = Set<AnyCancellable>()
 
     init() {
-        self.viewModel = MenuBarViewModel(
+        let vm = MenuBarViewModel(
             processStatus: { pid in
                 ServerProcessState.isProcessRunning(pid)
             },
@@ -37,9 +40,14 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
                 NSApplication.shared.terminate(nil)
             },
             diagnosticsProvider: { config in
-                await MenuBarController.loadRuntimeDiagnostics(config: config)
+                await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
             }
         )
+        self.viewModel = vm
+
+        vm.objectWillChange
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &cancellables)
 
         refreshTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -57,22 +65,6 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
     deinit {
         startTask?.cancel()
         refreshTask?.cancel()
-    }
-
-    nonisolated private static func loadRuntimeDiagnostics(config: ServerConfig) async -> RuntimeDiagnostics {
-        await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
-    }
-
-    nonisolated private static func startServerDetached(config: ServerConfig) async throws -> DetachedServerHandle {
-        try await CLICommandRunner.startServer(config: config)
-    }
-
-    func stopServer() async {
-        viewModel.setBusy(true)
-        defer { viewModel.setBusy(false) }
-        await runtime.stop()
-        viewModel.refreshStatus()
-        await viewModel.refreshDiagnostics()
     }
 
     func startServerFromUI() {
@@ -101,12 +93,10 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
         let config = viewModel.config
         startTask = Task.detached(priority: .userInitiated) { [weak self] in
             guard let self else { return }
-
             do {
-                let handle = try await Self.startServerDetached(config: config)
+                let handle = try await CLICommandRunner.startServer(config: config)
                 try Task.checkCancellation()
                 await self.runtime.install(handle)
-
                 Task { @MainActor [weak self] in
                     guard let self else { return }
                     self.viewModel.refreshStatus()
@@ -130,9 +120,30 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
     }
 
     func stopServerFromUI() {
-        Task { @MainActor in
-            await self.stopServer()
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.viewModel.setBusy(true)
+            if self.viewModel.isRunning {
+                await self.runtime.stop()
+            } else {
+                await DetachedServerController.stopRunningServer()
+            }
+            self.viewModel.refreshStatus()
+            await self.viewModel.refreshDiagnostics()
+            self.viewModel.setBusy(false)
         }
+    }
+
+    func reloadServerFromUI() {
+        CLICommandRunner.reloadServer()
+    }
+
+    func showSettings() {
+        windowManager.showSettings(viewModel: viewModel)
+    }
+
+    func showOnboarding() {
+        windowManager.showOnboarding(viewModel: viewModel)
     }
 }
 
@@ -144,9 +155,7 @@ private actor ManagedRuntimeController {
     }
 
     func stop() async {
-        guard let handle else {
-            return
-        }
+        guard let handle else { return }
         await handle.stop()
         self.handle = nil
     }

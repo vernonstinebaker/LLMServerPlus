@@ -118,7 +118,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public var canToggleServer: Bool {
-        !hasUnmanagedRunningServer && !isBusy
+        !isBusy
     }
 
     public var needsOnboarding: Bool {

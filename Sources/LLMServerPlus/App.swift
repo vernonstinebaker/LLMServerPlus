@@ -35,19 +35,13 @@ private struct LLMServerPlusMenuBarApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuBarRootView(viewModel: controller.viewModel, actions: controller)
+            StatusPanelView(viewModel: controller.viewModel, actions: controller)
         } label: {
-            MenuBarExtraLabelView(viewModel: controller.viewModel)
+            Image(systemName: "server.rack")
+                .symbolVariant(controller.viewModel.endpointReachable ? .fill : .none)
+                .foregroundStyle(controller.viewModel.endpointReachable ? .green : .secondary)
+                .help("LLMServerPlus")
         }
         .menuBarExtraStyle(.window)
-    }
-}
-
-private struct MenuBarExtraLabelView: View {
-    @ObservedObject var viewModel: MenuBarViewModel
-
-    var body: some View {
-        Image(systemName: viewModel.isServerAvailable ? "bolt.circle.fill" : "bolt.circle")
-            .help("LLMServerPlus")
     }
 }

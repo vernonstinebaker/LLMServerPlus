@@ -10,9 +10,9 @@ public actor LLMServer {
     private var channel: Channel?
 
     public let port: Int
-    public let modelService: any ModelService
-    public let mcpService: (any MCPService)?
-    public let config: ServerConfig
+    private var modelService: any ModelService
+    private var mcpService: (any MCPService)?
+    private var config: ServerConfig
 
     public init(config: ServerConfig, modelService: any ModelService, mcpService: (any MCPService)? = nil) {
         self.config = config
@@ -21,24 +21,58 @@ public actor LLMServer {
         self.mcpService = mcpService
     }
 
+    public static func eventLoopThreadCount() -> Int {
+        min(System.coreCount, 4)
+    }
+
+    public var currentConfig: ServerConfig { config }
+
+    public var currentModelServiceTag: String {
+        if let tagged = modelService as? TaggedModelService { return tagged.tag }
+        return ""
+    }
+
+    public func applyReload(config newConfig: ServerConfig, mcpService newMCPService: (any MCPService)?, modelService newModelService: (any ModelService)? = nil) {
+        let preservedPort = channel?.localAddress?.port ?? config.port
+        let preservedHost = config.listenHost
+        config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
+        if let svc = newModelService { modelService = svc }
+        mcpService = newMCPService
+    }
+
+    func currentHandlerDependencies() -> (modelService: any ModelService, mcpService: (any MCPService)?, config: ServerConfig) {
+        (modelService, mcpService, config)
+    }
+
     public func start() async throws -> Int {
-        let group = MultiThreadedEventLoopGroup(numberOfThreads: System.coreCount)
+        let group = MultiThreadedEventLoopGroup(numberOfThreads: Self.eventLoopThreadCount())
         self.group = group
 
         let bootstrap = ServerBootstrap(group: group)
             .serverChannelOption(ChannelOptions.backlog, value: 256)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
-            .childChannelInitializer { [modelService, config, mcpService] channel in
-                channel.pipeline.configureHTTPServerPipeline().flatMap {
-                    channel.pipeline.addHandler(
-                        RequestHandler(
-                            modelService: modelService,
-                            config: config,
-                            eventLoop: channel.eventLoop,
-                            mcpService: mcpService
-                        )
-                    )
+            .childChannelInitializer { [weak self] channel in
+                let futureHandler: EventLoopFuture<Void>
+                if let self {
+                    let promise = channel.eventLoop.makePromise(of: Void.self)
+                    Task {
+                        let deps = await self.currentHandlerDependencies()
+                        channel.pipeline.configureHTTPServerPipeline().flatMap {
+                            channel.pipeline.addHandler(
+                                RequestHandler(
+                                    modelService: deps.modelService,
+                                    config: deps.config,
+                                    eventLoop: channel.eventLoop,
+                                    mcpService: deps.mcpService
+                                )
+                            )
+                        }.cascade(to: promise)
+                    }
+                    futureHandler = promise.futureResult
+                } else {
+                    futureHandler = channel.eventLoop.makeFailedFuture(ServerError.bindFailed("Server deallocated"))
                 }
+                return futureHandler
             }
             .childChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.socketOption(.tcp_nodelay), value: 1)
@@ -51,6 +85,7 @@ public actor LLMServer {
         guard let addr = ch.localAddress, let boundPort = addr.port else {
             throw ServerError.bindFailed("Could not determine bound port")
         }
+        config = config.with(port: boundPort)
         return boundPort
     }
 
@@ -72,4 +107,8 @@ public actor LLMServer {
 
 public enum ServerError: Error, Sendable {
     case bindFailed(String)
+}
+
+public protocol TaggedModelService: ModelService {
+    var tag: String { get }
 }

@@ -8,6 +8,7 @@ let package = Package(
         .executable(name: "llmserverplus", targets: ["LLMServerPlus"]),
     ],
     dependencies: [
+        .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.88.0"),
         .package(url: "https://github.com/apple/swift-system.git", from: "1.6.0"),
         .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.29.1"),
@@ -28,6 +29,7 @@ let package = Package(
             name: "Inference",
             dependencies: [
                 "LLMServerModels",
+                .product(name: "Logging", package: "swift-log"),
                 .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "SystemPackage", package: "swift-system"),
                 .product(name: "MLX", package: "mlx-swift"),

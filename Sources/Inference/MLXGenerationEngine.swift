@@ -1,5 +1,7 @@
 import CoreImage
 import Foundation
+import Logging
+import OSLog
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
@@ -166,6 +168,9 @@ public enum MLXGenerationEngine {
                     )
                 }
 
+                let prefillID = signposter.makeSignpostID()
+                let prefillState = signposter.beginInterval("prefill", id: prefillID, "\(newPromptTokens.count) tokens")
+
                 var cache: [any KVCache]
                 var effectiveInput = fullLMInput
 
@@ -180,6 +185,7 @@ public enum MLXGenerationEngine {
                     }
 
                     let cacheOffset = effectiveCacheOffset(existingCache)
+                    oslog.debug("kvcache prefix match newPrompt=\(newPromptTokens.count) cached=\(cachedTokens.count) commonPrefix=\(commonPrefixLength) cacheOffset=\(cacheOffset)")
                     if commonPrefixLength > cacheOffset {
                         commonPrefixLength = cacheOffset
                     }
@@ -339,6 +345,7 @@ public enum MLXGenerationEngine {
                     )
 
                     let (stream, continuation) = AsyncStream<MLXLMCommon.TokenGeneration>.makeStream()
+                    signposter.endInterval("prefill", prefillState)
                     let generationTask = Task {
                         let generationStart = Date.timeIntervalSinceReferenceDate
                         var generationTokenCount = 0
@@ -350,6 +357,7 @@ public enum MLXGenerationEngine {
                             || generationContext.stopTokenIDs.contains(currentToken)
                         if !firstTokenIsStop {
                             continuation.yield(.token(currentToken))
+                            signposter.emitEvent("token", id: .exclusive)
                             generationTokenCount += 1
                         }
 
@@ -393,6 +401,7 @@ public enum MLXGenerationEngine {
                                 }
 
                                 continuation.yield(.token(nextToken))
+                                signposter.emitEvent("token", id: .exclusive)
                                 generationTokenCount += 1
                                 currentToken = nextToken
                             }
@@ -445,6 +454,7 @@ public enum MLXGenerationEngine {
                     tokenizer: contextWithEOS.tokenizer,
                     iterator: iterator
                 )
+                signposter.endInterval("prefill", prefillState)
 
                 return ResultBox(
                     stream: stream,

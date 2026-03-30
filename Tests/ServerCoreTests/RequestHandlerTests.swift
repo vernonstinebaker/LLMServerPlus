@@ -1,0 +1,133 @@
+import Testing
+import Foundation
+import NIOCore
+import NIOEmbedded
+import NIOHTTP1
+import LLMServerModels
+import Inference
+@testable import ServerCore
+
+@Suite("RequestHandler Tests")
+struct RequestHandlerTests {
+
+    @Test("health route responds 200 without rate limiter")
+    func healthRouteResponds200() async throws {
+        let channel = try makeChannel(rateLimiter: nil)
+        try sendRequest(channel: channel, method: .GET, uri: "/health")
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+    }
+
+    @Test("rate limiter allows requests within limit")
+    func rateLimiterAllowsWithinLimit() async throws {
+        let limiter = RateLimiter(maxRequests: 2, windowSeconds: 60)
+        let channel = try makeChannel(rateLimiter: limiter)
+        try sendRequest(channel: channel, method: .GET, uri: "/health")
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+    }
+
+    @Test("rate limiter returns 429 when limit exceeded")
+    func rateLimiterReturns429WhenExceeded() async throws {
+        let limiter = RateLimiter(maxRequests: 1, windowSeconds: 60)
+        _ = await limiter.allow()
+
+        let channel = try makeChannel(rateLimiter: limiter)
+        try sendRequest(channel: channel, method: .GET, uri: "/health")
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .tooManyRequests)
+    }
+
+    @Test("rate limiter 429 body contains rate_limit_error type")
+    func rateLimiter429BodyContainsErrorType() async throws {
+        let limiter = RateLimiter(maxRequests: 1, windowSeconds: 60)
+        _ = await limiter.allow()
+
+        let channel = try makeChannel(rateLimiter: limiter)
+        try sendRequest(channel: channel, method: .GET, uri: "/health")
+        let body = try await pollBody(channel: channel)
+        #expect(body.contains("rate_limit_error"))
+    }
+
+    @Test("nil rate limiter does not gate requests")
+    func nilRateLimiterDoesNotGateRequests() async throws {
+        for _ in 0..<3 {
+            let channel = try makeChannel(rateLimiter: nil)
+            try sendRequest(channel: channel, method: .GET, uri: "/health")
+            let status = try await pollStatus(channel: channel)
+            #expect(status == .ok)
+        }
+    }
+}
+
+// MARK: - Helpers
+
+private func makeChannel(rateLimiter: RateLimiter?) throws -> EmbeddedChannel {
+    let channel = EmbeddedChannel()
+    let config = ServerConfig(port: 8080, listenHost: "127.0.0.1")
+    let handler = RequestHandler(
+        modelService: StubModelService(),
+        config: config,
+        eventLoop: channel.eventLoop,
+        mcpService: nil,
+        rateLimiter: rateLimiter
+    )
+    try channel.pipeline.syncOperations.addHandler(handler)
+    try channel.connect(to: .init(ipAddress: "127.0.0.1", port: 8080)).wait()
+    return channel
+}
+
+private func sendRequest(channel: EmbeddedChannel, method: HTTPMethod, uri: String) throws {
+    var head = HTTPRequestHead(version: .http1_1, method: method, uri: uri)
+    head.headers.add(name: "Host", value: "localhost")
+    try channel.writeInbound(HTTPServerRequestPart.head(head))
+    try channel.writeInbound(HTTPServerRequestPart.end(nil))
+}
+
+private func pollStatus(channel: EmbeddedChannel, timeoutMs: Int = 1000) async throws -> HTTPResponseStatus? {
+    let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
+    while ContinuousClock.now < deadline {
+        try await Task.sleep(nanoseconds: 20_000_000)
+        channel.embeddedEventLoop.run()
+        while let part = try channel.readOutbound(as: HTTPServerResponsePart.self) {
+            if case .head(let head) = part { return head.status }
+        }
+    }
+    return nil
+}
+
+private func pollBody(channel: EmbeddedChannel, timeoutMs: Int = 1000) async throws -> String {
+    let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
+    while ContinuousClock.now < deadline {
+        try await Task.sleep(nanoseconds: 20_000_000)
+        channel.embeddedEventLoop.run()
+        while let part = try channel.readOutbound(as: HTTPServerResponsePart.self) {
+            if case .body(let body) = part {
+                if case .byteBuffer(var buf) = body {
+                    return buf.readString(length: buf.readableBytes) ?? ""
+                }
+            }
+        }
+    }
+    return ""
+}
+
+private actor StubModelService: ModelService {
+    func listModels() async -> [ModelInfo] { [] }
+    func queueDepth() async -> Int { 0 }
+    func activeSlotCount() async -> Int { 0 }
+    func completeChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> OpenAIModels.ChatCompletionResponse {
+        throw StubError.notImplemented
+    }
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        throw StubError.notImplemented
+    }
+    func streamChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        throw StubError.notImplemented
+    }
+    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        throw StubError.notImplemented
+    }
+}
+
+private enum StubError: Error { case notImplemented }

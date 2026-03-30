@@ -355,6 +355,10 @@ public struct KVCacheStore {
             totalHotBytes += sizeBytes
             touchLRU(sessionId)
         }
+
+        public func _testHasSession(id: String) -> Bool {
+            entries[id] != nil
+        }
     #endif
 
     private static func defaultCacheDirectory() -> URL {

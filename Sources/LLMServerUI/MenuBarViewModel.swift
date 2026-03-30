@@ -122,18 +122,21 @@ public final class MenuBarViewModel: ObservableObject {
     private let processStatus: (Int32) -> Bool
     private let quitAction: () -> Void
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
+    private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private var diagnosticsTask: Task<Void, Never>?
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
         processStatus: @escaping (Int32) -> Bool = { ServerProcessState.isProcessRunning($0) },
         quitAction: @escaping () -> Void,
-        diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics
+        diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
+        configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil
     ) {
         self.store = store
         self.processStatus = processStatus
         self.quitAction = quitAction
         self.diagnosticsProvider = diagnosticsProvider
+        self.configMutator = configMutator
 
         let initialConfig = (try? store.loadConfig()) ?? ServerConfig()
         let initialLaunchState = (try? store.loadLaunchState()) ?? AppLaunchState()
@@ -273,16 +276,16 @@ public final class MenuBarViewModel: ObservableObject {
         )
     }
 
-    public func completeOnboarding(modelsDirectory: String, port: String, expose: Bool) throws {
+    public func completeOnboarding(modelsDirectory: String, port: String, expose: Bool) async throws {
         editableModelsDirectory = (modelsDirectory as NSString).expandingTildeInPath
         editablePort = port
         editableListenHost = expose ? "0.0.0.0" : "127.0.0.1"
-        try saveSettings()
+        try await saveSettings()
         launchState.hasCompletedOnboarding = true
         try store.saveLaunchState(launchState)
     }
 
-    public func saveSettings() throws {
+    public func saveSettings() async throws {
         guard let port = Int(editablePort), (1...65535).contains(port) else {
             throw MenuBarViewModelError.invalidPort
         }
@@ -298,13 +301,13 @@ public final class MenuBarViewModel: ObservableObject {
             mcpEnabled: editableMCPEnabled,
             logLevel: editableLogLevel
         )
-        try store.saveConfig(updated)
-        config = updated
+        let result = try await applyMutation(updated)
+        config = result
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
 
-    public func addProvider() throws {
+    public func addProvider() async throws {
         guard !editableProviderName.isEmpty, !editableProviderURL.isEmpty else {
             throw MenuBarViewModelError.invalidProvider
         }
@@ -315,8 +318,8 @@ public final class MenuBarViewModel: ObservableObject {
         var providers = config.providers.filter { $0.name != editableProviderName }
         providers.append(.custom(name: editableProviderName, baseURL: editableProviderURL, apiKey: editableProviderKey))
         let updated = config.with(providers: providers)
-        try store.saveConfig(updated)
-        config = updated
+        let result = try await applyMutation(updated)
+        config = result
         editableProviderName = ""
         editableProviderURL = ""
         editableProviderKey = ""
@@ -324,15 +327,15 @@ public final class MenuBarViewModel: ObservableObject {
         scheduleDiagnosticsRefresh()
     }
 
-    public func removeProvider(name: String) throws {
+    public func removeProvider(name: String) async throws {
         let updated = config.with(providers: config.providers.filter { $0.name != name })
-        try store.saveConfig(updated)
-        config = updated
+        let result = try await applyMutation(updated)
+        config = result
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
 
-    public func addMCPServer() throws {
+    public func addMCPServer() async throws {
         guard !editableMCPName.isEmpty else {
             throw MenuBarViewModelError.invalidMCPServer
         }
@@ -354,8 +357,8 @@ public final class MenuBarViewModel: ObservableObject {
         var servers = config.mcpServers.filter { $0.name != editableMCPName }
         servers.append(server)
         let updated = config.with(mcpEnabled: true, mcpServers: servers)
-        try store.saveConfig(updated)
-        config = updated
+        let result = try await applyMutation(updated)
+        config = result
         editableMCPEnabled = true
         editableMCPName = ""
         editableMCPCommand = ""
@@ -364,12 +367,12 @@ public final class MenuBarViewModel: ObservableObject {
         scheduleDiagnosticsRefresh()
     }
 
-    public func removeMCPServer(name: String) throws {
+    public func removeMCPServer(name: String) async throws {
         let servers = config.mcpServers.filter { $0.name != name }
         let updated = config.with(mcpEnabled: !servers.isEmpty && config.mcpEnabled, mcpServers: servers)
-        try store.saveConfig(updated)
-        config = updated
-        editableMCPEnabled = updated.mcpEnabled
+        let result = try await applyMutation(updated)
+        config = result
+        editableMCPEnabled = result.mcpEnabled
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
@@ -393,6 +396,16 @@ public final class MenuBarViewModel: ObservableObject {
             guard let self else { return }
             await self.refreshDiagnostics()
         }
+    }
+
+    private func applyMutation(_ updated: ServerConfig) async throws -> ServerConfig {
+        if let mutator = configMutator {
+            let result = try await mutator(updated)
+            try? store.saveConfig(result)
+            return result
+        }
+        try store.saveConfig(updated)
+        return updated
     }
 
     deinit {

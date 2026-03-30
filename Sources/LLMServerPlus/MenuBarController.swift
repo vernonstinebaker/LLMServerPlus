@@ -26,6 +26,19 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
             },
             diagnosticsProvider: { config in
                 await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+            },
+            configMutator: { (config: ServerConfig) in
+                let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+                guard let url = URL(string: "http://\(host):\(config.port)/v1/settings") else {
+                    throw URLError(.badURL)
+                }
+                var request = URLRequest(url: url, timeoutInterval: 3)
+                request.httpMethod = "PUT"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                request.httpBody = try JSONCoding.encode(SettingsDTO(from: config))
+                let (data, _) = try await URLSession.shared.data(for: request)
+                let dto = try JSONCoding.decode(SettingsDTO.self, from: data)
+                return dto.apply(to: config)
             }
         )
         self.viewModel = vm
@@ -76,39 +89,31 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
             return
         }
 
-        do {
-            try viewModel.saveSettings()
-        } catch {
-            viewModel.lastError = error.localizedDescription
-            viewModel.setBusy(false)
-            return
-        }
-
-        let config = viewModel.config
-        startTask = Task.detached(priority: .userInitiated) { [weak self] in
+        startTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            do {
+                try await self.viewModel.saveSettings()
+            } catch {
+                self.viewModel.lastError = error.localizedDescription
+                self.viewModel.setBusy(false)
+                return
+            }
+            let config = self.viewModel.config
             do {
                 let handle = try await CLICommandRunner.startServer(config: config)
                 try Task.checkCancellation()
                 await self.runtime.install(handle)
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    self.viewModel.refreshStatus()
-                    await self.viewModel.refreshDiagnostics()
-                    self.startTask = nil
-                    self.viewModel.setBusy(false)
-                }
+                self.viewModel.refreshStatus()
+                await self.viewModel.refreshDiagnostics()
+                self.startTask = nil
+                self.viewModel.setBusy(false)
             } catch is CancellationError {
-                await MainActor.run {
-                    self.startTask = nil
-                    self.viewModel.setBusy(false)
-                }
+                self.startTask = nil
+                self.viewModel.setBusy(false)
             } catch {
-                await MainActor.run {
-                    self.viewModel.lastError = error.localizedDescription
-                    self.startTask = nil
-                    self.viewModel.setBusy(false)
-                }
+                self.viewModel.lastError = error.localizedDescription
+                self.startTask = nil
+                self.viewModel.setBusy(false)
             }
         }
     }

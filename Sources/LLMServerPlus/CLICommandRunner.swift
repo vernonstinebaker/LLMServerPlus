@@ -267,7 +267,10 @@ enum CLICommandRunner {
                 print("Server is not running.")
                 return
             }
-            if kill(state.pid, SIGTERM) == 0 {
+            let host = state.host == "0.0.0.0" ? "127.0.0.1" : state.host
+            if postManagementEndpoint(host: host, port: state.port, path: "/v1/shutdown") {
+                print("Server stopped.")
+            } else if kill(state.pid, SIGTERM) == 0 {
                 print("Sent stop signal to server process \(state.pid).")
             } else {
                 print("Failed to stop server process \(state.pid).")
@@ -285,7 +288,10 @@ enum CLICommandRunner {
                 print("Server is not running.")
                 return
             }
-            if kill(state.pid, SIGHUP) == 0 {
+            let host = state.host == "0.0.0.0" ? "127.0.0.1" : state.host
+            if postManagementEndpoint(host: host, port: state.port, path: "/v1/reload") {
+                print("Config reloaded.")
+            } else if kill(state.pid, SIGHUP) == 0 {
                 print("Sent reload signal to server process \(state.pid).")
             } else {
                 print("Failed to send reload signal to server process \(state.pid).")
@@ -293,6 +299,23 @@ enum CLICommandRunner {
         case .failure:
             print("Server is not running.")
         }
+    }
+
+    @discardableResult
+    private static func postManagementEndpoint(host: String, port: Int, path: String) -> Bool {
+        guard let url = URL(string: "http://\(host):\(port)\(path)") else { return false }
+        var request = URLRequest(url: url, timeoutInterval: 3)
+        request.httpMethod = "POST"
+        var success = false
+        let sema = DispatchSemaphore(value: 0)
+        URLSession.shared.dataTask(with: request) { _, response, _ in
+            if let code = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) {
+                success = true
+            }
+            sema.signal()
+        }.resume()
+        sema.wait()
+        return success
     }
 
     // MARK: - Provider management

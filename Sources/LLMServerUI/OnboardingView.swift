@@ -51,14 +51,16 @@ public struct OnboardingView: View {
                     HStack {
                         Spacer()
                         Button("Finish Setup") {
-                            do {
-                                try viewModel.completeOnboarding(
-                                    modelsDirectory: viewModel.editableModelsDirectory,
-                                    port: port,
-                                    expose: expose
-                                )
-                            } catch {
-                                viewModel.lastError = error.localizedDescription
+                            Task {
+                                do {
+                                    try await viewModel.completeOnboarding(
+                                        modelsDirectory: viewModel.editableModelsDirectory,
+                                        port: port,
+                                        expose: expose
+                                    )
+                                } catch {
+                                    viewModel.lastError = error.localizedDescription
+                                }
                             }
                         }
                         .buttonStyle(SettingsButtonStyle(isPrimary: true))

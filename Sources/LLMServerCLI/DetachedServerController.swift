@@ -111,6 +111,21 @@ public enum DetachedServerController {
             return
         }
 
+        if case .success(let state) = ServerProcessState.load(), state.pid == pid {
+            let host = state.host == "0.0.0.0" ? "127.0.0.1" : state.host
+            if await postShutdown(host: host, port: state.port) {
+                var attempts = 0
+                while attempts < 50, ServerProcessState.isProcessRunning(pid) {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    attempts += 1
+                }
+                if !ServerProcessState.isProcessRunning(pid) {
+                    try? ServerProcessState.removeIfOwnedByProcess(pid)
+                    return
+                }
+            }
+        }
+
         if kill(pid, SIGTERM) == 0 {
             var attempts = 0
             while attempts < 50, ServerProcessState.isProcessRunning(pid) {
@@ -121,6 +136,18 @@ public enum DetachedServerController {
 
         if !ServerProcessState.isProcessRunning(pid) {
             try? ServerProcessState.removeIfOwnedByProcess(pid)
+        }
+    }
+
+    private static func postShutdown(host: String, port: Int) async -> Bool {
+        guard let url = URL(string: "http://\(host):\(port)/v1/shutdown") else { return false }
+        var request = URLRequest(url: url, timeoutInterval: 2)
+        request.httpMethod = "POST"
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+        } catch {
+            return false
         }
     }
 }

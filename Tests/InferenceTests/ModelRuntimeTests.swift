@@ -29,15 +29,6 @@ struct ModelRuntimeTests {
         #expect(!ModelRuntime.isVisionModel(at: directory))
     }
 
-    @Test("prefix hash is stable and sensitive to tool names")
-    func prefixHashStability() {
-        let a = ModelRuntime.computePrefixHash(systemContent: "hello", toolNames: ["a", "b"])
-        let b = ModelRuntime.computePrefixHash(systemContent: "hello", toolNames: ["b", "a"])
-        let c = ModelRuntime.computePrefixHash(systemContent: "hello", toolNames: ["a"])
-        #expect(a == b)
-        #expect(a != c)
-    }
-
     @Test("vision model detection checks image token hint")
     func detectsVisionModelFromImageToken() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

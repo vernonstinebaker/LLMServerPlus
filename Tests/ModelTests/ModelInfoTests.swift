@@ -1,5 +1,4 @@
 import Testing
-import Foundation
 import LLMServerModels
 
 @Suite("ModelInfo Tests")
@@ -37,10 +36,8 @@ struct ModelInfoTests {
             sizeBytes: 42,
             format: .safetensors
         )
-        let encoder = JSONEncoder()
-        let decoder = JSONDecoder()
-        let data = try encoder.encode(model)
-        let decoded = try decoder.decode(ModelInfo.self, from: data)
+        let data = try JSONCoding.encode(model)
+        let decoded = try JSONCoding.decode(ModelInfo.self, from: data)
         #expect(decoded == model)
     }
 }

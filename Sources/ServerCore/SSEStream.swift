@@ -67,8 +67,8 @@ public enum SSEStream {
     }
 
     public final class BufferedWriter: @unchecked Sendable {
-        private let context: NIOLoopBound<ChannelHandlerContext>
-        private let eventLoop: EventLoop
+        private let context: NIOLoopBound<ChannelHandlerContext>?
+        private let eventLoop: (any EventLoop)?
         private let flushThresholdBytes: Int
         private let allocator: ByteBufferAllocator
         private let emitBody: ((ByteBuffer) -> Void)?
@@ -76,7 +76,7 @@ public enum SSEStream {
 
         public init(
             context: NIOLoopBound<ChannelHandlerContext>,
-            eventLoop: EventLoop,
+            eventLoop: any EventLoop,
             flushThresholdBytes: Int = 2048,
             emitBody: ((ByteBuffer) -> Void)? = nil
         ) {
@@ -86,6 +86,25 @@ public enum SSEStream {
             self.allocator = ByteBufferAllocator()
             self.emitBody = emitBody
             self.buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
+        }
+
+        public init(
+            flushThresholdBytes: Int = 2048,
+            emitBody: (@Sendable (ByteBuffer) -> Void)?
+        ) {
+            self.context = nil
+            self.eventLoop = nil
+            self.flushThresholdBytes = flushThresholdBytes
+            self.allocator = ByteBufferAllocator()
+            self.emitBody = emitBody
+            self.buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
+        }
+
+        public func writeComment(_ comment: String) {
+            buffer.writeString(": ")
+            buffer.writeString(comment)
+            buffer.writeString("\n\n")
+            flush()
         }
 
         public func writeChunk(_ json: String) {
@@ -109,8 +128,9 @@ public enum SSEStream {
                 return
             }
 
+            guard let eventLoop, let context else { return }
             eventLoop.execute {
-                let context = self.context.value
+                let context = context.value
                 guard context.channel.isActive else { return }
                 context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(chunk))), promise: nil)
                 context.flush()
@@ -119,7 +139,7 @@ public enum SSEStream {
 
         public func writeDone() {
             flush()
-            guard emitBody == nil else { return }
+            guard emitBody == nil, let context, let eventLoop else { return }
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         }
     }

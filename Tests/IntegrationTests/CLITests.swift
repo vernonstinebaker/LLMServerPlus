@@ -53,6 +53,11 @@ struct CLITests {
         #expect(CLI.parse(["llmserverplus", "mcp", "remove", "webdav"]) == .mcpRemove(name: "webdav"))
     }
 
+    @Test("parse reload command")
+    func parseReloadCommand() {
+        #expect(CLI.parse(["llmserverplus", "reload"]) == .reload)
+    }
+
     @Test("unknown command falls back to help")
     func unknownCommandFallsBackToHelp() {
         #expect(CLI.parse(["llmserverplus", "bogus"]) == .help)

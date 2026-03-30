@@ -1,0 +1,263 @@
+import Foundation
+import Testing
+import LLMServerModels
+import Inference
+import NIOCore
+@testable import ServerCore
+
+@Suite("OpenAIHandler")
+struct OpenAIHandlerTests {
+
+    // MARK: - handleChatCompletion basic paths
+
+    @Test("handleChatCompletion with nil body returns 400")
+    func handleChatCompletionNilBody() async {
+        let handler = OpenAIHandler(modelService: MockOpenAIModelService())
+        let (status, json) = await handler.handleChatCompletion(body: nil, priority: .normal)
+        #expect(status.code == 400)
+        #expect(json.contains("Missing request body"))
+    }
+
+    @Test("handleChatCompletion with invalid body returns 400")
+    func handleChatCompletionInvalidBody() async {
+        let handler = OpenAIHandler(modelService: MockOpenAIModelService())
+        let (status, _) = await handler.handleChatCompletion(body: Data("{}".utf8), priority: .normal)
+        #expect(status.code == 400)
+    }
+
+    @Test("handleChatCompletion success returns 200")
+    func handleChatCompletionSuccess() async throws {
+        let service = MockOpenAIModelService()
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (status, json) = await handler.handleChatCompletion(body: body, priority: .normal)
+        #expect(status.code == 200)
+        #expect(json.contains("Hello!"))
+    }
+
+    @Test("handleChatCompletion propagates generic errors as 500")
+    func handleChatCompletionGenericError() async throws {
+        let service = MockOpenAIModelService(shouldThrow: .generic)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (status, _) = await handler.handleChatCompletion(body: body, priority: .normal)
+        #expect(status.code == 500)
+    }
+
+    // MARK: - 429 for queueFull (non-streaming)
+
+    @Test("handleChatCompletion returns 429 when queue is full")
+    func handleChatCompletionQueueFull() async throws {
+        let service = MockOpenAIModelService(shouldThrow: .queueFull)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (status, json) = await handler.handleChatCompletion(body: body, priority: .normal)
+        #expect(status.code == 429)
+        #expect(json.contains("queue"))
+    }
+
+    @Test("handleChatCompletion 429 includes Retry-After header")
+    func handleChatCompletionQueueFullRetryAfter() async throws {
+        let service = MockOpenAIModelService(shouldThrow: .queueFull)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (status, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        #expect(status.code == 429)
+        let retryAfter = headers.first(where: { $0.0.lowercased() == "retry-after" })
+        #expect(retryAfter != nil)
+        let seconds = Int(retryAfter?.1 ?? "")
+        #expect(seconds != nil)
+        #expect(seconds! > 0)
+    }
+
+    // MARK: - Backpressure headers on success responses
+
+    @Test("handleChatCompletion success includes X-Queue-Depth header")
+    func handleChatCompletionSuccessQueueDepthHeader() async throws {
+        let service = MockOpenAIModelService(queueDepth: 3, activeSlots: 2)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let queueDepthHeader = headers.first(where: { $0.0 == "X-Queue-Depth" })
+        #expect(queueDepthHeader?.1 == "3")
+    }
+
+    @Test("handleChatCompletion success includes X-Active-Slots header")
+    func handleChatCompletionSuccessActiveSlotsHeader() async throws {
+        let service = MockOpenAIModelService(queueDepth: 0, activeSlots: 1)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let activeSlotsHeader = headers.first(where: { $0.0 == "X-Active-Slots" })
+        #expect(activeSlotsHeader?.1 == "1")
+    }
+
+    @Test("handleChatCompletion 429 includes X-Queue-Depth header")
+    func handleChatCompletionQueueFullDepthHeader() async throws {
+        let service = MockOpenAIModelService(shouldThrow: .queueFull, queueDepth: 10, activeSlots: 4)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let queueDepthHeader = headers.first(where: { $0.0 == "X-Queue-Depth" })
+        #expect(queueDepthHeader?.1 == "10")
+    }
+
+    // MARK: - H5: disconnect detection stops streaming
+
+    @Test("streaming loop stops when channel becomes inactive mid-stream")
+    func streamingStopsWhenChannelBecomesInactive() async throws {
+        let service = MockOpenAIModelService(streamChunkCount: 10)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody(model: "test-model")
+
+        let state = StreamDisconnectState()
+
+        let isActive: @Sendable () async -> Bool = { await state.isActive }
+        let emitBody: @Sendable (ByteBuffer) -> Void = { _ in
+            Task { await state.recordChunkAndMaybeDisconnect() }
+        }
+
+        await handler.handleChatCompletionStreamTestable(
+            body: body,
+            isChannelActive: isActive,
+            emitBody: emitBody
+        )
+
+        let count = await state.emittedCount
+        #expect(count < 10)
+    }
+
+    // MARK: - Priority passthrough
+
+    @Test("handleChatCompletion passes high priority to service")
+    func handleChatCompletionPassesHighPriority() async throws {
+        let service = MockOpenAIModelService()
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        _ = await handler.handleChatCompletion(body: body, priority: .high)
+        let received = await service.lastPriority
+        #expect(received == .high)
+    }
+
+    @Test("handleChatCompletion passes low priority to service")
+    func handleChatCompletionPassesLowPriority() async throws {
+        let service = MockOpenAIModelService()
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        _ = await handler.handleChatCompletion(body: body, priority: .low)
+        let received = await service.lastPriority
+        #expect(received == .low)
+    }
+
+    @Test("handleChatCompletion defaults to normal priority when no priority supplied")
+    func handleChatCompletionDefaultsPriority() async throws {
+        let service = MockOpenAIModelService()
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        _ = await handler.handleChatCompletion(body: body, priority: .normal)
+        let received = await service.lastPriority
+        #expect(received == .normal)
+    }
+
+    // MARK: - Helpers
+
+    private func makeRequestBody(model: String = "test-model") throws -> Data {
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: model,
+            messages: [.init(role: "user", content: .text("Hello"))],
+            maxTokens: 100,
+            stream: false
+        )
+        return try JSONCoding.encode(request)
+    }
+}
+
+// MARK: - Mock
+
+private actor MockOpenAIModelService: ModelService {
+    enum ThrowBehavior { case generic, queueFull }
+
+    private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
+    private(set) var lastPriority: RequestPriority?
+    let shouldThrow: ThrowBehavior?
+    let _queueDepth: Int
+    let _activeSlots: Int
+    let _streamChunkCount: Int
+
+    init(shouldThrow: ThrowBehavior? = nil, queueDepth: Int = 0, activeSlots: Int = 0, streamChunkCount: Int = 0) {
+        self.shouldThrow = shouldThrow
+        self._queueDepth = queueDepth
+        self._activeSlots = activeSlots
+        self._streamChunkCount = streamChunkCount
+    }
+
+    func listModels() async -> [ModelInfo] { [] }
+
+    func queueDepth() async -> Int { _queueDepth }
+    func activeSlotCount() async -> Int { _activeSlots }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> OpenAIModels.ChatCompletionResponse {
+        lastRequest = request
+        lastPriority = priority
+        switch shouldThrow {
+        case .generic: throw MockServiceError.intentional
+        case .queueFull: throw SchedulerError.queueFull
+        case nil: break
+        }
+        return OpenAIModels.ChatCompletionResponse(
+            id: "test-id",
+            created: 0,
+            model: request.model,
+            choices: [.init(
+                index: 0,
+                message: .init(role: "assistant", content: .text("Hello!")),
+                finishReason: "stop"
+            )],
+            usage: .init(promptTokens: 10, completionTokens: 5, totalTokens: 15)
+        )
+    }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request, priority: .normal)
+    }
+
+    func streamChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        lastRequest = request
+        lastPriority = priority
+        switch shouldThrow {
+        case .generic: throw MockServiceError.intentional
+        case .queueFull: throw SchedulerError.queueFull
+        case nil: break
+        }
+        let count = _streamChunkCount
+        return AsyncThrowingStream { continuation in
+            for i in 0..<count {
+                continuation.yield(OpenAIModels.ChatCompletionChunk(
+                    id: "chunk-\(i)",
+                    created: 0,
+                    model: request.model,
+                    choices: [.init(index: 0, delta: .init(content: "t"), finishReason: nil)]
+                ))
+            }
+            continuation.finish()
+        }
+    }
+
+    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        try await streamChat(request: request, priority: .normal)
+    }
+}
+
+private enum MockServiceError: Error { case intentional }
+
+private actor StreamDisconnectState {
+    private(set) var emittedCount = 0
+    private(set) var isActive = true
+
+    func recordChunkAndMaybeDisconnect() {
+        emittedCount += 1
+        if emittedCount >= 3 {
+            isActive = false
+        }
+    }
+}

@@ -6,11 +6,29 @@ import Providers
 @Suite("Live Inference Integration Tests")
 struct LiveInferenceIntegrationTests {
     private var executablePath: String? {
-        ProcessInfo.processInfo.environment["LLMSERVERPLUS_XCODE_BINARY"]
+        if let explicit = ProcessInfo.processInfo.environment["LLMSERVERPLUS_XCODE_BINARY"] {
+            return explicit
+        }
+
+        let derivedDataBinary = "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.deriveddata-current/Build/Products/Debug/llmserverplus"
+        return FileManager.default.fileExists(atPath: derivedDataBinary) ? derivedDataBinary : nil
     }
 
     private var frameworkPath: String? {
-        ProcessInfo.processInfo.environment["LLMSERVERPLUS_XCODE_FRAMEWORKS"]
+        if let explicit = ProcessInfo.processInfo.environment["LLMSERVERPLUS_XCODE_FRAMEWORKS"] {
+            return explicit
+        }
+
+        let derivedDataFrameworks = "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.deriveddata-current/Build/Products/Debug"
+        return FileManager.default.fileExists(atPath: derivedDataFrameworks) ? derivedDataFrameworks : nil
+    }
+
+    private var swiftPMExecutablePath: String? {
+        let candidates = [
+            "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.build/debug/llmserverplus",
+            "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.build/arm64-apple-macosx/debug/llmserverplus",
+        ]
+        return candidates.first(where: { FileManager.default.fileExists(atPath: $0) })
     }
 
     private var modelsDirectory: String {
@@ -147,6 +165,135 @@ struct LiveInferenceIntegrationTests {
         #expect(body.contains("[DONE]"))
     }
 
+    @Test("xcode built server supports three-turn session reuse")
+    func liveSessionReuseSmoke() async throws {
+        guard let executablePath, let frameworkPath else {
+            return
+        }
+
+        let serverPort = 18086
+        let process = Process()
+        _ = try await startServer(process: process, executablePath: executablePath, frameworkPath: frameworkPath, port: serverPort)
+        defer { stopServer(process) }
+
+        let sessionID = "live-session-reuse"
+        let model = "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
+        let prompts = [
+            "Reply with the single word OK.",
+            "Now reply with the single word STILL.",
+            "Now reply with the single word FINAL.",
+        ]
+
+        for prompt in prompts {
+            let response = try await completeChat(
+                port: serverPort,
+                request: OpenAIModels.ChatCompletionRequest(
+                    model: model,
+                    messages: [.init(role: "user", content: .text(prompt))],
+                    sessionId: sessionID,
+                    maxTokens: 8,
+                    temperature: 0
+                )
+            )
+            let content = textContent(from: response.choices.first?.message.content)
+            #expect(!content.isEmpty)
+            #expect(process.isRunning)
+        }
+    }
+
+    @Test("xcode built server survives hybrid three-turn session reuse")
+    func liveHybridSessionReuseSmoke() async throws {
+        guard let executablePath, let frameworkPath else {
+            return
+        }
+
+        let serverPort = 18087
+        let process = Process()
+        _ = try await startServer(process: process, executablePath: executablePath, frameworkPath: frameworkPath, port: serverPort)
+        defer { stopServer(process) }
+
+        let sessionID = "live-hybrid-session"
+        let model = "mlx-community/Qwen3.5-9B-MLX-4bit"
+        let prompts = [
+            "In one sentence, explain what a transformer does well.",
+            "In one sentence, explain what a state-space model does well.",
+            "In one sentence, explain why a hybrid model can be useful.",
+        ]
+
+        for prompt in prompts {
+            let response = try await completeChat(
+                port: serverPort,
+                request: OpenAIModels.ChatCompletionRequest(
+                    model: model,
+                    messages: [.init(role: "user", content: .text(prompt))],
+                    sessionId: sessionID,
+                    maxTokens: 24,
+                    temperature: 0
+                )
+            )
+            let content = textContent(from: response.choices.first?.message.content)
+            #expect(!content.isEmpty)
+            #expect(process.isRunning)
+        }
+    }
+
+    @Test("xcode built stress command succeeds for a local model")
+    func liveStressCommandSmoke() async throws {
+        guard let executablePath, let frameworkPath else {
+            return
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: executablePath)
+        process.arguments = [
+            "stress",
+            "--models-dir", modelsDirectory,
+            "--cooldown", "0",
+            "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+        ]
+        process.environment = ProcessInfo.processInfo.environment.merging([
+            "DYLD_FRAMEWORK_PATH": frameworkPath,
+            "DYLD_LIBRARY_PATH": frameworkPath,
+        ]) { _, new in new }
+
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = outputPipe
+        try process.run()
+        process.waitUntilExit()
+
+        let output = String(decoding: outputPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(process.terminationStatus == 0)
+        #expect(output.contains("[stress] lmstudio-community/Phi-4-mini-reasoning-MLX-4bit: ok"))
+    }
+
+    @Test("swiftpm cli stress command succeeds for a local model")
+    func swiftPMStressCommandSmoke() async throws {
+        guard let swiftPMExecutablePath else {
+            Issue.record("SwiftPM executable not found")
+            return
+        }
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: swiftPMExecutablePath)
+        process.arguments = [
+            "stress",
+            "--models-dir", modelsDirectory,
+            "--cooldown", "0",
+            "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+        ]
+
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = outputPipe
+        try process.run()
+        process.waitUntilExit()
+
+        let output = String(decoding: outputPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        #expect(process.terminationStatus == 0)
+        #expect(output.contains("[stress] lmstudio-community/Phi-4-mini-reasoning-MLX-4bit: ok"))
+    }
+
     @Test("xcode built server proxies OpenRouter free model when enabled")
     func liveOpenRouterProxySmoke() async throws {
         guard remoteProviderTestsEnabled,
@@ -219,8 +366,39 @@ struct LiveInferenceIntegrationTests {
         process.standardOutput = outputPipe
         process.standardError = outputPipe
         try process.run()
-        try await Task.sleep(for: .seconds(8))
+        try await waitForServerReady(port: port)
         return outputPipe
+    }
+
+    private func waitForServerReady(port: Int) async throws {
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/v1/models"))
+        let deadline = ContinuousClock.now + .seconds(30)
+        while ContinuousClock.now < deadline {
+            do {
+                let (_, response) = try await URLSession.shared.data(from: url)
+                if let http = response as? HTTPURLResponse, http.statusCode == 200 {
+                    return
+                }
+            } catch {
+            }
+            try await Task.sleep(for: .milliseconds(250))
+        }
+        Issue.record("Timed out waiting for server readiness on port \(port)")
+    }
+
+    private func completeChat(
+        port: Int,
+        request: OpenAIModels.ChatCompletionRequest
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
+        var urlRequest = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        urlRequest.httpMethod = "POST"
+        urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        urlRequest.httpBody = try JSONCoding.encode(request)
+
+        let (data, response) = try await URLSession.shared.data(for: urlRequest)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+        return try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
     }
 
     private func stopServer(_ process: Process) {

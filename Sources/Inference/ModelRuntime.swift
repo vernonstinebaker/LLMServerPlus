@@ -5,6 +5,7 @@ import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
+import OSLog
 import LLMServerModels
 
 public actor ModelRuntime {
@@ -15,21 +16,74 @@ public actor ModelRuntime {
         let isVLM: Bool
     }
 
+    private struct PendingRequest: Sendable {
+        let id: String
+        let modelPath: String
+        let modelName: String
+        let messages: [OpenAIModels.ChatMessage]
+        let parameters: GenerationParameters
+        let stopSequences: [String]
+        let tools: [OpenAIModels.ToolDefinition]
+        let toolChoice: ToolChoiceOption?
+        let continuation: CheckedContinuation<AsyncThrowingStream<ModelRuntimeEvent, Error>, Error>
+        var priority: RequestPriority { parameters.priority }
+    }
+
+    private struct PendingWarmup: Sendable {
+        let holder: SessionHolder
+        let modelName: String
+        let systemContent: String
+        let tools: [OpenAIModels.ToolDefinition]
+        let toolChoice: ToolChoiceOption?
+        let hash: String
+        let runtimeConfig: RuntimeConfig
+    }
+
     private var modelCache: [String: SessionHolder] = [:]
     private var loadingTasks: [String: Task<SessionHolder, Error>] = [:]
     private var kvCacheStore: KVCacheStore
     private var cachedConfig: RuntimeConfig?
-    private var activeGenerationTask: Task<Void, Never>?
     private let progressTracker: any InferenceProgress
     private var activeModelName: String?
+
+    // Simple (non-scheduler) path
+    private var activeGenerationTask: Task<Void, Never>?
+    private var pendingWarmup: PendingWarmup?
+
+    // Scheduler path
+    private let generationBackend: (any GenerationBackend)?
+    private let maxConcurrentSlots: Int
+    private let maxQueueDepth: Int
+    private var activeSlots: [String: GenerationSlot] = [:]
+    private var pendingRequests: [PendingRequest] = []
+    private var ephemeralSessionIds: [String: String] = [:]
 
     public init(cacheDirectory: URL? = nil, progressTracker: any InferenceProgress = InferenceProgressManager.shared) {
         self.kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory)
         self.progressTracker = progressTracker
+        self.generationBackend = nil
+        self.maxConcurrentSlots = 1
+        self.maxQueueDepth = 10
+    }
+
+    public init(
+        generationBackend: some GenerationBackend,
+        maxConcurrentSlots: Int = 1,
+        maxQueueDepth: Int = 10
+    ) {
+        self.kvCacheStore = KVCacheStore(ssdCacheDir: nil)
+        self.progressTracker = InferenceProgressManager.shared
+        self.generationBackend = generationBackend
+        self.maxConcurrentSlots = maxConcurrentSlots
+        self.maxQueueDepth = maxQueueDepth
     }
 
     public func unloadModel(name: String) async {
-        await cancelActiveGeneration()
+        if generationBackend != nil {
+            await cancelAllGenerations()
+        } else {
+            await cancelActiveGeneration()
+        }
         kvCacheStore.invalidateModel(name)
         modelCache.removeValue(forKey: name)
         loadingTasks[name]?.cancel()
@@ -43,7 +97,11 @@ public actor ModelRuntime {
     }
 
     public func unloadAllModels(except name: String? = nil) async {
-        await cancelActiveGeneration()
+        if generationBackend != nil {
+            await cancelAllGenerations()
+        } else {
+            await cancelActiveGeneration()
+        }
 
         for modelName in modelCache.keys where modelName != name {
             kvCacheStore.invalidateModel(modelName)
@@ -74,7 +132,7 @@ public actor ModelRuntime {
         toolChoice: ToolChoiceOption? = nil
     ) async throws -> String {
         var accumulated = ""
-        let events = try await generateEventStream(
+        let events = try await scheduleOrGenerate(
             modelPath: modelPath,
             modelName: modelName,
             messages: messages,
@@ -105,7 +163,7 @@ public actor ModelRuntime {
         tools: [OpenAIModels.ToolDefinition] = [],
         toolChoice: ToolChoiceOption? = nil
     ) async throws -> AsyncThrowingStream<String, Error> {
-        let events = try await generateEventStream(
+        let events = try await scheduleOrGenerate(
             modelPath: modelPath,
             modelName: modelName,
             messages: messages,
@@ -147,6 +205,10 @@ public actor ModelRuntime {
         _ = try await loadContainer(modelPath: path, name: name)
     }
 
+    public static func cacheLimitForLoad(weightsSizeBytes: Int64, systemMax: Int) -> Int {
+        min(Int(weightsSizeBytes), systemMax)
+    }
+
     public static func isVisionModel(at modelURL: URL) -> Bool {
         let configURL = modelURL.appendingPathComponent("config.json")
         guard let data = try? Data(contentsOf: configURL),
@@ -182,10 +244,200 @@ public actor ModelRuntime {
         }
     }
 
+    // MARK: - Routing
+
+    private func scheduleOrGenerate(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        parameters: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        if generationBackend != nil {
+            return try await scheduleGeneration(
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                parameters: parameters,
+                stopSequences: stopSequences,
+                tools: tools,
+                toolChoice: toolChoice
+            )
+        }
+        return try await generateEventStream(
+            modelPath: modelPath,
+            modelName: modelName,
+            messages: messages,
+            parameters: parameters,
+            stopSequences: stopSequences,
+            tools: tools,
+            toolChoice: toolChoice
+        )
+    }
+
+    // MARK: - Scheduler path (GenerationBackend)
+
+    private func scheduleGeneration(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        parameters: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        if Task.isCancelled { throw CancellationError() }
+
+        if activeSlots.count < maxConcurrentSlots {
+            return try await withCheckedThrowingContinuation { continuation in
+                let requestId = UUID().uuidString
+                let pending = PendingRequest(
+                    id: requestId,
+                    modelPath: modelPath,
+                    modelName: modelName,
+                    messages: messages,
+                    parameters: parameters,
+                    stopSequences: stopSequences,
+                    tools: tools,
+                    toolChoice: toolChoice,
+                    continuation: continuation
+                )
+                dispatchSlot(pending: pending)
+            }
+        }
+
+        guard pendingRequests.count < maxQueueDepth else {
+            throw SchedulerError.queueFull
+        }
+
+        return try await withCheckedThrowingContinuation { continuation in
+            let requestId = UUID().uuidString
+            let newRequest = PendingRequest(
+                id: requestId,
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                parameters: parameters,
+                stopSequences: stopSequences,
+                tools: tools,
+                toolChoice: toolChoice,
+                continuation: continuation
+            )
+            let insertIndex = pendingRequests.lastIndex(where: { $0.priority >= newRequest.priority }) .map { $0 + 1 } ?? 0
+            pendingRequests.insert(newRequest, at: insertIndex)
+        }
+    }
+
+    public func cancelAllGenerations() async {
+        for slot in activeSlots.values {
+            slot.task.cancel()
+        }
+        activeSlots.removeAll()
+
+        for (_, ephemeralId) in ephemeralSessionIds {
+            kvCacheStore.invalidate(sessionId: ephemeralId)
+        }
+        ephemeralSessionIds.removeAll()
+
+        for pending in pendingRequests {
+            pending.continuation.resume(throwing: CancellationError())
+        }
+        pendingRequests.removeAll()
+    }
+
+    public func activeSlotCount() -> Int {
+        activeSlots.count
+    }
+
+    public func pendingQueueDepth() -> Int {
+        pendingRequests.count
+    }
+
+    private func slotDidFinish(id: String) {
+        activeSlots.removeValue(forKey: id)
+        if let ephemeralId = ephemeralSessionIds.removeValue(forKey: id) {
+            kvCacheStore.invalidate(sessionId: ephemeralId)
+        }
+        promoteNextPending()
+    }
+
+    private func promoteNextPending() {
+        guard !pendingRequests.isEmpty, activeSlots.count < maxConcurrentSlots else { return }
+        let pending = pendingRequests.removeFirst()
+        dispatchSlot(pending: pending)
+    }
+
+    private func dispatchSlot(pending: PendingRequest) {
+        let requestId = pending.id
+        let (forwardedStream, forwardContinuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+
+        let effectiveParameters: GenerationParameters
+        if pending.parameters.sessionId == nil {
+            let ephemeralId = UUID().uuidString
+            ephemeralSessionIds[requestId] = ephemeralId
+            effectiveParameters = GenerationParameters(
+                temperature: pending.parameters.temperature,
+                maxTokens: pending.parameters.maxTokens,
+                topPOverride: pending.parameters.topPOverride,
+                repetitionPenalty: pending.parameters.repetitionPenalty,
+                sessionId: ephemeralId,
+                cacheHint: pending.parameters.cacheHint,
+                priority: pending.parameters.priority
+            )
+        } else {
+            effectiveParameters = pending.parameters
+        }
+
+        let slotTask = Task {
+            do {
+                let source: AsyncThrowingStream<ModelRuntimeEvent, Error>
+                if let backend = generationBackend {
+                    source = backend.generate(
+                        requestId: requestId,
+                        modelPath: pending.modelPath,
+                        modelName: pending.modelName,
+                        messages: pending.messages,
+                        parameters: effectiveParameters,
+                        stopSequences: pending.stopSequences,
+                        tools: pending.tools,
+                        toolChoice: pending.toolChoice
+                    )
+                } else {
+                    source = try await generateEventStream(
+                        modelPath: pending.modelPath,
+                        modelName: pending.modelName,
+                        messages: pending.messages,
+                        parameters: effectiveParameters,
+                        stopSequences: pending.stopSequences,
+                        tools: pending.tools,
+                        toolChoice: pending.toolChoice
+                    )
+                }
+                for try await event in source {
+                    forwardContinuation.yield(event)
+                }
+                forwardContinuation.finish()
+            } catch {
+                forwardContinuation.finish(throwing: error)
+            }
+            let actor = self
+            await actor.slotDidFinish(id: requestId)
+        }
+
+        forwardContinuation.onTermination = { @Sendable _ in slotTask.cancel() }
+        activeSlots[requestId] = GenerationSlot(id: requestId, task: slotTask)
+        pending.continuation.resume(returning: forwardedStream)
+    }
+
+    // MARK: - Simple path (direct MLX generation)
+
     private func cancelActiveGeneration() async {
         activeGenerationTask?.cancel()
         _ = await activeGenerationTask?.value
         activeGenerationTask = nil
+        pendingWarmup = nil
     }
 
     private func generateEventStream(
@@ -198,6 +450,19 @@ public actor ModelRuntime {
         toolChoice: ToolChoiceOption?
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         _ = await activeGenerationTask?.value
+        if let warmup = pendingWarmup {
+            pendingWarmup = nil
+            await buildPrefixCache(
+                holder: warmup.holder,
+                modelName: warmup.modelName,
+                systemContent: warmup.systemContent,
+                tools: warmup.tools,
+                toolChoice: warmup.toolChoice,
+                hash: warmup.hash,
+                runtimeConfig: warmup.runtimeConfig,
+                background: false
+            )
+        }
         if Task.isCancelled {
             throw CancellationError()
         }
@@ -210,33 +475,36 @@ public actor ModelRuntime {
             toolNames: tools.map { $0.function.name }
         )
 
-        if parameters.sessionId == nil,
-           !holder.isVLM,
-           !kvCacheStore.hasPrefixCache(modelName: modelName, hash: prefixHash)
-        {
-            Task {
-                await self.buildPrefixCache(
-                    holder: holder,
-                    modelName: modelName,
-                    systemContent: systemContent,
-                    tools: tools,
-                    toolChoice: toolChoice,
-                    hash: prefixHash,
-                    runtimeConfig: runtimeConfig,
-                    background: true
-                )
-            }
-        }
-
         let existingCacheInfo: ([any KVCache]?, [Int]?) = {
             if let sessionId = parameters.sessionId {
                 let cache = kvCacheStore.getCache(sessionId: sessionId, modelName: modelName)
                 if cache.0 != nil {
+                    oslog.debug("kvcache hit session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public) cachedTokens=\(cache.1?.count ?? 0)")
                     return cache
+                } else {
+                    oslog.debug("kvcache miss session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)")
                 }
             }
             return kvCacheStore.getPrefixCache(modelName: modelName, hash: prefixHash)
         }()
+
+        if existingCacheInfo.0 == nil,
+           !holder.isVLM,
+           !kvCacheStore.hasPrefixCache(modelName: modelName, hash: prefixHash)
+        {
+            let warmup = PendingWarmup(
+                holder: holder,
+                modelName: modelName,
+                systemContent: systemContent,
+                tools: tools,
+                toolChoice: toolChoice,
+                hash: prefixHash,
+                runtimeConfig: runtimeConfig
+            )
+            if pendingWarmup == nil {
+                pendingWarmup = warmup
+            }
+        }
 
         let buildChat: @Sendable () -> [MLXLMCommon.Chat.Message] = {
             Self.mapOpenAIChatToMLX(messages)
@@ -268,6 +536,8 @@ public actor ModelRuntime {
                 if !arraysToEval.isEmpty {
                     eval(arraysToEval)
                 }
+                let cacheOffset = effectiveCacheOffset(cacheToStore)
+                oslog.debug("kvcache put session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public) tokens=\(tokensToStore.count) offset=\(cacheOffset)")
                 kvCacheStore.putCache(sessionId: sessionId, cache: cacheToStore, tokens: tokensToStore, modelName: modelName)
                 kvCacheStore.ensureBudget(KVCacheStore.computeBudget(modelWeightsBytes: totalWeightsBytes()))
             }
@@ -414,6 +684,8 @@ public actor ModelRuntime {
         return sequences
     }
 
+    // MARK: - Model loading
+
     private func loadContainer(modelPath: String, name: String) async throws -> SessionHolder {
         await prepareForModelSwitch(to: name)
 
@@ -452,6 +724,9 @@ public actor ModelRuntime {
             loadingTasks[name] = nil
             activeModelName = name
             cachedConfig = nil
+            if let systemMax = GPU.maxRecommendedWorkingSetBytes() {
+                Memory.cacheLimit = Self.cacheLimitForLoad(weightsSizeBytes: holder.weightsSizeBytes, systemMax: systemMax)
+            }
             return holder
         } catch {
             loadingTasks[name] = nil
@@ -614,3 +889,13 @@ public actor ModelRuntime {
 }
 
 extension ModelRuntime: ModelRuntimeServing {}
+
+#if DEBUG
+    extension ModelRuntime {
+        func _testEphemeralSessionIds() -> [String: String] { ephemeralSessionIds }
+        func _testKVCacheHasSession(id: String) -> Bool { kvCacheStore._testHasSession(id: id) }
+        func _testKVCachePutSized(sessionId: String, modelName: String, sizeBytes: Int) {
+            kvCacheStore._testPutSized(sessionId: sessionId, modelName: modelName, sizeBytes: sizeBytes)
+        }
+    }
+#endif

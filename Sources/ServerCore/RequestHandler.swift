@@ -12,12 +12,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private let modelService: any ModelService
     private let mcpService: (any MCPService)?
     private let config: ServerConfig
+    private let rateLimiter: RateLimiter?
     private let stateRef: NIOLoopBound<RequestState>
 
-    init(modelService: any ModelService, config: ServerConfig, eventLoop: EventLoop, mcpService: (any MCPService)? = nil) {
+    init(modelService: any ModelService, config: ServerConfig, eventLoop: EventLoop, mcpService: (any MCPService)? = nil, rateLimiter: RateLimiter? = nil) {
         self.modelService = modelService
         self.config = config
         self.mcpService = mcpService
+        self.rateLimiter = rateLimiter
         self.stateRef = NIOLoopBound(RequestState(), eventLoop: eventLoop)
     }
 
@@ -79,19 +81,42 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
             let loop = context.eventLoop
             let ctxBound = NIOLoopBound(context, eventLoop: loop)
+            let rateLimiter = self.rateLimiter
+            let modelService = self.modelService
+            let mcpService = self.mcpService
+            let config = self.config
 
-            switch route {
-            case .head:
-                respond(context: context, status: .ok, headers: corsHeaders, body: "")
+            Task {
+                if let limiter = rateLimiter, await !limiter.allow() {
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.writeResponse(context: ctx, status: .tooManyRequests,
+                                          headers: corsHeaders + [("Content-Type", "application/json")],
+                                          body: #"{"error":{"message":"Rate limit exceeded","type":"rate_limit_error"}}"#)
+                    }
+                    return
+                }
 
-            case .health:
-                let body = #"{"status":"healthy","name":"llmserverplus"}"#
-                respond(context: context, status: .ok,
-                       headers: corsHeaders + [("Content-Type", "application/json")], body: body)
+                switch route {
+                case .head:
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.respond(context: ctx, status: .ok, headers: corsHeaders, body: "")
+                    }
 
-            case .models:
-                let handler = OpenAIHandler(modelService: modelService)
-                Task {
+                case .health:
+                    let body = #"{"status":"healthy","name":"llmserverplus"}"#
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.writeResponse(context: ctx, status: .ok,
+                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
+                    }
+
+                case .models:
+                    let handler = OpenAIHandler(modelService: modelService)
                     let json = await handler.handleModels()
                     loop.execute {
                         let ctx = ctxBound.value
@@ -99,38 +124,31 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                         self.writeResponse(context: ctx, status: .ok,
                                           headers: corsHeaders + [("Content-Type", "application/json")], body: json)
                     }
-                }
 
-            case .chatCompletions:
-                let handler = OpenAIHandler(modelService: modelService)
-                let isStreamingRequest = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: $0).stream } == true
-                if isStreamingRequest {
-                    Task {
-                        await handler.handleChatCompletionStream(body: bodyData, context: ctxBound, eventLoop: loop, corsHeaders: corsHeaders)
+                case .chatCompletions:
+                    let handler = OpenAIHandler(modelService: modelService)
+                    let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
+                    let isStreamingRequest = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: $0).stream } == true
+                    if isStreamingRequest {
+                        await handler.handleChatCompletionStream(body: bodyData, priority: priority, context: ctxBound, eventLoop: loop, corsHeaders: corsHeaders)
                         loop.execute { ctxBound.value.close(promise: nil) }
-                    }
-                } else {
-                    Task {
-                        let (status, json) = await handler.handleChatCompletion(body: bodyData)
+                    } else {
+                        let (status, json, extraHeaders) = await handler.handleChatCompletionWithHeaders(body: bodyData, priority: priority)
                         loop.execute {
                             let ctx = ctxBound.value
                             guard ctx.channel.isActive else { return }
                             self.writeResponse(context: ctx, status: status,
-                                              headers: corsHeaders + [("Content-Type", "application/json")], body: json)
+                                              headers: corsHeaders + [("Content-Type", "application/json")] + extraHeaders, body: json)
                         }
                     }
-                }
 
-            case .anthropicMessages:
-                let handler = AnthropicHandler(modelService: modelService)
-                let isStreamingRequest = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0).stream } == true
-                if isStreamingRequest {
-                    Task {
+                case .anthropicMessages:
+                    let handler = AnthropicHandler(modelService: modelService)
+                    let isStreamingRequest = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0).stream } == true
+                    if isStreamingRequest {
                         await handler.handleMessagesStream(body: bodyData, context: ctxBound, eventLoop: loop, corsHeaders: corsHeaders)
                         loop.execute { ctxBound.value.close(promise: nil) }
-                    }
-                } else {
-                    Task {
+                    } else {
                         let (status, json) = await handler.handleMessages(body: bodyData)
                         loop.execute {
                             let ctx = ctxBound.value
@@ -139,68 +157,82 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                                               headers: corsHeaders + [("Content-Type", "application/json")], body: json)
                         }
                     }
-                }
 
-            case .mcpHealth:
-                let handler = MCPHandler(mcpService: mcpService ?? NullMCPService())
-                let (status, body) = handler.handleHealth()
-                respond(context: context, status: status,
-                       headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-
-            case .mcpStatus:
-                guard config.mcpEnabled, let mcpService else {
-                    respond(context: context, status: .notFound, headers: corsHeaders,
-                           body: #"{"error":"MCP disabled"}"#)
-                    break
-                }
-                let handler = MCPHandler(mcpService: mcpService)
-                Task {
-                    let (status, json) = await handler.handleStatus()
+                case .mcpHealth:
+                    let handler = MCPHandler(mcpService: mcpService ?? NullMCPService())
+                    let (status, body) = handler.handleHealth()
                     loop.execute {
                         let ctx = ctxBound.value
                         guard ctx.channel.isActive else { return }
                         self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: json)
+                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
                     }
-                }
 
-            case .mcpTools:
-                guard config.mcpEnabled, let mcpService else {
-                    respond(context: context, status: .notFound, headers: corsHeaders,
-                           body: #"{"error":"MCP disabled"}"#)
-                    break
-                }
-                let handler = MCPHandler(mcpService: mcpService)
-                Task {
-                    let (status, json) = await handler.handleListTools()
+                case .mcpStatus:
+                    guard config.mcpEnabled, let mcpService else {
+                        loop.execute {
+                            let ctx = ctxBound.value
+                            guard ctx.channel.isActive else { return }
+                            self.writeResponse(context: ctx, status: .notFound, headers: corsHeaders,
+                                             body: #"{"error":"MCP disabled"}"#)
+                        }
+                        return
+                    }
+                    let mcpStatusHandler = MCPHandler(mcpService: mcpService)
+                    let (mcpStatusCode, mcpStatusJson) = await mcpStatusHandler.handleStatus()
                     loop.execute {
                         let ctx = ctxBound.value
                         guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: json)
+                        self.writeResponse(context: ctx, status: mcpStatusCode,
+                                          headers: corsHeaders + [("Content-Type", "application/json")], body: mcpStatusJson)
                     }
-                }
 
-            case .mcpCall:
-                guard config.mcpEnabled, let mcpService else {
-                    respond(context: context, status: .notFound, headers: corsHeaders,
-                           body: #"{"error":"MCP disabled"}"#)
-                    break
-                }
-                let handler = MCPHandler(mcpService: mcpService)
-                Task {
-                    let (status, json) = await handler.handleCallTool(body: bodyData)
+                case .mcpTools:
+                    guard config.mcpEnabled, let mcpService else {
+                        loop.execute {
+                            let ctx = ctxBound.value
+                            guard ctx.channel.isActive else { return }
+                            self.writeResponse(context: ctx, status: .notFound, headers: corsHeaders,
+                                             body: #"{"error":"MCP disabled"}"#)
+                        }
+                        return
+                    }
+                    let mcpToolsHandler = MCPHandler(mcpService: mcpService)
+                    let (mcpToolsCode, mcpToolsJson) = await mcpToolsHandler.handleListTools()
                     loop.execute {
                         let ctx = ctxBound.value
                         guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: json)
+                        self.writeResponse(context: ctx, status: mcpToolsCode,
+                                          headers: corsHeaders + [("Content-Type", "application/json")], body: mcpToolsJson)
+                    }
+
+                case .mcpCall:
+                    guard config.mcpEnabled, let mcpService else {
+                        loop.execute {
+                            let ctx = ctxBound.value
+                            guard ctx.channel.isActive else { return }
+                            self.writeResponse(context: ctx, status: .notFound, headers: corsHeaders,
+                                             body: #"{"error":"MCP disabled"}"#)
+                        }
+                        return
+                    }
+                    let mcpCallHandler = MCPHandler(mcpService: mcpService)
+                    let (mcpCallCode, mcpCallJson) = await mcpCallHandler.handleCallTool(body: bodyData)
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.writeResponse(context: ctx, status: mcpCallCode,
+                                          headers: corsHeaders + [("Content-Type", "application/json")], body: mcpCallJson)
+                    }
+
+                case .notFound:
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.writeResponse(context: ctx, status: .notFound, headers: corsHeaders,
+                                          body: #"{"error":{"message":"Not found","type":"not_found"}}"#)
                     }
                 }
-
-            case .notFound:
-                respond(context: context, status: .notFound, headers: corsHeaders,
-                       body: #"{"error":{"message":"Not found","type":"not_found"}}"#)
             }
 
             resetState()

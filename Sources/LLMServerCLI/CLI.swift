@@ -15,6 +15,7 @@ public enum CLI {
         case mcpRemove(name: String)
         case status
         case stop
+        case reload
         case help
     }
 
@@ -158,6 +159,9 @@ public enum CLI {
         case "stop":
             return .stop
 
+        case "reload":
+            return .reload
+
         case "help", "--help", "-h":
             return .help
 
@@ -186,6 +190,7 @@ public enum CLI {
       mcp remove             Remove a configured MCP server
       status                  Check server status
       stop                    Stop the running server
+      reload                  Reload config in the running server (SIGHUP)
       help                    Show this help
 
     Serve Options:

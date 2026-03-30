@@ -56,4 +56,20 @@ struct SSEStreamTests {
         #expect(text.contains("data: {\"n\":1}\n\n"))
         #expect(text.contains("data: {\"n\":2}\n\n"))
     }
+
+    @Test("writeComment formats SSE comment line correctly")
+    func writeCommentFormat() async throws {
+        let collector = ByteCollector()
+        let writer = SSEStream.BufferedWriter(flushThresholdBytes: 1, emitBody: { buf in Task { await collector.add(buf) } })
+        writer.writeComment("keep-alive")
+        try await Task.sleep(nanoseconds: 10_000_000)
+        let text = await collector.joined()
+        #expect(text == ": keep-alive\n\n")
+    }
+}
+
+private actor ByteCollector {
+    private var buffers: [ByteBuffer] = []
+    func add(_ buf: ByteBuffer) { buffers.append(buf) }
+    func joined() -> String { buffers.compactMap { String(buffer: $0) }.joined() }
 }

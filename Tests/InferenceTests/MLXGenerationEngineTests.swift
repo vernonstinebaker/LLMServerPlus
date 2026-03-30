@@ -1,8 +1,9 @@
 import Foundation
 import MLX
 import MLXLMCommon
+import OSLog
 import Testing
-import Inference
+@testable import Inference
 
 @Suite("MLXGenerationEngine Tests")
 struct MLXGenerationEngineTests {
@@ -28,6 +29,7 @@ struct MLXGenerationEngineTests {
     @Test("two-phase prefill requires non-trimmable cache, gen prefix, and existing cache")
     func twoPhasePrefillDecision() {
         #expect(
+
             MLXGenerationEngine._testShouldUseTwoPhasePrefill(
                 canAttemptTwoPhase: true,
                 modelCacheIsNonTrimmable: true,
@@ -66,5 +68,12 @@ struct MLXGenerationEngineTests {
                 hasExistingCache: false
             )
         )
+    }
+
+    @Test("inference signposter can create and end an interval without crashing")
+    func signposterIntervalRoundtrip() {
+        let id = signposter.makeSignpostID()
+        let state = signposter.beginInterval("prefill", id: id)
+        signposter.endInterval("prefill", state)
     }
 }

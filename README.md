@@ -74,7 +74,7 @@ That is a machine-level Xcode installation issue, not a problem in `llmserverplu
 
 ```bash
 llmserverplus serve              # Start the server (default port 5801)
-llmserverplus serve --port 8080  # Start on a custom port
+llmserverplus serve --port 5802  # Start on a custom port
 llmserverplus list               # List available local models
 llmserverplus status             # Check server status
 llmserverplus stop               # Stop the running server

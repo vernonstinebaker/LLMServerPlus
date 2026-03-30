@@ -11,6 +11,8 @@ struct RouterTests {
         #expect(Router.normalize("/api/models") == "/models")
         #expect(Router.normalize("/v1/api/messages") == "/messages")
         #expect(Router.normalize("/v1") == "/")
+        #expect(Router.normalize("/v1beta/models/gemini-pro:generateContent") == "/models/gemini-pro:generateContent")
+        #expect(Router.normalize("/v1beta/models/gemini-pro:streamGenerateContent") == "/models/gemini-pro:streamGenerateContent")
     }
 
     @Test("route matches supported endpoints")
@@ -31,6 +33,38 @@ struct RouterTests {
         #expect(Router.route(method: .HEAD, path: "/health") == .head)
         #expect(Router.route(method: .HEAD, path: "/models") == .notFound)
         #expect(Router.route(method: .HEAD, path: "/chat/completions") == .notFound)
+    }
+
+    @Test("route matches Gemini generateContent with model name")
+    func routeGeminiGenerateContent() {
+        #expect(Router.route(method: .POST, path: "/models/gemini-pro:generateContent") == .geminiGenerateContent(model: "gemini-pro"))
+        #expect(Router.route(method: .POST, path: "/models/gemini-1.5-flash:generateContent") == .geminiGenerateContent(model: "gemini-1.5-flash"))
+    }
+
+    @Test("route matches Gemini streamGenerateContent with model name")
+    func routeGeminiStreamGenerateContent() {
+        #expect(Router.route(method: .POST, path: "/models/gemini-pro:streamGenerateContent") == .geminiStreamGenerateContent(model: "gemini-pro"))
+        #expect(Router.route(method: .POST, path: "/models/gemini-2.0-flash:streamGenerateContent") == .geminiStreamGenerateContent(model: "gemini-2.0-flash"))
+    }
+
+    @Test("Gemini routes return notFound for GET method")
+    func geminiRoutesRequirePost() {
+        #expect(Router.route(method: .GET, path: "/models/gemini-pro:generateContent") == .notFound)
+        #expect(Router.route(method: .GET, path: "/models/gemini-pro:streamGenerateContent") == .notFound)
+    }
+
+    @Test("extractGeminiModel parses model from path")
+    func extractGeminiModelParsing() {
+        #expect(Router.extractGeminiModel("/models/gemini-pro:generateContent", suffix: ":generateContent") == "gemini-pro")
+        #expect(Router.extractGeminiModel("/models/gemini-1.5-flash-001:generateContent", suffix: ":generateContent") == "gemini-1.5-flash-001")
+        #expect(Router.extractGeminiModel("/models/:generateContent", suffix: ":generateContent") == nil)
+        #expect(Router.extractGeminiModel("/other/gemini-pro:generateContent", suffix: ":generateContent") == nil)
+    }
+
+    @Test("full Gemini URL round-trips through normalize then route")
+    func geminiFullURLRoundTrip() {
+        let path = Router.normalize("/v1beta/models/gemini-2.0-flash:generateContent")
+        #expect(Router.route(method: .POST, path: path) == .geminiGenerateContent(model: "gemini-2.0-flash"))
     }
 
     @Test("event loop thread count is capped at 4")

@@ -9,6 +9,8 @@ public struct Router {
         case models
         case chatCompletions
         case anthropicMessages
+        case geminiGenerateContent(model: String)
+        case geminiStreamGenerateContent(model: String)
         case mcpHealth
         case mcpStatus
         case mcpTools
@@ -24,6 +26,7 @@ public struct Router {
             pathOnly = uri
         }
 
+        if let stripped = stripPrefix("/v1beta", from: pathOnly) { return stripped }
         if let stripped = stripPrefix("/v1/api", from: pathOnly) { return stripped }
         if let stripped = stripPrefix("/api", from: pathOnly) { return stripped }
         if let stripped = stripPrefix("/v1", from: pathOnly) { return stripped }
@@ -53,8 +56,25 @@ public struct Router {
         case (.POST, "/mcp/call"):
             return .mcpCall
         default:
+            if method == .POST {
+                if let model = extractGeminiModel(path, suffix: ":generateContent") {
+                    return .geminiGenerateContent(model: model)
+                }
+                if let model = extractGeminiModel(path, suffix: ":streamGenerateContent") {
+                    return .geminiStreamGenerateContent(model: model)
+                }
+            }
             return .notFound
         }
+    }
+
+    static func extractGeminiModel(_ path: String, suffix: String) -> String? {
+        guard path.hasPrefix("/models/"), path.hasSuffix(suffix) else { return nil }
+        let start = path.index(path.startIndex, offsetBy: "/models/".count)
+        let end = path.index(path.endIndex, offsetBy: -suffix.count)
+        guard start < end else { return nil }
+        let model = String(path[start..<end])
+        return model.isEmpty ? nil : model
     }
 
     private static func stripPrefix(_ prefix: String, from s: String) -> String? {

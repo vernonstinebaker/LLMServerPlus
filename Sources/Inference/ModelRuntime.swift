@@ -238,7 +238,7 @@ public actor ModelRuntime {
         return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
     }
 
-    public func prepareForModelSwitch(to name: String) async {
+    func prepareForModelSwitch(to name: String) async {
         if activeModelName != name {
             await unloadAllModels(except: name)
         }
@@ -795,7 +795,7 @@ public actor ModelRuntime {
         return filtered.map { $0.tokenizerToolSpec() }
     }
 
-    public static func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLMCommon.Chat.Message] {
+    static func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLMCommon.Chat.Message] {
         messages.map { message in
             let content = serializedPromptContent(for: message)
             switch message.role {

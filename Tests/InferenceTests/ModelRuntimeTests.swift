@@ -1,7 +1,7 @@
 import Foundation
 import LLMServerModels
 import Testing
-import Inference
+@testable import Inference
 
 @Suite("ModelRuntime Tests")
 struct ModelRuntimeTests {

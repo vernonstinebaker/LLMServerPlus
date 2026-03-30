@@ -60,8 +60,6 @@ public final class MenuBarViewModel: ObservableObject {
 
     private let store: any AppStateStore
     private let processStatus: (Int32) -> Bool
-    private let openPath: (String) -> Void
-    private let revealPath: (String) -> Void
     private let quitAction: () -> Void
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private var diagnosticsTask: Task<Void, Never>?
@@ -69,15 +67,11 @@ public final class MenuBarViewModel: ObservableObject {
     public init(
         store: any AppStateStore = FileAppStateStore(),
         processStatus: @escaping (Int32) -> Bool = { ServerProcessState.isProcessRunning($0) },
-        openPath: @escaping (String) -> Void,
-        revealPath: @escaping (String) -> Void,
         quitAction: @escaping () -> Void,
         diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics
     ) {
         self.store = store
         self.processStatus = processStatus
-        self.openPath = openPath
-        self.revealPath = revealPath
         self.quitAction = quitAction
         self.diagnosticsProvider = diagnosticsProvider
 
@@ -147,20 +141,6 @@ public final class MenuBarViewModel: ObservableObject {
             return "Running (detected)"
         }
         return "Stopped"
-    }
-
-    public var mcpSummaryText: String {
-        guard config.mcpEnabled else { return "Disabled" }
-        return "\(config.mcpServers.count) configured"
-    }
-
-    public func reload() {
-        config = (try? store.loadConfig()) ?? ServerConfig()
-        launchState = (try? store.loadLaunchState()) ?? AppLaunchState()
-        syncEditableFields()
-        refreshStatus()
-        lastError = nil
-        scheduleDiagnosticsRefresh()
     }
 
     public func refreshStatus() {
@@ -283,14 +263,6 @@ public final class MenuBarViewModel: ObservableObject {
         scheduleDiagnosticsRefresh()
     }
 
-    public func openModelsDirectory() {
-        openPath(config.modelsDirectory)
-    }
-
-    public func revealConfig() {
-        revealPath(ServerConfig.configPath)
-    }
-
     public func quit() {
         quitAction()
     }
@@ -396,10 +368,6 @@ public final class MenuBarViewModel: ObservableObject {
             return .unhealthy
         }
     }
-}
-
-private func defaultRuntimeDiagnosticsProvider(_ config: ServerConfig) async -> RuntimeDiagnostics {
-    await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
 }
 
 public enum MenuBarViewModelError: LocalizedError {

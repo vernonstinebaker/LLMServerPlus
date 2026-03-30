@@ -21,21 +21,6 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
             processStatus: { pid in
                 ServerProcessState.isProcessRunning(pid)
             },
-            openPath: { path in
-                NSWorkspace.shared.open(URL(fileURLWithPath: path))
-            },
-            revealPath: { path in
-                let targetURL = URL(fileURLWithPath: path)
-                let directoryURL = targetURL.deletingLastPathComponent()
-                if !FileManager.default.fileExists(atPath: directoryURL.path) {
-                    try? FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-                }
-                if FileManager.default.fileExists(atPath: targetURL.path) {
-                    NSWorkspace.shared.activateFileViewerSelecting([targetURL])
-                } else {
-                    NSWorkspace.shared.open(directoryURL)
-                }
-            },
             quitAction: {
                 NSApplication.shared.terminate(nil)
             },

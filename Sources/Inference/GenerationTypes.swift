@@ -91,7 +91,6 @@ public enum StreamingToolHint: Sendable {
 
     public static func encode(_ toolName: String) -> String { toolPrefix + toolName }
     public static func encodeArgs(_ fragment: String) -> String { argsPrefix + fragment }
-    public static func isSentinel(_ delta: String) -> Bool { delta.first == sentinel }
     public static func decode(_ delta: String) -> String? {
         guard delta.hasPrefix(toolPrefix) else { return nil }
         return String(delta.dropFirst(toolPrefix.count))

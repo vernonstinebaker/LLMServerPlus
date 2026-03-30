@@ -126,6 +126,174 @@ struct AnthropicHandlerTests {
         #expect(received?.topP == 0.9)
         #expect(received?.maxTokens == 512)
     }
+
+    // MARK: - Tool forwarding
+
+    @Test("handleMessages translates Anthropic tools to OpenAI tools")
+    func handleMessagesTranslatesTool() async throws {
+        let service = MockHandlerModelService()
+        let handler = AnthropicHandler(modelService: service)
+
+        let inputSchema = JSONValue.object([
+            "type": .string("object"),
+            "properties": .object(["location": .object(["type": .string("string")])])
+        ])
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("What's the weather?"))],
+            tools: [AnthropicModels.ToolDefinition(name: "get_weather", description: "Get weather", inputSchema: inputSchema)]
+        )
+        let body = try JSONCoding.encode(request)
+        _ = await handler.handleMessages(body: body)
+
+        let received = await service.lastRequest
+        #expect(received?.tools?.count == 1)
+        #expect(received?.tools?.first?.function.name == "get_weather")
+        #expect(received?.tools?.first?.function.description == "Get weather")
+    }
+
+    @Test("handleMessages maps toolChoice .auto to OpenAI .auto")
+    func handleMessagesToolChoiceAuto() async throws {
+        let service = MockHandlerModelService()
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))],
+            toolChoice: .auto
+        )
+        let body = try JSONCoding.encode(request)
+        _ = await handler.handleMessages(body: body)
+
+        let received = await service.lastRequest
+        if case .auto = received?.toolChoice { } else {
+            Issue.record("Expected toolChoice .auto")
+        }
+    }
+
+    @Test("handleMessages maps toolChoice .any to OpenAI .required")
+    func handleMessagesToolChoiceAny() async throws {
+        let service = MockHandlerModelService()
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))],
+            toolChoice: .any
+        )
+        let body = try JSONCoding.encode(request)
+        _ = await handler.handleMessages(body: body)
+
+        let received = await service.lastRequest
+        if case .required = received?.toolChoice { } else {
+            Issue.record("Expected toolChoice .required")
+        }
+    }
+
+    @Test("handleMessages maps toolChoice .specific to OpenAI specific")
+    func handleMessagesToolChoiceSpecific() async throws {
+        let service = MockHandlerModelService()
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))],
+            toolChoice: .specific(.init(name: "my_tool"))
+        )
+        let body = try JSONCoding.encode(request)
+        _ = await handler.handleMessages(body: body)
+
+        let received = await service.lastRequest
+        if case .specific(let s) = received?.toolChoice {
+            #expect(s.function.name == "my_tool")
+        } else {
+            Issue.record("Expected toolChoice .specific")
+        }
+    }
+
+    @Test("handleMessages translates tool_calls response to Anthropic tool_use blocks")
+    func handleMessagesToolCallsResponse() async throws {
+        let service = MockHandlerModelService(toolCallsResponse: [
+            OpenAIModels.ToolCall(id: "call_abc", function: OpenAIModels.FunctionCall(name: "get_weather", arguments: #"{"location":"London"}"#))
+        ])
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("What's the weather?"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (status, json) = await handler.handleMessages(body: body)
+        #expect(status.code == 200)
+
+        let responseData = Data(json.utf8)
+        let response = try JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: responseData)
+        #expect(response.stopReason == "tool_use")
+
+        let toolUseBlock = response.content.first { block in
+            if case .toolUse = block { return true }
+            return false
+        }
+        guard case .toolUse(let tu) = toolUseBlock else {
+            Issue.record("Expected tool_use content block")
+            return
+        }
+        #expect(tu.id == "call_abc")
+        #expect(tu.name == "get_weather")
+        if case .object(let obj) = tu.input {
+            if case .string(let loc) = obj["location"] {
+                #expect(loc == "London")
+            } else {
+                Issue.record("Expected location string in tool input")
+            }
+        } else {
+            Issue.record("Expected object in tool input")
+        }
+    }
+
+    @Test("handleMessages translates message history with tool_use and tool_result blocks")
+    func handleMessagesToolHistoryTranslation() async throws {
+        let service = MockHandlerModelService()
+        let handler = AnthropicHandler(modelService: service)
+
+        let messages: [AnthropicModels.Message] = [
+            .init(role: "user", content: .text("What's the weather?")),
+            .init(role: "assistant", content: .blocks([
+                .toolUse(AnthropicModels.ContentBlock.ToolUseBlock(id: "call_1", name: "get_weather", input: .object(["location": .string("Paris")])))
+            ])),
+            .init(role: "user", content: .blocks([
+                .toolResult(AnthropicModels.ContentBlock.ToolResultBlock(toolUseId: "call_1", content: "Sunny, 22°C"))
+            ]))
+        ]
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: messages
+        )
+        let body = try JSONCoding.encode(request)
+        _ = await handler.handleMessages(body: body)
+
+        let received = await service.lastRequest
+        let msgs = received?.messages ?? []
+
+        let assistantMsg = msgs.first(where: { $0.role == "assistant" })
+        #expect(assistantMsg?.toolCalls?.first?.id == "call_1")
+        #expect(assistantMsg?.toolCalls?.first?.function.name == "get_weather")
+
+        let toolResultMsg = msgs.first(where: { $0.role == "tool" })
+        #expect(toolResultMsg?.toolCallId == "call_1")
+        if case .text(let content) = toolResultMsg?.content {
+            #expect(content == "Sunny, 22°C")
+        } else {
+            Issue.record("Expected text content for tool result")
+        }
+    }
 }
 
 // MARK: - Mock
@@ -134,10 +302,12 @@ private actor MockHandlerModelService: ModelService {
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     let finishReason: String
     let shouldThrow: Bool
+    let toolCallsResponse: [OpenAIModels.ToolCall]?
 
-    init(finishReason: String = "stop", shouldThrow: Bool = false) {
+    init(finishReason: String = "stop", shouldThrow: Bool = false, toolCallsResponse: [OpenAIModels.ToolCall]? = nil) {
         self.finishReason = finishReason
         self.shouldThrow = shouldThrow
+        self.toolCallsResponse = toolCallsResponse
     }
 
     func listModels() async -> [ModelInfo] { [] }
@@ -145,14 +315,15 @@ private actor MockHandlerModelService: ModelService {
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
         if shouldThrow { throw MockError.intentional }
+        let effectiveFinishReason = toolCallsResponse != nil ? "tool_calls" : finishReason
         return OpenAIModels.ChatCompletionResponse(
             id: "test-id",
             created: 0,
             model: request.model,
             choices: [.init(
                 index: 0,
-                message: .init(role: "assistant", content: .text("Hello!")),
-                finishReason: finishReason
+                message: .init(role: "assistant", content: .text("Hello!"), toolCalls: toolCallsResponse),
+                finishReason: effectiveFinishReason
             )],
             usage: .init(promptTokens: 10, completionTokens: 5, totalTokens: 15)
         )
@@ -164,3 +335,4 @@ private actor MockHandlerModelService: ModelService {
 }
 
 private enum MockError: Error { case intentional }
+

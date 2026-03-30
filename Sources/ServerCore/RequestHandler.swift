@@ -182,62 +182,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                                           headers: corsHeaders + [("Content-Type", "application/json")], body: body)
                     }
 
-                case .mcpStatus:
-                    guard config.mcpEnabled, let mcpService else {
-                        loop.execute {
-                            let ctx = ctxBound.value
-                            guard ctx.channel.isActive else { return }
-                            self.writeResponse(context: ctx, status: .notFound, headers: corsHeaders,
-                                             body: #"{"error":"MCP disabled"}"#)
-                        }
-                        return
-                    }
-                    let mcpStatusHandler = MCPHandler(mcpService: mcpService)
-                    let (mcpStatusCode, mcpStatusJson) = await mcpStatusHandler.handleStatus()
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: mcpStatusCode,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: mcpStatusJson)
-                    }
-
-                case .mcpTools:
-                    guard config.mcpEnabled, let mcpService else {
-                        loop.execute {
-                            let ctx = ctxBound.value
-                            guard ctx.channel.isActive else { return }
-                            self.writeResponse(context: ctx, status: .notFound, headers: corsHeaders,
-                                             body: #"{"error":"MCP disabled"}"#)
-                        }
-                        return
-                    }
-                    let mcpToolsHandler = MCPHandler(mcpService: mcpService)
-                    let (mcpToolsCode, mcpToolsJson) = await mcpToolsHandler.handleListTools()
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: mcpToolsCode,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: mcpToolsJson)
-                    }
-
-                case .mcpCall:
-                    guard config.mcpEnabled, let mcpService else {
-                        loop.execute {
-                            let ctx = ctxBound.value
-                            guard ctx.channel.isActive else { return }
-                            self.writeResponse(context: ctx, status: .notFound, headers: corsHeaders,
-                                             body: #"{"error":"MCP disabled"}"#)
-                        }
-                        return
-                    }
-                    let mcpCallHandler = MCPHandler(mcpService: mcpService)
-                    let (mcpCallCode, mcpCallJson) = await mcpCallHandler.handleCallTool(body: bodyData)
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: mcpCallCode,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: mcpCallJson)
-                    }
+                case .mcpStatus, .mcpTools, .mcpCall:
+                    await handleEnabledMCPRoute(route, config: config, mcpService: mcpService, bodyData: bodyData, ctxBound: ctxBound, loop: loop, corsHeaders: corsHeaders)
 
                 case .notFound:
                     loop.execute {
@@ -292,6 +238,40 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private func resetState() {
         stateRef.value.requestHead = nil
         stateRef.value.requestBodyBuffer = nil
+    }
+
+    private func handleEnabledMCPRoute(
+        _ route: Router.Route,
+        config: ServerConfig,
+        mcpService: (any MCPService)?,
+        bodyData: Data?,
+        ctxBound: NIOLoopBound<ChannelHandlerContext>,
+        loop: EventLoop,
+        corsHeaders: [(String, String)]
+    ) async {
+        guard config.mcpEnabled, let mcpService else {
+            loop.execute {
+                let ctx = ctxBound.value
+                guard ctx.channel.isActive else { return }
+                self.writeResponse(context: ctx, status: .notFound, headers: corsHeaders,
+                                   body: #"{"error":"MCP disabled"}"#)
+            }
+            return
+        }
+        let handler = MCPHandler(mcpService: mcpService)
+        let (code, json): (HTTPResponseStatus, String)
+        switch route {
+        case .mcpStatus: (code, json) = await handler.handleStatus()
+        case .mcpTools:  (code, json) = await handler.handleListTools()
+        case .mcpCall:   (code, json) = await handler.handleCallTool(body: bodyData)
+        default: return
+        }
+        loop.execute {
+            let ctx = ctxBound.value
+            guard ctx.channel.isActive else { return }
+            self.writeResponse(context: ctx, status: code,
+                               headers: corsHeaders + [("Content-Type", "application/json")], body: json)
+        }
     }
 
     func errorCaught(context: ChannelHandlerContext, error: Error) {

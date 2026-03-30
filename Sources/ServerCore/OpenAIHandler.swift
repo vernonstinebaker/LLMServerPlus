@@ -20,11 +20,6 @@ public struct OpenAIHandler {
         return (try? JSONCoding.encodeString(response)) ?? "{}"
     }
 
-    public func handleChatCompletion(body: Data?, priority: RequestPriority = .normal) async -> (status: HTTPResponseStatus, json: String) {
-        let (status, json, _) = await handleChatCompletionWithHeaders(body: body, priority: priority)
-        return (status, json)
-    }
-
     public func handleChatCompletionWithHeaders(body: Data?, priority: RequestPriority = .normal) async -> (status: HTTPResponseStatus, json: String, headers: [(String, String)]) {
         guard let body else {
             return (.badRequest, errorJSON("Missing request body"), [])
@@ -117,39 +112,6 @@ public struct OpenAIHandler {
             writer.flush()
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-        }
-    }
-
-    public func handleChatCompletionStreamTestable(
-        body: Data?,
-        priority: RequestPriority = .normal,
-        isChannelActive: @Sendable () async -> Bool,
-        emitBody: (@Sendable (ByteBuffer) -> Void)?
-    ) async {
-        guard let body,
-              let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
-            return
-        }
-
-        let stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-        do {
-            stream = try await modelService.streamChat(request: request, priority: priority)
-        } catch {
-            return
-        }
-
-        let writer = SSEStream.BufferedWriter(emitBody: emitBody)
-
-        do {
-            for try await chunk in stream {
-                guard await isChannelActive() else { break }
-                if let json = try? JSONCoding.encodeString(chunk) {
-                    writer.writeChunk(json)
-                }
-            }
-            writer.writeDone()
-        } catch {
-            writer.flush()
         }
     }
 

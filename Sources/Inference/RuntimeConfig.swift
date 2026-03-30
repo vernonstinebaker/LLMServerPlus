@@ -2,7 +2,6 @@ import Foundation
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
-import Tokenizers
 
 public struct RuntimeConfig: Sendable {
     public let topP: Float

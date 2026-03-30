@@ -1,4 +1,3 @@
-import Foundation
 import LLMServerModels
 
 public protocol ProviderService: Sendable {

@@ -1,7 +1,6 @@
 import Foundation
 import Testing
 import LLMServerModels
-import LLMServerUI
 import ServerCore
 
 @Suite("Anthropic Endpoint Integration Tests")

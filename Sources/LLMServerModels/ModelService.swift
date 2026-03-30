@@ -1,5 +1,3 @@
-import Foundation
-
 public protocol ModelService: Sendable {
     func listModels() async -> [ModelInfo]
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse

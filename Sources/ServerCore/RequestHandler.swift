@@ -2,7 +2,6 @@ import Foundation
 import Inference
 import NIOCore
 import NIOHTTP1
-import NIOPosix
 import LLMServerModels
 
 final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {

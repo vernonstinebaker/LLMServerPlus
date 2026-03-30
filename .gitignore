@@ -1,6 +1,17 @@
 *.xcodeproj
 .build/
 .build-xcode/
+.deriveddata*/
 .DS_Store
 .swiftpm/
 default.profraw
+*.profraw
+*.profdata
+
+# Python virtualenvs and caches
+.bench-venv/
+.venv-bench/
+.venv/
+__pycache__/
+.ruff_cache/
+*.pyc

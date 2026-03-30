@@ -226,6 +226,8 @@ enum CLICommandRunner {
                 result["openai"] = OpenAIProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
             case "gemini":
                 result["gemini"] = GeminiProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
+            case "anthropic":
+                result["anthropic"] = AnthropicProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
             default:
                 result[providerConfig.name] = OpenAIProvider(
                     baseURL: providerConfig.baseURL,
@@ -368,9 +370,11 @@ enum CLICommandRunner {
             return
         }
         print("Testing provider '\(name)' (\(providerConfig.baseURL))...")
-        let provider: any ProviderService = name == "gemini"
-            ? GeminiProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
-            : OpenAIProvider(baseURL: providerConfig.baseURL, apiKey: apiKey, name: name)
+        let provider: any ProviderService = switch name {
+        case "gemini":  GeminiProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
+        case "anthropic": AnthropicProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
+        default: OpenAIProvider(baseURL: providerConfig.baseURL, apiKey: apiKey, name: name)
+        }
         do {
             let models = try await provider.listModels()
             print("Connected. \(models.count) models available:")

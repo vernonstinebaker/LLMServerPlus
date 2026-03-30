@@ -151,12 +151,11 @@ struct MenuBarViewModelTests {
         #expect((try store.loadConfig().mcpServers).isEmpty)
     }
 
-    @Test("diagnostics can mark server reachable without process state")
+    @Test("diagnostics can mark server reachable")
     func diagnosticsExposeReachability() async {
         let store = InMemoryAppStateStore(config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/models"), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
-            processStatus: { _ in false },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .unhealthy) }
         )
@@ -164,9 +163,9 @@ struct MenuBarViewModelTests {
         await viewModel.refreshDiagnostics()
 
         #expect(viewModel.isServerAvailable)
-        #expect(viewModel.hasUnmanagedRunningServer)
-        #expect(viewModel.serverStatusText == "Running (detected)")
-        #expect(viewModel.serverActionTitle == "Running")
+        #expect(viewModel.isRunning)
+        #expect(viewModel.serverStatusText == "Running")
+        #expect(viewModel.serverActionTitle == "Stop")
         #expect(viewModel.canToggleServer)
         #expect(viewModel.providerState == ServiceIndicatorState.healthy)
         #expect(viewModel.mcpState == ServiceIndicatorState.unhealthy)

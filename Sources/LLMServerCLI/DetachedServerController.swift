@@ -1,15 +1,12 @@
-import Darwin
 import Foundation
 import LLMServerModels
 
 public struct DetachedServerHandle: Sendable {
     public let config: ServerConfig
-    public let processIdentifier: Int32
     private let stopClosure: @Sendable () async -> Void
 
-    public init(config: ServerConfig, processIdentifier: Int32, stop: @escaping @Sendable () async -> Void) {
+    public init(config: ServerConfig, stop: @escaping @Sendable () async -> Void) {
         self.config = config
-        self.processIdentifier = processIdentifier
         self.stopClosure = stop
     }
 
@@ -19,38 +16,7 @@ public struct DetachedServerHandle: Sendable {
 }
 
 public enum DetachedServerController {
-    public static func isRunning() -> Bool {
-        guard case .success(let state) = ServerProcessState.load() else {
-            return false
-        }
-        return ServerProcessState.isProcessRunning(state.pid)
-    }
-
-    public static func attachToRunningServer(config: ServerConfig) -> DetachedServerHandle? {
-        guard case .success(let state) = ServerProcessState.load(),
-              ServerProcessState.isProcessRunning(state.pid) else {
-            return nil
-        }
-
-        return DetachedServerHandle(
-            config: config.with(port: state.port),
-            processIdentifier: state.pid,
-            stop: {
-                await stopProcess(pid: state.pid)
-            }
-        )
-    }
-
-    public static func stopRunningServer() async {
-        guard case .success(let state) = ServerProcessState.load() else { return }
-        await stopProcess(pid: state.pid)
-    }
-
     public static func launchDetachedServer(config: ServerConfig, executablePath: String, environment: [String: String]) async throws -> DetachedServerHandle {
-        if let existing = attachToRunningServer(config: config) {
-            return existing
-        }
-
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = ServerLaunchCommandBuilder.arguments(for: config)
@@ -74,24 +40,19 @@ public enum DetachedServerController {
 
         try process.run()
 
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
         let deadline = Date().addingTimeInterval(15)
         while Date() < deadline {
-            if process.isRunning,
-               case .success(let state) = ServerProcessState.load(),
-               state.pid == process.processIdentifier,
-               ServerProcessState.isProcessRunning(state.pid) {
+            guard process.isRunning else { break }
+            if await isHealthy(host: host, port: config.port) {
                 return DetachedServerHandle(
-                    config: config.with(port: state.port),
-                    processIdentifier: process.processIdentifier,
+                    config: config,
                     stop: {
-                        if process.isRunning {
-                            process.terminate()
-                        }
-                        await stopRunningServer()
+                        await stopProcess(process: process, host: host, port: config.port)
                     }
                 )
             }
-            try? await Task.sleep(for: .milliseconds(100))
+            try? await Task.sleep(for: .milliseconds(200))
         }
 
         if process.isRunning {
@@ -101,41 +62,46 @@ public enum DetachedServerController {
         throw NSError(
             domain: "DetachedServerController",
             code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for detached server process to start"]
+            userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for server to become healthy"]
         )
     }
 
-    private static func stopProcess(pid: Int32) async {
-        guard ServerProcessState.isProcessRunning(pid) else {
-            try? ServerProcessState.removeIfOwnedByProcess(pid)
-            return
-        }
+    public static func stopRunningServer(host: String, port: Int) async {
+        guard let url = URL(string: "http://\(host):\(port)/v1/shutdown") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 2)
+        request.httpMethod = "POST"
+        _ = try? await URLSession.shared.data(for: request)
+    }
 
-        if case .success(let state) = ServerProcessState.load(), state.pid == pid {
-            let host = state.host == "0.0.0.0" ? "127.0.0.1" : state.host
-            if await postShutdown(host: host, port: state.port) {
-                var attempts = 0
-                while attempts < 50, ServerProcessState.isProcessRunning(pid) {
-                    try? await Task.sleep(for: .milliseconds(100))
-                    attempts += 1
-                }
-                if !ServerProcessState.isProcessRunning(pid) {
-                    try? ServerProcessState.removeIfOwnedByProcess(pid)
-                    return
-                }
-            }
+    public static func isHealthy(host: String, port: Int) async -> Bool {
+        guard let url = URL(string: "http://\(host):\(port)/health") else { return false }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 1
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            return false
         }
+    }
 
-        if kill(pid, SIGTERM) == 0 {
+    private static func stopProcess(process: Process, host: String, port: Int) async {
+        if await postShutdown(host: host, port: port) {
             var attempts = 0
-            while attempts < 50, ServerProcessState.isProcessRunning(pid) {
+            while attempts < 50, process.isRunning {
                 try? await Task.sleep(for: .milliseconds(100))
                 attempts += 1
             }
+            if !process.isRunning { return }
         }
 
-        if !ServerProcessState.isProcessRunning(pid) {
-            try? ServerProcessState.removeIfOwnedByProcess(pid)
+        if process.isRunning {
+            process.terminate()
+            var attempts = 0
+            while attempts < 30, process.isRunning {
+                try? await Task.sleep(for: .milliseconds(100))
+                attempts += 1
+            }
         }
     }
 

@@ -95,12 +95,6 @@ public struct StatusPanelView: View {
             }
 
             copyableURL
-
-            if viewModel.hasUnmanagedRunningServer {
-                Text("Detected \u{2014} not launched from this session")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.orange)
-            }
         }
     }
 

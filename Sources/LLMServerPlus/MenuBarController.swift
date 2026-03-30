@@ -18,9 +18,6 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
 
     init() {
         let vm = MenuBarViewModel(
-            processStatus: { pid in
-                ServerProcessState.isProcessRunning(pid)
-            },
             quitAction: {
                 NSApplication.shared.terminate(nil)
             },
@@ -49,12 +46,10 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
 
         refreshTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            self.viewModel.refreshStatus()
             await self.viewModel.refreshDiagnostics()
 
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                self.viewModel.refreshStatus()
                 await self.viewModel.refreshDiagnostics()
             }
         }
@@ -62,7 +57,7 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
         Task { @MainActor [weak self] in
             guard let self else { return }
             try? await Task.sleep(for: .seconds(1))
-            guard !DetachedServerController.isRunning(),
+            guard !self.viewModel.endpointReachable,
                   !self.viewModel.isBusy,
                   !self.viewModel.needsOnboarding else { return }
             self.startServerFromUI()
@@ -79,32 +74,17 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
         viewModel.lastError = nil
         viewModel.setBusy(true)
 
-        if CLICommandRunner.isDetachedServerRunning() {
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.viewModel.refreshStatus()
-                await self.viewModel.refreshDiagnostics()
-                self.viewModel.setBusy(false)
-            }
-            return
-        }
-
         startTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            do {
-                try await self.viewModel.saveSettings()
-            } catch {
-                self.viewModel.lastError = error.localizedDescription
-                self.viewModel.setBusy(false)
-                return
-            }
             let config = self.viewModel.config
             do {
                 let handle = try await CLICommandRunner.startServer(config: config)
                 try Task.checkCancellation()
                 await self.runtime.install(handle)
-                self.viewModel.refreshStatus()
                 await self.viewModel.refreshDiagnostics()
+                if self.viewModel.endpointReachable {
+                    try? await self.viewModel.saveSettings()
+                }
                 self.startTask = nil
                 self.viewModel.setBusy(false)
             } catch is CancellationError {
@@ -122,12 +102,7 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.viewModel.setBusy(true)
-            if self.viewModel.isRunning {
-                await self.runtime.stop()
-            } else {
-                await DetachedServerController.stopRunningServer()
-            }
-            self.viewModel.refreshStatus()
+            await self.runtime.stop()
             await self.viewModel.refreshDiagnostics()
             self.viewModel.setBusy(false)
         }
@@ -137,11 +112,7 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
         Task { @MainActor [weak self] in
             guard let self else { return }
             self.viewModel.setBusy(true)
-            if self.viewModel.isRunning {
-                await self.runtime.stop()
-            } else {
-                await DetachedServerController.stopRunningServer()
-            }
+            await self.runtime.stop()
             NSApplication.shared.terminate(nil)
         }
     }

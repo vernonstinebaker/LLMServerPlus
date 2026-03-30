@@ -5,10 +5,12 @@ import LLMServerUI
 final class InMemoryAppStateStore: AppStateStore, @unchecked Sendable {
     private var config: ServerConfig
     private var launchState: AppLaunchState
+    let configFilePath: String
 
-    init(config: ServerConfig = ServerConfig(), launchState: AppLaunchState = AppLaunchState()) {
+    init(config: ServerConfig = ServerConfig(), launchState: AppLaunchState = AppLaunchState(), configFilePath: String = NSTemporaryDirectory() + "test-config.json") {
         self.config = config
         self.launchState = launchState
+        self.configFilePath = configFilePath
     }
 
     func loadConfig() throws -> ServerConfig { config }

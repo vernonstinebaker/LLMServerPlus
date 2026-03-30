@@ -23,11 +23,28 @@ public struct StatusPanelView: View {
     public var body: some View {
         VStack(spacing: 0) {
             header
+            if !viewModel.config.providers.isEmpty || !viewModel.config.mcpServers.isEmpty {
+                serviceHealthSection
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
+            }
             Divider().opacity(0.4)
             actionBar
         }
-        .frame(width: 300)
+        .frame(width: 320)
         .background(.ultraThinMaterial)
+    }
+
+    private var serviceHealthSection: some View {
+        HStack(spacing: 8) {
+            if !viewModel.config.providers.isEmpty {
+                ServiceHealthPill(label: "Providers", state: viewModel.effectiveProviderState)
+            }
+            if !viewModel.config.mcpServers.isEmpty {
+                ServiceHealthPill(label: "MCP", state: viewModel.effectiveMCPState)
+            }
+            Spacer()
+        }
     }
 
     private var header: some View {
@@ -132,11 +149,14 @@ public struct StatusPanelView: View {
                 CircularIconButton(systemName: "arrow.clockwise", help: "Reload Config") {
                     actions.reloadServerFromUI()
                 }
+                CircularIconButton(systemName: "xmark.circle", help: "Stop Server & Quit") {
+                    actions.quitAndStopServerFromUI()
+                }
             }
             CircularIconButton(systemName: "gearshape", help: "Settings") {
                 actions.showSettings()
             }
-            CircularIconButton(systemName: "power", help: "Quit LLMServerPlus") {
+            CircularIconButton(systemName: "power", help: "Quit App (server keeps running)") {
                 viewModel.quit()
             }
         }

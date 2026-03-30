@@ -45,6 +45,15 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
                 await self.viewModel.refreshDiagnostics()
             }
         }
+
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            try? await Task.sleep(for: .seconds(1))
+            guard !DetachedServerController.isRunning(),
+                  !self.viewModel.isBusy,
+                  !self.viewModel.needsOnboarding else { return }
+            self.startServerFromUI()
+        }
     }
 
     deinit {
@@ -116,6 +125,19 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
             self.viewModel.refreshStatus()
             await self.viewModel.refreshDiagnostics()
             self.viewModel.setBusy(false)
+        }
+    }
+
+    func quitAndStopServerFromUI() {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.viewModel.setBusy(true)
+            if self.viewModel.isRunning {
+                await self.runtime.stop()
+            } else {
+                await DetachedServerController.stopRunningServer()
+            }
+            NSApplication.shared.terminate(nil)
         }
     }
 

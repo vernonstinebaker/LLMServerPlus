@@ -225,6 +225,52 @@ struct MenuBarViewModelTests {
 
         #expect(viewModel.effectiveProviderState == .unknown)
     }
+    @Test("auth token saved when non-empty")
+    func authTokenSaved() throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        viewModel.editableAuthToken = "my-secret"
+        try viewModel.saveSettings()
+        #expect(try store.loadConfig().authToken == "my-secret")
+    }
+
+    @Test("auth token cleared when empty")
+    func authTokenClearedWhenEmpty() throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(authToken: "existing"), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        viewModel.editableAuthToken = ""
+        try viewModel.saveSettings()
+        #expect(try store.loadConfig().authToken == nil)
+    }
+
+    @Test("log level persisted via saveSettings")
+    func logLevelPersisted() throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        viewModel.editableLogLevel = .debug
+        try viewModel.saveSettings()
+        #expect(try store.loadConfig().logLevel == .debug)
+    }
+
+    @Test("resetToDefaults restores port and log level")
+    func resetToDefaults() throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 9999, logLevel: .error),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        try viewModel.resetToDefaults()
+        let config = try store.loadConfig()
+        #expect(config.port == ServerConfig.defaultPort)
+        #expect(config.logLevel == .info)
+    }
+
+    @Test("configFilePath is exposed from store")
+    func configFilePathExposed() {
+        let store = InMemoryAppStateStore(configFilePath: "/tmp/test-cfg.json")
+        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        #expect(viewModel.configFilePath == "/tmp/test-cfg.json")
+    }
 }
 
 private actor LockedCounter {

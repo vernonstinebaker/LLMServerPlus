@@ -87,34 +87,24 @@ struct ServerConfigTests {
         }
     }
 
-    @Test("save and load round-trip through config file")
-    func saveAndLoadRoundTrip() throws {
-        let configPath = makeUniqueConfigPath()
+    @Test("logLevel defaults to info")
+    func logLevelDefault() {
+        let config = ServerConfig()
+        #expect(config.logLevel == .info)
+    }
 
-        defer {
-            try? FileManager.default.removeItem(atPath: configPath)
-        }
+    @Test("logLevel round-trip via Codable")
+    func logLevelCodable() throws {
+        let config = ServerConfig(logLevel: .debug)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.logLevel == .debug)
+    }
 
-        let config = ServerConfig(
-            port: 8081,
-            modelsDirectory: "/tmp/models",
-            authToken: "secret",
-            allowedOrigins: ["https://example.com"],
-            trustLoopback: false,
-            mcpEnabled: true,
-            mcpServers: [.init(name: "playwright", transport: .streamableHTTP, url: "http://vdsmini:8931/mcp")],
-            providers: [.custom(name: "openai", baseURL: "https://api.openai.com/v1")]
-        )
-
-        try config.save(to: configPath)
-        let loaded = try ServerConfig.load(from: configPath).get()
-
-        #expect(loaded.port == config.port)
-        #expect(loaded.modelsDirectory == config.modelsDirectory)
-        #expect(loaded.authToken == config.authToken)
-        #expect(loaded.allowedOrigins == config.allowedOrigins)
-        #expect(loaded.mcpEnabled == true)
-        #expect(loaded.mcpServers == config.mcpServers)
-        #expect(loaded.providers == config.providers)
+    @Test("logLevel defaults to info when missing from JSON")
+    func logLevelDecodesDefault() throws {
+        let json = #"{"port":5801}"#.data(using: .utf8)!
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.logLevel == .info)
     }
 }

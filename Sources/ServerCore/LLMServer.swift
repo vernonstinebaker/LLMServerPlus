@@ -13,6 +13,7 @@ public actor LLMServer {
     private var modelService: any ModelService
     private var mcpService: (any MCPService)?
     private var config: ServerConfig
+    public nonisolated let logStore = RequestLogStore()
 
     public init(config: ServerConfig, modelService: any ModelService, mcpService: (any MCPService)? = nil) {
         self.config = config
@@ -40,8 +41,16 @@ public actor LLMServer {
         mcpService = newMCPService
     }
 
-    func currentHandlerDependencies() -> (modelService: any ModelService, mcpService: (any MCPService)?, config: ServerConfig) {
-        (modelService, mcpService, config)
+    func currentHandlerDependencies() -> (modelService: any ModelService, mcpService: (any MCPService)?, config: ServerConfig, logStore: RequestLogStore) {
+        (modelService, mcpService, config, logStore)
+    }
+
+    public func applyConfig(_ newConfig: ServerConfig) throws -> ServerConfig {
+        let preservedPort = channel?.localAddress?.port ?? config.port
+        let preservedHost = config.listenHost
+        config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
+        try config.save()
+        return config
     }
 
     public func start() async throws -> Int {
@@ -57,13 +66,25 @@ public actor LLMServer {
                     let promise = channel.eventLoop.makePromise(of: Void.self)
                     Task {
                         let deps = await self.currentHandlerDependencies()
+                        let configMutator: @Sendable (ServerConfig) async throws -> ServerConfig = { [weak self] newConfig in
+                            guard let self else { return newConfig }
+                            return try await self.applyConfig(newConfig)
+                        }
+                        let shutdownHandler: @Sendable () async -> Void = { [weak self] in
+                            guard let self else { return }
+                            try? await self.stop()
+                            exit(0)
+                        }
                         channel.pipeline.configureHTTPServerPipeline().flatMap {
                             channel.pipeline.addHandler(
                                 RequestHandler(
                                     modelService: deps.modelService,
                                     config: deps.config,
                                     eventLoop: channel.eventLoop,
-                                    mcpService: deps.mcpService
+                                    mcpService: deps.mcpService,
+                                    logStore: deps.logStore,
+                                    configMutator: configMutator,
+                                    shutdownHandler: shutdownHandler
                                 )
                             )
                         }.cascade(to: promise)

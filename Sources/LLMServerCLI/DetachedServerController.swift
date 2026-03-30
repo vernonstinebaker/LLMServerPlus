@@ -54,9 +54,23 @@ public enum DetachedServerController {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = ServerLaunchCommandBuilder.arguments(for: config)
-        process.standardOutput = Pipe()
-        process.standardError = Pipe()
         process.environment = environment
+
+        let logURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".llmserverplus/server.log")
+        let logDir = logURL.deletingLastPathComponent().path
+        if !FileManager.default.fileExists(atPath: logDir) {
+            try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
+        }
+        FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: nil)
+        if let logHandle = FileHandle(forWritingAtPath: logURL.path) {
+            logHandle.seekToEndOfFile()
+            process.standardOutput = logHandle
+            process.standardError = logHandle
+        } else {
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+        }
 
         try process.run()
 

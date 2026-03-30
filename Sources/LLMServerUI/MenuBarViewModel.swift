@@ -2,7 +2,6 @@ import Combine
 import Foundation
 import LLMServerCLI
 import LLMServerModels
-import Providers
 
 public enum ServiceIndicatorState: Equatable, Sendable {
     case unknown

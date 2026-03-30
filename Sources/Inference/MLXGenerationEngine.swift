@@ -1,6 +1,5 @@
 import CoreImage
 import Foundation
-import Logging
 import OSLog
 import MLX
 import MLXLLM

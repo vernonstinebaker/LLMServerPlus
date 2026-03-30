@@ -19,10 +19,6 @@ public struct AnthropicHandler {
             return (.badRequest, errorJSON("Invalid Anthropic request body"))
         }
 
-        if request.tools != nil || request.toolChoice != nil {
-            return (.badRequest, errorJSON("Tool use is not supported"))
-        }
-
         let openAIRequest = anthropicToOpenAI(request)
 
         do {
@@ -43,19 +39,12 @@ public struct AnthropicHandler {
             return
         }
 
-        if request.tools != nil || request.toolChoice != nil {
-            SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
-            SSEStream.writeError("Tool use is not supported", context: context, eventLoop: eventLoop)
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return
-        }
-
         let openAIRequest = anthropicToOpenAI(request)
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
 
         let messageId = "msg_\(UUID().uuidString.prefix(8))"
 
-        let messageStart = AnthropicModels.StreamEvent.MessageStartEvent(
+        SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageStartEvent(
             type: "message_start",
             message: AnthropicModels.MessagesResponse(
                 id: messageId,
@@ -63,19 +52,18 @@ public struct AnthropicHandler {
                 model: request.model,
                 usage: .init(inputTokens: 0, outputTokens: 0)
             )
-        )
-        let contentStart = AnthropicModels.StreamEvent.ContentBlockStartEvent(
+        ), context: context, eventLoop: eventLoop)
+
+        SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStartEvent(
             type: "content_block_start",
             index: 0,
             contentBlock: .text(AnthropicModels.ContentBlock.TextBlock(text: ""))
-        )
-
-        SSEStream.writeChunk(messageStart, context: context, eventLoop: eventLoop)
-        SSEStream.writeChunk(contentStart, context: context, eventLoop: eventLoop)
+        ), context: context, eventLoop: eventLoop)
 
         do {
             let stream = try await modelService.streamChat(request: openAIRequest)
             var outputTokens = 0
+            var textBlockClosed = false
 
             for try await chunk in stream {
                 for choice in chunk.choices {
@@ -87,14 +75,53 @@ public struct AnthropicHandler {
                         ), context: context, eventLoop: eventLoop)
                         outputTokens += 1
                     }
-                    if choice.finishReason != nil {
-                        SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
-                            type: "content_block_stop",
-                            index: 0
-                        ), context: context, eventLoop: eventLoop)
+
+                    if let toolCalls = choice.delta.toolCalls, !toolCalls.isEmpty {
+                        if !textBlockClosed {
+                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                                type: "content_block_stop", index: 0
+                            ), context: context, eventLoop: eventLoop)
+                            textBlockClosed = true
+                        }
+                        for (idx, tc) in toolCalls.enumerated() {
+                            let blockIndex = idx + 1
+                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStartEvent(
+                                type: "content_block_start",
+                                index: blockIndex,
+                                contentBlock: .toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
+                                    id: tc.id, name: tc.function.name, input: .object([:])))
+                            ), context: context, eventLoop: eventLoop)
+                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
+                                type: "content_block_delta",
+                                index: blockIndex,
+                                delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(
+                                    type: "input_json_delta", partialJson: tc.function.arguments)
+                            ), context: context, eventLoop: eventLoop)
+                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                                type: "content_block_stop", index: blockIndex
+                            ), context: context, eventLoop: eventLoop)
+                        }
                         SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageDeltaEvent(
                             type: "message_delta",
-                            delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: "end_turn"),
+                            delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: "tool_use"),
+                            usage: .init(inputTokens: 0, outputTokens: outputTokens)
+                        ), context: context, eventLoop: eventLoop)
+                        SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
+                        SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                        return
+                    }
+
+                    if choice.finishReason != nil {
+                        if !textBlockClosed {
+                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                                type: "content_block_stop", index: 0
+                            ), context: context, eventLoop: eventLoop)
+                            textBlockClosed = true
+                        }
+                        let stopReason = choice.finishReason == "length" ? "max_tokens" : "end_turn"
+                        SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageDeltaEvent(
+                            type: "message_delta",
+                            delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: stopReason),
                             usage: .init(inputTokens: 0, outputTokens: outputTokens)
                         ), context: context, eventLoop: eventLoop)
                         SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
@@ -104,10 +131,11 @@ public struct AnthropicHandler {
                 }
             }
 
-            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
-                type: "content_block_stop",
-                index: 0
-            ), context: context, eventLoop: eventLoop)
+            if !textBlockClosed {
+                SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                    type: "content_block_stop", index: 0
+                ), context: context, eventLoop: eventLoop)
+            }
             SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         } catch {
@@ -131,19 +159,30 @@ public struct AnthropicHandler {
         }
 
         for msg in req.messages {
-            let content: OpenAIModels.MessageContent
-            switch msg.content {
-            case .text(let t): content = .text(t)
-            case .blocks(let blocks):
-                let parts = blocks.compactMap { block -> OpenAIModels.ContentPart? in
-                    if case .text(let tb) = block {
-                        return OpenAIModels.ContentPart(type: "text", text: tb.text)
-                    }
-                    return nil
-                }
-                content = parts.isEmpty ? .text("") : .parts(parts)
+            messages.append(contentsOf: convertAnthropicMessage(msg))
+        }
+
+        let openAITools = req.tools?.map { tool in
+            OpenAIModels.ToolDefinition(
+                type: "function",
+                function: OpenAIModels.FunctionDef(
+                    name: tool.name,
+                    description: tool.description,
+                    parameters: tool.inputSchema
+                )
+            )
+        }
+
+        let openAIToolChoice = req.toolChoice.map { tc -> OpenAIModels.ToolChoice in
+            switch tc {
+            case .auto: return .auto
+            case .any: return .required
+            case .none: return .none
+            case .specific(let s):
+                return .specific(OpenAIModels.ToolChoice.ToolChoiceSpecific(
+                    function: OpenAIModels.ToolChoice.FunctionChoice(name: s.name)
+                ))
             }
-            messages.append(OpenAIModels.ChatMessage(role: msg.role, content: content))
         }
 
         return OpenAIModels.ChatCompletionRequest(
@@ -152,26 +191,112 @@ public struct AnthropicHandler {
             maxTokens: req.maxTokens,
             temperature: req.temperature,
             topP: req.topP,
-            stop: req.stopSequences
+            stop: req.stopSequences,
+            tools: openAITools,
+            toolChoice: openAIToolChoice
         )
     }
 
-    private func openAIToAnthropic(_ resp: OpenAIModels.ChatCompletionResponse, request: AnthropicModels.MessagesRequest) -> AnthropicModels.MessagesResponse {
-        let content: [AnthropicModels.ContentBlock] = resp.choices.compactMap { choice in
-            switch choice.message.content {
+    private func convertAnthropicMessage(_ msg: AnthropicModels.Message) -> [OpenAIModels.ChatMessage] {
+        switch msg.role {
+        case "assistant":
+            var textParts: [String] = []
+            var toolCalls: [OpenAIModels.ToolCall] = []
+            switch msg.content {
             case .text(let t):
-                return .text(AnthropicModels.ContentBlock.TextBlock(text: t))
+                textParts.append(t)
+            case .blocks(let blocks):
+                for block in blocks {
+                    switch block {
+                    case .text(let tb):
+                        textParts.append(tb.text)
+                    case .toolUse(let tu):
+                        let argsString = (try? JSONCoding.encodeString(tu.input)) ?? "{}"
+                        toolCalls.append(OpenAIModels.ToolCall(
+                            id: tu.id,
+                            function: OpenAIModels.FunctionCall(name: tu.name, arguments: argsString)
+                        ))
+                    case .toolResult, .unknown:
+                        break
+                    }
+                }
+            }
+            let content: OpenAIModels.MessageContent? = textParts.isEmpty ? nil : .text(textParts.joined(separator: "\n"))
+            return [OpenAIModels.ChatMessage(
+                role: "assistant",
+                content: content,
+                toolCalls: toolCalls.isEmpty ? nil : toolCalls
+            )]
+
+        default:
+            switch msg.content {
+            case .text(let t):
+                return [OpenAIModels.ChatMessage(role: msg.role, content: .text(t))]
+            case .blocks(let blocks):
+                var result: [OpenAIModels.ChatMessage] = []
+                var textParts: [String] = []
+                for block in blocks {
+                    switch block {
+                    case .toolResult(let tr):
+                        result.append(OpenAIModels.ChatMessage(
+                            role: "tool",
+                            content: .text(tr.content ?? ""),
+                            toolCallId: tr.toolUseId
+                        ))
+                    case .text(let tb):
+                        textParts.append(tb.text)
+                    case .toolUse, .unknown:
+                        break
+                    }
+                }
+                if !textParts.isEmpty {
+                    result.append(OpenAIModels.ChatMessage(role: msg.role, content: .text(textParts.joined(separator: "\n"))))
+                }
+                return result
+            }
+        }
+    }
+
+    private func openAIToAnthropic(_ resp: OpenAIModels.ChatCompletionResponse, request: AnthropicModels.MessagesRequest) -> AnthropicModels.MessagesResponse {
+        let content: [AnthropicModels.ContentBlock] = resp.choices.flatMap { choice -> [AnthropicModels.ContentBlock] in
+            var blocks: [AnthropicModels.ContentBlock] = []
+
+            switch choice.message.content {
+            case .text(let t) where !t.isEmpty:
+                blocks.append(.text(AnthropicModels.ContentBlock.TextBlock(text: t)))
             case .parts(let parts):
                 let text = parts.compactMap(\.text).joined(separator: "\n")
-                return .text(AnthropicModels.ContentBlock.TextBlock(text: text))
-            case .none:
-                return nil
+                if !text.isEmpty {
+                    blocks.append(.text(AnthropicModels.ContentBlock.TextBlock(text: text)))
+                }
+            default:
+                break
             }
+
+            if let toolCalls = choice.message.toolCalls {
+                for tc in toolCalls {
+                    let inputJSON: JSONValue
+                    if let data = tc.function.arguments.data(using: .utf8),
+                       let parsed = try? JSONCoding.decode(JSONValue.self, from: data) {
+                        inputJSON = parsed
+                    } else {
+                        inputJSON = .object([:])
+                    }
+                    blocks.append(.toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
+                        id: tc.id,
+                        name: tc.function.name,
+                        input: inputJSON
+                    )))
+                }
+            }
+
+            return blocks
         }
 
         let anthropicStop: String? = switch resp.choices.first?.finishReason {
         case "stop": "end_turn"
         case "length": "max_tokens"
+        case "tool_calls": "tool_use"
         case nil: .none
         case .some(let other): other
         }

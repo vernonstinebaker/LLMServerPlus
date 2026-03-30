@@ -70,13 +70,19 @@ struct AnthropicModelsTests {
 
     @Test("ToolChoice decode variants")
     func toolChoiceDecode() throws {
-        let autoData = "\"auto\"".data(using: .utf8)!
+        let autoData = #"{"type":"auto"}"#.data(using: .utf8)!
         let auto = try JSONCoding.decode(AnthropicModels.ToolChoice.self, from: autoData)
         if case .auto = auto { } else { Issue.record("Expected .auto") }
 
-        let specificJSON = """
-        {"type": "tool", "name": "my_tool"}
-        """.data(using: .utf8)!
+        let anyData = #"{"type":"any"}"#.data(using: .utf8)!
+        let any = try JSONCoding.decode(AnthropicModels.ToolChoice.self, from: anyData)
+        if case .any = any { } else { Issue.record("Expected .any") }
+
+        let noneData = #"{"type":"none"}"#.data(using: .utf8)!
+        let none = try JSONCoding.decode(AnthropicModels.ToolChoice.self, from: noneData)
+        if case .none = none { } else { Issue.record("Expected .none") }
+
+        let specificJSON = #"{"type":"tool","name":"my_tool"}"#.data(using: .utf8)!
         let specific = try JSONCoding.decode(AnthropicModels.ToolChoice.self, from: specificJSON)
         if case .specific(let s) = specific {
             #expect(s.name == "my_tool")

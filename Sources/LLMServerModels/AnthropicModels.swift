@@ -144,8 +144,9 @@ public enum AnthropicModels {
             public let type: String
             public let id: String
             public let name: String
-            public let input: [String: String]
-            public init(type: String = "tool_use", id: String, name: String, input: [String: String]) {
+            public let input: JSONValue
+
+            public init(type: String = "tool_use", id: String, name: String, input: JSONValue) {
                 self.type = type
                 self.id = id
                 self.name = name
@@ -210,14 +211,14 @@ public enum AnthropicModels {
     public struct ToolDefinition: Codable, Sendable {
         public let name: String
         public let description: String?
-        public let inputSchema: [String: String]
+        public let inputSchema: JSONValue
 
         private enum CodingKeys: String, CodingKey {
             case name, description
             case inputSchema = "input_schema"
         }
 
-        public init(name: String, description: String? = nil, inputSchema: [String: String]) {
+        public init(name: String, description: String? = nil, inputSchema: JSONValue) {
             self.name = name
             self.description = description
             self.inputSchema = inputSchema
@@ -241,31 +242,36 @@ public enum AnthropicModels {
             }
         }
 
+        private enum TypeKey: String, CodingKey { case type }
+
         public init(from decoder: any Decoder) throws {
-            let container = try decoder.singleValueContainer()
-            guard let str = try? container.decode(String.self) else {
-                let specific = try container.decode(SpecificToolChoice.self)
-                self = .specific(specific)
-                return
-            }
-            switch str {
+            struct TypeHolder: Decodable { let type: String }
+            let holder = try TypeHolder(from: decoder)
+            switch holder.type {
             case "auto": self = .auto
             case "any": self = .any
             case "none": self = .none
+            case "tool": self = .specific(try SpecificToolChoice(from: decoder))
             default:
                 throw DecodingError.dataCorrupted(
-                    .init(codingPath: decoder.codingPath, debugDescription: "Unknown tool_choice: \(str)")
+                    .init(codingPath: decoder.codingPath, debugDescription: "Unknown tool_choice type: \(holder.type)")
                 )
             }
         }
 
         public func encode(to encoder: any Encoder) throws {
-            var container = encoder.singleValueContainer()
             switch self {
-            case .auto: try container.encode("auto")
-            case .any: try container.encode("any")
-            case .none: try container.encode("none")
-            case .specific(let s): try container.encode(s)
+            case .auto:
+                var c = encoder.container(keyedBy: TypeKey.self)
+                try c.encode("auto", forKey: .type)
+            case .any:
+                var c = encoder.container(keyedBy: TypeKey.self)
+                try c.encode("any", forKey: .type)
+            case .none:
+                var c = encoder.container(keyedBy: TypeKey.self)
+                try c.encode("none", forKey: .type)
+            case .specific(let s):
+                try s.encode(to: encoder)
             }
         }
     }
@@ -374,10 +380,17 @@ public enum AnthropicModels {
             public struct Delta: Codable, Sendable {
                 public let type: String
                 public let text: String?
+                public let partialJson: String?
 
-                public init(type: String, text: String? = nil) {
+                private enum CodingKeys: String, CodingKey {
+                    case type, text
+                    case partialJson = "partial_json"
+                }
+
+                public init(type: String, text: String? = nil, partialJson: String? = nil) {
                     self.type = type
                     self.text = text
+                    self.partialJson = partialJson
                 }
             }
         }

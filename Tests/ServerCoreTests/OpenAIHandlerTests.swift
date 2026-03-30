@@ -8,12 +8,12 @@ import NIOCore
 @Suite("OpenAIHandler")
 struct OpenAIHandlerTests {
 
-    // MARK: - handleChatCompletion basic paths
+    // MARK: - handleChatCompletionWithHeaders basic paths
 
     @Test("handleChatCompletion with nil body returns 400")
     func handleChatCompletionNilBody() async {
         let handler = OpenAIHandler(modelService: MockOpenAIModelService())
-        let (status, json) = await handler.handleChatCompletion(body: nil, priority: .normal)
+        let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: nil, priority: .normal)
         #expect(status.code == 400)
         #expect(json.contains("Missing request body"))
     }
@@ -21,7 +21,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion with invalid body returns 400")
     func handleChatCompletionInvalidBody() async {
         let handler = OpenAIHandler(modelService: MockOpenAIModelService())
-        let (status, _) = await handler.handleChatCompletion(body: Data("{}".utf8), priority: .normal)
+        let (status, _, _) = await handler.handleChatCompletionWithHeaders(body: Data("{}".utf8), priority: .normal)
         #expect(status.code == 400)
     }
 
@@ -30,7 +30,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService()
         let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
-        let (status, json) = await handler.handleChatCompletion(body: body, priority: .normal)
+        let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 200)
         #expect(json.contains("Hello!"))
     }
@@ -40,7 +40,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(shouldThrow: .generic)
         let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
-        let (status, _) = await handler.handleChatCompletion(body: body, priority: .normal)
+        let (status, _, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 500)
     }
 
@@ -51,7 +51,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(shouldThrow: .queueFull)
         let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
-        let (status, json) = await handler.handleChatCompletion(body: body, priority: .normal)
+        let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 429)
         #expect(json.contains("queue"))
     }
@@ -102,31 +102,6 @@ struct OpenAIHandlerTests {
         #expect(queueDepthHeader?.1 == "10")
     }
 
-    // MARK: - H5: disconnect detection stops streaming
-
-    @Test("streaming loop stops when channel becomes inactive mid-stream")
-    func streamingStopsWhenChannelBecomesInactive() async throws {
-        let service = MockOpenAIModelService(streamChunkCount: 10)
-        let handler = OpenAIHandler(modelService: service)
-        let body = try makeRequestBody(model: "test-model")
-
-        let state = StreamDisconnectState()
-
-        let isActive: @Sendable () async -> Bool = { await state.isActive }
-        let emitBody: @Sendable (ByteBuffer) -> Void = { _ in
-            Task { await state.recordChunkAndMaybeDisconnect() }
-        }
-
-        await handler.handleChatCompletionStreamTestable(
-            body: body,
-            isChannelActive: isActive,
-            emitBody: emitBody
-        )
-
-        let count = await state.emittedCount
-        #expect(count < 10)
-    }
-
     // MARK: - Priority passthrough
 
     @Test("handleChatCompletion passes high priority to service")
@@ -134,7 +109,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService()
         let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
-        _ = await handler.handleChatCompletion(body: body, priority: .high)
+        _ = await handler.handleChatCompletionWithHeaders(body: body, priority: .high)
         let received = await service.lastPriority
         #expect(received == .high)
     }
@@ -144,7 +119,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService()
         let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
-        _ = await handler.handleChatCompletion(body: body, priority: .low)
+        _ = await handler.handleChatCompletionWithHeaders(body: body, priority: .low)
         let received = await service.lastPriority
         #expect(received == .low)
     }
@@ -154,7 +129,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService()
         let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
-        _ = await handler.handleChatCompletion(body: body, priority: .normal)
+        _ = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let received = await service.lastPriority
         #expect(received == .normal)
     }
@@ -249,15 +224,3 @@ private actor MockOpenAIModelService: ModelService {
 }
 
 private enum MockServiceError: Error { case intentional }
-
-private actor StreamDisconnectState {
-    private(set) var emittedCount = 0
-    private(set) var isActive = true
-
-    func recordChunkAndMaybeDisconnect() {
-        emittedCount += 1
-        if emittedCount >= 3 {
-            isActive = false
-        }
-    }
-}

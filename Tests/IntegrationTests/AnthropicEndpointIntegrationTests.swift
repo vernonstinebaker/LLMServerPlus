@@ -59,13 +59,104 @@ struct AnthropicEndpointIntegrationTests {
         #expect(body.contains("anthropic stream ok"))
         #expect(body.contains("message_stop"))
     }
+
+    @Test("messages endpoint translates tool_calls response to Anthropic tool_use blocks")
+    func messagesEndpointToolCallsResponse() async throws {
+        let service = AnthropicEndpointModelService(respondWithToolCalls: true)
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/messages")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "mlx-community/test-model",
+            maxTokens: 32,
+            messages: [.init(role: "user", content: .text("What's the weather?"))],
+            tools: [AnthropicModels.ToolDefinition(
+                name: "get_weather",
+                description: "Get weather for a location",
+                inputSchema: .object(["type": .string("object"), "properties": .object(["location": .object(["type": .string("string")])])])
+            )]
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.stopReason == "tool_use")
+
+        let toolUseBlock = payload.content.first { block in
+            if case .toolUse = block { return true }
+            return false
+        }
+        guard case .toolUse(let tu) = toolUseBlock else {
+            Issue.record("Expected tool_use content block in response")
+            return
+        }
+        #expect(tu.name == "get_weather")
+        #expect(tu.id == "call_weather_123")
+    }
+
+    @Test("messages endpoint streams tool_use blocks")
+    func messagesEndpointStreamingToolCalls() async throws {
+        let service = AnthropicEndpointModelService(respondWithToolCalls: true)
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/messages")!)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "mlx-community/test-model",
+            maxTokens: 32,
+            messages: [.init(role: "user", content: .text("What's the weather?"))],
+            stream: true
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let body = String(decoding: data, as: UTF8.self)
+
+        #expect(http.statusCode == 200)
+        #expect(body.contains("tool_use"))
+        #expect(body.contains("input_json_delta"))
+        #expect(body.contains("tool_use"))
+        #expect(body.contains("message_stop"))
+    }
 }
 
 private actor AnthropicEndpointModelService: ModelService {
+    let respondWithToolCalls: Bool
+
+    init(respondWithToolCalls: Bool = false) {
+        self.respondWithToolCalls = respondWithToolCalls
+    }
+
     func listModels() async -> [ModelInfo] { [] }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
-        OpenAIModels.ChatCompletionResponse(
+        if respondWithToolCalls {
+            return OpenAIModels.ChatCompletionResponse(
+                id: "anthropic-tool-response",
+                created: 0,
+                model: request.model,
+                choices: [.init(
+                    index: 0,
+                    message: .init(role: "assistant", content: nil, toolCalls: [
+                        OpenAIModels.ToolCall(
+                            id: "call_weather_123",
+                            function: OpenAIModels.FunctionCall(name: "get_weather", arguments: #"{"location":"London"}"#)
+                        )
+                    ]),
+                    finishReason: "tool_calls"
+                )]
+            )
+        }
+        return OpenAIModels.ChatCompletionResponse(
             id: "anthropic-endpoint-response",
             created: 0,
             model: request.model,
@@ -74,7 +165,16 @@ private actor AnthropicEndpointModelService: ModelService {
     }
 
     func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        AsyncThrowingStream { continuation in
+        if respondWithToolCalls {
+            return AsyncThrowingStream { continuation in
+                continuation.yield(.init(id: "s1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(role: "assistant"))]))
+                continuation.yield(.init(id: "s1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(toolCalls: [
+                    OpenAIModels.ToolCall(id: "call_weather_123", function: OpenAIModels.FunctionCall(name: "get_weather", arguments: #"{"location":"London"}"#))
+                ]))]))
+                continuation.finish()
+            }
+        }
+        return AsyncThrowingStream { continuation in
             continuation.yield(.init(id: "anthropic-stream-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(role: "assistant"))]))
             continuation.yield(.init(id: "anthropic-stream-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(content: "anthropic stream ok"))]))
             continuation.yield(.init(id: "anthropic-stream-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(), finishReason: "stop")]))
@@ -82,3 +182,4 @@ private actor AnthropicEndpointModelService: ModelService {
         }
     }
 }
+

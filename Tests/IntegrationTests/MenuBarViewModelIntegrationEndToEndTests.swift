@@ -1,0 +1,108 @@
+import Foundation
+import Testing
+import LLMServerModels
+import LLMServerUI
+import ServerCore
+
+@Suite("MenuBarViewModel Integration Tests")
+struct MenuBarViewModelIntegrationEndToEndTests {
+    @Test("loadRuntimeDiagnostics returns reachable when server is running")
+    func loadRuntimeDiagnosticsReachableWhenServerUp() async throws {
+        let service = MinimalModelService()
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let config = ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1")
+        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+
+        #expect(diagnostics.endpointReachable)
+    }
+
+    @Test("loadRuntimeDiagnostics returns unreachable when no server running")
+    func loadRuntimeDiagnosticsUnreachableWhenServerDown() async throws {
+        let config = ServerConfig(port: 19999, modelsDirectory: "/models", listenHost: "127.0.0.1")
+        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+        #expect(!diagnostics.endpointReachable)
+    }
+
+    @Test("loadRuntimeDiagnostics marks providers unhealthy when endpoint unreachable")
+    func loadRuntimeDiagnosticsProvidersUnhealthyWhenDown() async throws {
+        let config = ServerConfig(
+            port: 19998,
+            modelsDirectory: "/models",
+            listenHost: "127.0.0.1",
+            providers: [.custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1")]
+        )
+        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+        #expect(!diagnostics.endpointReachable)
+        #expect(diagnostics.providerState == ServiceIndicatorState.unhealthy)
+    }
+
+    @Test("scanModels fetches local models from running server")
+    @MainActor
+    func scanModelsFetchesFromServer() async throws {
+        let service = MinimalModelService(models: [
+            ModelInfo(id: "mlx-community/llama-3.2-1b", name: "llama-3.2-1b", path: "/models/llama-3.2-1b", sizeBytes: 2_000_000_000),
+        ])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let store = InMemoryUITestAppStateStore(
+            config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) }
+        )
+        await viewModel.refreshDiagnostics()
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(500))
+
+        #expect(viewModel.discoveredLocalModels.contains { $0.name == "mlx-community/llama-3.2-1b" })
+    }
+}
+
+private actor MinimalModelService: ModelService {
+    let models: [ModelInfo]
+
+    init(models: [ModelInfo] = []) {
+        self.models = models
+    }
+
+    func listModels() async -> [ModelInfo] { models }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        OpenAIModels.ChatCompletionResponse(
+            id: "e2e-response",
+            created: 0,
+            model: request.model,
+            choices: [.init(index: 0, message: .init(role: "assistant", content: .text("ok")), finishReason: "stop")]
+        )
+    }
+
+    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        AsyncThrowingStream { continuation in continuation.finish() }
+    }
+}
+
+private final class InMemoryUITestAppStateStore: AppStateStore, @unchecked Sendable {
+    private var config: ServerConfig
+    private var launchState: AppLaunchState
+    let configFilePath: String
+
+    init(config: ServerConfig, launchState: AppLaunchState, configFilePath: String = NSTemporaryDirectory() + "ui-e2e-config.json") {
+        self.config = config
+        self.launchState = launchState
+        self.configFilePath = configFilePath
+    }
+
+    func loadConfig() throws -> ServerConfig { config }
+    func saveConfig(_ config: ServerConfig) throws { self.config = config }
+    func loadLaunchState() throws -> AppLaunchState { launchState }
+    func saveLaunchState(_ state: AppLaunchState) throws { self.launchState = state }
+}

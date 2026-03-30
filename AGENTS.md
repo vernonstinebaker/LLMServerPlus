@@ -86,5 +86,5 @@ swift build                          # Build the project
 swift test                           # Run all tests
 swift run llmserverplus serve        # Start the server
 swift run llmserverplus list         # List available models
-swift run llmserverplus serve --port 8080 --models-dir /path/to/models
+swift run llmserverplus serve --port 5801 --models-dir /path/to/models
 ```

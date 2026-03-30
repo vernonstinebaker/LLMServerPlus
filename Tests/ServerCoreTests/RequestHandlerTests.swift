@@ -12,8 +12,8 @@ struct RequestHandlerTests {
 
     @Test("health route responds 200 without rate limiter")
     func healthRouteResponds200() async throws {
-        let channel = try makeChannel(rateLimiter: nil)
-        try sendRequest(channel: channel, method: .GET, uri: "/health")
+        let channel = try await makeChannel(rateLimiter: nil)
+        try await sendRequest(channel: channel, method: .GET, uri: "/health")
         let status = try await pollStatus(channel: channel)
         #expect(status == .ok)
     }
@@ -21,8 +21,8 @@ struct RequestHandlerTests {
     @Test("rate limiter allows requests within limit")
     func rateLimiterAllowsWithinLimit() async throws {
         let limiter = RateLimiter(maxRequests: 2, windowSeconds: 60)
-        let channel = try makeChannel(rateLimiter: limiter)
-        try sendRequest(channel: channel, method: .GET, uri: "/health")
+        let channel = try await makeChannel(rateLimiter: limiter)
+        try await sendRequest(channel: channel, method: .GET, uri: "/health")
         let status = try await pollStatus(channel: channel)
         #expect(status == .ok)
     }
@@ -32,8 +32,8 @@ struct RequestHandlerTests {
         let limiter = RateLimiter(maxRequests: 1, windowSeconds: 60)
         _ = await limiter.allow()
 
-        let channel = try makeChannel(rateLimiter: limiter)
-        try sendRequest(channel: channel, method: .GET, uri: "/health")
+        let channel = try await makeChannel(rateLimiter: limiter)
+        try await sendRequest(channel: channel, method: .GET, uri: "/health")
         let status = try await pollStatus(channel: channel)
         #expect(status == .tooManyRequests)
     }
@@ -43,8 +43,8 @@ struct RequestHandlerTests {
         let limiter = RateLimiter(maxRequests: 1, windowSeconds: 60)
         _ = await limiter.allow()
 
-        let channel = try makeChannel(rateLimiter: limiter)
-        try sendRequest(channel: channel, method: .GET, uri: "/health")
+        let channel = try await makeChannel(rateLimiter: limiter)
+        try await sendRequest(channel: channel, method: .GET, uri: "/health")
         let body = try await pollBody(channel: channel)
         #expect(body.contains("rate_limit_error"))
     }
@@ -52,8 +52,8 @@ struct RequestHandlerTests {
     @Test("nil rate limiter does not gate requests")
     func nilRateLimiterDoesNotGateRequests() async throws {
         for _ in 0..<3 {
-            let channel = try makeChannel(rateLimiter: nil)
-            try sendRequest(channel: channel, method: .GET, uri: "/health")
+            let channel = try await makeChannel(rateLimiter: nil)
+            try await sendRequest(channel: channel, method: .GET, uri: "/health")
             let status = try await pollStatus(channel: channel)
             #expect(status == .ok)
         }
@@ -62,46 +62,50 @@ struct RequestHandlerTests {
 
 // MARK: - Helpers
 
-private func makeChannel(rateLimiter: RateLimiter?) throws -> EmbeddedChannel {
-    let channel = EmbeddedChannel()
+private func makeChannel(rateLimiter: RateLimiter?) async throws -> NIOAsyncTestingChannel {
+    let loop = NIOAsyncTestingEventLoop()
     let config = ServerConfig(port: 8080, listenHost: "127.0.0.1")
-    let handler = RequestHandler(
-        modelService: StubModelService(),
-        config: config,
-        eventLoop: channel.eventLoop,
-        mcpService: nil,
-        rateLimiter: rateLimiter
-    )
-    try channel.pipeline.syncOperations.addHandler(handler)
-    try channel.connect(to: .init(ipAddress: "127.0.0.1", port: 8080)).wait()
+    let modelService = StubModelService()
+    let channel = try await NIOAsyncTestingChannel(loop: loop) { channel in
+        let handler = RequestHandler(
+            modelService: modelService,
+            config: config,
+            eventLoop: loop,
+            mcpService: nil,
+            rateLimiter: rateLimiter
+        )
+        try channel.pipeline.syncOperations.addHandler(handler)
+    }
+    let addr = try SocketAddress(ipAddress: "127.0.0.1", port: 8080)
+    try await loop.executeInContext {
+        channel.connect(to: addr, promise: nil)
+    }
     return channel
 }
 
-private func sendRequest(channel: EmbeddedChannel, method: HTTPMethod, uri: String) throws {
+private func sendRequest(channel: NIOAsyncTestingChannel, method: HTTPMethod, uri: String) async throws {
     var head = HTTPRequestHead(version: .http1_1, method: method, uri: uri)
     head.headers.add(name: "Host", value: "localhost")
-    try channel.writeInbound(HTTPServerRequestPart.head(head))
-    try channel.writeInbound(HTTPServerRequestPart.end(nil))
+    try await channel.writeInbound(HTTPServerRequestPart.head(head))
+    try await channel.writeInbound(HTTPServerRequestPart.end(nil))
 }
 
-private func pollStatus(channel: EmbeddedChannel, timeoutMs: Int = 1000) async throws -> HTTPResponseStatus? {
+private func pollStatus(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) async throws -> HTTPResponseStatus? {
     let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
     while ContinuousClock.now < deadline {
         try await Task.sleep(nanoseconds: 20_000_000)
-        channel.embeddedEventLoop.run()
-        while let part = try channel.readOutbound(as: HTTPServerResponsePart.self) {
+        if let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
             if case .head(let head) = part { return head.status }
         }
     }
     return nil
 }
 
-private func pollBody(channel: EmbeddedChannel, timeoutMs: Int = 1000) async throws -> String {
+private func pollBody(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) async throws -> String {
     let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
     while ContinuousClock.now < deadline {
         try await Task.sleep(nanoseconds: 20_000_000)
-        channel.embeddedEventLoop.run()
-        while let part = try channel.readOutbound(as: HTTPServerResponsePart.self) {
+        while let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
             if case .body(let body) = part {
                 if case .byteBuffer(var buf) = body {
                     return buf.readString(length: buf.readableBytes) ?? ""

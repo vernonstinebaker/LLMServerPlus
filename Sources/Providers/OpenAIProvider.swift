@@ -1,30 +1,6 @@
 import Foundation
 import LLMServerModels
 
-public protocol HTTPTransport: Sendable {
-    func data(for request: URLRequest) async throws -> (Data, URLResponse)
-    func byteStream(for request: URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse)
-}
-
-extension URLSession: HTTPTransport {
-    public func byteStream(for request: URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse) {
-        let (bytes, response) = try await self.bytes(for: request)
-        let stream = AsyncThrowingStream<String, Error> { continuation in
-            Task {
-                do {
-                    for try await line in bytes.lines {
-                        continuation.yield(line)
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-        }
-        return (stream, response)
-    }
-}
-
 public struct OpenAIProvider: ProviderService {
     public let providerName: String
     private let baseURL: String
@@ -68,14 +44,18 @@ public struct OpenAIProvider: ProviderService {
         )}
     }
 
-    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
-        var httpRequest = URLRequest(url: URL(string: "\(baseURL)/chat/completions")!)
-        httpRequest.httpMethod = "POST"
-        httpRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
-        httpRequest.timeoutInterval = 120
+    private func makeChatRequest() -> URLRequest {
+        var request = URLRequest(url: URL(string: "\(baseURL)/chat/completions")!)
+        request.httpMethod = "POST"
+        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
+        request.timeoutInterval = 120
+        return request
+    }
 
+    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        var httpRequest = makeChatRequest()
         httpRequest.httpBody = try JSONCoding.encode(ProxyChatRequest(request: request, stream: false))
 
         let (data, response) = try await transport.data(for: httpRequest)
@@ -91,13 +71,7 @@ public struct OpenAIProvider: ProviderService {
     }
 
     public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        var httpRequest = URLRequest(url: URL(string: "\(baseURL)/chat/completions")!)
-        httpRequest.httpMethod = "POST"
-        httpRequest.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
-        httpRequest.timeoutInterval = 120
-
+        var httpRequest = makeChatRequest()
         httpRequest.httpBody = try JSONCoding.encode(ProxyChatRequest(request: request, stream: true))
 
         let (lineStream, response) = try await transport.byteStream(for: httpRequest)

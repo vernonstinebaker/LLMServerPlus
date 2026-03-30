@@ -19,15 +19,6 @@ public func effectiveCacheOffset(_ cache: [any KVCache]) -> Int {
 
 public enum MLXGenerationEngine {
     private static let maxImageSize = CGSize(width: 1024, height: 1024)
-
-    private final class CacheBox: @unchecked Sendable {
-        let cache: [any KVCache]
-
-        init(_ cache: [any KVCache]) {
-            self.cache = cache
-        }
-    }
-
     private final class ResultBox: @unchecked Sendable {
         let stream: AsyncStream<MLXLMCommon.TokenGeneration>
         let tokenizer: any Tokenizer

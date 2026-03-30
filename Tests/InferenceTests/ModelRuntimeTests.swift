@@ -81,4 +81,53 @@ struct ModelRuntimeTests {
         await runtime.prepareForModelSwitch(to: "model-c")
     }
 
+    @Test("init stores injected idleTimeoutSeconds and maxCachedModels")
+    func initStoresConfigValues() async {
+        let runtime = ModelRuntime(idleTimeoutSeconds: 300, maxCachedModels: 4)
+        let timeout = await runtime._testIdleTimeoutSeconds()
+        let maxCached = await runtime._testMaxCachedModels()
+        #expect(timeout == 300)
+        #expect(maxCached == 4)
+    }
+
+    @Test("default init uses zero idle timeout and one max cached model")
+    func defaultInitValues() async {
+        let runtime = ModelRuntime()
+        let timeout = await runtime._testIdleTimeoutSeconds()
+        let maxCached = await runtime._testMaxCachedModels()
+        #expect(timeout == 0)
+        #expect(maxCached == 1)
+    }
+
+    @Test("prepareForModelSwitch evicts LRU models to stay within maxCachedModels")
+    func lruEvictionOnModelSwitch() async {
+        let runtime = ModelRuntime(maxCachedModels: 2)
+        await runtime.unloadModel(name: "a")
+        await runtime.unloadModel(name: "b")
+        await runtime.unloadModel(name: "c")
+
+        let cachedNames = await runtime._testCachedModelNames()
+        #expect(cachedNames.isEmpty)
+
+        await runtime.prepareForModelSwitch(to: "c")
+        let afterSwitch = await runtime._testCachedModelNames()
+        #expect(afterSwitch.isEmpty)
+    }
+
+    @Test("unloadModel removes lastUsedAt entry")
+    func unloadModelClearsLastUsedAt() async {
+        let runtime = ModelRuntime(idleTimeoutSeconds: 10)
+        let before = await runtime._testLastUsedAt(for: "model-x")
+        #expect(before == nil)
+        await runtime.unloadModel(name: "model-x")
+        let after = await runtime._testLastUsedAt(for: "model-x")
+        #expect(after == nil)
+    }
+
+    @Test("no idle eviction task is created when idleTimeoutSeconds is zero")
+    func noIdleEvictionTaskWhenTimeoutDisabled() async {
+        let runtime = ModelRuntime(idleTimeoutSeconds: 0)
+        let hasTask = await runtime._testHasIdleEvictionTask(for: "model-y")
+        #expect(!hasTask)
+    }
 }

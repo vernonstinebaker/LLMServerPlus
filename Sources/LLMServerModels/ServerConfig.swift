@@ -12,6 +12,8 @@ public struct ServerConfig: Codable, Sendable {
     public let relayEnabled: Bool
     public let providers: [RemoteProviderConfig]
     public let logLevel: LogLevel
+    public let modelIdleTimeoutSeconds: Int
+    public let maxCachedModels: Int
 
     public static let defaultPort = 5801
 
@@ -27,6 +29,8 @@ public struct ServerConfig: Codable, Sendable {
         case relayEnabled
         case providers
         case logLevel
+        case modelIdleTimeoutSeconds
+        case maxCachedModels
     }
 
     public static var defaultModelsDirectory: String {
@@ -61,7 +65,9 @@ public struct ServerConfig: Codable, Sendable {
         mcpServers: [MCPServerConfig] = [],
         relayEnabled: Bool = false,
         providers: [RemoteProviderConfig] = [],
-        logLevel: LogLevel = .info
+        logLevel: LogLevel = .info,
+        modelIdleTimeoutSeconds: Int = 600,
+        maxCachedModels: Int = 2
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -74,6 +80,8 @@ public struct ServerConfig: Codable, Sendable {
         self.relayEnabled = relayEnabled
         self.providers = providers
         self.logLevel = logLevel
+        self.modelIdleTimeoutSeconds = modelIdleTimeoutSeconds
+        self.maxCachedModels = maxCachedModels
     }
 
     public func with(
@@ -87,7 +95,9 @@ public struct ServerConfig: Codable, Sendable {
         mcpServers: [MCPServerConfig]? = nil,
         relayEnabled: Bool? = nil,
         providers: [RemoteProviderConfig]? = nil,
-        logLevel: LogLevel? = nil
+        logLevel: LogLevel? = nil,
+        modelIdleTimeoutSeconds: Int? = nil,
+        maxCachedModels: Int? = nil
     ) -> ServerConfig {
         ServerConfig(
             port: port ?? self.port,
@@ -100,7 +110,9 @@ public struct ServerConfig: Codable, Sendable {
             mcpServers: mcpServers ?? self.mcpServers,
             relayEnabled: relayEnabled ?? self.relayEnabled,
             providers: providers ?? self.providers,
-            logLevel: logLevel ?? self.logLevel
+            logLevel: logLevel ?? self.logLevel,
+            modelIdleTimeoutSeconds: modelIdleTimeoutSeconds ?? self.modelIdleTimeoutSeconds,
+            maxCachedModels: maxCachedModels ?? self.maxCachedModels
         )
     }
 
@@ -117,6 +129,8 @@ public struct ServerConfig: Codable, Sendable {
         self.relayEnabled = try container.decodeIfPresent(Bool.self, forKey: .relayEnabled) ?? false
         self.providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
         self.logLevel = try container.decodeIfPresent(LogLevel.self, forKey: .logLevel) ?? .info
+        self.modelIdleTimeoutSeconds = try container.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? 600
+        self.maxCachedModels = try container.decodeIfPresent(Int.self, forKey: .maxCachedModels) ?? 2
     }
 
     public static func load() -> Result<ServerConfig, Error> {

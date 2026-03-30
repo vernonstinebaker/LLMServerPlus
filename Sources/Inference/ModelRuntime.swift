@@ -45,6 +45,10 @@ public actor ModelRuntime {
     private var cachedConfig: RuntimeConfig?
     private let progressTracker: any InferenceProgress
     private var activeModelName: String?
+    private var lastUsedAt: [String: Date] = [:]
+    private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
+    private let idleTimeoutSeconds: Int
+    private let maxCachedModels: Int
 
     // Simple (non-scheduler) path
     private var activeGenerationTask: Task<Void, Never>?
@@ -58,27 +62,41 @@ public actor ModelRuntime {
     private var pendingRequests: [PendingRequest] = []
     private var ephemeralSessionIds: [String: String] = [:]
 
-    public init(cacheDirectory: URL? = nil, progressTracker: any InferenceProgress = InferenceProgressManager.shared) {
+    public init(
+        cacheDirectory: URL? = nil,
+        progressTracker: any InferenceProgress = InferenceProgressManager.shared,
+        idleTimeoutSeconds: Int = 0,
+        maxCachedModels: Int = 1
+    ) {
         self.kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory)
         self.progressTracker = progressTracker
         self.generationBackend = nil
         self.maxConcurrentSlots = 1
         self.maxQueueDepth = 10
+        self.idleTimeoutSeconds = idleTimeoutSeconds
+        self.maxCachedModels = maxCachedModels
     }
 
     public init(
         generationBackend: some GenerationBackend,
         maxConcurrentSlots: Int = 1,
-        maxQueueDepth: Int = 10
+        maxQueueDepth: Int = 10,
+        idleTimeoutSeconds: Int = 0,
+        maxCachedModels: Int = 1
     ) {
         self.kvCacheStore = KVCacheStore(ssdCacheDir: nil)
         self.progressTracker = InferenceProgressManager.shared
         self.generationBackend = generationBackend
         self.maxConcurrentSlots = maxConcurrentSlots
         self.maxQueueDepth = maxQueueDepth
+        self.idleTimeoutSeconds = idleTimeoutSeconds
+        self.maxCachedModels = maxCachedModels
     }
 
     public func unloadModel(name: String) async {
+        idleEvictionTasks[name]?.cancel()
+        idleEvictionTasks.removeValue(forKey: name)
+        lastUsedAt.removeValue(forKey: name)
         if generationBackend != nil {
             await cancelAllGenerations()
         } else {
@@ -97,6 +115,11 @@ public actor ModelRuntime {
     }
 
     public func unloadAllModels(except name: String? = nil) async {
+        for modelName in idleEvictionTasks.keys where modelName != name {
+            idleEvictionTasks[modelName]?.cancel()
+            idleEvictionTasks.removeValue(forKey: modelName)
+            lastUsedAt.removeValue(forKey: modelName)
+        }
         if generationBackend != nil {
             await cancelAllGenerations()
         } else {
@@ -239,8 +262,23 @@ public actor ModelRuntime {
     }
 
     func prepareForModelSwitch(to name: String) async {
-        if activeModelName != name {
-            await unloadAllModels(except: name)
+        let cached = modelCache.keys.filter { $0 != name }
+        let overflow = cached.count - (maxCachedModels - 1)
+        if overflow > 0 {
+            let lruNames = cached
+                .sorted { (lastUsedAt[$0] ?? .distantPast) < (lastUsedAt[$1] ?? .distantPast) }
+                .prefix(overflow)
+                .map { $0 }
+            for modelName in lruNames {
+                kvCacheStore.invalidateModel(modelName)
+                modelCache.removeValue(forKey: modelName)
+                idleEvictionTasks[modelName]?.cancel()
+                idleEvictionTasks.removeValue(forKey: modelName)
+                lastUsedAt.removeValue(forKey: modelName)
+            }
+            cachedConfig = nil
+            Stream.gpu.synchronize()
+            Memory.clearCache()
         }
     }
 
@@ -692,6 +730,8 @@ public actor ModelRuntime {
 
         if let existing = modelCache[name] {
             activeModelName = name
+            lastUsedAt[name] = Date()
+            scheduleIdleEviction(for: name)
             return existing
         }
 
@@ -725,6 +765,8 @@ public actor ModelRuntime {
             loadingTasks[name] = nil
             activeModelName = name
             cachedConfig = nil
+            lastUsedAt[name] = Date()
+            scheduleIdleEviction(for: name)
             if let systemMax = GPU.maxRecommendedWorkingSetBytes() {
                 Memory.cacheLimit = Self.cacheLimitForLoad(weightsSizeBytes: holder.weightsSizeBytes, systemMax: systemMax)
             }
@@ -733,6 +775,35 @@ public actor ModelRuntime {
             loadingTasks[name] = nil
             throw error
         }
+    }
+
+    private func scheduleIdleEviction(for name: String) {
+        idleEvictionTasks[name]?.cancel()
+        idleEvictionTasks.removeValue(forKey: name)
+        guard idleTimeoutSeconds > 0 else { return }
+        let timeout = idleTimeoutSeconds
+        let evictionTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(timeout) * 1_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.evictIfIdle(name: name, timeoutSeconds: timeout)
+        }
+        idleEvictionTasks[name] = evictionTask
+    }
+
+    private func evictIfIdle(name: String, timeoutSeconds: Int) async {
+        guard let lastUsed = lastUsedAt[name] else { return }
+        let elapsed = Date().timeIntervalSince(lastUsed)
+        guard elapsed >= Double(timeoutSeconds) else { return }
+        kvCacheStore.invalidateModel(name)
+        modelCache.removeValue(forKey: name)
+        lastUsedAt.removeValue(forKey: name)
+        idleEvictionTasks.removeValue(forKey: name)
+        if activeModelName == name {
+            activeModelName = nil
+        }
+        cachedConfig = nil
+        Stream.gpu.synchronize()
+        Memory.clearCache()
     }
 
     private func getConfig() async -> RuntimeConfig {
@@ -906,5 +977,10 @@ extension ModelRuntime: ModelRuntimeServing {
         func _testKVCachePutSized(sessionId: String, modelName: String, sizeBytes: Int) {
             kvCacheStore._testPutSized(sessionId: sessionId, modelName: modelName, sizeBytes: sizeBytes)
         }
+        func _testCachedModelNames() -> Set<String> { Set(modelCache.keys) }
+        func _testLastUsedAt(for name: String) -> Date? { lastUsedAt[name] }
+        func _testHasIdleEvictionTask(for name: String) -> Bool { idleEvictionTasks[name] != nil }
+        func _testIdleTimeoutSeconds() -> Int { idleTimeoutSeconds }
+        func _testMaxCachedModels() -> Int { maxCachedModels }
     }
 #endif

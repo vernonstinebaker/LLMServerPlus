@@ -65,18 +65,18 @@ struct SettingsHandler {
     }
 }
 
-struct SettingsDTO: Codable {
-    var port: Int
-    var modelsDirectory: String
-    var authToken: String?
-    var allowedOrigins: [String]
-    var trustLoopback: Bool
-    var listenHost: String
-    var mcpEnabled: Bool
-    var relayEnabled: Bool
-    var logLevel: LogLevel
+public struct SettingsDTO: Codable {
+    public var port: Int
+    public var modelsDirectory: String
+    public var authToken: String?
+    public var allowedOrigins: [String]
+    public var trustLoopback: Bool
+    public var listenHost: String
+    public var mcpEnabled: Bool
+    public var relayEnabled: Bool
+    public var logLevel: LogLevel
 
-    init(from config: ServerConfig) {
+    public init(from config: ServerConfig) {
         self.port = config.port
         self.modelsDirectory = config.modelsDirectory
         self.authToken = config.authToken
@@ -88,7 +88,7 @@ struct SettingsDTO: Codable {
         self.logLevel = config.logLevel
     }
 
-    func apply(to config: ServerConfig) -> ServerConfig {
+    public func apply(to config: ServerConfig) -> ServerConfig {
         config.with(
             port: port,
             modelsDirectory: modelsDirectory,

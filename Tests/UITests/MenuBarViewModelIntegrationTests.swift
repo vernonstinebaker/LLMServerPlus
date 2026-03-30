@@ -61,7 +61,7 @@ struct ModelScanIntegrationTests {
     }
 
     @Test("saveSettings expands tilde in models directory")
-    func saveSettingsExpandsTilde() throws {
+    func saveSettingsExpandsTilde() async throws {
         let store = InMemoryAppStateStore(
             config: ServerConfig(),
             launchState: .init(hasCompletedOnboarding: true)
@@ -73,7 +73,7 @@ struct ModelScanIntegrationTests {
         )
 
         viewModel.editableModelsDirectory = "~/MLXModels"
-        try viewModel.saveSettings()
+        try await viewModel.saveSettings()
 
         let saved = try store.loadConfig()
         #expect(!saved.modelsDirectory.hasPrefix("~"))
@@ -81,7 +81,7 @@ struct ModelScanIntegrationTests {
     }
 
     @Test("completeOnboarding expands tilde in models directory")
-    func onboardingExpandsTilde() throws {
+    func onboardingExpandsTilde() async throws {
         let store = InMemoryAppStateStore()
         let viewModel = MenuBarViewModel(
             store: store,
@@ -89,7 +89,7 @@ struct ModelScanIntegrationTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        try viewModel.completeOnboarding(modelsDirectory: "~/MyModels", port: "5801", expose: false)
+        try await viewModel.completeOnboarding(modelsDirectory: "~/MyModels", port: "5801", expose: false)
 
         let saved = try store.loadConfig()
         #expect(!saved.modelsDirectory.hasPrefix("~"))

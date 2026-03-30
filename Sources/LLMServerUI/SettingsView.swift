@@ -252,10 +252,12 @@ public struct SettingsView: View {
 
             HStack(spacing: 10) {
                 Button("Save Settings") {
-                    do {
-                        try viewModel.saveSettings()
-                    } catch {
-                        viewModel.lastError = error.localizedDescription
+                    Task {
+                        do {
+                            try await viewModel.saveSettings()
+                        } catch {
+                            viewModel.lastError = error.localizedDescription
+                        }
                     }
                 }
                 .buttonStyle(SettingsButtonStyle(isPrimary: true))
@@ -300,7 +302,7 @@ public struct SettingsView: View {
                                 badge: "Remote",
                                 healthState: health
                             ) {
-                                try? viewModel.removeProvider(name: provider.name)
+                                Task { try? await viewModel.removeProvider(name: provider.name) }
                             }
                         }
                     }
@@ -325,10 +327,12 @@ public struct SettingsView: View {
 
                     HStack {
                         Button("Add Provider") {
-                            do {
-                                try viewModel.addProvider()
-                            } catch {
-                                viewModel.lastError = error.localizedDescription
+                            Task {
+                                do {
+                                    try await viewModel.addProvider()
+                                } catch {
+                                    viewModel.lastError = error.localizedDescription
+                                }
                             }
                         }
                         .buttonStyle(SettingsButtonStyle(isPrimary: true))
@@ -358,7 +362,7 @@ public struct SettingsView: View {
                                 detail: server.transport == .stdio ? (server.command ?? "") : (server.url ?? ""),
                                 badge: server.transport == .stdio ? "stdio" : "http"
                             ) {
-                                try? viewModel.removeMCPServer(name: server.name)
+                                Task { try? await viewModel.removeMCPServer(name: server.name) }
                             }
                         }
                     }
@@ -394,10 +398,12 @@ public struct SettingsView: View {
 
                     HStack {
                         Button("Add MCP Server") {
-                            do {
-                                try viewModel.addMCPServer()
-                            } catch {
-                                viewModel.lastError = error.localizedDescription
+                            Task {
+                                do {
+                                    try await viewModel.addMCPServer()
+                                } catch {
+                                    viewModel.lastError = error.localizedDescription
+                                }
                             }
                         }
                         .buttonStyle(SettingsButtonStyle(isPrimary: true))

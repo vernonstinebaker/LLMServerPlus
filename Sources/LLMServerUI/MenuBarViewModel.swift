@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 import Foundation
-import LLMServerCLI
 import LLMServerModels
 
 public enum ServiceIndicatorState: Equatable, Sendable {
@@ -73,12 +72,14 @@ public struct LocalModelInfo: Identifiable, Equatable, Sendable {
     public let name: String
     public let path: String
     public let sizeBytes: Int64
+    public let isRemote: Bool
 
-    public init(id: String, name: String, path: String, sizeBytes: Int64) {
+    public init(id: String, name: String, path: String, sizeBytes: Int64, isRemote: Bool = false) {
         self.id = id
         self.name = name
         self.path = path
         self.sizeBytes = sizeBytes
+        self.isRemote = isRemote
     }
 
     public var formattedSize: String {
@@ -86,6 +87,7 @@ public struct LocalModelInfo: Identifiable, Equatable, Sendable {
         if gb >= 1 { return String(format: "%.1f GB", gb) }
         let mb = Double(sizeBytes) / 1_048_576
         if mb >= 1 { return String(format: "%.0f MB", mb) }
+        if sizeBytes == 0 { return "" }
         return "\(sizeBytes / 1024) KB"
     }
 }
@@ -94,14 +96,14 @@ public struct LocalModelInfo: Identifiable, Equatable, Sendable {
 public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var config: ServerConfig
     @Published public private(set) var launchState: AppLaunchState
-    @Published public private(set) var serverState: ServerProcessState?
     @Published public private(set) var isBusy = false
     @Published public private(set) var endpointReachable = false
     @Published public private(set) var providerState: ServiceIndicatorState = .unavailable
     @Published public private(set) var mcpState: ServiceIndicatorState = .unavailable
     @Published public private(set) var providerDiagnostics: [ProviderDiagnostic] = []
     @Published public private(set) var mcpDiagnostics: [MCPServerDiagnostic] = []
-    @Published public private(set) var discoveredModels: [LocalModelInfo] = []
+    @Published public private(set) var discoveredLocalModels: [LocalModelInfo] = []
+    @Published public private(set) var discoveredRemoteModels: [LocalModelInfo] = []
     @Published public private(set) var requestLog: [RequestLogEntry] = []
     @Published public var lastError: String?
     @Published public var editablePort: String
@@ -119,7 +121,6 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public var editableMCPTransport: MCPServerConfig.Transport = .stdio
 
     private let store: any AppStateStore
-    private let processStatus: (Int32) -> Bool
     private let quitAction: () -> Void
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
@@ -127,13 +128,11 @@ public final class MenuBarViewModel: ObservableObject {
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
-        processStatus: @escaping (Int32) -> Bool = { ServerProcessState.isProcessRunning($0) },
         quitAction: @escaping () -> Void,
         diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil
     ) {
         self.store = store
-        self.processStatus = processStatus
         self.quitAction = quitAction
         self.diagnosticsProvider = diagnosticsProvider
         self.configMutator = configMutator
@@ -148,32 +147,19 @@ public final class MenuBarViewModel: ObservableObject {
         self.editableMCPEnabled = initialConfig.mcpEnabled
         self.editableAuthToken = initialConfig.authToken ?? ""
         self.editableLogLevel = initialConfig.logLevel
-        self.serverState = nil
         syncEditableFields()
-        refreshStatus()
     }
 
     public var isRunning: Bool {
-        guard let serverState else { return false }
-        return processStatus(serverState.pid)
-    }
-
-    public var hasUnmanagedRunningServer: Bool {
-        endpointReachable && !isRunning
+        endpointReachable
     }
 
     public var isServerAvailable: Bool {
-        isRunning || endpointReachable
+        endpointReachable
     }
 
     public var serverActionTitle: String {
-        if isRunning {
-            return "Stop"
-        }
-        if hasUnmanagedRunningServer {
-            return "Running"
-        }
-        return "Start"
+        endpointReachable ? "Stop" : "Start"
     }
 
     public var canToggleServer: Bool {
@@ -193,35 +179,20 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public var endpointText: String {
-        let host = serverState?.host ?? config.listenHost
-        let port = serverState?.port ?? config.port
-        return "\(host):\(port)"
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        return "\(host):\(config.port)"
     }
 
     public var serverStatusText: String {
-        if isRunning {
-            return "Running"
-        }
-        if hasUnmanagedRunningServer {
-            return "Running (detected)"
-        }
-        return "Stopped"
+        endpointReachable ? "Running" : "Stopped"
     }
 
     public var configFilePath: String {
         store.configFilePath
     }
 
-    public func refreshStatus() {
-        switch ServerProcessState.load() {
-        case .success(let state) where processStatus(state.pid):
-            serverState = state
-        case .success(let state):
-            try? ServerProcessState.removeIfOwnedByProcess(state.pid)
-            serverState = nil
-        case .failure:
-            serverState = nil
-        }
+    public var discoveredModels: [LocalModelInfo] {
+        discoveredLocalModels
     }
 
     public func refreshDiagnostics() async {
@@ -239,9 +210,23 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func scanModels() {
         let directory = config.modelsDirectory
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        let port = config.port
+        let serverUp = endpointReachable
         Task {
-            let models = await Task.detached { Self.discoverModels(in: directory) }.value
-            discoveredModels = models
+            if serverUp {
+                async let localFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/v1/models/local", isRemote: false)
+                async let remoteFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/v1/models/remote", isRemote: true)
+                let (local, remote) = await (localFetch, remoteFetch)
+                if !local.isEmpty || !remote.isEmpty {
+                    discoveredLocalModels = local
+                    discoveredRemoteModels = remote
+                    return
+                }
+            }
+            let local = await Task.detached { Self.discoverModels(in: directory) }.value
+            discoveredLocalModels = local
+            discoveredRemoteModels = []
         }
     }
 
@@ -399,17 +384,33 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     private func applyMutation(_ updated: ServerConfig) async throws -> ServerConfig {
-        if let mutator = configMutator {
+        try store.saveConfig(updated)
+        if endpointReachable, let mutator = configMutator {
             let result = try await mutator(updated)
             try? store.saveConfig(result)
             return result
         }
-        try store.saveConfig(updated)
         return updated
     }
 
     deinit {
         diagnosticsTask?.cancel()
+    }
+
+    private nonisolated static func fetchModelsFromServer(host: String, port: Int, path: String, isRemote: Bool) async -> [LocalModelInfo] {
+        guard let url = URL(string: "http://\(host):\(port)\(path)") else { return [] }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 3
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+            let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
+            return models.data.map { model in
+                LocalModelInfo(id: model.id, name: model.id, path: "", sizeBytes: 0, isRemote: isRemote)
+            }
+        } catch {
+            return []
+        }
     }
 
     private nonisolated static func discoverModels(in directory: String) -> [LocalModelInfo] {
@@ -423,7 +424,7 @@ public final class MenuBarViewModel: ObservableObject {
             let configPath = (fullPath as NSString).appendingPathComponent("config.json")
             guard fm.fileExists(atPath: configPath) else { continue }
             let size = directorySize(at: fullPath, fm: fm)
-            result.append(LocalModelInfo(id: fullPath, name: name, path: fullPath, sizeBytes: size))
+            result.append(LocalModelInfo(id: fullPath, name: name, path: fullPath, sizeBytes: size, isRemote: false))
         }
         return result
     }
@@ -542,18 +543,6 @@ public final class MenuBarViewModel: ObservableObject {
         } catch {
             return config.mcpServers.map { MCPServerDiagnostic(name: $0.name, connected: false, toolCount: 0, lastError: nil) }
         }
-    }
-
-    private nonisolated static func loadProviderState(config: ServerConfig, host: String) async -> ServiceIndicatorState {
-        let details = await loadProviderDiagnostics(config: config, host: host)
-        if details.isEmpty { return .unavailable }
-        return details.allSatisfy({ $0.state == .healthy }) ? .healthy : .unhealthy
-    }
-
-    private nonisolated static func loadMCPState(config: ServerConfig, host: String) async -> ServiceIndicatorState {
-        let details = await loadMCPDiagnostics(config: config, host: host)
-        if details.isEmpty { return .unavailable }
-        return details.allSatisfy(\.connected) ? .healthy : .unhealthy
     }
 }
 

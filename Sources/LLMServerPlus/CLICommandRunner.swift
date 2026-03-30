@@ -1,5 +1,4 @@
 import Foundation
-import Darwin
 import LLMServerCLI
 import LLMServerModels
 import Inference
@@ -24,7 +23,6 @@ enum CLICommandRunner {
             let config = loadConfig(port: port, modelsDir: modelsDir, expose: expose)
             do {
                 let handle = try await startEmbeddedServer(config: config)
-                defer { try? ServerProcessState.removeIfOwnedByProcess(getpid()) }
                 print("LLMServerPlus running on http://localhost:\(handle.config.port)")
                 print("Models directory: \(handle.config.modelsDirectory)")
                 installSIGHUPHandler(server: handle.server, initialPort: handle.config.port, initialHost: handle.config.listenHost)
@@ -145,7 +143,7 @@ enum CLICommandRunner {
     }
 
     static func isDetachedServerRunning() -> Bool {
-        DetachedServerController.isRunning()
+        false
     }
 
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
@@ -187,12 +185,6 @@ enum CLICommandRunner {
             }
         )
         let actualPort = try await server.start()
-        _ = try ServerProcessState(
-            pid: getpid(),
-            host: config.listenHost,
-            port: actualPort,
-            modelsDirectory: config.modelsDirectory
-        ).claim()
         return EmbeddedServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService)
     }
 
@@ -264,61 +256,34 @@ enum CLICommandRunner {
     // MARK: - Status / stop
 
     static func showStatus() {
-        switch ServerProcessState.load() {
-        case .success(let state):
-            if ServerProcessState.isProcessRunning(state.pid) {
-                print("Status: running")
-                print("  PID: \(state.pid)")
-                print("  Host: \(state.host)")
-                print("  Port: \(state.port)")
-                print("  Models: \(state.modelsDirectory)")
-            } else {
-                try? ServerProcessState.removeIfOwnedByProcess(state.pid)
-                print("Status: stopped")
-            }
-        case .failure:
+        let config = loadConfig(port: nil, modelsDir: nil)
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        let running = postManagementEndpoint(host: host, port: config.port, path: "/health")
+        if running {
+            print("Status: running")
+            print("  Host: \(host)")
+            print("  Port: \(config.port)")
+        } else {
             print("Status: stopped")
         }
     }
 
     static func stopServer() {
-        switch ServerProcessState.load() {
-        case .success(let state):
-            guard ServerProcessState.isProcessRunning(state.pid) else {
-                try? ServerProcessState.removeIfOwnedByProcess(state.pid)
-                print("Server is not running.")
-                return
-            }
-            let host = state.host == "0.0.0.0" ? "127.0.0.1" : state.host
-            if postManagementEndpoint(host: host, port: state.port, path: "/v1/shutdown") {
-                print("Server stopped.")
-            } else if kill(state.pid, SIGTERM) == 0 {
-                print("Sent stop signal to server process \(state.pid).")
-            } else {
-                print("Failed to stop server process \(state.pid).")
-            }
-        case .failure:
+        let config = loadConfig(port: nil, modelsDir: nil)
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        if postManagementEndpoint(host: host, port: config.port, path: "/v1/shutdown") {
+            print("Server stopped.")
+        } else {
             print("Server is not running.")
         }
     }
 
     static func reloadServer() {
-        switch ServerProcessState.load() {
-        case .success(let state):
-            guard ServerProcessState.isProcessRunning(state.pid) else {
-                try? ServerProcessState.removeIfOwnedByProcess(state.pid)
-                print("Server is not running.")
-                return
-            }
-            let host = state.host == "0.0.0.0" ? "127.0.0.1" : state.host
-            if postManagementEndpoint(host: host, port: state.port, path: "/v1/reload") {
-                print("Config reloaded.")
-            } else if kill(state.pid, SIGHUP) == 0 {
-                print("Sent reload signal to server process \(state.pid).")
-            } else {
-                print("Failed to send reload signal to server process \(state.pid).")
-            }
-        case .failure:
+        let config = loadConfig(port: nil, modelsDir: nil)
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        if postManagementEndpoint(host: host, port: config.port, path: "/v1/reload") {
+            print("Config reloaded.")
+        } else {
             print("Server is not running.")
         }
     }

@@ -39,6 +39,7 @@ public struct SettingsView: View {
     @ObservedObject var viewModel: MenuBarViewModel
     @State private var selectedTab: SettingsTab = .server
     @State private var sidebarCollapsed = false
+    @State private var modelSearchText = ""
     @Namespace private var sidebarNamespace
 
     public init(viewModel: MenuBarViewModel) {
@@ -129,7 +130,6 @@ public struct SettingsView: View {
                         withAnimation(.easeOut(duration: 0.2)) {
                             selectedTab = tab
                         }
-                        if tab == .models { viewModel.scanModels() }
                         if tab == .logs { Task { await viewModel.fetchLog() } }
                     }
                 }
@@ -433,7 +433,7 @@ public struct SettingsView: View {
                 SettingsSubsection(label: "Providers") {
                     VStack(alignment: .leading, spacing: 8) {
                         if viewModel.providerDiagnostics.isEmpty {
-                            Text("Run diagnostics to see provider status")
+                            Text(viewModel.endpointReachable ? "Checking..." : "Start server to check provider health")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         } else {
@@ -454,7 +454,7 @@ public struct SettingsView: View {
                 SettingsSubsection(label: "MCP Servers") {
                     VStack(alignment: .leading, spacing: 8) {
                         if viewModel.mcpDiagnostics.isEmpty {
-                            Text("Run diagnostics to see MCP server status")
+                            Text(viewModel.endpointReachable ? "Checking..." : "Start server to check MCP health")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         } else {
@@ -466,22 +466,64 @@ public struct SettingsView: View {
                 }
             }
         }
+        .onAppear { Task { await viewModel.refreshDiagnostics() } }
     }
 
     // MARK: - Models Tab
 
+    private var filteredLocalModels: [LocalModelInfo] {
+        guard !modelSearchText.isEmpty else { return viewModel.discoveredLocalModels }
+        return viewModel.discoveredLocalModels.filter { $0.name.localizedCaseInsensitiveContains(modelSearchText) }
+    }
+
+    private var filteredRemoteModels: [LocalModelInfo] {
+        guard !modelSearchText.isEmpty else { return viewModel.discoveredRemoteModels }
+        return viewModel.discoveredRemoteModels.filter { $0.name.localizedCaseInsensitiveContains(modelSearchText) }
+    }
+
     private var modelsContent: some View {
-        SettingsSubsection(label: "Local MLX Models") {
-            VStack(alignment: .leading, spacing: 10) {
-                if viewModel.discoveredModels.isEmpty {
-                    SettingsEmptyState(
-                        title: "No models found",
-                        subtitle: "Place MLX model directories (containing config.json) in your models directory.",
-                        systemImage: "cube.transparent"
-                    )
-                } else {
-                    ForEach(viewModel.discoveredModels) { model in
-                        ModelRow(model: model)
+        VStack(alignment: .leading, spacing: 16) {
+            TextField("Search models...", text: $modelSearchText)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 13))
+
+            if viewModel.discoveredLocalModels.isEmpty && viewModel.discoveredRemoteModels.isEmpty {
+                SettingsEmptyState(
+                    title: "No models found",
+                    subtitle: "Place MLX model directories (containing config.json) in your models directory.",
+                    systemImage: "cube.transparent"
+                )
+            } else {
+                if !viewModel.discoveredLocalModels.isEmpty {
+                    SettingsSubsection(label: "Local (\(viewModel.discoveredLocalModels.count))") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if filteredLocalModels.isEmpty {
+                                Text("No results")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(filteredLocalModels) { model in
+                                    ModelRow(model: model)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if !viewModel.discoveredRemoteModels.isEmpty {
+                    if !viewModel.discoveredLocalModels.isEmpty { SettingsDivider() }
+                    SettingsSubsection(label: "Remote (\(viewModel.discoveredRemoteModels.count))") {
+                        VStack(alignment: .leading, spacing: 6) {
+                            if filteredRemoteModels.isEmpty {
+                                Text("No results")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                ForEach(filteredRemoteModels) { model in
+                                    ModelRow(model: model)
+                                }
+                            }
+                        }
                     }
                 }
             }

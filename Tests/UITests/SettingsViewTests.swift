@@ -86,7 +86,6 @@ struct StatusPanelTests {
         )
         let viewModel = MenuBarViewModel(
             store: store,
-            processStatus: { _ in false },
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: false) }
         )

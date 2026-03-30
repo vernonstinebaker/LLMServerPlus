@@ -27,6 +27,10 @@ public struct Router {
         case v1ProvidersHealth
         case v1ProviderHealth(name: String)
         case v1ModelsHealth
+        case v1ModelsLocalGet
+        case v1ModelsLocalHealth
+        case v1ModelsRemoteGet
+        case v1ModelsRemoteHealth
         case v1MCPServersGet
         case v1MCPServersUpsert
         case v1MCPServersDelete(name: String)
@@ -62,6 +66,14 @@ public struct Router {
             return .models
         case (.GET, "/models/health"):
             return .v1ModelsHealth
+        case (.GET, "/models/local"):
+            return .v1ModelsLocalGet
+        case (.GET, "/models/local/health"):
+            return .v1ModelsLocalHealth
+        case (.GET, "/models/remote"):
+            return .v1ModelsRemoteGet
+        case (.GET, "/models/remote/health"):
+            return .v1ModelsRemoteHealth
         case (.POST, "/chat/completions"):
             return .chatCompletions
         case (.POST, "/messages"):

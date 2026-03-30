@@ -84,6 +84,40 @@ struct ManagementAPIRouterTests {
         #expect(Router.route(method: .GET, path: "/models") == .models)
     }
 
+    // MARK: - Models local/remote routes
+
+    @Test("GET /models/local routes to v1ModelsLocalGet")
+    func modelsLocalGetRoute() {
+        #expect(Router.route(method: .GET, path: "/models/local") == .v1ModelsLocalGet)
+    }
+
+    @Test("GET /models/local/health routes to v1ModelsLocalHealth")
+    func modelsLocalHealthRoute() {
+        #expect(Router.route(method: .GET, path: "/models/local/health") == .v1ModelsLocalHealth)
+    }
+
+    @Test("GET /models/remote routes to v1ModelsRemoteGet")
+    func modelsRemoteGetRoute() {
+        #expect(Router.route(method: .GET, path: "/models/remote") == .v1ModelsRemoteGet)
+    }
+
+    @Test("GET /models/remote/health routes to v1ModelsRemoteHealth")
+    func modelsRemoteHealthRoute() {
+        #expect(Router.route(method: .GET, path: "/models/remote/health") == .v1ModelsRemoteHealth)
+    }
+
+    @Test("GET /v1/models/local round-trips through normalize")
+    func modelsLocalNormalizeRoundTrip() {
+        let path = Router.normalize("/v1/models/local")
+        #expect(Router.route(method: .GET, path: path) == .v1ModelsLocalGet)
+    }
+
+    @Test("GET /v1/models/remote round-trips through normalize")
+    func modelsRemoteNormalizeRoundTrip() {
+        let path = Router.normalize("/v1/models/remote")
+        #expect(Router.route(method: .GET, path: path) == .v1ModelsRemoteGet)
+    }
+
     // MARK: - MCP servers routes
 
     @Test("GET /mcp/servers routes to v1MCPServersGet")

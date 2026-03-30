@@ -14,12 +14,22 @@ public actor LLMServer {
     private var mcpService: (any MCPService)?
     private var config: ServerConfig
     public nonisolated let logStore = RequestLogStore()
+    private let localModelLister: (@Sendable () async -> [ModelInfo])?
+    private let remoteModelLister: (@Sendable () async -> [ModelInfo])?
 
-    public init(config: ServerConfig, modelService: any ModelService, mcpService: (any MCPService)? = nil) {
+    public init(
+        config: ServerConfig,
+        modelService: any ModelService,
+        mcpService: (any MCPService)? = nil,
+        localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+        remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil
+    ) {
         self.config = config
         self.port = config.port
         self.modelService = modelService
         self.mcpService = mcpService
+        self.localModelLister = localModelLister
+        self.remoteModelLister = remoteModelLister
     }
 
     public static func eventLoopThreadCount() -> Int {
@@ -41,8 +51,8 @@ public actor LLMServer {
         mcpService = newMCPService
     }
 
-    func currentHandlerDependencies() -> (modelService: any ModelService, mcpService: (any MCPService)?, config: ServerConfig, logStore: RequestLogStore) {
-        (modelService, mcpService, config, logStore)
+    func currentHandlerDependencies() -> (modelService: any ModelService, mcpService: (any MCPService)?, config: ServerConfig, logStore: RequestLogStore, localModelLister: (@Sendable () async -> [ModelInfo])?, remoteModelLister: (@Sendable () async -> [ModelInfo])?) {
+        (modelService, mcpService, config, logStore, localModelLister, remoteModelLister)
     }
 
     public func applyConfig(_ newConfig: ServerConfig) throws -> ServerConfig {
@@ -84,7 +94,9 @@ public actor LLMServer {
                                     mcpService: deps.mcpService,
                                     logStore: deps.logStore,
                                     configMutator: configMutator,
-                                    shutdownHandler: shutdownHandler
+                                    shutdownHandler: shutdownHandler,
+                                    localModelLister: deps.localModelLister,
+                                    remoteModelLister: deps.remoteModelLister
                                 )
                             )
                         }.cascade(to: promise)

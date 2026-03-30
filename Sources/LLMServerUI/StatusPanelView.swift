@@ -145,7 +145,7 @@ public struct StatusPanelView: View {
         HStack(spacing: 8) {
             toggleButton
             Spacer()
-            if viewModel.isRunning {
+            if viewModel.isServerAvailable {
                 CircularIconButton(systemName: "arrow.clockwise", help: "Reload Config") {
                     actions.reloadServerFromUI()
                 }
@@ -173,7 +173,7 @@ public struct StatusPanelView: View {
             .buttonStyle(.plain)
         } else {
             Button {
-                if viewModel.isRunning {
+                if viewModel.endpointReachable {
                     actions.stopServerFromUI()
                 } else {
                     actions.startServerFromUI()

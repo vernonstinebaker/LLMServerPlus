@@ -16,6 +16,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private let stateRef: NIOLoopBound<RequestState>
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private let shutdownHandler: (@Sendable () async -> Void)?
+    private let localModelLister: (@Sendable () async -> [ModelInfo])?
+    private let remoteModelLister: (@Sendable () async -> [ModelInfo])?
 
     init(
         modelService: any ModelService,
@@ -25,16 +27,20 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         rateLimiter: RateLimiter? = nil,
         logStore: RequestLogStore? = nil,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
-        shutdownHandler: (@Sendable () async -> Void)? = nil
+        shutdownHandler: (@Sendable () async -> Void)? = nil,
+        localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+        remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil
     ) {
         self.modelService = modelService
-        self.config = config
         self.mcpService = mcpService
         self.rateLimiter = rateLimiter
         self.logStore = logStore
         self.stateRef = NIOLoopBound(RequestState(), eventLoop: eventLoop)
         self.configMutator = configMutator
         self.shutdownHandler = shutdownHandler
+        self.localModelLister = localModelLister
+        self.remoteModelLister = remoteModelLister
+        self.config = config
     }
 
     private final class RequestState {
@@ -365,6 +371,29 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 case .v1ModelsHealth:
                     let modelsHandler = ModelsHealthHandler(modelsDirectory: config.modelsDirectory)
                     let (status, body) = await modelsHandler.handleHealth()
+                    responseStatus = status
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.writeResponse(context: ctx, status: status,
+                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
+                    }
+
+                case .v1ModelsLocalGet, .v1ModelsLocalHealth, .v1ModelsRemoteGet, .v1ModelsRemoteHealth:
+                    let localLister: @Sendable () async -> [ModelInfo] = self.localModelLister ?? { await modelService.listModels() }
+                    let remoteLister: @Sendable () async -> [ModelInfo] = self.remoteModelLister ?? { [] }
+                    let modelsHandler = ModelsHandler(
+                        localLister: localLister,
+                        remoteLister: remoteLister,
+                        modelsDirectory: config.modelsDirectory
+                    )
+                    let (status, body): (HTTPResponseStatus, String)
+                    switch route {
+                    case .v1ModelsLocalGet:    (status, body) = await modelsHandler.handleGetLocal()
+                    case .v1ModelsLocalHealth: (status, body) = await modelsHandler.handleLocalHealth()
+                    case .v1ModelsRemoteGet:   (status, body) = await modelsHandler.handleGetRemote()
+                    default:                   (status, body) = await modelsHandler.handleRemoteHealth()
+                    }
                     responseStatus = status
                     loop.execute {
                         let ctx = ctxBound.value

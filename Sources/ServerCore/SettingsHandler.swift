@@ -75,6 +75,12 @@ public struct SettingsDTO: Codable {
     public var mcpEnabled: Bool
     public var relayEnabled: Bool
     public var logLevel: LogLevel
+    public var modelIdleTimeoutSeconds: Int
+    public var maxCachedModels: Int
+
+    private enum CodingKeys: String, CodingKey {
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, relayEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels
+    }
 
     public init(from config: ServerConfig) {
         self.port = config.port
@@ -86,6 +92,24 @@ public struct SettingsDTO: Codable {
         self.mcpEnabled = config.mcpEnabled
         self.relayEnabled = config.relayEnabled
         self.logLevel = config.logLevel
+        self.modelIdleTimeoutSeconds = config.modelIdleTimeoutSeconds
+        self.maxCachedModels = config.maxCachedModels
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        port = try c.decode(Int.self, forKey: .port)
+        modelsDirectory = try c.decode(String.self, forKey: .modelsDirectory)
+        authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
+        allowedOrigins = try c.decode([String].self, forKey: .allowedOrigins)
+        trustLoopback = try c.decode(Bool.self, forKey: .trustLoopback)
+        listenHost = try c.decode(String.self, forKey: .listenHost)
+        mcpEnabled = try c.decode(Bool.self, forKey: .mcpEnabled)
+        relayEnabled = try c.decode(Bool.self, forKey: .relayEnabled)
+        logLevel = try c.decode(LogLevel.self, forKey: .logLevel)
+        let defaults = ServerConfig()
+        modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? defaults.modelIdleTimeoutSeconds
+        maxCachedModels = try c.decodeIfPresent(Int.self, forKey: .maxCachedModels) ?? defaults.maxCachedModels
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -98,7 +122,9 @@ public struct SettingsDTO: Codable {
             listenHost: listenHost,
             mcpEnabled: mcpEnabled,
             relayEnabled: relayEnabled,
-            logLevel: logLevel
+            logLevel: logLevel,
+            modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
+            maxCachedModels: maxCachedModels
         )
     }
 }
@@ -113,9 +139,11 @@ struct SettingsPatchDTO: Codable {
     var mcpEnabled: Bool?
     var relayEnabled: Bool?
     var logLevel: LogLevel?
+    var modelIdleTimeoutSeconds: Int?
+    var maxCachedModels: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, relayEnabled, logLevel
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, relayEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels
     }
 
     init(from decoder: Decoder) throws {
@@ -128,6 +156,8 @@ struct SettingsPatchDTO: Codable {
         mcpEnabled = try c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)
         relayEnabled = try c.decodeIfPresent(Bool.self, forKey: .relayEnabled)
         logLevel = try c.decodeIfPresent(LogLevel.self, forKey: .logLevel)
+        modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds)
+        maxCachedModels = try c.decodeIfPresent(Int.self, forKey: .maxCachedModels)
         if c.contains(.authToken) {
             authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
         } else {
@@ -145,6 +175,8 @@ struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(mcpEnabled, forKey: .mcpEnabled)
         try c.encodeIfPresent(relayEnabled, forKey: .relayEnabled)
         try c.encodeIfPresent(logLevel, forKey: .logLevel)
+        try c.encodeIfPresent(modelIdleTimeoutSeconds, forKey: .modelIdleTimeoutSeconds)
+        try c.encodeIfPresent(maxCachedModels, forKey: .maxCachedModels)
     }
 
     func apply(to config: ServerConfig) -> ServerConfig {
@@ -157,7 +189,9 @@ struct SettingsPatchDTO: Codable {
             listenHost: listenHost,
             mcpEnabled: mcpEnabled,
             relayEnabled: relayEnabled,
-            logLevel: logLevel
+            logLevel: logLevel,
+            modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
+            maxCachedModels: maxCachedModels
         )
     }
 }

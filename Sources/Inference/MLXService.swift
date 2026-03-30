@@ -9,10 +9,12 @@ public final class MLXService: ModelService, @unchecked Sendable {
     public init(
         modelsDirectory: String,
         discovery: ModelDiscovery = ModelDiscovery(),
-        runtime: any ModelRuntimeServing = ModelRuntime()
+        runtime: (any ModelRuntimeServing)? = nil,
+        idleTimeoutSeconds: Int = 0,
+        maxCachedModels: Int = 1
     ) {
         self.discovery = discovery
-        self.runtime = runtime
+        self.runtime = runtime ?? ModelRuntime(idleTimeoutSeconds: idleTimeoutSeconds, maxCachedModels: maxCachedModels)
         self.modelsDirectory = modelsDirectory
     }
 

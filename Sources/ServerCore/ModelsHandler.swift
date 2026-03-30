@@ -1,0 +1,83 @@
+import Foundation
+import NIOHTTP1
+import LLMServerModels
+
+struct ModelsHandler {
+    private let localLister: @Sendable () async -> [ModelInfo]
+    private let remoteLister: @Sendable () async -> [ModelInfo]
+    private let modelsDirectory: String
+
+    init(
+        localLister: @escaping @Sendable () async -> [ModelInfo],
+        remoteLister: @escaping @Sendable () async -> [ModelInfo],
+        modelsDirectory: String
+    ) {
+        self.localLister = localLister
+        self.remoteLister = remoteLister
+        self.modelsDirectory = modelsDirectory
+    }
+
+    func handleGetLocal() async -> (HTTPResponseStatus, String) {
+        let models = await localLister()
+        let entries = models.map { OpenAIModels.ModelEntry(id: $0.id) }
+        let response = OpenAIModels.ModelsResponse(data: entries)
+        guard let json = try? JSONCoding.encodeString(response) else {
+            return (.internalServerError, #"{"error":"encoding failed"}"#)
+        }
+        return (.ok, json)
+    }
+
+    func handleGetRemote() async -> (HTTPResponseStatus, String) {
+        let models = await remoteLister()
+        let entries = models.map { OpenAIModels.ModelEntry(id: $0.id) }
+        let response = OpenAIModels.ModelsResponse(data: entries)
+        guard let json = try? JSONCoding.encodeString(response) else {
+            return (.internalServerError, #"{"error":"encoding failed"}"#)
+        }
+        return (.ok, json)
+    }
+
+    func handleLocalHealth() async -> (HTTPResponseStatus, String) {
+        var isDir: ObjCBool = false
+        let accessible = FileManager.default.fileExists(atPath: modelsDirectory, isDirectory: &isDir) && isDir.boolValue
+
+        let modelCount: Int
+        if accessible {
+            let models = await localLister()
+            modelCount = models.count
+        } else {
+            modelCount = 0
+        }
+
+        let response = LocalModelsHealthResponse(
+            accessible: accessible,
+            directory: modelsDirectory,
+            modelCount: modelCount
+        )
+        guard let json = try? JSONCoding.encodeString(response) else {
+            return (.internalServerError, #"{"error":"encoding failed"}"#)
+        }
+        return (.ok, json)
+    }
+
+    func handleRemoteHealth() async -> (HTTPResponseStatus, String) {
+        let models = await remoteLister()
+        let response = RemoteModelsHealthResponse(
+            modelCount: models.count
+        )
+        guard let json = try? JSONCoding.encodeString(response) else {
+            return (.internalServerError, #"{"error":"encoding failed"}"#)
+        }
+        return (.ok, json)
+    }
+}
+
+struct LocalModelsHealthResponse: Codable, Sendable {
+    let accessible: Bool
+    let directory: String
+    let modelCount: Int
+}
+
+struct RemoteModelsHealthResponse: Codable, Sendable {
+    let modelCount: Int
+}

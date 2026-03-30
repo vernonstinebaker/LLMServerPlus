@@ -98,7 +98,11 @@ enum CLICommandRunner {
                 print("Received SIGHUP — reloading config...")
                 let newConfig = loadConfig(port: initialPort, modelsDir: nil, expose: initialHost == "0.0.0.0")
                 let providers = buildProviders(from: newConfig)
-                let localService = MLXService(modelsDirectory: newConfig.modelsDirectory)
+                let localService = MLXService(
+                    modelsDirectory: newConfig.modelsDirectory,
+                    idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
+                    maxCachedModels: newConfig.maxCachedModels
+                )
                 let service: any ModelService = providers.isEmpty
                     ? localService
                     : ModelServiceRouter(localService: localService, providers: providers)
@@ -145,7 +149,11 @@ enum CLICommandRunner {
     }
 
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
-        let localService = MLXService(modelsDirectory: config.modelsDirectory)
+        let localService = MLXService(
+            modelsDirectory: config.modelsDirectory,
+            idleTimeoutSeconds: config.modelIdleTimeoutSeconds,
+            maxCachedModels: config.maxCachedModels
+        )
         let providers = buildProviders(from: config)
         let service: any ModelService = providers.isEmpty
             ? localService
@@ -163,7 +171,21 @@ enum CLICommandRunner {
             try? await mcpService.startStdioServer()
         }
 
-        let server = LLMServer(config: config, modelService: service, mcpService: mcpService)
+        let server = LLMServer(
+            config: config,
+            modelService: service,
+            mcpService: mcpService,
+            localModelLister: { await localService.listModels() },
+            remoteModelLister: {
+                var remote: [ModelInfo] = []
+                for provider in providers.values {
+                    if let models = try? await provider.listModels() {
+                        remote.append(contentsOf: models)
+                    }
+                }
+                return remote.sorted { $0.id < $1.id }
+            }
+        )
         let actualPort = try await server.start()
         _ = try ServerProcessState(
             pid: getpid(),

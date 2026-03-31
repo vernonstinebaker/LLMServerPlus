@@ -47,6 +47,23 @@ public struct MCPServerConfig: Codable, Sendable, Equatable, Identifiable {
         self.toolCallTimeoutSeconds = toolCallTimeoutSeconds
     }
 
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        enabled = (try c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        transport = try c.decode(Transport.self, forKey: .transport)
+        command = try c.decodeIfPresent(String.self, forKey: .command)
+        arguments = (try c.decodeIfPresent([String].self, forKey: .arguments)) ?? []
+        environment = (try c.decodeIfPresent([String: String].self, forKey: .environment)) ?? [:]
+        url = try c.decodeIfPresent(String.self, forKey: .url)
+        headers = (try c.decodeIfPresent([String: String].self, forKey: .headers)) ?? [:]
+        autoConnect = (try c.decodeIfPresent(Bool.self, forKey: .autoConnect)) ?? true
+        let rawPrefix = try c.decodeIfPresent(String.self, forKey: .toolPrefix)
+        toolPrefix = rawPrefix ?? MCPServerConfig.sanitizedToolPrefix(name)
+        toolCallTimeoutSeconds = (try c.decodeIfPresent(TimeInterval.self, forKey: .toolCallTimeoutSeconds)) ?? 45
+    }
+
     public static func sanitizedToolPrefix(_ name: String) -> String {
         let lowered = name.lowercased()
         let replaced = lowered.replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: " ", with: "_")

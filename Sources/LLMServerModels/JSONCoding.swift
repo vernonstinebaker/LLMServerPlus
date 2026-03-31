@@ -1,13 +1,14 @@
 import Foundation
-import IkigaJSON
 
 public enum JSONCoding {
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
-        try IkigaJSONDecoder().decode(type, from: data)
+        try JSONDecoder().decode(type, from: data)
     }
 
     public static func encode<T: Encodable>(_ value: T) throws -> Data {
-        try IkigaJSONEncoder().encode(value)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        return try encoder.encode(value)
     }
 
     public static func encodeString<T: Encodable>(_ value: T) throws -> String {

@@ -15,36 +15,28 @@ let package = Package(
         .library(name: "ServerCore", targets: ["ServerCore"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.88.0"),
-        .package(url: "https://github.com/apple/swift-system.git", from: "1.6.0"),
         .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.29.1"),
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", branch: "main"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", branch: "main"),
         .package(url: "https://github.com/huggingface/swift-transformers", from: "1.1.6"),
-        .package(url: "https://github.com/orlandos-nl/IkigaJSON", from: "2.3.2"),
     ],
     targets: [
         .target(
             name: "LLMServerModels",
-            dependencies: [
-                .product(name: "IkigaJSON", package: "IkigaJSON"),
-            ],
+            dependencies: [],
             path: "Sources/LLMServerModels"
         ),
         .target(
             name: "Inference",
             dependencies: [
                 "LLMServerModels",
-                .product(name: "Logging", package: "swift-log"),
                 .product(name: "MCP", package: "swift-sdk"),
-                .product(name: "SystemPackage", package: "swift-system"),
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "MLXLLM", package: "mlx-swift-lm"),
                 .product(name: "MLXVLM", package: "mlx-swift-lm"),
                 .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
                 .product(name: "Hub", package: "swift-transformers"),
-                .product(name: "IkigaJSON", package: "IkigaJSON"),
             ],
             path: "Sources/Inference"
         ),
@@ -52,7 +44,6 @@ let package = Package(
             name: "Providers",
             dependencies: [
                 "LLMServerModels",
-                .product(name: "IkigaJSON", package: "IkigaJSON"),
             ],
             path: "Sources/Providers"
         ),
@@ -80,7 +71,6 @@ let package = Package(
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
                 .product(name: "NIOPosix", package: "swift-nio"),
-                .product(name: "IkigaJSON", package: "IkigaJSON"),
             ],
             path: "Sources/ServerCore"
         ),

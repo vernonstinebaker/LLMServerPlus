@@ -327,6 +327,7 @@ struct ServiceDot: View {
     private var color: Color {
         switch state {
         case .healthy: return .green
+        case .degraded: return .yellow
         case .unhealthy: return .red
         case .unknown: return .orange
         case .unavailable: return .secondary
@@ -337,7 +338,7 @@ struct ServiceDot: View {
         Circle()
             .fill(color)
             .frame(width: 7, height: 7)
-            .shadow(color: state == .healthy ? .green.opacity(0.5) : .clear, radius: 3)
+            .shadow(color: state == .healthy ? .green.opacity(0.5) : state == .degraded ? .yellow.opacity(0.5) : .clear, radius: 3)
     }
 }
 
@@ -348,6 +349,7 @@ struct ServiceHealthPill: View {
     private var color: Color {
         switch state {
         case .healthy: return .green
+        case .degraded: return .yellow
         case .unhealthy: return .red
         case .unknown: return .orange
         case .unavailable: return .secondary

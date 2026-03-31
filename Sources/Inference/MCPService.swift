@@ -48,6 +48,7 @@ public final actor MCPServiceManager: MCPService {
     }
 
     private let modelService: any ModelService
+    private let connectTimeout: Duration
     private var configuredServers: [MCPServerConfig] = []
     private var states: [UUID: MCPServerState] = [:]
     private var connections: [UUID: ClientConnection] = [:]
@@ -56,8 +57,9 @@ public final actor MCPServiceManager: MCPService {
     private var stdioServer: Server?
     private var stdioServerTask: Task<Void, Never>?
 
-    public init(modelService: any ModelService, configuredServers: [MCPServerConfig] = []) {
+    public init(modelService: any ModelService, configuredServers: [MCPServerConfig] = [], connectTimeout: Duration = .seconds(10)) {
         self.modelService = modelService
+        self.connectTimeout = connectTimeout
         self.configuredServers = configuredServers
         self.states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
     }
@@ -283,7 +285,25 @@ public final actor MCPServiceManager: MCPService {
                 input: .init(rawValue: stdoutPipe.fileHandleForReading.fileDescriptor),
                 output: .init(rawValue: stdinPipe.fileHandleForWriting.fileDescriptor)
             )
-            _ = try await client.connect(transport: transport)
+            do {
+                _ = try await withThrowingTaskGroup(of: Initialize.Result.self) { group in
+                    group.addTask { try await client.connect(transport: transport) }
+                    group.addTask {
+                        try await Task.sleep(for: self.connectTimeout)
+                        throw MCPServiceError.connectionTimeout(server.name)
+                    }
+                    let result = try await group.next()!
+                    group.cancelAll()
+                    return result
+                }
+            } catch {
+                await client.disconnect()
+                if process.isRunning {
+                    process.terminate()
+                    process.waitUntilExit()
+                }
+                throw error
+            }
             return .stdio(process, transport, client)
 
         case .streamableHTTP:
@@ -406,6 +426,7 @@ public enum MCPServiceError: Error, Sendable, LocalizedError {
     case toolNotFound(String)
     case serverNotConnected(String)
     case invalidArguments
+    case connectionTimeout(String)
 
     public var errorDescription: String? {
         switch self {
@@ -417,6 +438,8 @@ public enum MCPServiceError: Error, Sendable, LocalizedError {
             return "MCP server not connected: \(name)"
         case .invalidArguments:
             return "MCP tool arguments must be a JSON object"
+        case .connectionTimeout(let name):
+            return "MCP server \(name) did not respond within 10 seconds — check command and environment variables"
         }
     }
 }

@@ -7,7 +7,6 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case server = "Server"
     case providers = "Providers"
     case mcp = "MCP"
-    case diagnostics = "Diagnostics"
     case models = "Models"
     case insights = "Insights"
 
@@ -19,7 +18,6 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .server: return "gearshape.fill"
         case .providers: return "cloud.fill"
         case .mcp: return "wrench.and.screwdriver.fill"
-        case .diagnostics: return "stethoscope"
         case .models: return "cube.fill"
         case .insights: return "chart.xyaxis.line"
         }
@@ -31,7 +29,6 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .server: return "Network, storage, security, and feature configuration"
         case .providers: return "Remote provider connections and API credentials"
         case .mcp: return "Connected MCP servers and bridge routing"
-        case .diagnostics: return "Live health status for providers and MCP servers"
         case .models: return "Local MLX models in your models directory"
         case .insights: return "All API request history, searchable and filterable"
         }
@@ -179,8 +176,6 @@ public struct SettingsView: View {
                 insightsContent
             case .models:
                 modelsScrollContent
-            case .diagnostics:
-                diagnosticsScrollContent
             default:
                 regularScrollContent
             }
@@ -247,24 +242,6 @@ public struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private var diagnosticsScrollContent: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                if let lastError = viewModel.lastError, !lastError.isEmpty {
-                    InlineErrorView(message: lastError)
-                        .padding(.bottom, 16)
-                }
-                diagnosticsContent
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 20)
-            .padding(.bottom, 24)
-        }
-        .refreshable { await viewModel.refreshDiagnostics() }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-
     // MARK: - Dashboard Tab
 
     private var dashboardContent: some View {
@@ -272,10 +249,20 @@ public struct SettingsView: View {
             DashboardServerStatusCard(viewModel: viewModel)
 
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                DashboardStatCard(icon: "cpu", iconColor: .blue, count: viewModel.discoveredLocalModels.count, label: "Local Models")
-                DashboardStatCard(icon: "cloud.fill", iconColor: .purple, count: viewModel.discoveredRemoteModels.count, label: "Remote Models")
-                DashboardStatCard(icon: "link", iconColor: .orange, count: viewModel.config.mcpServers.count, label: "MCP Servers")
-                DashboardStatCard(icon: "server.rack", iconColor: .green, count: viewModel.config.providers.count, label: "Providers")
+                DashboardStatCard(
+                    icon: "cloud.fill", iconColor: .purple,
+                    count: viewModel.config.providers.count, label: "Providers",
+                    healthState: viewModel.config.providers.isEmpty ? nil : viewModel.effectiveProviderState,
+                    onTap: viewModel.config.providers.isEmpty ? nil : { withAnimation(.easeOut(duration: 0.2)) { selectedTab = .providers } }
+                )
+                DashboardStatCard(
+                    icon: "wrench.and.screwdriver.fill", iconColor: .orange,
+                    count: viewModel.config.mcpServers.count, label: "MCP Servers",
+                    healthState: viewModel.config.mcpServers.isEmpty ? nil : viewModel.effectiveMCPState,
+                    onTap: viewModel.config.mcpServers.isEmpty ? nil : { withAnimation(.easeOut(duration: 0.2)) { selectedTab = .mcp } }
+                )
+                DashboardStatCard(icon: "cube.fill", iconColor: .blue, count: viewModel.discoveredLocalModels.count, label: "Local Models")
+                DashboardStatCard(icon: "globe", iconColor: .teal, count: viewModel.discoveredRemoteModels.count, label: "Remote Models")
             }
 
             if viewModel.isServerAvailable {
@@ -499,60 +486,6 @@ public struct SettingsView: View {
                     headers: headers,
                     enabled: enabled
                 )
-            }
-        }
-    }
-
-    // MARK: - Diagnostics Tab
-
-    private var diagnosticsContent: some View {
-        VStack(alignment: .leading, spacing: 20) {
-            SettingsSubsection(label: "Server") {
-                HStack(spacing: 10) {
-                    ServiceHealthPill(
-                        label: "Endpoint",
-                        state: viewModel.endpointReachable ? .healthy : .unhealthy
-                    )
-                    Spacer()
-                }
-            }
-
-            if !viewModel.config.providers.isEmpty {
-                SettingsDivider()
-                SettingsSubsection(label: "Providers") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if viewModel.providerDiagnostics.isEmpty {
-                            Text(viewModel.endpointReachable ? "Checking..." : "Start server to check provider health")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(viewModel.providerDiagnostics, id: \.name) { pd in
-                                DiagnosticRow(
-                                    name: pd.name,
-                                    detail: pd.baseURL,
-                                    state: pd.state
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-            if !viewModel.config.mcpServers.isEmpty {
-                SettingsDivider()
-                SettingsSubsection(label: "MCP Servers") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if viewModel.mcpDiagnostics.isEmpty {
-                            Text(viewModel.endpointReachable ? "Checking..." : "Start server to check MCP health")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                        } else {
-                            ForEach(viewModel.mcpDiagnostics, id: \.name) { md in
-                                MCPDiagnosticRow(diagnostic: md)
-                            }
-                        }
-                    }
-                }
             }
         }
     }
@@ -949,107 +882,6 @@ private struct SidebarItemView: View {
             }
         )
         .contentShape(RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-// MARK: - Diagnostics Rows
-
-private struct DiagnosticRow: View {
-    let name: String
-    let detail: String
-    let state: ServiceIndicatorState
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ServiceDot(state: state)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(name)
-                    .font(.system(size: 13, weight: .medium))
-                Text(detail)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer()
-            Text(state.label)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-        }
-        .padding(10)
-        .background { InputSurface(cornerRadius: 12) }
-    }
-}
-
-private struct MCPDiagnosticRow: View {
-    let diagnostic: MCPServerDiagnostic
-    @State private var expanded = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                ServiceDot(state: diagnostic.connected ? .healthy : .unhealthy)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(diagnostic.name)
-                        .font(.system(size: 13, weight: .medium))
-                    if let err = diagnostic.lastError {
-                        Text(err)
-                            .font(.system(size: 11))
-                            .foregroundStyle(.red.opacity(0.8))
-                            .lineLimit(1)
-                    } else {
-                        Text(diagnostic.connected ? "\(diagnostic.toolCount) tool\(diagnostic.toolCount == 1 ? "" : "s")" : "Disconnected")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                    }
-                }
-                Spacer()
-                Text(diagnostic.connected ? "Connected" : "Disconnected")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(diagnostic.connected ? .green : .secondary)
-                if !diagnostic.tools.isEmpty {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
-                    } label: {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(.secondary)
-                            .rotationEffect(.degrees(expanded ? 90 : 0))
-                            .animation(.easeInOut(duration: 0.18), value: expanded)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(10)
-
-            if expanded && !diagnostic.tools.isEmpty {
-                Divider().opacity(0.4).padding(.leading, 30)
-                VStack(alignment: .leading, spacing: 0) {
-                    ForEach(diagnostic.tools, id: \.name) { tool in
-                        HStack(spacing: 8) {
-                            Image(systemName: "wrench")
-                                .font(.system(size: 10))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 16)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(tool.name)
-                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
-                                if let desc = tool.description, !desc.isEmpty {
-                                    Text(desc)
-                                        .font(.system(size: 10))
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(1)
-                                }
-                            }
-                            Spacer()
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        Divider().opacity(0.3).padding(.leading, 34)
-                    }
-                }
-            }
-        }
-        .background { InputSurface(cornerRadius: 12) }
     }
 }
 
@@ -1466,6 +1298,9 @@ private struct DashboardStatCard: View {
     let iconColor: Color
     let count: Int
     let label: String
+    var healthState: ServiceIndicatorState? = nil
+    var onTap: (() -> Void)? = nil
+    @State private var hovered = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1476,13 +1311,33 @@ private struct DashboardStatCard: View {
                 Text("\(count)")
                     .font(.system(size: 22, weight: .bold, design: .rounded))
             }
-            Text(label)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                Text(label)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                if let state = healthState {
+                    ServiceDot(state: state)
+                }
+                if onTap != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background { InputSurface(cornerRadius: 14) }
+        .background {
+            InputSurface(cornerRadius: 14)
+            if hovered && onTap != nil {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .fill(Color.primary.opacity(0.04))
+            }
+        }
+        .onHover { hovered = onTap != nil ? $0 : false }
+        .onTapGesture { onTap?() }
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .animation(.easeOut(duration: 0.12), value: hovered)
     }
 }
 

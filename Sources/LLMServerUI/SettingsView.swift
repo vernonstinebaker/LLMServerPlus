@@ -63,7 +63,7 @@ public struct SettingsView: View {
             divider
             contentArea
         }
-        .frame(minWidth: 900, minHeight: 520)
+        .frame(minWidth: 900, minHeight: 580)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: selectedTab) { _, _ in viewModel.lastError = nil }
     }
@@ -689,6 +689,7 @@ public struct SettingsView: View {
 
     private var insightsSubTabPicker: some View {
         HStack {
+            Spacer()
             Picker("", selection: $insightsSubTab) {
                 ForEach(InsightsSubTab.allCases, id: \.self) { tab in
                     Text(tab.rawValue).tag(tab)
@@ -705,12 +706,55 @@ public struct SettingsView: View {
 
     private var insightsSummaryContent: some View {
         let stats = InsightsStats(entries: inferenceEntries)
-        return VStack(spacing: 0) {
+        return List {
             insightsStatsGrid(stats: stats)
-            Divider()
-            insightsTable
-            Divider()
-            insightsBottomBar
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            insightsTableHeader
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.primary.opacity(0.03))
+
+            Divider().opacity(0.5)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            if inferenceEntries.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "chart.xyaxis.line")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No inference requests yet")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text("Make a /v1/chat/completions or /v1/messages request to see data here.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(inferenceEntries) { entry in
+                    InsightsTableRow(entry: entry)
+                        .listRowSeparator(.visible)
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .refreshable { await viewModel.fetchLog() }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Divider()
+                insightsBottomBar
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -757,43 +801,6 @@ public struct SettingsView: View {
         f.dateFormat = "MMM d, yyyy"
         return f
     }()
-
-    private var insightsTable: some View {
-        VStack(spacing: 0) {
-            insightsTableHeader
-            Divider().opacity(0.5)
-            List {
-                if inferenceEntries.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: "chart.xyaxis.line")
-                            .font(.system(size: 32, weight: .light))
-                            .foregroundStyle(.secondary)
-                        Text("No inference requests yet")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        Text("Make a /v1/chat/completions or /v1/messages request to see data here.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.tertiary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 40)
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                } else {
-                    ForEach(inferenceEntries) { entry in
-                        InsightsTableRow(entry: entry)
-                            .listRowSeparator(.visible)
-                            .listRowInsets(EdgeInsets())
-                            .listRowBackground(Color.clear)
-                    }
-                }
-            }
-            .listStyle(.plain)
-            .refreshable { await viewModel.fetchLog() }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
 
     private var insightsTableHeader: some View {
         HStack(spacing: 0) {
@@ -852,8 +859,7 @@ public struct SettingsView: View {
             } else {
                 ForEach(viewModel.requestLog) { entry in
                     LogEntryRow(entry: entry)
-                        .listRowSeparator(.hidden)
-                        .listRowInsets(EdgeInsets(top: 3, leading: 20, bottom: 3, trailing: 20))
+                        .listRowSeparator(.visible)
                         .listRowBackground(Color.clear)
                 }
             }
@@ -1135,9 +1141,7 @@ private struct LogEntryRow: View {
                 .foregroundStyle(.tertiary)
                 .frame(width: 60, alignment: .trailing)
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 7)
-        .background { InputSurface(cornerRadius: 10) }
+        .padding(.vertical, 5)
     }
 }
 

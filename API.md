@@ -56,7 +56,7 @@ LLMSERVERPLUS_CONFIG_DIR=/tmp/llmtest llmserverplus serve --port 5802 &
 `status` and `stop` target the port in the loaded config. To target a specific instance directly:
 
 ```bash
-curl -X POST http://127.0.0.1:5802/v1/shutdown
+curl -X POST http://127.0.0.1:5802/shutdown
 ```
 
 ---
@@ -84,11 +84,11 @@ Examples: `GET /v1/models` and `GET /models` resolve to the same handler.
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/v1/models` | All models (local + remote), OpenAI format |
-| `GET` | `/v1/models/local` | Local MLX models only |
-| `GET` | `/v1/models/remote` | Remote provider models only |
-| `GET` | `/v1/models/health` | Health of all model sources |
-| `GET` | `/v1/models/local/health` | Health of local model source |
-| `GET` | `/v1/models/remote/health` | Health of remote model sources |
+| `GET` | `/models/local` | Local MLX models only |
+| `GET` | `/models/remote` | Remote provider models only |
+| `GET` | `/models/health` | Health of all model sources |
+| `GET` | `/models/local/health` | Health of local model source |
+| `GET` | `/models/remote/health` | Health of remote model sources |
 
 ### Inference
 
@@ -108,19 +108,19 @@ Examples: `GET /v1/models` and `GET /models` resolve to the same handler.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/v1/providers` | List configured providers |
-| `POST` | `/v1/providers` | Add or update a provider |
-| `DELETE` | `/v1/providers/<name>` | Remove a provider |
-| `GET` | `/v1/providers/health` | Health of all providers |
-| `GET` | `/v1/providers/<name>/health` | Health of a specific provider |
+| `GET` | `/providers` | List configured providers |
+| `POST` | `/providers` | Add or update a provider |
+| `DELETE` | `/providers/<name>` | Remove a provider |
+| `GET` | `/providers/health` | Health of all providers |
+| `GET` | `/providers/<name>/health` | Health of a specific provider |
 
 ### Settings
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/v1/settings` | Get current settings |
-| `PUT` | `/v1/settings` | Replace settings |
-| `PATCH` | `/v1/settings` | Partial update settings |
+| `GET` | `/settings` | Get current settings |
+| `PUT` | `/settings` | Replace settings |
+| `PATCH` | `/settings` | Partial update settings |
 
 ### MCP
 
@@ -130,15 +130,15 @@ Examples: `GET /v1/models` and `GET /models` resolve to the same handler.
 | `GET` | `/mcp/status` | MCP subsystem status |
 | `GET` | `/mcp/tools` | List all available MCP tools |
 | `POST` | `/mcp/call` | Call an MCP tool |
-| `GET` | `/v1/mcp/servers` | List configured MCP servers |
-| `POST` | `/v1/mcp/servers` | Add or update an MCP server |
-| `DELETE` | `/v1/mcp/servers/<name>` | Remove an MCP server |
-| `GET` | `/v1/mcp/servers/<name>/health` | Health of a specific MCP server |
+| `GET` | `/mcp/servers` | List configured MCP servers |
+| `POST` | `/mcp/servers` | Add or update an MCP server |
+| `DELETE` | `/mcp/servers/<name>` | Remove an MCP server |
+| `GET` | `/mcp/servers/<name>/health` | Health of a specific MCP server |
 
 ### Management
 
 | Method | Path | Description |
 |---|---|---|
-| `POST` | `/v1/shutdown` | Gracefully shut down the server |
-| `POST` | `/v1/reload` | Reload config (equivalent to SIGHUP) |
-| `GET` | `/v1/log` | Tail the server log |
+| `POST` | `/shutdown` | Gracefully shut down the server |
+| `POST` | `/reload` | Reload config (equivalent to SIGHUP) |
+| `GET` | `/log` | Tail the server log |

@@ -25,14 +25,17 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             },
             configMutator: { (config: ServerConfig) in
                 let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-                guard let url = URL(string: "http://\(host):\(config.port)/v1/settings") else {
+                guard let url = URL(string: "http://\(host):\(config.port)/settings") else {
                     throw URLError(.badURL)
                 }
                 var request = URLRequest(url: url, timeoutInterval: 3)
                 request.httpMethod = "PUT"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = try JSONCoding.encode(SettingsDTO(from: config))
-                let (data, _) = try await URLSession.shared.data(for: request)
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw URLError(.badServerResponse)
+                }
                 let dto = try JSONCoding.decode(SettingsDTO.self, from: data)
                 return dto.apply(to: config)
             }
@@ -130,7 +133,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         Task {
             let config = viewModel.config
             let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-            guard let url = URL(string: "http://\(host):\(config.port)/v1/reload") else { return }
+            guard let url = URL(string: "http://\(host):\(config.port)/reload") else { return }
             var request = URLRequest(url: url, timeoutInterval: 3)
             request.httpMethod = "POST"
             _ = try? await URLSession.shared.data(for: request)

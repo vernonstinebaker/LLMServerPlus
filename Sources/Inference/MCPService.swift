@@ -130,7 +130,7 @@ public final actor MCPServiceManager: MCPService {
     }
 
     public func listTools() async throws -> MCPToolsResponse {
-        try await ensureAutoConnectedServersAreConnected()
+        await ensureAutoConnectedServersAreConnected()
 
         let summaries = currentServerSummaries()
 
@@ -141,12 +141,13 @@ public final actor MCPServiceManager: MCPService {
     }
 
     public func status() async throws -> MCPStatusResponse {
-        MCPStatusResponse(servers: currentServerSummaries())
+        await ensureAutoConnectedServersAreConnected()
+        return MCPStatusResponse(servers: currentServerSummaries())
     }
 
     public func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
         if toolsByName[name] == nil {
-            try await ensureAutoConnectedServersAreConnected()
+            await ensureAutoConnectedServersAreConnected()
         }
 
         guard let tool = toolsByName[name] else {
@@ -212,9 +213,9 @@ public final actor MCPServiceManager: MCPService {
         )
     }
 
-    private func ensureAutoConnectedServersAreConnected() async throws {
+    private func ensureAutoConnectedServersAreConnected() async {
         for server in configuredServers where server.enabled && server.autoConnect {
-            try await connectIfNeeded(server)
+            try? await connectIfNeeded(server)
         }
     }
 

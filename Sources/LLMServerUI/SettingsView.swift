@@ -341,6 +341,7 @@ public struct SettingsView: View {
                 }
             }
         }
+        .onAppear { Task { await viewModel.refreshDiagnostics() } }
     }
 
     // MARK: - MCP Tab
@@ -357,10 +358,12 @@ public struct SettingsView: View {
                         )
                     } else {
                         ForEach(viewModel.config.mcpServers, id: \.name) { server in
+                            let health = viewModel.mcpDiagnostics.first(where: { $0.name == server.name }).map { $0.connected ? ServiceIndicatorState.healthy : .unhealthy }
                             ProviderCard(
                                 title: server.name,
                                 detail: server.transport == .stdio ? (server.command ?? "") : (server.url ?? ""),
-                                badge: server.transport == .stdio ? "stdio" : "http"
+                                badge: server.transport == .stdio ? "stdio" : "http",
+                                healthState: health
                             ) {
                                 Task { try? await viewModel.removeMCPServer(name: server.name) }
                             }
@@ -412,6 +415,7 @@ public struct SettingsView: View {
                 }
             }
         }
+        .onAppear { Task { await viewModel.refreshDiagnostics() } }
     }
 
     // MARK: - Diagnostics Tab

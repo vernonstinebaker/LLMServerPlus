@@ -1,5 +1,7 @@
 import Foundation
+import Jinja
 import LLMServerModels
+import OrderedCollections
 
 // MARK: - Scheduler types
 
@@ -161,7 +163,7 @@ extension OpenAIModels.ToolDefinition {
         }
 
         if let parameters = function.parameters {
-            functionSpec["parameters"] = parameters
+            functionSpec["parameters"] = parameters.toJinjaValue()
         }
 
         return [
@@ -188,6 +190,27 @@ extension OpenAIModels.ChatMessage {
         return parts.compactMap { part in
             guard part.type == "image_url" else { return nil }
             return part.imageUrl?.url
+        }
+    }
+}
+
+extension JSONValue {
+    func toJinjaValue() -> Jinja.Value {
+        switch self {
+        case .null:
+            return .null
+        case .bool(let b):
+            return .boolean(b)
+        case .number(let n):
+            return .double(n)
+        case .string(let s):
+            return .string(s)
+        case .array(let a):
+            return .array(a.map { $0.toJinjaValue() })
+        case .object(let o):
+            var dict = OrderedDictionary<String, Jinja.Value>()
+            for (k, v) in o { dict[k] = v.toJinjaValue() }
+            return .object(dict)
         }
     }
 }

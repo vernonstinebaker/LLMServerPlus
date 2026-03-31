@@ -131,6 +131,7 @@ public final class MenuBarViewModel: ObservableObject {
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private var diagnosticsTask: Task<Void, Never>?
+    private var pollingTask: Task<Void, Never>?
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
@@ -428,6 +429,22 @@ public final class MenuBarViewModel: ObservableObject {
         editableLogLevel = config.logLevel
     }
 
+    public func startDiagnosticsPolling(interval: Duration = .seconds(30)) {
+        pollingTask?.cancel()
+        pollingTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                await self.refreshDiagnostics()
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    public func stopDiagnosticsPolling() {
+        pollingTask?.cancel()
+        pollingTask = nil
+    }
+
     private func scheduleDiagnosticsRefresh() {
         diagnosticsTask?.cancel()
         diagnosticsTask = Task { @MainActor [weak self] in
@@ -448,6 +465,7 @@ public final class MenuBarViewModel: ObservableObject {
 
     deinit {
         diagnosticsTask?.cancel()
+        pollingTask?.cancel()
     }
 
     private nonisolated static func fetchModelsFromServer(host: String, port: Int, path: String, isRemote: Bool) async -> [LocalModelInfo] {

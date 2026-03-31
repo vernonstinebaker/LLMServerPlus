@@ -15,6 +15,7 @@ llmserverplus <command> [options]
 | `stress` | Run sequential inference stress checks |
 | `providers` | List configured remote providers |
 | `provider add <name> <url> <key>` | Add a remote provider |
+| `provider add <name> --url <url> --key <key>` | Add a remote provider (flag form) |
 | `provider remove <name>` | Remove a remote provider |
 | `provider test <name>` | Test a provider connection |
 | `mcp servers` | List configured MCP servers |
@@ -63,6 +64,8 @@ curl -X POST http://127.0.0.1:5802/shutdown
 
 ## HTTP API
 
+### Path normalisation
+
 All paths are prefix-normalised before routing. The following prefixes are stripped:
 
 - `/v1beta` → `/`
@@ -72,12 +75,45 @@ All paths are prefix-normalised before routing. The following prefixes are strip
 
 Examples: `GET /v1/models` and `GET /models` resolve to the same handler.
 
+### Authentication
+
+When `authToken` is set in settings, every request must include:
+
+```
+Authorization: Bearer <token>
+```
+
+Public paths exempt from auth: `/health`, `/` (HEAD/GET).
+
+### Request headers
+
+| Header | Description |
+|---|---|
+| `X-Session-ID` | Reuse KV cache across turns. Omit for a stateless (ephemeral) session. |
+| `X-Priority` | `high`, `normal` (default), or `low`. Affects queue dispatch order. |
+
+### Response headers (inference)
+
+| Header | Description |
+|---|---|
+| `X-Active-Slots` | Number of inference slots currently in use |
+| `X-Queue-Depth` | Number of requests waiting in queue |
+
+---
+
 ### Health
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/health` or `/` | `{"status":"healthy","name":"llmserverplus"}` |
-| `HEAD` | `/health` or `/` | 200 OK |
+| `GET` | `/health` or `/` | Server health |
+| `HEAD` | `/health` or `/` | 200 OK with no body |
+
+**Response** `GET /health`:
+```json
+{"status":"healthy","name":"llmserverplus"}
+```
+
+---
 
 ### Models
 
@@ -86,9 +122,21 @@ Examples: `GET /v1/models` and `GET /models` resolve to the same handler.
 | `GET` | `/v1/models` | All models (local + remote), OpenAI format |
 | `GET` | `/models/local` | Local MLX models only |
 | `GET` | `/models/remote` | Remote provider models only |
-| `GET` | `/models/health` | Health of all model sources |
+| `GET` | `/models/health` | Health of local model source |
 | `GET` | `/models/local/health` | Health of local model source |
 | `GET` | `/models/remote/health` | Health of remote model sources |
+
+**Response** `GET /models/local/health`:
+```json
+{"accessible": true, "directory": "/path/to/models", "modelCount": 4}
+```
+
+**Response** `GET /models/remote/health`:
+```json
+{"modelCount": 12}
+```
+
+---
 
 ### Inference
 
@@ -104,36 +152,193 @@ Examples: `GET /v1/models` and `GET /models` resolve to the same handler.
 - Local model: pass the model name directly (e.g. `mlx-community/Qwen3.5-9B-MLX-4bit`)
 - Remote model: use `provider/model` format (e.g. `openai/gpt-4o`, `gemini/gemini-2.0-flash`)
 
+**Rate limiting:** 429 responses include `Retry-After` and `X-Queue-Depth` headers. The body type is `rate_limit_error`.
+
+---
+
 ### Providers
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/providers` | List configured providers |
-| `POST` | `/providers` | Add or update a provider |
+| `POST` | `/providers` | Add or replace a provider (matched by `name`) |
 | `DELETE` | `/providers/<name>` | Remove a provider |
-| `GET` | `/providers/health` | Health of all providers |
-| `GET` | `/providers/<name>/health` | Health of a specific provider |
+| `GET` | `/providers/health` | Health check all providers |
+| `GET` | `/providers/<name>/health` | Health check a specific provider |
+
+**Provider object:**
+```json
+{
+  "name": "openrouter",
+  "baseURL": "https://openrouter.ai/api/v1",
+  "apiKey": "sk-...",
+  "env": {"OPENROUTER_API_KEY": ""},
+  "enabled": true
+}
+```
+
+`apiKey` — inline key. `env` — map of env var names to values; leave value empty to read from the process environment. At least one auth source is required.
+
+**Response** `GET /providers/health`:
+```json
+{
+  "providers": [
+    {"name": "openrouter", "reachable": true, "latencyMs": 142.3}
+  ]
+}
+```
+
+**Response** `GET /providers/<name>/health`:
+```json
+{"name": "openrouter", "reachable": true, "latencyMs": 142.3}
+```
+
+---
 
 ### Settings
 
 | Method | Path | Description |
 |---|---|---|
 | `GET` | `/settings` | Get current settings |
-| `PUT` | `/settings` | Replace settings |
-| `PATCH` | `/settings` | Partial update settings |
+| `PUT` | `/settings` | Replace all settings |
+| `PATCH` | `/settings` | Partial update (omitted fields unchanged) |
+
+`providers` and `mcpServers` are **not** included in the settings object — manage them via their own endpoints.
+
+**Settings object:**
+```json
+{
+  "port": 5801,
+  "modelsDirectory": "~/MLXModels",
+  "authToken": null,
+  "allowedOrigins": [],
+  "trustLoopback": true,
+  "listenHost": "127.0.0.1",
+  "mcpEnabled": true,
+  "relayEnabled": true,
+  "logLevel": "info",
+  "modelIdleTimeoutSeconds": 0,
+  "maxCachedModels": 1
+}
+```
+
+`logLevel` values: `"debug"`, `"info"`, `"warning"`, `"error"`.
+
+`listenHost`: `"127.0.0.1"` (loopback only) or `"0.0.0.0"` (all interfaces). Setting `--expose` at startup sets this to `"0.0.0.0"`.
+
+---
 
 ### MCP
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/mcp/health` | MCP subsystem health |
-| `GET` | `/mcp/status` | MCP subsystem status |
-| `GET` | `/mcp/tools` | List all available MCP tools |
+| `GET` | `/mcp/health` | MCP subsystem liveness |
+| `GET` | `/mcp/status` | Connection status for all MCP servers |
+| `GET` | `/mcp/tools` | All tools across all connected MCP servers |
 | `POST` | `/mcp/call` | Call an MCP tool |
 | `GET` | `/mcp/servers` | List configured MCP servers |
-| `POST` | `/mcp/servers` | Add or update an MCP server |
+| `POST` | `/mcp/servers` | Add or replace an MCP server (matched by `name`) |
 | `DELETE` | `/mcp/servers/<name>` | Remove an MCP server |
-| `GET` | `/mcp/servers/<name>/health` | Health of a specific MCP server |
+| `GET` | `/mcp/servers/<name>/health` | Connection status + tool list for one server |
+
+**Response** `GET /mcp/health`:
+```json
+{"status":"ok"}
+```
+
+**MCP server config object:**
+```json
+{
+  "id": "550e8400-e29b-41d4-a716-446655440000",
+  "name": "playwright",
+  "enabled": true,
+  "transport": "streamable_http",
+  "url": "http://localhost:8931/mcp",
+  "headers": {"Authorization": "Bearer token"},
+  "command": null,
+  "arguments": [],
+  "environment": {},
+  "autoConnect": true,
+  "toolPrefix": "playwright",
+  "toolCallTimeoutSeconds": 45
+}
+```
+
+`transport`: `"stdio"` or `"streamable_http"`.
+
+For stdio servers, `command` is the executable path and `arguments` are passed to it. `environment` is merged into the child process environment. Servers that do not complete the MCP initialisation handshake within 10 seconds are marked as timed out with an error.
+
+For HTTP servers, `url` is the MCP endpoint and `headers` are sent with every request.
+
+`toolPrefix` namespaces all tool names from this server (e.g. prefix `playwright` → tool `click` becomes `playwright_click`). Defaults to a sanitised form of `name`.
+
+**Response** `GET /mcp/status`:
+```json
+{
+  "servers": [
+    {
+      "id": "550e8400-...",
+      "name": "playwright",
+      "connected": true,
+      "toolCount": 12,
+      "lastError": null,
+      "tools": null
+    }
+  ]
+}
+```
+
+**Response** `GET /mcp/tools`:
+```json
+{
+  "servers": [...],
+  "tools": [
+    {
+      "name": "playwright_click",
+      "description": "Click an element",
+      "inputSchema": {"type": "object", "properties": {...}}
+    }
+  ]
+}
+```
+
+**Response** `GET /mcp/servers/<name>/health`:
+
+Returns an `MCPServerSummary` including the full `tools` array for the server.
+
+```json
+{
+  "id": "550e8400-...",
+  "name": "playwright",
+  "connected": true,
+  "toolCount": 12,
+  "lastError": null,
+  "tools": [
+    {
+      "name": "playwright_click",
+      "description": "Click an element",
+      "inputSchema": {"type": "object"}
+    }
+  ]
+}
+```
+
+`lastError` is set when the last connection attempt failed (e.g. missing env vars, binary not found, or connection timeout).
+
+**Request** `POST /mcp/call`:
+```json
+{"name": "playwright_click", "arguments": {"selector": "#submit"}}
+```
+
+**Response** `POST /mcp/call`:
+```json
+{
+  "content": [{"type": "text", "text": "Clicked element"}],
+  "isError": false
+}
+```
+
+---
 
 ### Management
 
@@ -141,4 +346,43 @@ Examples: `GET /v1/models` and `GET /models` resolve to the same handler.
 |---|---|---|
 | `POST` | `/shutdown` | Gracefully shut down the server |
 | `POST` | `/reload` | Reload config (equivalent to SIGHUP) |
-| `GET` | `/log` | Tail the server log |
+| `GET` | `/log` | Request log (most recent entries first) |
+| `DELETE` | `/log` | Clear the request log |
+
+**Response** `POST /shutdown`:
+```json
+{"status":"shutting_down"}
+```
+
+**Response** `POST /reload`:
+```json
+{"status":"reloaded"}
+```
+
+**Response** `GET /log`:
+```json
+{
+  "entries": [
+    {
+      "id": "uuid",
+      "timestamp": "2026-03-31T22:00:00Z",
+      "method": "POST",
+      "path": "/v1/chat/completions",
+      "statusCode": 200,
+      "durationMs": 1842.5,
+      "model": "mlx-community/Qwen3-9B-4bit",
+      "promptTokens": 128,
+      "completionTokens": 64,
+      "tokensPerSecond": 34.7,
+      "finishReason": "stop"
+    }
+  ]
+}
+```
+
+Inference fields (`model`, `promptTokens`, `completionTokens`, `tokensPerSecond`, `finishReason`) are `null` for non-inference requests. Health, log, and MCP status requests are not logged.
+
+**Response** `DELETE /log`:
+```json
+{"cleared": true}
+```

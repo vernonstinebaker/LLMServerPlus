@@ -69,12 +69,9 @@ struct MCPServerFormSheet: View {
         NavigationStack {
             Form {
                 Section("Server") {
-                    HStack {
-                        Text("Name")
-                        TextField("playwright", text: $name)
-                            .multilineTextAlignment(.trailing)
-                            .disabled(editing != nil)
-                            .foregroundStyle(editing != nil ? .secondary : .primary)
+                    LabeledContent("Name") {
+                        TextField("server-name", text: $name)
+                            .autocorrectionDisabled()
                     }
                     Picker("Transport", selection: $transport) {
                         Text("stdio").tag(MCPServerConfig.Transport.stdio)
@@ -85,37 +82,38 @@ struct MCPServerFormSheet: View {
 
                 if transport == .stdio {
                     Section("Stdio") {
-                        HStack {
-                            Text("Command")
+                        LabeledContent("Command") {
                             TextField("~/bin/webdav-mcp", text: $command)
-                                .multilineTextAlignment(.trailing)
                                 .autocorrectionDisabled()
                         }
                     }
                 } else {
                     Section("HTTP") {
-                        HStack {
-                            Text("URL")
+                        LabeledContent("URL") {
                             TextField("http://host:8931/mcp", text: $url)
-                                .multilineTextAlignment(.trailing)
                                 .autocorrectionDisabled()
                         }
                         ForEach($headerEntries) { $entry in
-                            HStack(spacing: 6) {
-                                TextField("Header-Name", text: $entry.key)
-                                    .autocorrectionDisabled()
-                                Text(":")
-                                    .foregroundStyle(.secondary)
-                                    .padding(.horizontal, 2)
-                                TextField("value", text: $entry.value)
-                                    .autocorrectionDisabled()
-                                Button {
-                                    headerEntries.removeAll { $0.id == entry.id }
-                                } label: {
-                                    Image(systemName: "minus.circle.fill")
-                                        .foregroundStyle(.red)
+                            LabeledContent {
+                                HStack(spacing: 6) {
+                                    TextField("Header-Name", text: $entry.key)
+                                        .autocorrectionDisabled()
+                                        .frame(maxWidth: .infinity)
+                                    Text(":")
+                                        .foregroundStyle(.secondary)
+                                    TextField("value", text: $entry.value)
+                                        .autocorrectionDisabled()
+                                        .frame(maxWidth: .infinity)
+                                    Button {
+                                        headerEntries.removeAll { $0.id == entry.id }
+                                    } label: {
+                                        Image(systemName: "minus.circle.fill")
+                                            .foregroundStyle(.red)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
-                                .buttonStyle(.plain)
+                            } label: {
+                                EmptyView()
                             }
                         }
                         Button {
@@ -129,28 +127,31 @@ struct MCPServerFormSheet: View {
                 }
 
                 Section {
-                    HStack {
-                        Text("Tool Prefix")
+                    LabeledContent("Tool Prefix") {
                         TextField(toolPrefixPlaceholder, text: $toolPrefix)
-                            .multilineTextAlignment(.trailing)
                             .autocorrectionDisabled()
                     }
                     ForEach($envEntries) { $entry in
-                        HStack(spacing: 6) {
-                            TextField("VARIABLE_NAME", text: $entry.key)
-                                .autocorrectionDisabled()
-                            Text("=")
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 2)
-                            TextField("value", text: $entry.value)
-                                .autocorrectionDisabled()
-                            Button {
-                                envEntries.removeAll { $0.id == entry.id }
-                            } label: {
-                                Image(systemName: "minus.circle.fill")
-                                    .foregroundStyle(.red)
+                        LabeledContent {
+                            HStack(spacing: 6) {
+                                TextField("VARIABLE_NAME", text: $entry.key)
+                                    .autocorrectionDisabled()
+                                    .frame(maxWidth: .infinity)
+                                Text("=")
+                                    .foregroundStyle(.secondary)
+                                TextField("value", text: $entry.value)
+                                    .autocorrectionDisabled()
+                                    .frame(maxWidth: .infinity)
+                                Button {
+                                    envEntries.removeAll { $0.id == entry.id }
+                                } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        } label: {
+                            EmptyView()
                         }
                     }
                     Button {

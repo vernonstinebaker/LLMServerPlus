@@ -60,8 +60,17 @@ public struct AnthropicHandler {
             contentBlock: .text(AnthropicModels.ContentBlock.TextBlock(text: ""))
         ), context: context, eventLoop: eventLoop)
 
+        let keepAliveTask = Task {
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled else { break }
+                SSEStream.writeComment("keep-alive", context: context, eventLoop: eventLoop)
+            }
+        }
+
         do {
             let stream = try await modelService.streamChat(request: openAIRequest)
+            keepAliveTask.cancel()
             var outputTokens = 0
             var textBlockClosed = false
 

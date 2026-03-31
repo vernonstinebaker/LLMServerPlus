@@ -158,11 +158,11 @@ public struct SettingsView: View {
 
     private var contentArea: some View {
         VStack(alignment: .leading, spacing: 0) {
-            SettingsHeader(title: selectedTab.rawValue, description: selectedTab.description) {
-                headerTrailingAction
-            }
+            SettingsHeader(title: selectedTab.rawValue, description: selectedTab.description)
 
             switch selectedTab {
+            case .dashboard:
+                dashboardScrollContent
             case .insights:
                 insightsContent
             case .models:
@@ -175,6 +175,26 @@ public struct SettingsView: View {
         }
     }
 
+    private var dashboardScrollContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let lastError = viewModel.lastError, !lastError.isEmpty {
+                    InlineErrorView(message: lastError)
+                        .padding(.bottom, 16)
+                }
+                dashboardContent
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+        }
+        .refreshable {
+            await viewModel.refreshDiagnostics()
+            viewModel.scanModels()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     @ViewBuilder
     private var regularScrollContent: some View {
         ScrollView {
@@ -184,7 +204,6 @@ public struct SettingsView: View {
                         .padding(.bottom, 16)
                 }
                 switch selectedTab {
-                case .dashboard: dashboardContent
                 case .server: serverContent
                 case .providers: providersContent
                 case .mcp: mcpContent
@@ -232,19 +251,6 @@ public struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
-    private var headerTrailingAction: some View {
-        switch selectedTab {
-        case .dashboard:
-            Button("Refresh") {
-                Task { await viewModel.refreshDiagnostics() }
-                viewModel.scanModels()
-            }
-            .buttonStyle(SettingsButtonStyle(isPrimary: true))
-        default:
-            EmptyView()
-        }
-    }
 
     // MARK: - Dashboard Tab
 

@@ -51,6 +51,18 @@ public enum SSEStream {
         }
     }
 
+    public static func writeComment(_ comment: String, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
+        eventLoop.execute {
+            let context = context.value
+            var buffer = context.channel.allocator.buffer(capacity: comment.utf8.count + 4)
+            buffer.writeString(": ")
+            buffer.writeString(comment)
+            buffer.writeString("\n\n")
+            context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
+            context.flush()
+        }
+    }
+
     public static func writeError(_ message: String, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
         let escaped = jsonEscape(message)
         let errorJSON = #"{"error":{"message":"\#(escaped)","type":"server_error"}}"#

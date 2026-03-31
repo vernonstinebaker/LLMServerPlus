@@ -65,24 +65,6 @@ public struct OpenAIHandler {
             ("X-Active-Slots", "\(activeSlots)")
         ]
 
-        let stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-        do {
-            stream = try await modelService.streamChat(request: request, priority: priority)
-        } catch SchedulerError.queueFull {
-            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
-            let headers429: [(String, String)] = backpressureHeaders + [
-                ("Retry-After", "\(retryAfterSeconds)"),
-                ("Content-Type", "application/json")
-            ]
-            writeNonStreamResponse(context: context, eventLoop: eventLoop, status: .tooManyRequests, extraHeaders: corsHeaders + headers429, body: errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."))
-            return
-        } catch {
-            SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + backpressureHeaders)
-            SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return
-        }
-
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + backpressureHeaders)
         let writer = SSEStream.BufferedWriter(context: context, eventLoop: eventLoop)
         let isChannelActive: @Sendable () async -> Bool = {
@@ -95,6 +77,22 @@ public struct OpenAIHandler {
                 guard !Task.isCancelled else { break }
                 writer.writeComment("keep-alive")
             }
+        }
+
+        let stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+        do {
+            stream = try await modelService.streamChat(request: request, priority: priority)
+        } catch SchedulerError.queueFull {
+            keepAliveTask.cancel()
+            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
+            SSEStream.writeError("Server queue is full. Retry after \(retryAfterSeconds) seconds.", context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return
+        } catch {
+            keepAliveTask.cancel()
+            SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return
         }
 
         do {
@@ -112,24 +110,6 @@ public struct OpenAIHandler {
             writer.flush()
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-        }
-    }
-
-    private func writeNonStreamResponse(context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, status: HTTPResponseStatus, extraHeaders: [(String, String)], body: String) {
-        eventLoop.execute {
-            let ctx = context.value
-            guard ctx.channel.isActive else { return }
-            var head = HTTPResponseHead(version: .http1_1, status: status)
-            var headers = HTTPHeaders()
-            for (name, value) in extraHeaders { headers.add(name: name, value: value) }
-            headers.add(name: "Content-Length", value: "\(body.utf8.count)")
-            headers.add(name: "Connection", value: "close")
-            head.headers = headers
-            var buffer = ctx.channel.allocator.buffer(capacity: body.utf8.count)
-            buffer.writeString(body)
-            ctx.write(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
-            ctx.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
-            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)), promise: nil)
         }
     }
 

@@ -7,7 +7,7 @@ private struct EnvEntry: Identifiable {
     var value: String
 }
 
-struct MCPServerFormSheet: View {
+public struct MCPServerFormSheet: View {
     let editing: MCPServerConfig?
     let onSave: (String, MCPServerConfig.Transport, String, String, String, [String: String], [String: String], Bool) async throws -> Void
 
@@ -23,7 +23,7 @@ struct MCPServerFormSheet: View {
     @State private var saveError: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(
+    public init(
         editing: MCPServerConfig?,
         onSave: @escaping (String, MCPServerConfig.Transport, String, String, String, [String: String], [String: String], Bool) async throws -> Void
     ) {
@@ -65,7 +65,7 @@ struct MCPServerFormSheet: View {
         Dictionary(uniqueKeysWithValues: headerEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
     }
 
-    var body: some View {
+    public var body: some View {
         NavigationStack {
             Form {
                 Section("Server") {

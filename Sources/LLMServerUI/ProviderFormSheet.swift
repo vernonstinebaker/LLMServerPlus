@@ -7,7 +7,7 @@ private struct EnvEntry: Identifiable {
     var value: String
 }
 
-struct ProviderFormSheet: View {
+public struct ProviderFormSheet: View {
     let editing: RemoteProviderConfig?
     let onSave: (String, String, String, [String: String], Bool) async throws -> Void
 
@@ -20,7 +20,7 @@ struct ProviderFormSheet: View {
     @State private var saveError: String?
     @Environment(\.dismiss) private var dismiss
 
-    init(
+    public init(
         editing: RemoteProviderConfig?,
         onSave: @escaping (String, String, String, [String: String], Bool) async throws -> Void
     ) {
@@ -44,7 +44,7 @@ struct ProviderFormSheet: View {
         Dictionary(uniqueKeysWithValues: envEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
     }
 
-    var body: some View {
+    public var body: some View {
         NavigationStack {
             Form {
                 Section("Provider") {

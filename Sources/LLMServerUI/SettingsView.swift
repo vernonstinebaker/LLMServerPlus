@@ -389,7 +389,7 @@ public struct SettingsView: View {
     private var providersContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             SettingsSubsection(label: "Configured") {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
                     if viewModel.config.providers.isEmpty {
                         SettingsEmptyState(
                             title: "No providers configured",
@@ -403,6 +403,7 @@ public struct SettingsView: View {
                                 title: provider.name,
                                 detail: provider.baseURL,
                                 badge: "Remote",
+                                icon: "cloud.fill",
                                 healthState: health
                             ) {
                                 Task { try? await viewModel.removeProvider(name: provider.name) }
@@ -452,7 +453,7 @@ public struct SettingsView: View {
     private var mcpContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             SettingsSubsection(label: "Configured") {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 0) {
                     if viewModel.config.mcpServers.isEmpty {
                         SettingsEmptyState(
                             title: "No MCP servers configured",
@@ -466,6 +467,7 @@ public struct SettingsView: View {
                                 title: server.name,
                                 detail: server.transport == .stdio ? (server.command ?? "") : (server.url ?? ""),
                                 badge: server.transport == .stdio ? "stdio" : "http",
+                                icon: server.transport == .stdio ? "terminal.fill" : "network",
                                 healthState: health
                             ) {
                                 Task { try? await viewModel.removeMCPServer(name: server.name) }

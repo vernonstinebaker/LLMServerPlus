@@ -48,43 +48,42 @@ struct ProviderFormSheet: View {
         NavigationStack {
             Form {
                 Section("Provider") {
-                    HStack {
-                        Text("Name")
-                        TextField("openrouter", text: $name)
-                            .multilineTextAlignment(.trailing)
-                            .disabled(editing != nil)
-                            .foregroundStyle(editing != nil ? .secondary : .primary)
+                    LabeledContent("Name") {
+                        TextField("provider-name", text: $name)
+                            .autocorrectionDisabled()
                     }
-                    HStack {
-                        Text("Base URL")
+                    LabeledContent("Base URL") {
                         TextField("https://openrouter.ai/api/v1", text: $baseURL)
-                            .multilineTextAlignment(.trailing)
+                            .autocorrectionDisabled()
                     }
                     Toggle("Enabled", isOn: $enabled)
                 }
 
                 Section {
-                    HStack {
-                        Text("API Key")
+                    LabeledContent("API Key") {
                         SecureField("sk-...", text: $apiKey)
-                            .multilineTextAlignment(.trailing)
                     }
                     ForEach($envEntries) { $entry in
-                        HStack(spacing: 6) {
-                            TextField("VARIABLE_NAME", text: $entry.key)
-                                .autocorrectionDisabled()
-                            Text("=")
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 2)
-                            SecureField("value or empty to read from env", text: $entry.value)
-                                .autocorrectionDisabled()
-                            Button {
-                                envEntries.removeAll { $0.id == entry.id }
-                            } label: {
-                                Image(systemName: "minus.circle.fill")
-                                    .foregroundStyle(.red)
+                        LabeledContent {
+                            HStack(spacing: 6) {
+                                TextField("VARIABLE_NAME", text: $entry.key)
+                                    .autocorrectionDisabled()
+                                    .frame(maxWidth: .infinity)
+                                Text("=")
+                                    .foregroundStyle(.secondary)
+                                SecureField("value or empty to read from env", text: $entry.value)
+                                    .autocorrectionDisabled()
+                                    .frame(maxWidth: .infinity)
+                                Button {
+                                    envEntries.removeAll { $0.id == entry.id }
+                                } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                        } label: {
+                            EmptyView()
                         }
                     }
                     Button {

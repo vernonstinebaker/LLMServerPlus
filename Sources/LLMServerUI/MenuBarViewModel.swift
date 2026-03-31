@@ -90,6 +90,16 @@ public struct LocalModelInfo: Identifiable, Equatable, Sendable {
         if sizeBytes == 0 { return "" }
         return "\(sizeBytes / 1024) KB"
     }
+
+    public var provider: String {
+        guard let slash = name.firstIndex(of: "/") else { return "Other" }
+        return String(name[..<slash])
+    }
+
+    public var shortName: String {
+        guard let slash = name.firstIndex(of: "/") else { return name }
+        return String(name[name.index(after: slash)...])
+    }
 }
 
 @MainActor

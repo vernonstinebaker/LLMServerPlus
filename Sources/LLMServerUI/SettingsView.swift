@@ -43,6 +43,8 @@ public struct SettingsView: View {
     @State private var selectedTab: SettingsTab = .dashboard
     @State private var sidebarCollapsed = false
     @State private var modelSearchText = ""
+    @State private var collapsedLocalProviders: Set<String> = []
+    @State private var collapsedRemoteProviders: Set<String> = []
     @State private var insightSearchText = ""
     @State private var insightMethodFilter = "All"
     @State private var insightStatusFilter = "All"
@@ -586,6 +588,24 @@ public struct SettingsView: View {
         return viewModel.discoveredRemoteModels.filter { $0.name.localizedCaseInsensitiveContains(modelSearchText) }
     }
 
+    private func providerGroups(from models: [LocalModelInfo]) -> [(provider: String, models: [LocalModelInfo])] {
+        var groups: [String: [LocalModelInfo]] = [:]
+        var order: [String] = []
+        for model in models {
+            let p = model.provider
+            if groups[p] == nil { order.append(p) }
+            groups[p, default: []].append(model)
+        }
+        return order.map { ($0, groups[$0]!) }
+    }
+
+    private func expandedBinding(provider: String, collapsed: Binding<Set<String>>) -> Binding<Bool> {
+        Binding(
+            get: { !collapsed.wrappedValue.contains(provider) || !modelSearchText.isEmpty },
+            set: { if $0 { collapsed.wrappedValue.remove(provider) } else { collapsed.wrappedValue.insert(provider) } }
+        )
+    }
+
     private var modelsContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             TextField("Search models...", text: $modelSearchText)
@@ -599,36 +619,40 @@ public struct SettingsView: View {
                     systemImage: "cube.transparent"
                 )
             } else {
+                let localGroups = providerGroups(from: filteredLocalModels)
+                let remoteGroups = providerGroups(from: filteredRemoteModels)
+
                 if !viewModel.discoveredLocalModels.isEmpty {
                     SettingsSubsection(label: "Local (\(viewModel.discoveredLocalModels.count))") {
                         VStack(spacing: 0) {
-                            if filteredLocalModels.isEmpty {
+                            if localGroups.isEmpty {
                                 Text("No results")
                                     .font(.system(size: 12))
                                     .foregroundStyle(.secondary)
                                     .padding(.vertical, 8)
                             } else {
-                                ForEach(filteredLocalModels) { model in
-                                    ModelRow(model: model)
+                                ForEach(localGroups, id: \.provider) { group in
+                                    ProviderGroupSection(
+                                        provider: group.provider,
+                                        models: group.models,
+                                        isExpanded: expandedBinding(provider: group.provider, collapsed: $collapsedLocalProviders)
+                                    )
                                 }
                             }
                         }
                     }
                 }
 
-                if !viewModel.discoveredRemoteModels.isEmpty {
+                if !remoteGroups.isEmpty {
                     if !viewModel.discoveredLocalModels.isEmpty { SettingsDivider() }
                     SettingsSubsection(label: "Remote (\(viewModel.discoveredRemoteModels.count))") {
                         VStack(spacing: 0) {
-                            if filteredRemoteModels.isEmpty {
-                                Text("No results")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(.secondary)
-                                    .padding(.vertical, 8)
-                            } else {
-                                ForEach(filteredRemoteModels) { model in
-                                    ModelRow(model: model)
-                                }
+                            ForEach(remoteGroups, id: \.provider) { group in
+                                ProviderGroupSection(
+                                    provider: group.provider,
+                                    models: group.models,
+                                    isExpanded: expandedBinding(provider: group.provider, collapsed: $collapsedRemoteProviders)
+                                )
                             }
                         }
                     }
@@ -863,10 +887,56 @@ private struct MCPDiagnosticRow: View {
     }
 }
 
+// MARK: - Provider Group Section
+
+private struct ProviderGroupSection: View {
+    let provider: String
+    let models: [LocalModelInfo]
+    @Binding var isExpanded: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        .animation(.easeInOut(duration: 0.18), value: isExpanded)
+                        .frame(width: 20, alignment: .center)
+                    Text(provider)
+                        .font(.system(size: 13, weight: .semibold, design: .rounded))
+                    Spacer()
+                    Text("\(models.count)")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+                .contentShape(Rectangle())
+                .padding(.vertical, 9)
+            }
+            .buttonStyle(.plain)
+            Divider()
+                .opacity(0.4)
+                .padding(.leading, 30)
+
+            if isExpanded {
+                ForEach(models) { model in
+                    ModelRow(model: model, displayName: model.shortName)
+                        .padding(.leading, 22)
+                }
+            }
+        }
+    }
+}
+
 // MARK: - Model Row
 
 private struct ModelRow: View {
     let model: LocalModelInfo
+    var displayName: String? = nil
 
     var body: some View {
         VStack(spacing: 0) {
@@ -876,18 +946,22 @@ private struct ModelRow: View {
                     .foregroundStyle(Color.accentColor)
                     .frame(width: 20, alignment: .center)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(model.name)
+                    Text(displayName ?? model.name)
                         .font(.system(size: 13, weight: .medium, design: .rounded))
-                    Text(model.path)
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                    if !model.path.isEmpty {
+                        Text(model.path)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
                 }
                 Spacer()
-                Text(model.formattedSize)
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
+                if !model.formattedSize.isEmpty {
+                    Text(model.formattedSize)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.vertical, 9)
             Divider()

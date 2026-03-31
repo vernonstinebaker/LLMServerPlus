@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DERIVED_DATA_PATH="$ROOT/.build-xcode"
-SCHEME="LLMServerPlus"
+SCHEME="LLMServerPlusUI"
 DESTINATION="platform=macOS"
 CONFIGURATION="Debug"
 

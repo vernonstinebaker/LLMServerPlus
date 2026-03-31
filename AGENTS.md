@@ -4,11 +4,17 @@ Instructions for AI agents working on LLMServerPlus.
 
 ## Project Context
 
-LLMServerPlus is a focused macOS application that serves local MLX models and proxies to remote providers (OpenAI, Gemini). It exposes OpenAI-compatible (`/v1/chat/completions`) and Anthropic-compatible (`/v1/messages`) API endpoints.
+LLMServerPlus is a focused macOS application that serves local MLX models and proxies to remote providers (OpenAI, Gemini, Anthropic-compatible). It exposes OpenAI-compatible (`/v1/chat/completions`) and Anthropic-compatible (`/v1/messages`) API endpoints.
 
-- **Reference implementation:** [Osaurus](https://github.com/anomalyco/osaurus) at `/Volumes/EnvoyUltra/Programming/Swift/osaurus/`
-- **Implementation plan:** See `PLAN.md`
-- **Scope:** Local model serving + remote provider proxying. No agents, memory, sandbox, plugins, voice, or other agentic features.
+**Two binaries:**
+- `llmserverplus` — pure CLI + server binary. Standalone, no GUI dependency. Run with `serve`, `stop`, etc. Multiple instances can run concurrently on different ports.
+- `LLMServerPlusUI.app` — macOS menu bar application. Communicates with the server exclusively via HTTP. Bundles `llmserverplus` inside `Contents/MacOS/`.
+
+**Reference implementation:** [Osaurus](https://github.com/anomalyco/osaurus) at `/Volumes/EnvoyUltra/Programming/Swift/osaurus/`
+
+**Authoritative API reference:** See `API.md`
+
+**Scope:** Local model serving + remote provider proxying. No agents, memory, sandbox, plugins, voice, or other agentic features.
 
 ## Definition of Done
 
@@ -51,8 +57,8 @@ Every change must include appropriate tests:
 
 ### 5. Documentation
 - Public API surfaces have clear parameter/return documentation (only if requested)
-- README updated if user-facing behavior changes
-- PLAN.md updated if implementation deviates from the plan
+- README.md updated if user-facing behavior changes
+- API.md updated if any CLI command or HTTP endpoint changes
 
 ## Code Style
 
@@ -70,6 +76,20 @@ Every change must include appropriate tests:
 - File name matches the primary type name
 - Tests mirror source structure: `Sources/Inference/ModelDiscovery.swift` → `Tests/InferenceTests/ModelDiscoveryTests.swift`
 
+## Source Layout
+
+```
+Sources/
+  LLMServerModels/     — Codable DTOs, ServerConfig, shared models (no NIO/MLX deps)
+  LLMServerCLI/        — CLI parsing, DetachedServerController, ServerLaunchCommandBuilder
+  Inference/           — MLX inference engine, model discovery, KV cache
+  Providers/           — Remote provider clients (OpenAI, Gemini, Anthropic)
+  ServerCore/          — NIO HTTP server, router, all request handlers
+  LLMServerUI/         — SwiftUI views, MenuBarViewModel (no ServerCore/Inference deps)
+  LLMServerPlus/       — llmserverplus CLI entry point + CLICommandRunner (links everything)
+  LLMServerPlusUI/     — LLMServerPlusUI.app entry point + MenuBarController (no ServerCore/Inference)
+```
+
 ## Working with Osaurus Reference Code
 
 When porting code from osaurus:
@@ -82,9 +102,37 @@ When porting code from osaurus:
 ## Common Commands
 
 ```bash
-swift build                          # Build the project
-swift test                           # Run all tests
-swift run llmserverplus serve        # Start the server
-swift run llmserverplus list         # List available models
-swift run llmserverplus serve --port 5801 --models-dir /path/to/models
+swift build                                # Build all targets
+swift test                                 # Run all tests
+swift run llmserverplus serve              # Start server on default port 5801
+swift run llmserverplus serve --port 5802  # Start second instance on 5802
+swift run llmserverplus list               # List available local models
+swift run llmserverplus stop               # Stop server on default port
+swift run llmserverplus status             # Check server status
+
+# Xcode build (required for live MLX inference)
+Scripts/xcode-mlx.sh build
+Scripts/xcode-mlx.sh run serve --port 5801 --models-dir /Volumes/EnvoyUltra/models --expose
+Scripts/xcode-mlx.sh run serve --port 5802 --models-dir /Volumes/EnvoyUltra/models  # test instance
+
+# Regenerate Xcode project after project.yml changes
+xcodegen generate
+```
+
+## Multiple Server Instances
+
+`llmserverplus` is fully stateless between instances — each process binds its own port and reads from a shared config file at startup. To run two instances:
+
+```bash
+# Long-running primary (reads ~/.llmserverplus/config.json)
+llmserverplus serve --port 5801 --models-dir /Volumes/EnvoyUltra/models --expose &
+
+# Ephemeral test instance (isolated config dir)
+LLMSERVERPLUS_CONFIG_DIR=/tmp/llmtest llmserverplus serve --port 5802 &
+```
+
+The `status` and `stop` commands always target the port in the loaded config (default 5801). To target a specific instance use curl directly:
+
+```bash
+curl -X POST http://127.0.0.1:5802/v1/shutdown
 ```

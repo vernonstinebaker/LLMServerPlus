@@ -123,14 +123,6 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public var editableMCPEnabled: Bool
     @Published public var editableAuthToken: String
     @Published public var editableLogLevel: LogLevel
-    @Published public var editableProviderName = ""
-    @Published public var editableProviderURL = ""
-    @Published public var editableProviderKey = ""
-    @Published public var editableMCPName = ""
-    @Published public var editableMCPCommand = ""
-    @Published public var editableMCPURL = ""
-    @Published public var editableMCPTransport: MCPServerConfig.Transport = .stdio
-
     private let store: any AppStateStore
     private let quitAction: () -> Void
     public var stopServerAction: (() -> Void)?
@@ -316,22 +308,31 @@ public final class MenuBarViewModel: ObservableObject {
         scheduleDiagnosticsRefresh()
     }
 
-    public func addProvider() async throws {
-        guard !editableProviderName.isEmpty, !editableProviderURL.isEmpty else {
+    public func upsertProvider(
+        editingName: String? = nil,
+        name: String,
+        baseURL: String,
+        apiKey: String,
+        apiKeyEnvVar: String,
+        enabled: Bool
+    ) async throws {
+        guard !name.isEmpty, !baseURL.isEmpty else {
             throw MenuBarViewModelError.invalidProvider
         }
-        guard !editableProviderKey.isEmpty else {
+        guard !apiKey.isEmpty || !apiKeyEnvVar.isEmpty else {
             throw MenuBarViewModelError.invalidProviderKey
         }
-
-        var providers = config.providers.filter { $0.name != editableProviderName }
-        providers.append(.custom(name: editableProviderName, baseURL: editableProviderURL, apiKey: editableProviderKey))
+        var providers = config.providers.filter { $0.name != (editingName ?? name) }
+        providers.append(RemoteProviderConfig(
+            name: name,
+            baseURL: baseURL,
+            apiKey: apiKey.isEmpty ? nil : apiKey,
+            apiKeyEnvironmentVariable: apiKeyEnvVar.isEmpty ? nil : apiKeyEnvVar,
+            enabled: enabled
+        ))
         let updated = config.with(providers: providers)
         let result = try await applyMutation(updated)
         config = result
-        editableProviderName = ""
-        editableProviderURL = ""
-        editableProviderKey = ""
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
@@ -344,34 +345,49 @@ public final class MenuBarViewModel: ObservableObject {
         scheduleDiagnosticsRefresh()
     }
 
-    public func addMCPServer() async throws {
-        guard !editableMCPName.isEmpty else {
+    public func upsertMCPServer(
+        editingName: String? = nil,
+        name: String,
+        transport: MCPServerConfig.Transport,
+        command: String,
+        url: String,
+        toolPrefix: String,
+        enabled: Bool
+    ) async throws {
+        guard !name.isEmpty else {
             throw MenuBarViewModelError.invalidMCPServer
         }
-
         let server: MCPServerConfig
-        switch editableMCPTransport {
+        switch transport {
         case .stdio:
-            guard !editableMCPCommand.isEmpty else {
+            guard !command.isEmpty else {
                 throw MenuBarViewModelError.invalidMCPServer
             }
-            server = MCPServerConfig(name: editableMCPName, transport: .stdio, command: (editableMCPCommand as NSString).expandingTildeInPath)
+            server = MCPServerConfig(
+                name: name,
+                enabled: enabled,
+                transport: .stdio,
+                command: (command as NSString).expandingTildeInPath,
+                toolPrefix: toolPrefix.isEmpty ? nil : toolPrefix
+            )
         case .streamableHTTP:
-            guard !editableMCPURL.isEmpty else {
+            guard !url.isEmpty else {
                 throw MenuBarViewModelError.invalidMCPServer
             }
-            server = MCPServerConfig(name: editableMCPName, transport: .streamableHTTP, url: editableMCPURL)
+            server = MCPServerConfig(
+                name: name,
+                enabled: enabled,
+                transport: .streamableHTTP,
+                url: url,
+                toolPrefix: toolPrefix.isEmpty ? nil : toolPrefix
+            )
         }
-
-        var servers = config.mcpServers.filter { $0.name != editableMCPName }
+        var servers = config.mcpServers.filter { $0.name != (editingName ?? name) }
         servers.append(server)
         let updated = config.with(mcpEnabled: true, mcpServers: servers)
         let result = try await applyMutation(updated)
         config = result
-        editableMCPEnabled = true
-        editableMCPName = ""
-        editableMCPCommand = ""
-        editableMCPURL = ""
+        editableMCPEnabled = result.mcpEnabled
         lastError = nil
         scheduleDiagnosticsRefresh()
     }

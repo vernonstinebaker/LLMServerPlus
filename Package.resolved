@@ -1,5 +1,5 @@
 {
-  "originHash" : "3b7ef84eac2335c58265c93d2583bd77cf0b93bb5b63a33c88a923489e052fb7",
+  "originHash" : "6d88e11d6675600c7304083608e9a5a43ee970d669dc7ddb0aa9addb9c1a1f16",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -8,15 +8,6 @@
       "state" : {
         "revision" : "a3a85a85214caf642abaa96ae664e4c772a59f6e",
         "version" : "1.4.1"
-      }
-    },
-    {
-      "identity" : "ikigajson",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/orlandos-nl/IkigaJSON",
-      "state" : {
-        "revision" : "fad099f256e4b8d4c67a386a13d176b1f5910a8b",
-        "version" : "2.4.1"
       }
     },
     {

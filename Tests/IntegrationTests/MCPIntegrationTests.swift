@@ -187,6 +187,16 @@ private actor StubHTTPMCPService: MCPService {
         )
     }
 
+    func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
+        MCPServerSummary(
+            id: UUID(),
+            name: name,
+            connected: true,
+            toolCount: 1,
+            tools: [.init(name: "demo_echo", description: "Echo", inputSchema: .object(["type": .string("object")]))]
+        )
+    }
+
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
         let text: String
         if case .object(let object) = arguments, case .string(let value)? = object["text"] {

@@ -62,6 +62,7 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
                   !self.viewModel.needsOnboarding else { return }
             self.startServerFromUI()
         }
+
     }
 
     deinit {

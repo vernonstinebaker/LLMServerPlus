@@ -1,0 +1,81 @@
+name: LLMServerPlus
+
+options:
+  bundleIdPrefix: ai.anomaly
+  deploymentTarget:
+    macOS: "15.0"
+  createIntermediateGroups: true
+  generateEmptyDirectories: true
+  groupSortPosition: top
+
+packages:
+  LLMServerPlusPackage:
+    path: .
+
+targets:
+  LLMServerPlus:
+    type: application
+    platform: macOS
+    sources:
+      - Sources/LLMServerPlus
+    dependencies:
+      - package: LLMServerPlusPackage
+        product: LLMServerUI
+      - package: LLMServerPlusPackage
+        product: LLMServerCLI
+      - package: LLMServerPlusPackage
+        product: LLMServerModels
+      - package: LLMServerPlusPackage
+        product: Inference
+      - package: LLMServerPlusPackage
+        product: Providers
+      - package: LLMServerPlusPackage
+        product: ServerCore
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        INFOPLIST_FILE: Xcode/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Xcode/LLMServerPlus.entitlements
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_REQUIRED: YES
+        ENABLE_HARDENED_RUNTIME: YES
+        PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlus
+        SWIFT_STRICT_CONCURRENCY: complete
+
+  LLMServerPlusUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - Tests/XCUITests
+    dependencies:
+      - target: LLMServerPlus
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        CODE_SIGN_IDENTITY: "-"
+        CODE_SIGNING_REQUIRED: YES
+        PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlusUITests
+        TEST_TARGET_NAME: LLMServerPlus
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  LLMServerPlus:
+    build:
+      targets:
+        LLMServerPlus: all
+        LLMServerPlusUITests: testing
+    test:
+      targets:
+        - name: LLMServerPlusUITests
+          parallelizable: false
+          randomExecutionOrder: false
+    run:
+      config: Debug
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

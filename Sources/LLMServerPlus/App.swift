@@ -21,7 +21,11 @@ enum Entry {
     }
 
     private static func isCLIInvocation(arguments: [String]) -> Bool {
-        arguments.dropFirst().contains { !$0.hasPrefix("-psn_") }
+        let cliVerbs: Set<String> = [
+            "serve", "list", "stress", "providers", "provider",
+            "mcp", "status", "stop", "reload", "help", "--help", "-h"
+        ]
+        return arguments.count > 1 && cliVerbs.contains(arguments[1])
     }
 }
 
@@ -29,8 +33,36 @@ enum Entry {
 private struct LLMServerPlusMenuBarApp: App {
     @StateObject private var controller = MenuBarController()
 
+    private static var isUITesting: Bool {
+        let env = ProcessInfo.processInfo.environment
+        return CommandLine.arguments.contains("--ui-testing") ||
+               env["LLMSERVERPLUS_UI_TESTING"] == "1" ||
+               env["XCTestBundlePath"] != nil ||
+               env["XCTestConfigurationFilePath"] != nil ||
+               env["XCInjectBundleInto"] != nil
+    }
+
+    private static var uiTestWindowManager: WindowManager?
+
     init() {
-        NSApplication.shared.setActivationPolicy(.accessory)
+        if !LLMServerPlusMenuBarApp.isUITesting {
+            NSApplication.shared.setActivationPolicy(.accessory)
+        } else {
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didFinishLaunchingNotification,
+                object: nil,
+                queue: .main
+            ) { _ in
+                let wm = WindowManager()
+                let vm = MenuBarViewModel(
+                    quitAction: { NSApplication.shared.terminate(nil) },
+                    diagnosticsProvider: { _ in RuntimeDiagnostics() },
+                    configMutator: { config in config }
+                )
+                wm.showSettings(viewModel: vm)
+                LLMServerPlusMenuBarApp.uiTestWindowManager = wm
+            }
+        }
     }
 
     var body: some Scene {

@@ -51,6 +51,7 @@ public struct SettingsView: View {
     @State private var collapsedLocalProviders: Set<String> = []
     @State private var collapsedRemoteProviders: Set<String> = []
     @State private var insightsSubTab: InsightsSubTab = .summary
+    @State private var logSearchText = ""
     @Namespace private var sidebarNamespace
 
     public init(viewModel: MenuBarViewModel) {
@@ -674,6 +675,16 @@ public struct SettingsView: View {
         viewModel.requestLog.filter { $0.model != nil }
     }
 
+    private var filteredLogEntries: [RequestLogEntry] {
+        guard !logSearchText.isEmpty else { return viewModel.requestLog }
+        return viewModel.requestLog.filter { entry in
+            entry.method.localizedCaseInsensitiveContains(logSearchText) ||
+            entry.path.localizedCaseInsensitiveContains(logSearchText) ||
+            String(entry.statusCode).contains(logSearchText) ||
+            (entry.model?.localizedCaseInsensitiveContains(logSearchText) ?? false)
+        }
+    }
+
     private var insightsContent: some View {
         VStack(spacing: 0) {
             insightsSubTabPicker
@@ -684,7 +695,13 @@ public struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { Task { await viewModel.fetchLog() } }
+        .task {
+            await viewModel.fetchLog()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5))
+                await viewModel.fetchLog()
+            }
+        }
     }
 
     private var insightsSubTabPicker: some View {
@@ -838,34 +855,44 @@ public struct SettingsView: View {
     }
 
     private var insightsLogsContent: some View {
-        List {
-            if viewModel.requestLog.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "list.bullet.clock")
-                        .font(.system(size: 32, weight: .light))
-                        .foregroundStyle(.secondary)
-                    Text("No requests logged")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    Text("All server requests appear here after they are handled.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
-                }
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 40)
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-            } else {
-                ForEach(viewModel.requestLog) { entry in
-                    LogEntryRow(entry: entry)
-                        .listRowSeparator(.visible)
-                        .listRowBackground(Color.clear)
+        VStack(spacing: 0) {
+            TextField("Search logs...", text: $logSearchText)
+                .textFieldStyle(.roundedBorder)
+                .font(.system(size: 13))
+                .padding(.horizontal, 24)
+                .padding(.top, 12)
+                .padding(.bottom, 8)
+
+            List {
+                if filteredLogEntries.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: logSearchText.isEmpty ? "list.bullet.clock" : "magnifyingglass")
+                            .font(.system(size: 32, weight: .light))
+                            .foregroundStyle(.secondary)
+                        Text(logSearchText.isEmpty ? "No requests logged" : "No results")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Text(logSearchText.isEmpty ? "All server requests appear here after they are handled." : "Try a different search term.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                } else {
+                    ForEach(filteredLogEntries) { entry in
+                        LogEntryRow(entry: entry)
+                            .listRowSeparator(.visible)
+                            .listRowBackground(Color.clear)
+                    }
                 }
             }
+            .listStyle(.plain)
+            .refreshable { await viewModel.fetchLog() }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .listStyle(.plain)
-        .refreshable { await viewModel.fetchLog() }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

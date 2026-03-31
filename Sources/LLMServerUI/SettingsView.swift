@@ -4,33 +4,36 @@ import LLMServerModels
 
 public enum SettingsTab: String, CaseIterable, Identifiable {
     case dashboard = "Dashboard"
+    case server = "Server"
     case providers = "Providers"
     case mcp = "MCP"
     case diagnostics = "Diagnostics"
     case models = "Models"
-    case logs = "Logs"
+    case insights = "Insights"
 
     public var id: String { rawValue }
 
     public var icon: String {
         switch self {
         case .dashboard: return "rectangle.3.group.fill"
+        case .server: return "gearshape.fill"
         case .providers: return "cloud.fill"
         case .mcp: return "wrench.and.screwdriver.fill"
         case .diagnostics: return "stethoscope"
         case .models: return "cube.fill"
-        case .logs: return "clock.arrow.circlepath"
+        case .insights: return "list.bullet.clock"
         }
     }
 
     public var description: String {
         switch self {
-        case .dashboard: return "Status overview and server configuration"
+        case .dashboard: return "Status overview"
+        case .server: return "Network, storage, security, and feature configuration"
         case .providers: return "Remote provider connections and API credentials"
         case .mcp: return "Connected MCP servers and bridge routing"
         case .diagnostics: return "Live health status for providers and MCP servers"
         case .models: return "Local MLX models in your models directory"
-        case .logs: return "Recent API request history"
+        case .insights: return "All API request history, searchable and filterable"
         }
     }
 }
@@ -40,6 +43,9 @@ public struct SettingsView: View {
     @State private var selectedTab: SettingsTab = .dashboard
     @State private var sidebarCollapsed = false
     @State private var modelSearchText = ""
+    @State private var insightSearchText = ""
+    @State private var insightMethodFilter = "All"
+    @State private var insightStatusFilter = "All"
     @Namespace private var sidebarNamespace
 
     public init(viewModel: MenuBarViewModel) {
@@ -95,13 +101,17 @@ public struct SettingsView: View {
 
     private var branding: some View {
         HStack(spacing: 10) {
-            Image(systemName: "hexagon.2.fill")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
+            Image(systemName: "server.rack")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.accentColor)
                 .frame(width: 32, height: 32)
                 .background {
                     RoundedRectangle(cornerRadius: 9, style: .continuous)
-                        .fill(Color.accentColor.gradient)
+                        .fill(Color.accentColor.opacity(0.1))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(Color.accentColor.opacity(0.2), lineWidth: 1)
+                        )
                 }
 
             VStack(alignment: .leading, spacing: 2) {
@@ -131,7 +141,7 @@ public struct SettingsView: View {
                         withAnimation(.easeOut(duration: 0.2)) {
                             selectedTab = tab
                         }
-                        if tab == .logs { Task { await viewModel.fetchLog() } }
+                        if tab == .insights { Task { await viewModel.fetchLog() } }
                     }
                 }
             }
@@ -152,28 +162,74 @@ public struct SettingsView: View {
                 headerTrailingAction
             }
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    if let lastError = viewModel.lastError, !lastError.isEmpty {
-                        InlineErrorView(message: lastError)
-                            .padding(.bottom, 16)
-                    }
-
-                    switch selectedTab {
-                    case .dashboard: dashboardContent
-                    case .providers: providersContent
-                    case .mcp: mcpContent
-                    case .diagnostics: diagnosticsContent
-                    case .models: modelsContent
-                    case .logs: logsContent
-                    }
-                }
-                .padding(.horizontal, 24)
-                .padding(.top, 20)
-                .padding(.bottom, 24)
+            switch selectedTab {
+            case .insights:
+                insightsContent
+            case .models:
+                modelsScrollContent
+            case .diagnostics:
+                diagnosticsScrollContent
+            default:
+                regularScrollContent
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    @ViewBuilder
+    private var regularScrollContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let lastError = viewModel.lastError, !lastError.isEmpty {
+                    InlineErrorView(message: lastError)
+                        .padding(.bottom, 16)
+                }
+                switch selectedTab {
+                case .dashboard: dashboardContent
+                case .server: serverContent
+                case .providers: providersContent
+                case .mcp: mcpContent
+                default: EmptyView()
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var modelsScrollContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let lastError = viewModel.lastError, !lastError.isEmpty {
+                    InlineErrorView(message: lastError)
+                        .padding(.bottom, 16)
+                }
+                modelsContent
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+        }
+        .refreshable { viewModel.scanModels() }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var diagnosticsScrollContent: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                if let lastError = viewModel.lastError, !lastError.isEmpty {
+                    InlineErrorView(message: lastError)
+                        .padding(.bottom, 16)
+                }
+                diagnosticsContent
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 20)
+            .padding(.bottom, 24)
+        }
+        .refreshable { await viewModel.refreshDiagnostics() }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
@@ -183,18 +239,8 @@ public struct SettingsView: View {
             Button("Refresh") {
                 Task { await viewModel.refreshDiagnostics() }
                 viewModel.scanModels()
-                Task { await viewModel.fetchLog() }
             }
             .buttonStyle(SettingsButtonStyle(isPrimary: true))
-        case .logs:
-            Button("Refresh") { Task { await viewModel.fetchLog() } }
-                .buttonStyle(SettingsButtonStyle(isPrimary: true))
-        case .models:
-            Button("Rescan") { viewModel.scanModels() }
-                .buttonStyle(SettingsButtonStyle(isPrimary: true))
-        case .diagnostics:
-            Button("Refresh") { Task { await viewModel.refreshDiagnostics() } }
-                .buttonStyle(SettingsButtonStyle(isPrimary: true))
         default:
             EmptyView()
         }
@@ -234,35 +280,17 @@ public struct SettingsView: View {
                     }
                 }
             }
+        }
+        .onAppear {
+            Task { await viewModel.refreshDiagnostics() }
+            viewModel.scanModels()
+        }
+    }
 
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("RECENT ACTIVITY")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(.tertiary)
-                        .tracking(0.55)
-                    Spacer()
-                    Button("View All") { selectedTab = .logs }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Color.accentColor)
-                }
-                if viewModel.requestLog.isEmpty {
-                    Text("No recent activity")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .padding(.vertical, 4)
-                } else {
-                    VStack(spacing: 6) {
-                        ForEach(Array(viewModel.requestLog.prefix(3))) { entry in
-                            LogEntryRow(entry: entry)
-                        }
-                    }
-                }
-            }
+    // MARK: - Server Tab
 
-            SettingsDivider()
-
+    private var serverContent: some View {
+        VStack(alignment: .leading, spacing: 24) {
             SettingsSubsection(label: "Network") {
                 VStack(alignment: .leading, spacing: 12) {
                     SettingsField(label: "Port", hint: "Default is 5801") {
@@ -345,11 +373,6 @@ public struct SettingsView: View {
                 }
                 .buttonStyle(SettingsButtonStyle())
             }
-        }
-        .onAppear {
-            Task { await viewModel.refreshDiagnostics() }
-            viewModel.scanModels()
-            Task { await viewModel.fetchLog() }
         }
     }
 
@@ -572,11 +595,12 @@ public struct SettingsView: View {
             } else {
                 if !viewModel.discoveredLocalModels.isEmpty {
                     SettingsSubsection(label: "Local (\(viewModel.discoveredLocalModels.count))") {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(spacing: 0) {
                             if filteredLocalModels.isEmpty {
                                 Text("No results")
                                     .font(.system(size: 12))
                                     .foregroundStyle(.secondary)
+                                    .padding(.vertical, 8)
                             } else {
                                 ForEach(filteredLocalModels) { model in
                                     ModelRow(model: model)
@@ -589,11 +613,12 @@ public struct SettingsView: View {
                 if !viewModel.discoveredRemoteModels.isEmpty {
                     if !viewModel.discoveredLocalModels.isEmpty { SettingsDivider() }
                     SettingsSubsection(label: "Remote (\(viewModel.discoveredRemoteModels.count))") {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(spacing: 0) {
                             if filteredRemoteModels.isEmpty {
                                 Text("No results")
                                     .font(.system(size: 12))
                                     .foregroundStyle(.secondary)
+                                    .padding(.vertical, 8)
                             } else {
                                 ForEach(filteredRemoteModels) { model in
                                     ModelRow(model: model)
@@ -607,24 +632,88 @@ public struct SettingsView: View {
         .onAppear { viewModel.scanModels() }
     }
 
-    // MARK: - Logs Tab
+    // MARK: - Insights Tab
 
-    private var logsContent: some View {
-        SettingsSubsection(label: "Recent Requests") {
-            VStack(alignment: .leading, spacing: 6) {
-                if viewModel.requestLog.isEmpty {
-                    SettingsEmptyState(
-                        title: "No requests logged",
-                        subtitle: "Requests appear here after they are handled by the server.",
-                        systemImage: "clock.arrow.circlepath"
-                    )
-                } else {
-                    ForEach(viewModel.requestLog) { entry in
-                        LogEntryRow(entry: entry)
+    private var filteredLogEntries: [RequestLogEntry] {
+        viewModel.requestLog.filter { entry in
+            let matchesSearch = insightSearchText.isEmpty
+                || entry.path.localizedCaseInsensitiveContains(insightSearchText)
+                || entry.method.localizedCaseInsensitiveContains(insightSearchText)
+            let matchesMethod = insightMethodFilter == "All" || entry.method == insightMethodFilter
+            let matchesStatus: Bool
+            switch insightStatusFilter {
+            case "2xx": matchesStatus = (200..<300).contains(entry.statusCode)
+            case "4xx": matchesStatus = (400..<500).contains(entry.statusCode)
+            case "5xx": matchesStatus = (500..<600).contains(entry.statusCode)
+            default: matchesStatus = true
+            }
+            return matchesSearch && matchesMethod && matchesStatus
+        }
+    }
+
+    private var insightsContent: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                TextField("Search path or method...", text: $insightSearchText)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 13))
+
+                Picker("", selection: $insightMethodFilter) {
+                    Text("All").tag("All")
+                    Text("GET").tag("GET")
+                    Text("POST").tag("POST")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 120)
+
+                Picker("", selection: $insightStatusFilter) {
+                    Text("All").tag("All")
+                    Text("2xx").tag("2xx")
+                    Text("4xx").tag("4xx")
+                    Text("5xx").tag("5xx")
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 160)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 16)
+            .padding(.bottom, 10)
+
+            Divider()
+
+            if filteredLogEntries.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "list.bullet.clock")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text(viewModel.requestLog.isEmpty ? "No requests logged" : "No results")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    if viewModel.requestLog.isEmpty {
+                        Text("Requests appear here after they are handled by the server.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
                     }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 5) {
+                        ForEach(filteredLogEntries) { entry in
+                            LogEntryRow(entry: entry)
+                        }
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 14)
+                }
+                .refreshable { await viewModel.fetchLog() }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { Task { await viewModel.fetchLog() } }
     }
 }
@@ -774,27 +863,31 @@ private struct ModelRow: View {
     let model: LocalModelInfo
 
     var body: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "cube")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(Color.accentColor)
-                .frame(width: 24)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(model.name)
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                Text(model.path)
-                    .font(.system(size: 11, design: .monospaced))
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: "cube")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 20, alignment: .center)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.name)
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                    Text(model.path)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer()
+                Text(model.formattedSize)
+                    .font(.system(size: 11))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
             }
-            Spacer()
-            Text(model.formattedSize)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
+            .padding(.vertical, 9)
+            Divider()
+                .opacity(0.4)
+                .padding(.leading, 30)
         }
-        .padding(10)
-        .background { InputSurface(cornerRadius: 12) }
     }
 }
 
@@ -865,51 +958,53 @@ private struct DashboardServerStatusCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                Text("SERVER STATUS")
-                    .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(.tertiary)
-                    .tracking(0.55)
-                Spacer()
-                HStack(spacing: 5) {
-                    Circle()
-                        .fill(viewModel.isServerAvailable ? Color.green : Color.red)
-                        .frame(width: 7, height: 7)
-                    Text("llmserverplus")
+            Text("SERVER STATUS")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.tertiary)
+                .tracking(0.55)
+
+            HStack(alignment: .center, spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("LLMServerPlus")
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                    Text(viewModel.isServerAvailable ? "Running" : "Stopped")
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(viewModel.isServerAvailable ? Color.green : .secondary)
                 }
-            }
 
-            HStack(spacing: 8) {
-                Circle()
-                    .fill(viewModel.isServerAvailable ? Color.green : Color.red)
-                    .frame(width: 10, height: 10)
-                    .shadow(color: viewModel.isServerAvailable ? .green.opacity(0.5) : .red.opacity(0.3), radius: 3)
-                Text("llmserverplus")
-                    .font(.system(size: 20, weight: .bold, design: .rounded))
-            }
+                Spacer()
 
-            VStack(alignment: .leading, spacing: 6) {
-                if let date = viewModel.lastDiagnosticsRefreshDate {
-                    HStack(spacing: 5) {
-                        Image(systemName: "clock")
-                            .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
-                        Text("Last checked \(Self.timeFormatter.string(from: date))")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                VStack(alignment: .trailing, spacing: 6) {
+                    if let date = viewModel.lastDiagnosticsRefreshDate {
+                        HStack(spacing: 4) {
+                            Image(systemName: "clock")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.tertiary)
+                            Text("Last checked \(Self.timeFormatter.string(from: date))")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
                     }
-                }
 
-                HStack(spacing: 5) {
-                    Image(systemName: "network")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    Text("http://\(viewModel.endpointText)")
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                    HStack(spacing: 5) {
+                        Image(systemName: "network")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.tertiary)
+                        Text("http://\(viewModel.endpointText)")
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                        Button {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString("http://\(viewModel.endpointText)", forType: .string)
+                        } label: {
+                            Image(systemName: "doc.on.doc")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Copy server URL")
+                    }
                 }
             }
         }
@@ -925,20 +1020,20 @@ private struct DashboardStatCard: View {
     let label: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(iconColor)
-
-            Text("\(count)")
-                .font(.system(size: 26, weight: .bold, design: .rounded))
-
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(iconColor)
+                Text("\(count)")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+            }
             Text(label)
                 .font(.system(size: 12))
                 .foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(16)
+        .padding(14)
         .background { InputSurface(cornerRadius: 14) }
     }
 }

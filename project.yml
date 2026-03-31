@@ -73,6 +73,16 @@ targets:
               chmod +x "$DEST"
           fi
         basedOnDependencyAnalysis: false
+      - name: Embed MLX Metal Bundle
+        script: |
+          set -e
+          BUNDLE_SRC="${BUILT_PRODUCTS_DIR}/mlx-swift_Cmlx.bundle"
+          BUNDLE_DEST="${BUILT_PRODUCTS_DIR}/${WRAPPER_NAME}/Contents/Resources/mlx-swift_Cmlx.bundle"
+          if [ -d "$BUNDLE_SRC" ]; then
+              rm -rf "$BUNDLE_DEST"
+              cp -R "$BUNDLE_SRC" "$BUNDLE_DEST"
+          fi
+        basedOnDependencyAnalysis: false
 
   LLMServerPlusUITests:
     type: bundle.ui-testing

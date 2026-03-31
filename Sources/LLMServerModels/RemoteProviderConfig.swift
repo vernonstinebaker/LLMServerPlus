@@ -5,6 +5,7 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
     public let baseURL: String
     public let apiKey: String?
     public let apiKeyEnvironmentVariable: String?
+    public let env: [String: String]
     public let enabled: Bool
 
     public init(
@@ -12,12 +13,14 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         baseURL: String,
         apiKey: String? = nil,
         apiKeyEnvironmentVariable: String? = nil,
+        env: [String: String] = [:],
         enabled: Bool = true
     ) {
         self.name = name
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.apiKeyEnvironmentVariable = apiKeyEnvironmentVariable
+        self.env = env
         self.enabled = enabled
     }
 
@@ -25,19 +28,26 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         name: String,
         baseURL: String,
         apiKey: String? = nil,
-        apiKeyEnvironmentVariable: String? = nil
+        apiKeyEnvironmentVariable: String? = nil,
+        env: [String: String] = [:]
     ) -> RemoteProviderConfig {
         RemoteProviderConfig(
             name: name,
             baseURL: baseURL,
             apiKey: apiKey,
-            apiKeyEnvironmentVariable: apiKeyEnvironmentVariable
+            apiKeyEnvironmentVariable: apiKeyEnvironmentVariable,
+            env: env
         )
     }
 
     public func resolvedAPIKey(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
         if let apiKey, !apiKey.isEmpty {
             return apiKey
+        }
+        for key in env.keys.sorted() {
+            let inline = env[key] ?? ""
+            if !inline.isEmpty { return inline }
+            if let value = environment[key], !value.isEmpty { return value }
         }
         if let apiKeyEnvironmentVariable,
            let value = environment[apiKeyEnvironmentVariable],

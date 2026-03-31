@@ -177,7 +177,7 @@ struct MenuBarViewModelMutationTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
         do {
-            try await viewModel.upsertProvider(name: "", baseURL: "http://localhost/v1", apiKey: "key", apiKeyEnvVar: "", enabled: true)
+            try await viewModel.upsertProvider(name: "", baseURL: "http://localhost/v1", apiKey: "key", env: [:], enabled: true)
             Issue.record("Expected an error")
         } catch let error as MenuBarViewModelError {
             #expect(error == .invalidProvider)
@@ -198,7 +198,7 @@ struct MenuBarViewModelMutationTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
         do {
-            try await viewModel.upsertMCPServer(name: "", transport: .stdio, command: "~/bin/tool", url: "", toolPrefix: "", enabled: true)
+            try await viewModel.upsertMCPServer(name: "", transport: .stdio, command: "~/bin/tool", url: "", toolPrefix: "", environment: [:], enabled: true)
             Issue.record("Expected an error")
         } catch let error as MenuBarViewModelError {
             #expect(error == .invalidMCPServer)

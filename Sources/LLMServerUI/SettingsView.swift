@@ -440,13 +440,13 @@ public struct SettingsView: View {
         }
         .onAppear { Task { await viewModel.refreshDiagnostics() } }
         .sheet(isPresented: $showProviderSheet) {
-            ProviderFormSheet(editing: editingProvider) { name, baseURL, apiKey, apiKeyEnvVar, enabled in
+            ProviderFormSheet(editing: editingProvider) { name, baseURL, apiKey, env, enabled in
                 try await viewModel.upsertProvider(
                     editingName: editingProvider?.name,
                     name: name,
                     baseURL: baseURL,
                     apiKey: apiKey,
-                    apiKeyEnvVar: apiKeyEnvVar,
+                    env: env,
                     enabled: enabled
                 )
             }
@@ -500,7 +500,7 @@ public struct SettingsView: View {
         }
         .onAppear { Task { await viewModel.refreshDiagnostics() } }
         .sheet(isPresented: $showMCPSheet) {
-            MCPServerFormSheet(editing: editingMCPServer) { name, transport, command, url, toolPrefix, enabled in
+            MCPServerFormSheet(editing: editingMCPServer) { name, transport, command, url, toolPrefix, environment, enabled in
                 try await viewModel.upsertMCPServer(
                     editingName: editingMCPServer?.name,
                     name: name,
@@ -508,6 +508,7 @@ public struct SettingsView: View {
                     command: command,
                     url: url,
                     toolPrefix: toolPrefix,
+                    environment: environment,
                     enabled: enabled
                 )
             }

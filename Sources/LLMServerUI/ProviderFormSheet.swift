@@ -1,14 +1,20 @@
 import LLMServerModels
 import SwiftUI
 
+private struct EnvEntry: Identifiable {
+    var id = UUID()
+    var key: String
+    var value: String
+}
+
 struct ProviderFormSheet: View {
     let editing: RemoteProviderConfig?
-    let onSave: (String, String, String, String, Bool) async throws -> Void
+    let onSave: (String, String, String, [String: String], Bool) async throws -> Void
 
     @State private var name: String
     @State private var baseURL: String
     @State private var apiKey: String
-    @State private var apiKeyEnvVar: String
+    @State private var envEntries: [EnvEntry]
     @State private var enabled: Bool
     @State private var isSaving = false
     @State private var saveError: String?
@@ -16,48 +22,82 @@ struct ProviderFormSheet: View {
 
     init(
         editing: RemoteProviderConfig?,
-        onSave: @escaping (String, String, String, String, Bool) async throws -> Void
+        onSave: @escaping (String, String, String, [String: String], Bool) async throws -> Void
     ) {
         self.editing = editing
         self.onSave = onSave
         _name = State(initialValue: editing?.name ?? "")
         _baseURL = State(initialValue: editing?.baseURL ?? "")
         _apiKey = State(initialValue: editing?.apiKey ?? "")
-        _apiKeyEnvVar = State(initialValue: editing?.apiKeyEnvironmentVariable ?? "")
+        let existingEntries = (editing?.env ?? [:]).sorted { $0.key < $1.key }.map {
+            EnvEntry(key: $0.key, value: $0.value)
+        }
+        _envEntries = State(initialValue: existingEntries)
         _enabled = State(initialValue: editing?.enabled ?? true)
     }
 
     private var isValid: Bool {
-        !name.isEmpty && !baseURL.isEmpty && (!apiKey.isEmpty || !apiKeyEnvVar.isEmpty)
+        !name.isEmpty && !baseURL.isEmpty && (!apiKey.isEmpty || envEntries.contains { !$0.key.isEmpty })
+    }
+
+    private var envDict: [String: String] {
+        Dictionary(uniqueKeysWithValues: envEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section("Provider") {
-                    LabeledContent("Name") {
+                    HStack {
+                        Text("Name")
                         TextField("openrouter", text: $name)
+                            .multilineTextAlignment(.trailing)
                             .disabled(editing != nil)
                             .foregroundStyle(editing != nil ? .secondary : .primary)
                     }
-                    LabeledContent("Base URL") {
+                    HStack {
+                        Text("Base URL")
                         TextField("https://openrouter.ai/api/v1", text: $baseURL)
+                            .multilineTextAlignment(.trailing)
                     }
                     Toggle("Enabled", isOn: $enabled)
                 }
 
                 Section {
-                    LabeledContent("API Key") {
+                    HStack {
+                        Text("API Key")
                         SecureField("sk-...", text: $apiKey)
+                            .multilineTextAlignment(.trailing)
                     }
-                    LabeledContent("Env Variable") {
-                        TextField("OPENROUTER_API_KEY", text: $apiKeyEnvVar)
-                            .autocorrectionDisabled()
+                    ForEach($envEntries) { $entry in
+                        HStack(spacing: 6) {
+                            TextField("VARIABLE_NAME", text: $entry.key)
+                                .autocorrectionDisabled()
+                            Text("=")
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 2)
+                            SecureField("value or empty to read from env", text: $entry.value)
+                                .autocorrectionDisabled()
+                            Button {
+                                envEntries.removeAll { $0.id == entry.id }
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundStyle(.red)
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
+                    Button {
+                        envEntries.append(EnvEntry(key: "", value: ""))
+                    } label: {
+                        Label("Add Env Variable", systemImage: "plus.circle")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
                 } header: {
                     Text("Authentication")
                 } footer: {
-                    Text("Provide an inline API key or the name of an environment variable. At least one is required.")
+                    Text("Provide an inline API Key, or add env variable entries (leave value empty to read from system environment). At least one is required.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -82,7 +122,7 @@ struct ProviderFormSheet: View {
                             isSaving = true
                             saveError = nil
                             do {
-                                try await onSave(name, baseURL, apiKey, apiKeyEnvVar, enabled)
+                                try await onSave(name, baseURL, apiKey, envDict, enabled)
                                 dismiss()
                             } catch {
                                 saveError = error.localizedDescription
@@ -94,6 +134,6 @@ struct ProviderFormSheet: View {
                 }
             }
         }
-        .frame(width: 440)
+        .frame(width: 480)
     }
 }

@@ -313,13 +313,14 @@ public final class MenuBarViewModel: ObservableObject {
         name: String,
         baseURL: String,
         apiKey: String,
-        apiKeyEnvVar: String,
+        env: [String: String],
         enabled: Bool
     ) async throws {
         guard !name.isEmpty, !baseURL.isEmpty else {
             throw MenuBarViewModelError.invalidProvider
         }
-        guard !apiKey.isEmpty || !apiKeyEnvVar.isEmpty else {
+        let filteredEnv = env.filter { !$0.key.isEmpty }
+        guard !apiKey.isEmpty || !filteredEnv.isEmpty else {
             throw MenuBarViewModelError.invalidProviderKey
         }
         var providers = config.providers.filter { $0.name != (editingName ?? name) }
@@ -327,7 +328,7 @@ public final class MenuBarViewModel: ObservableObject {
             name: name,
             baseURL: baseURL,
             apiKey: apiKey.isEmpty ? nil : apiKey,
-            apiKeyEnvironmentVariable: apiKeyEnvVar.isEmpty ? nil : apiKeyEnvVar,
+            env: filteredEnv,
             enabled: enabled
         ))
         let updated = config.with(providers: providers)
@@ -352,12 +353,14 @@ public final class MenuBarViewModel: ObservableObject {
         command: String,
         url: String,
         toolPrefix: String,
+        environment: [String: String],
         enabled: Bool
     ) async throws {
         guard !name.isEmpty else {
             throw MenuBarViewModelError.invalidMCPServer
         }
         let server: MCPServerConfig
+        let filteredEnv = environment.filter { !$0.key.isEmpty }
         switch transport {
         case .stdio:
             guard !command.isEmpty else {
@@ -368,6 +371,7 @@ public final class MenuBarViewModel: ObservableObject {
                 enabled: enabled,
                 transport: .stdio,
                 command: (command as NSString).expandingTildeInPath,
+                environment: filteredEnv,
                 toolPrefix: toolPrefix.isEmpty ? nil : toolPrefix
             )
         case .streamableHTTP:
@@ -378,6 +382,7 @@ public final class MenuBarViewModel: ObservableObject {
                 name: name,
                 enabled: enabled,
                 transport: .streamableHTTP,
+                environment: filteredEnv,
                 url: url,
                 toolPrefix: toolPrefix.isEmpty ? nil : toolPrefix
             )

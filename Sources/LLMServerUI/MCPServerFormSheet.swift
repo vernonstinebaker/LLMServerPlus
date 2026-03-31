@@ -1,15 +1,22 @@
 import LLMServerModels
 import SwiftUI
 
+private struct EnvEntry: Identifiable {
+    var id = UUID()
+    var key: String
+    var value: String
+}
+
 struct MCPServerFormSheet: View {
     let editing: MCPServerConfig?
-    let onSave: (String, MCPServerConfig.Transport, String, String, String, Bool) async throws -> Void
+    let onSave: (String, MCPServerConfig.Transport, String, String, String, [String: String], Bool) async throws -> Void
 
     @State private var name: String
     @State private var transport: MCPServerConfig.Transport
     @State private var command: String
     @State private var url: String
     @State private var toolPrefix: String
+    @State private var envEntries: [EnvEntry]
     @State private var enabled: Bool
     @State private var isSaving = false
     @State private var saveError: String?
@@ -17,7 +24,7 @@ struct MCPServerFormSheet: View {
 
     init(
         editing: MCPServerConfig?,
-        onSave: @escaping (String, MCPServerConfig.Transport, String, String, String, Bool) async throws -> Void
+        onSave: @escaping (String, MCPServerConfig.Transport, String, String, String, [String: String], Bool) async throws -> Void
     ) {
         self.editing = editing
         self.onSave = onSave
@@ -26,6 +33,10 @@ struct MCPServerFormSheet: View {
         _command = State(initialValue: editing?.command ?? "")
         _url = State(initialValue: editing?.url ?? "")
         _toolPrefix = State(initialValue: editing?.toolPrefix ?? "")
+        let existingEntries = (editing?.environment ?? [:]).sorted { $0.key < $1.key }.map {
+            EnvEntry(key: $0.key, value: $0.value)
+        }
+        _envEntries = State(initialValue: existingEntries)
         _enabled = State(initialValue: editing?.enabled ?? true)
     }
 
@@ -41,12 +52,18 @@ struct MCPServerFormSheet: View {
         MCPServerConfig.sanitizedToolPrefix(name.isEmpty ? "server" : name)
     }
 
+    private var envDict: [String: String] {
+        Dictionary(uniqueKeysWithValues: envEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section("Server") {
-                    LabeledContent("Name") {
+                    HStack {
+                        Text("Name")
                         TextField("playwright", text: $name)
+                            .multilineTextAlignment(.trailing)
                             .disabled(editing != nil)
                             .foregroundStyle(editing != nil ? .secondary : .primary)
                     }
@@ -59,29 +76,60 @@ struct MCPServerFormSheet: View {
 
                 if transport == .stdio {
                     Section("Stdio") {
-                        LabeledContent("Command") {
+                        HStack {
+                            Text("Command")
                             TextField("~/bin/webdav-mcp", text: $command)
+                                .multilineTextAlignment(.trailing)
                                 .autocorrectionDisabled()
                         }
                     }
                 } else {
                     Section("HTTP") {
-                        LabeledContent("URL") {
+                        HStack {
+                            Text("URL")
                             TextField("http://host:8931/mcp", text: $url)
+                                .multilineTextAlignment(.trailing)
                                 .autocorrectionDisabled()
                         }
                     }
                 }
 
                 Section {
-                    LabeledContent("Tool Prefix") {
+                    HStack {
+                        Text("Tool Prefix")
                         TextField(toolPrefixPlaceholder, text: $toolPrefix)
+                            .multilineTextAlignment(.trailing)
                             .autocorrectionDisabled()
                     }
+                    ForEach($envEntries) { $entry in
+                        HStack(spacing: 6) {
+                            TextField("VARIABLE_NAME", text: $entry.key)
+                                .autocorrectionDisabled()
+                            Text("=")
+                                .foregroundStyle(.secondary)
+                                .padding(.horizontal, 2)
+                            TextField("value", text: $entry.value)
+                                .autocorrectionDisabled()
+                            Button {
+                                envEntries.removeAll { $0.id == entry.id }
+                            } label: {
+                                Image(systemName: "minus.circle.fill")
+                                    .foregroundStyle(.red)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Button {
+                        envEntries.append(EnvEntry(key: "", value: ""))
+                    } label: {
+                        Label("Add Env Variable", systemImage: "plus.circle")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Color.accentColor)
                 } header: {
                     Text("Options")
                 } footer: {
-                    Text("Tool prefix namespaces tool names. Leave empty to use the server name.")
+                    Text("Tool prefix namespaces tool names. Leave empty to use the server name. Env variables are passed to the MCP process.")
                         .font(.system(size: 11))
                         .foregroundStyle(.secondary)
                 }
@@ -106,7 +154,7 @@ struct MCPServerFormSheet: View {
                             isSaving = true
                             saveError = nil
                             do {
-                                try await onSave(name, transport, command, url, toolPrefix, enabled)
+                                try await onSave(name, transport, command, url, toolPrefix, envDict, enabled)
                                 dismiss()
                             } catch {
                                 saveError = error.localizedDescription
@@ -118,6 +166,6 @@ struct MCPServerFormSheet: View {
                 }
             }
         }
-        .frame(width: 440)
+        .frame(width: 480)
     }
 }

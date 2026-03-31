@@ -6,6 +6,12 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .executable(name: "llmserverplus", targets: ["LLMServerPlus"]),
+        .library(name: "LLMServerUI", targets: ["LLMServerUI"]),
+        .library(name: "LLMServerCLI", targets: ["LLMServerCLI"]),
+        .library(name: "LLMServerModels", targets: ["LLMServerModels"]),
+        .library(name: "Inference", targets: ["Inference"]),
+        .library(name: "Providers", targets: ["Providers"]),
+        .library(name: "ServerCore", targets: ["ServerCore"]),
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-log.git", from: "1.5.0"),

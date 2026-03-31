@@ -3,7 +3,7 @@ import SwiftUI
 import LLMServerModels
 
 public enum SettingsTab: String, CaseIterable, Identifiable {
-    case server = "Server"
+    case dashboard = "Dashboard"
     case providers = "Providers"
     case mcp = "MCP"
     case diagnostics = "Diagnostics"
@@ -14,7 +14,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
 
     public var icon: String {
         switch self {
-        case .server: return "gearshape.2"
+        case .dashboard: return "rectangle.3.group.fill"
         case .providers: return "cloud.fill"
         case .mcp: return "wrench.and.screwdriver.fill"
         case .diagnostics: return "stethoscope"
@@ -25,7 +25,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
 
     public var description: String {
         switch self {
-        case .server: return "Networking, storage, and security"
+        case .dashboard: return "Status overview and server configuration"
         case .providers: return "Remote provider connections and API credentials"
         case .mcp: return "Connected MCP servers and bridge routing"
         case .diagnostics: return "Live health status for providers and MCP servers"
@@ -37,7 +37,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
 
 public struct SettingsView: View {
     @ObservedObject var viewModel: MenuBarViewModel
-    @State private var selectedTab: SettingsTab = .server
+    @State private var selectedTab: SettingsTab = .dashboard
     @State private var sidebarCollapsed = false
     @State private var modelSearchText = ""
     @Namespace private var sidebarNamespace
@@ -54,6 +54,7 @@ public struct SettingsView: View {
         }
         .frame(minWidth: 900, minHeight: 520)
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: selectedTab) { _, _ in viewModel.lastError = nil }
     }
 
     private var sidebar: some View {
@@ -159,7 +160,7 @@ public struct SettingsView: View {
                     }
 
                     switch selectedTab {
-                    case .server: serverContent
+                    case .dashboard: dashboardContent
                     case .providers: providersContent
                     case .mcp: mcpContent
                     case .diagnostics: diagnosticsContent
@@ -178,6 +179,13 @@ public struct SettingsView: View {
     @ViewBuilder
     private var headerTrailingAction: some View {
         switch selectedTab {
+        case .dashboard:
+            Button("Refresh") {
+                Task { await viewModel.refreshDiagnostics() }
+                viewModel.scanModels()
+                Task { await viewModel.fetchLog() }
+            }
+            .buttonStyle(SettingsButtonStyle(isPrimary: true))
         case .logs:
             Button("Refresh") { Task { await viewModel.fetchLog() } }
                 .buttonStyle(SettingsButtonStyle(isPrimary: true))
@@ -192,10 +200,69 @@ public struct SettingsView: View {
         }
     }
 
-    // MARK: - Server Tab
+    // MARK: - Dashboard Tab
 
-    private var serverContent: some View {
-        VStack(alignment: .leading, spacing: 20) {
+    private var dashboardContent: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            DashboardServerStatusCard(viewModel: viewModel)
+
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                DashboardStatCard(icon: "cpu", iconColor: .blue, count: viewModel.discoveredLocalModels.count, label: "Local Models")
+                DashboardStatCard(icon: "cloud.fill", iconColor: .purple, count: viewModel.discoveredRemoteModels.count, label: "Remote Models")
+                DashboardStatCard(icon: "link", iconColor: .orange, count: viewModel.config.mcpServers.count, label: "MCP Servers")
+                DashboardStatCard(icon: "server.rack", iconColor: .green, count: viewModel.config.providers.count, label: "Providers")
+            }
+
+            if viewModel.isServerAvailable {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("QUICK ACTIONS")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                        .tracking(0.55)
+                    HStack(spacing: 10) {
+                        Button { viewModel.reload() } label: {
+                            Label("Reload", systemImage: "arrow.clockwise")
+                        }
+                        .buttonStyle(DashboardActionButtonStyle(color: .blue))
+
+                        Button { viewModel.stopServer() } label: {
+                            Label("Stop Server", systemImage: "stop.fill")
+                        }
+                        .buttonStyle(DashboardActionButtonStyle(color: .red))
+
+                        Spacer()
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("RECENT ACTIVITY")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                        .tracking(0.55)
+                    Spacer()
+                    Button("View All") { selectedTab = .logs }
+                        .buttonStyle(.plain)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color.accentColor)
+                }
+                if viewModel.requestLog.isEmpty {
+                    Text("No recent activity")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(Array(viewModel.requestLog.prefix(3))) { entry in
+                            LogEntryRow(entry: entry)
+                        }
+                    }
+                }
+            }
+
+            SettingsDivider()
+
             SettingsSubsection(label: "Network") {
                 VStack(alignment: .leading, spacing: 12) {
                     SettingsField(label: "Port", hint: "Default is 5801") {
@@ -278,6 +345,11 @@ public struct SettingsView: View {
                 }
                 .buttonStyle(SettingsButtonStyle())
             }
+        }
+        .onAppear {
+            Task { await viewModel.refreshDiagnostics() }
+            viewModel.scanModels()
+            Task { await viewModel.fetchLog() }
         }
     }
 
@@ -777,5 +849,119 @@ private struct LogEntryRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background { InputSurface(cornerRadius: 10) }
+    }
+}
+
+// MARK: - Dashboard Cards
+
+private struct DashboardServerStatusCard: View {
+    @ObservedObject var viewModel: MenuBarViewModel
+
+    private static let timeFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "HH:mm:ss"
+        return f
+    }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .top) {
+                Text("SERVER STATUS")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(.tertiary)
+                    .tracking(0.55)
+                Spacer()
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(viewModel.isServerAvailable ? Color.green : Color.red)
+                        .frame(width: 7, height: 7)
+                    Text("llmserverplus")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(viewModel.isServerAvailable ? Color.green : Color.red)
+                    .frame(width: 10, height: 10)
+                    .shadow(color: viewModel.isServerAvailable ? .green.opacity(0.5) : .red.opacity(0.3), radius: 3)
+                Text("llmserverplus")
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                if let date = viewModel.lastDiagnosticsRefreshDate {
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        Text("Last checked \(Self.timeFormatter.string(from: date))")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                HStack(spacing: 5) {
+                    Image(systemName: "network")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                    Text("http://\(viewModel.endpointText)")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .padding(18)
+        .background { InputSurface(cornerRadius: 16) }
+    }
+}
+
+private struct DashboardStatCard: View {
+    let icon: String
+    let iconColor: Color
+    let count: Int
+    let label: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(iconColor)
+
+            Text("\(count)")
+                .font(.system(size: 26, weight: .bold, design: .rounded))
+
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(16)
+        .background { InputSurface(cornerRadius: 14) }
+    }
+}
+
+private struct DashboardActionButtonStyle: ButtonStyle {
+    let color: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(color)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background {
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(color.opacity(0.1))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .stroke(color.opacity(0.2), lineWidth: 1)
+                    )
+            }
+            .opacity(configuration.isPressed ? 0.75 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.snappy(duration: 0.16), value: configuration.isPressed)
     }
 }

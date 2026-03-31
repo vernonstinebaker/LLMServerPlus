@@ -142,11 +142,6 @@ public struct StatusPanelView: View {
                 reloadButton
             }
             Spacer()
-            if viewModel.isServerAvailable {
-                CircularIconButton(systemName: "xmark.circle", help: "Stop Server & Quit") {
-                    actions.quitAndStopServerFromUI()
-                }
-            }
             CircularIconButton(systemName: "gearshape", help: "Settings") {
                 actions.showSettings()
             }
@@ -198,33 +193,33 @@ public struct StatusPanelView: View {
     }
 
     private func pillLabel(_ text: String, icon: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
             Text(text)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(Color.accentColor.gradient)
         )
     }
 
     private func secondaryPillLabel(_ text: String, icon: String) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             Image(systemName: icon)
-                .font(.system(size: 11, weight: .semibold))
+                .font(.system(size: 10, weight: .semibold))
             Text(text)
-                .font(.system(size: 12, weight: .semibold))
+                .font(.system(size: 11, weight: .semibold))
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 5)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
                 .fill(.quaternary)
         )
     }

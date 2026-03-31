@@ -36,12 +36,17 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                 guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                     throw URLError(.badServerResponse)
                 }
-                let dto = try JSONCoding.decode(SettingsDTO.self, from: data)
-                return dto.apply(to: config)
+                if let dto = try? JSONCoding.decode(SettingsDTO.self, from: data) {
+                    return dto.apply(to: config)
+                }
+                return config
             }
         )
         self.viewModel = vm
         super.init()
+
+        vm.stopServerAction = { [weak self] in self?.stopServerFromUI() }
+        vm.reloadAction = { [weak self] in self?.reloadServerFromUI() }
 
         vm.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }

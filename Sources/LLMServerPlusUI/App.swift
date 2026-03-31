@@ -45,10 +45,14 @@ struct LLMServerPlusApp: App {
         MenuBarExtra {
             StatusPanelView(viewModel: controller.viewModel, actions: controller)
         } label: {
-            Image(systemName: "server.rack")
-                .symbolVariant(controller.viewModel.endpointReachable ? .fill : .none)
-                .foregroundStyle(controller.viewModel.endpointReachable ? .green : .secondary)
-                .help("LLMServerPlus")
+            ZStack(alignment: .bottomTrailing) {
+                Image(systemName: "server.rack")
+                Circle()
+                    .fill(controller.viewModel.endpointReachable ? Color.green : Color.red)
+                    .frame(width: 5, height: 5)
+                    .offset(x: 2, y: 2)
+            }
+            .help("LLMServerPlus")
         }
         .menuBarExtraStyle(.window)
     }

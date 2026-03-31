@@ -58,8 +58,8 @@ public struct StatusPanelView: View {
     }
 
     private var appIcon: some View {
-        Image(systemName: "bolt.horizontal.circle.fill")
-            .font(.system(size: 24))
+        Image(systemName: "server.rack")
+            .font(.system(size: 20, weight: .medium))
             .symbolRenderingMode(.hierarchical)
             .foregroundStyle(Color.accentColor)
             .frame(width: 40, height: 40)

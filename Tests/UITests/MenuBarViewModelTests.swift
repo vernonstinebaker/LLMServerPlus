@@ -282,13 +282,80 @@ struct MenuBarViewModelTests {
         let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
         #expect(viewModel.configFilePath == "/tmp/test-cfg.json")
     }
+
+    @Test("startDiagnosticsPolling calls provider immediately then repeatedly")
+    func pollingCallsProviderRepeatedly() async throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let callCount = LockedCounter()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in
+                await callCount.increment()
+                return RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy)
+            }
+        )
+
+        viewModel.startDiagnosticsPolling(interval: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(250))
+        viewModel.stopDiagnosticsPolling()
+
+        let count = await callCount.count
+        #expect(count >= 3)
+    }
+
+    @Test("stopDiagnosticsPolling prevents further provider calls")
+    func pollingStopsAfterStop() async throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let callCount = LockedCounter()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in
+                await callCount.increment()
+                return RuntimeDiagnostics()
+            }
+        )
+
+        viewModel.startDiagnosticsPolling(interval: .milliseconds(30))
+        try await Task.sleep(for: .milliseconds(120))
+        viewModel.stopDiagnosticsPolling()
+        let countAtStop = await callCount.count
+        try await Task.sleep(for: .milliseconds(120))
+        let countAfterWait = await callCount.count
+        #expect(countAtStop == countAfterWait)
+    }
+
+    @Test("startDiagnosticsPolling cancels previous polling task")
+    func restartPollingCancelsPrevious() async throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let callCount = LockedCounter()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in
+                await callCount.increment()
+                return RuntimeDiagnostics()
+            }
+        )
+
+        viewModel.startDiagnosticsPolling(interval: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(50))
+        viewModel.startDiagnosticsPolling(interval: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(50))
+        viewModel.stopDiagnosticsPolling()
+        let count = await callCount.count
+        #expect(count == 2)
+    }
 }
 
 private actor LockedCounter {
-    private var value = 0
+    private var _value = 0
 
     func increment() -> Int {
-        value += 1
-        return value
+        _value += 1
+        return _value
     }
+
+    var count: Int { _value }
 }

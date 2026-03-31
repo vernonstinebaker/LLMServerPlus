@@ -176,11 +176,8 @@ struct MenuBarViewModelMutationTests {
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
-        viewModel.editableProviderName = ""
-        viewModel.editableProviderURL = "http://localhost/v1"
-        viewModel.editableProviderKey = "key"
         do {
-            try await viewModel.addProvider()
+            try await viewModel.upsertProvider(name: "", baseURL: "http://localhost/v1", apiKey: "key", apiKeyEnvVar: "", enabled: true)
             Issue.record("Expected an error")
         } catch let error as MenuBarViewModelError {
             #expect(error == .invalidProvider)
@@ -200,11 +197,8 @@ struct MenuBarViewModelMutationTests {
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
-        viewModel.editableMCPName = ""
-        viewModel.editableMCPTransport = .stdio
-        viewModel.editableMCPCommand = "~/bin/tool"
         do {
-            try await viewModel.addMCPServer()
+            try await viewModel.upsertMCPServer(name: "", transport: .stdio, command: "~/bin/tool", url: "", toolPrefix: "", enabled: true)
             Issue.record("Expected an error")
         } catch let error as MenuBarViewModelError {
             #expect(error == .invalidMCPServer)

@@ -67,18 +67,12 @@ struct MenuBarViewModelTests {
         #expect(viewModel.lastError == nil)
 
         viewModel.lastError = "stale"
-        viewModel.editableProviderName = providerName
-        viewModel.editableProviderURL = "http://localhost:8080/v1"
-        viewModel.editableProviderKey = "secret"
-        try await viewModel.addProvider()
+        try await viewModel.upsertProvider(name: providerName, baseURL: "http://localhost:8080/v1", apiKey: "secret", apiKeyEnvVar: "", enabled: true)
         await Task.yield()
         #expect(viewModel.lastError == nil)
 
         viewModel.lastError = "stale"
-        viewModel.editableMCPTransport = MCPServerConfig.Transport.stdio
-        viewModel.editableMCPName = "webdav"
-        viewModel.editableMCPCommand = "~/bin/webdav-mcp"
-        try await viewModel.addMCPServer()
+        try await viewModel.upsertMCPServer(name: "webdav", transport: .stdio, command: "~/bin/webdav-mcp", url: "", toolPrefix: "", enabled: true)
         await Task.yield()
         #expect(viewModel.lastError == nil)
     }
@@ -119,10 +113,7 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        viewModel.editableProviderName = providerName
-        viewModel.editableProviderURL = "http://localhost:8080/v1"
-        viewModel.editableProviderKey = "secret"
-        try await viewModel.addProvider()
+        try await viewModel.upsertProvider(name: providerName, baseURL: "http://localhost:8080/v1", apiKey: "secret", apiKeyEnvVar: "", enabled: true)
         #expect(try store.loadConfig().providers.contains { $0.name == providerName })
         #expect(try store.loadConfig().providers.first(where: { $0.name == providerName })?.apiKey == "secret")
 
@@ -139,10 +130,7 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        viewModel.editableMCPTransport = MCPServerConfig.Transport.stdio
-        viewModel.editableMCPName = "webdav"
-        viewModel.editableMCPCommand = "~/bin/webdav-mcp"
-        try await viewModel.addMCPServer()
+        try await viewModel.upsertMCPServer(name: "webdav", transport: .stdio, command: "~/bin/webdav-mcp", url: "", toolPrefix: "", enabled: true)
         let config = try store.loadConfig()
         #expect(config.mcpEnabled)
         #expect(config.mcpServers.contains { $0.name == "webdav" && $0.command?.hasSuffix("/bin/webdav-mcp") == true })

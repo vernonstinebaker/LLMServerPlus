@@ -248,8 +248,10 @@ enum CLICommandRunner {
                     apiKey: apiKey,
                     name: providerConfig.name
                 )
+                print("DEBUG: Created provider '\(providerConfig.name)' -> \(providerConfig.baseURL)")
             }
         }
+        print("DEBUG: Total providers built: \(result.keys.sorted())")
         return result
     }
 

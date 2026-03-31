@@ -380,6 +380,8 @@ struct ProviderCard: View {
     let badge: String
     var icon: String = "cloud.fill"
     var healthState: ServiceIndicatorState? = nil
+    var isEnabled: Bool = true
+    var onEdit: (() -> Void)? = nil
     let onRemove: () -> Void
 
     var body: some View {
@@ -394,6 +396,9 @@ struct ProviderCard: View {
                         Text(title)
                             .font(.system(size: 13, weight: .semibold, design: .rounded))
                         TagBadge(text: badge)
+                        if !isEnabled {
+                            TagBadge(text: "disabled")
+                        }
                         if let state = healthState {
                             ServiceDot(state: state)
                         }
@@ -408,6 +413,17 @@ struct ProviderCard: View {
                     }
                 }
                 Spacer(minLength: 8)
+                if let onEdit {
+                    Button {
+                        onEdit()
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help("Edit")
+                }
                 Button {
                     onRemove()
                 } label: {
@@ -423,6 +439,7 @@ struct ProviderCard: View {
                 .opacity(0.4)
                 .padding(.leading, 30)
         }
+        .opacity(isEnabled ? 1.0 : 0.65)
     }
 }
 

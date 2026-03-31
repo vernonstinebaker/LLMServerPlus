@@ -52,6 +52,10 @@ public struct SettingsView: View {
     @State private var collapsedRemoteProviders: Set<String> = []
     @State private var insightsSubTab: InsightsSubTab = .summary
     @State private var logSearchText = ""
+    @State private var showProviderSheet = false
+    @State private var editingProvider: RemoteProviderConfig? = nil
+    @State private var showMCPSheet = false
+    @State private var editingMCPServer: MCPServerConfig? = nil
     @Namespace private var sidebarNamespace
 
     public init(viewModel: MenuBarViewModel) {
@@ -409,48 +413,44 @@ public struct SettingsView: View {
                                 detail: provider.baseURL,
                                 badge: "Remote",
                                 icon: "cloud.fill",
-                                healthState: health
+                                healthState: health,
+                                isEnabled: provider.enabled,
+                                onEdit: {
+                                    editingProvider = provider
+                                    showProviderSheet = true
+                                }
                             ) {
                                 Task { try? await viewModel.removeProvider(name: provider.name) }
                             }
                         }
                     }
-                }
-            }
-
-            SettingsDivider()
-
-            SettingsSubsection(label: "Add Provider") {
-                VStack(alignment: .leading, spacing: 12) {
-                    SettingsField(label: "Provider Name", hint: "Used as the model namespace prefix") {
-                        StyledSettingsTextField(text: $viewModel.editableProviderName, placeholder: "openrouter")
-                    }
-
-                    SettingsField(label: "Base URL", hint: "Example: https://openrouter.ai/api/v1") {
-                        StyledSettingsTextField(text: $viewModel.editableProviderURL, placeholder: "https://openrouter.ai/api/v1")
-                    }
-
-                    SettingsField(label: "API Key", hint: "Stored securely in the keychain") {
-                        StyledSecureSettingsTextField(text: $viewModel.editableProviderKey, placeholder: "sk-...")
-                    }
-
                     HStack {
-                        Button("Add Provider") {
-                            Task {
-                                do {
-                                    try await viewModel.addProvider()
-                                } catch {
-                                    viewModel.lastError = error.localizedDescription
-                                }
-                            }
+                        Button {
+                            editingProvider = nil
+                            showProviderSheet = true
+                        } label: {
+                            Label("Add Provider", systemImage: "plus")
                         }
                         .buttonStyle(SettingsButtonStyle(isPrimary: true))
                         Spacer()
                     }
+                    .padding(.top, 10)
                 }
             }
         }
         .onAppear { Task { await viewModel.refreshDiagnostics() } }
+        .sheet(isPresented: $showProviderSheet) {
+            ProviderFormSheet(editing: editingProvider) { name, baseURL, apiKey, apiKeyEnvVar, enabled in
+                try await viewModel.upsertProvider(
+                    editingName: editingProvider?.name,
+                    name: name,
+                    baseURL: baseURL,
+                    apiKey: apiKey,
+                    apiKeyEnvVar: apiKeyEnvVar,
+                    enabled: enabled
+                )
+            }
+        }
     }
 
     // MARK: - MCP Tab
@@ -466,66 +466,52 @@ public struct SettingsView: View {
                             systemImage: "wrench.and.screwdriver"
                         )
                     } else {
-                        ForEach(viewModel.config.mcpServers, id: \.name) { server in
+                        ForEach(viewModel.config.mcpServers) { server in
                             let health = viewModel.mcpDiagnostics.first(where: { $0.name == server.name }).map { $0.connected ? ServiceIndicatorState.healthy : .unhealthy }
                             ProviderCard(
                                 title: server.name,
                                 detail: server.transport == .stdio ? (server.command ?? "") : (server.url ?? ""),
                                 badge: server.transport == .stdio ? "stdio" : "http",
                                 icon: server.transport == .stdio ? "terminal.fill" : "network",
-                                healthState: health
+                                healthState: health,
+                                isEnabled: server.enabled,
+                                onEdit: {
+                                    editingMCPServer = server
+                                    showMCPSheet = true
+                                }
                             ) {
                                 Task { try? await viewModel.removeMCPServer(name: server.name) }
                             }
                         }
                     }
-                }
-            }
-
-            SettingsDivider()
-
-            SettingsSubsection(label: "Add Server") {
-                VStack(alignment: .leading, spacing: 12) {
-                    SettingsField(label: "Transport") {
-                        Picker("Transport", selection: $viewModel.editableMCPTransport) {
-                            Text("stdio").tag(MCPServerConfig.Transport.stdio)
-                            Text("http").tag(MCPServerConfig.Transport.streamableHTTP)
-                        }
-                        .pickerStyle(.segmented)
-                        .labelsHidden()
-                    }
-
-                    SettingsField(label: "Name") {
-                        StyledSettingsTextField(text: $viewModel.editableMCPName, placeholder: "playwright")
-                    }
-
-                    if viewModel.editableMCPTransport == .stdio {
-                        SettingsField(label: "Command", hint: "Executable path used to launch the MCP server") {
-                            StyledSettingsTextField(text: $viewModel.editableMCPCommand, placeholder: "~/bin/webdav-mcp")
-                        }
-                    } else {
-                        SettingsField(label: "URL", hint: "Streamable HTTP endpoint for the MCP server") {
-                            StyledSettingsTextField(text: $viewModel.editableMCPURL, placeholder: "http://vdsmini:8931/mcp")
-                        }
-                    }
-
                     HStack {
-                        Button("Add MCP Server") {
-                            Task {
-                                do {
-                                    try await viewModel.addMCPServer()
-                                } catch {
-                                    viewModel.lastError = error.localizedDescription
-                                }
-                            }
+                        Button {
+                            editingMCPServer = nil
+                            showMCPSheet = true
+                        } label: {
+                            Label("Add MCP Server", systemImage: "plus")
                         }
                         .buttonStyle(SettingsButtonStyle(isPrimary: true))
                         Spacer()
                     }
+                    .padding(.top, 10)
                 }
             }
         }
         .onAppear { Task { await viewModel.refreshDiagnostics() } }
+        .sheet(isPresented: $showMCPSheet) {
+            MCPServerFormSheet(editing: editingMCPServer) { name, transport, command, url, toolPrefix, enabled in
+                try await viewModel.upsertMCPServer(
+                    editingName: editingMCPServer?.name,
+                    name: name,
+                    transport: transport,
+                    command: command,
+                    url: url,
+                    toolPrefix: toolPrefix,
+                    enabled: enabled
+                )
+            }
+        }
     }
 
     // MARK: - Diagnostics Tab

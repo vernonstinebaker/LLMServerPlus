@@ -213,6 +213,32 @@ struct MenuBarViewModelMutationTests {
         }
     }
 
+    @Test("applyMutation propagates URLError.badServerResponse from configMutator on non-200 response")
+    func applyMutationPropagatesBadServerResponse() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 5801, modelsDirectory: "/models"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            configMutator: { _ in throw URLError(.badServerResponse) }
+        )
+        await viewModel.refreshDiagnostics()
+
+        viewModel.editablePort = "5901"
+        do {
+            try await viewModel.saveSettings()
+            Issue.record("Expected saveSettings to throw")
+        } catch let error as URLError {
+            #expect(error.code == .badServerResponse)
+        } catch {
+            Issue.record("Unexpected error type: \(error)")
+        }
+        #expect(try store.loadConfig().port == 5901)
+    }
+
     @Test("resetToDefaults clears lastError and restores default port")
     func resetToDefaultsClearsError() throws {
         let store = InMemoryAppStateStore(

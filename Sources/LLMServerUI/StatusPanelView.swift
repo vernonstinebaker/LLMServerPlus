@@ -138,11 +138,11 @@ public struct StatusPanelView: View {
     private var actionBar: some View {
         HStack(spacing: 8) {
             toggleButton
+            if viewModel.isServerAvailable {
+                reloadButton
+            }
             Spacer()
             if viewModel.isServerAvailable {
-                CircularIconButton(systemName: "arrow.clockwise", help: "Reload Config") {
-                    actions.reloadServerFromUI()
-                }
                 CircularIconButton(systemName: "xmark.circle", help: "Stop Server & Quit") {
                     actions.quitAndStopServerFromUI()
                 }
@@ -156,6 +156,15 @@ public struct StatusPanelView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
+    }
+
+    private var reloadButton: some View {
+        Button {
+            actions.reloadServerFromUI()
+        } label: {
+            secondaryPillLabel("Reload", icon: "arrow.clockwise")
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -201,6 +210,22 @@ public struct StatusPanelView: View {
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.accentColor.gradient)
+        )
+    }
+
+    private func secondaryPillLabel(_ text: String, icon: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .semibold))
+            Text(text)
+                .font(.system(size: 12, weight: .semibold))
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(.quaternary)
         )
     }
 }

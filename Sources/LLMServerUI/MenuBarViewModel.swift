@@ -215,8 +215,8 @@ public final class MenuBarViewModel: ObservableObject {
         let serverUp = endpointReachable
         Task {
             if serverUp {
-                async let localFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/v1/models/local", isRemote: false)
-                async let remoteFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/v1/models/remote", isRemote: true)
+                async let localFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/models/local", isRemote: false)
+                async let remoteFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/models/remote", isRemote: true)
                 let (local, remote) = await (localFetch, remoteFetch)
                 if !local.isEmpty || !remote.isEmpty {
                     discoveredLocalModels = local
@@ -232,7 +232,7 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func fetchLog() async {
         let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        guard let url = URL(string: "http://\(host):\(config.port)/v1/log") else { return }
+        guard let url = URL(string: "http://\(host):\(config.port)/log") else { return }
         var request = URLRequest(url: url)
         request.timeoutInterval = 3
         do {

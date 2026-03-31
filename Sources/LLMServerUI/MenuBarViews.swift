@@ -378,37 +378,50 @@ struct ProviderCard: View {
     let title: String
     let detail: String
     let badge: String
+    var icon: String = "cloud.fill"
     var healthState: ServiceIndicatorState? = nil
     let onRemove: () -> Void
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 8) {
-                    Text(title)
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                    TagBadge(text: badge)
-                    if let state = healthState {
-                        ServiceDot(state: state)
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Image(systemName: icon)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 20, alignment: .center)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                        TagBadge(text: badge)
+                        if let state = healthState {
+                            ServiceDot(state: state)
+                        }
+                    }
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: 11, design: .monospaced))
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
                     }
                 }
-
-                Text(detail)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                Spacer(minLength: 8)
+                Button {
+                    onRemove()
+                } label: {
+                    Image(systemName: "trash")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Remove")
             }
-
-            Spacer(minLength: 12)
-
-            Button("Remove") {
-                onRemove()
-            }
-            .buttonStyle(SettingsButtonStyle())
-        }
-        .padding(13)
-        .background {
-            InputSurface(cornerRadius: 14)
+            .padding(.vertical, 9)
+            Divider()
+                .opacity(0.4)
+                .padding(.leading, 30)
         }
     }
 }

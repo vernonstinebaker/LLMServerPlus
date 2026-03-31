@@ -4,19 +4,18 @@ import Foundation
 import LLMServerCLI
 import LLMServerModels
 import LLMServerUI
-import Inference
-import ServerCore
 
 @MainActor
-final class MenuBarController: ObservableObject, MenuBarActionPerforming {
+final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerforming, NSApplicationDelegate {
     let viewModel: MenuBarViewModel
     private let runtime = ManagedRuntimeController()
     private let windowManager = WindowManager()
     private var refreshTask: Task<Void, Never>?
     private var startTask: Task<Void, Never>?
     private var cancellables = Set<AnyCancellable>()
+    private var quitWithoutDialog = false
 
-    init() {
+    override init() {
         let vm = MenuBarViewModel(
             quitAction: {
                 NSApplication.shared.terminate(nil)
@@ -39,6 +38,7 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
             }
         )
         self.viewModel = vm
+        super.init()
 
         vm.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -62,7 +62,6 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
                   !self.viewModel.needsOnboarding else { return }
             self.startServerFromUI()
         }
-
     }
 
     deinit {
@@ -79,7 +78,15 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
             guard let self else { return }
             let config = self.viewModel.config
             do {
-                let handle = try await CLICommandRunner.startServer(config: config)
+                let executablePath = Bundle.main.bundleURL
+                    .appendingPathComponent("Contents/MacOS/llmserverplus")
+                    .path
+                let env = ProcessInfo.processInfo.environment
+                let handle = try await DetachedServerController.launchDetachedServer(
+                    config: config,
+                    executablePath: executablePath,
+                    environment: env
+                )
                 try Task.checkCancellation()
                 await self.runtime.install(handle)
                 await self.viewModel.refreshDiagnostics()
@@ -114,12 +121,20 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
             guard let self else { return }
             self.viewModel.setBusy(true)
             await self.runtime.stop()
+            self.quitWithoutDialog = true
             NSApplication.shared.terminate(nil)
         }
     }
 
     func reloadServerFromUI() {
-        CLICommandRunner.reloadServer()
+        Task {
+            let config = viewModel.config
+            let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+            guard let url = URL(string: "http://\(host):\(config.port)/v1/reload") else { return }
+            var request = URLRequest(url: url, timeoutInterval: 3)
+            request.httpMethod = "POST"
+            _ = try? await URLSession.shared.data(for: request)
+        }
     }
 
     func showSettings() {
@@ -128,6 +143,37 @@ final class MenuBarController: ObservableObject, MenuBarActionPerforming {
 
     func showOnboarding() {
         windowManager.showOnboarding(viewModel: viewModel)
+    }
+
+    nonisolated func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let controller = self
+        return MainActor.assumeIsolated {
+            if controller.quitWithoutDialog || !controller.viewModel.endpointReachable {
+                return .terminateNow
+            }
+
+            let alert = NSAlert()
+            alert.messageText = "Server is running"
+            alert.informativeText = "The LLMServerPlus server is still running. What would you like to do?"
+            alert.addButton(withTitle: "Keep Server Running")
+            alert.addButton(withTitle: "Stop Server & Quit")
+            alert.addButton(withTitle: "Cancel")
+
+            let response = alert.runModal()
+            switch response {
+            case .alertFirstButtonReturn:
+                NSApplication.shared.reply(toApplicationShouldTerminate: true)
+                return .terminateNow
+            case .alertSecondButtonReturn:
+                Task { @MainActor in
+                    await controller.runtime.stop()
+                    NSApplication.shared.reply(toApplicationShouldTerminate: true)
+                }
+                return .terminateLater
+            default:
+                return .terminateCancel
+            }
+        }
     }
 }
 

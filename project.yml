@@ -13,14 +13,12 @@ packages:
     path: .
 
 targets:
-  LLMServerPlus:
-    type: application
+  llmserverplus:
+    type: tool
     platform: macOS
     sources:
       - Sources/LLMServerPlus
     dependencies:
-      - package: LLMServerPlusPackage
-        product: LLMServerUI
       - package: LLMServerPlusPackage
         product: LLMServerCLI
       - package: LLMServerPlusPackage
@@ -35,13 +33,46 @@ targets:
       base:
         SWIFT_VERSION: "6.0"
         MACOSX_DEPLOYMENT_TARGET: "15.0"
+        SWIFT_STRICT_CONCURRENCY: complete
+        PRODUCT_NAME: llmserverplus
+
+  LLMServerPlusUI:
+    type: application
+    platform: macOS
+    sources:
+      - Sources/LLMServerPlusUI
+    dependencies:
+      - package: LLMServerPlusPackage
+        product: LLMServerUI
+      - package: LLMServerPlusPackage
+        product: LLMServerCLI
+      - package: LLMServerPlusPackage
+        product: LLMServerModels
+      - package: LLMServerPlusPackage
+        product: Providers
+      - target: llmserverplus
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        MACOSX_DEPLOYMENT_TARGET: "15.0"
         INFOPLIST_FILE: Xcode/Info.plist
         CODE_SIGN_ENTITLEMENTS: Xcode/LLMServerPlus.entitlements
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGNING_REQUIRED: YES
         ENABLE_HARDENED_RUNTIME: YES
-        PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlus
+        PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlusUI
         SWIFT_STRICT_CONCURRENCY: complete
+    postBuildScripts:
+      - name: Embed llmserverplus
+        script: |
+          set -e
+          SRC="${BUILT_PRODUCTS_DIR}/llmserverplus"
+          DEST="${BUILT_PRODUCTS_DIR}/${WRAPPER_NAME}/Contents/MacOS/llmserverplus"
+          if [ -f "$SRC" ]; then
+              cp "$SRC" "$DEST"
+              chmod +x "$DEST"
+          fi
+        basedOnDependencyAnalysis: false
 
   LLMServerPlusUITests:
     type: bundle.ui-testing
@@ -49,7 +80,7 @@ targets:
     sources:
       - Tests/XCUITests
     dependencies:
-      - target: LLMServerPlus
+      - target: LLMServerPlusUI
     settings:
       base:
         SWIFT_VERSION: "6.0"
@@ -57,14 +88,15 @@ targets:
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGNING_REQUIRED: YES
         PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlusUITests
-        TEST_TARGET_NAME: LLMServerPlus
+        TEST_TARGET_NAME: LLMServerPlusUI
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
-  LLMServerPlus:
+  LLMServerPlusUI:
     build:
       targets:
-        LLMServerPlus: all
+        llmserverplus: all
+        LLMServerPlusUI: all
         LLMServerPlusUITests: testing
     test:
       targets:

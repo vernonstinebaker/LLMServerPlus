@@ -178,7 +178,6 @@ struct SettingsSubsection<Content: View>: View {
 
 struct DirectoryPickerField: View {
     @Binding var path: String
-    @State private var showPicker = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -195,18 +194,16 @@ struct DirectoryPickerField: View {
                 }
 
             Button("Browse") {
-                showPicker = true
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = true
+                panel.canChooseFiles = false
+                panel.allowsMultipleSelection = false
+                panel.canCreateDirectories = true
+                if panel.runModal() == .OK, let url = panel.url {
+                    path = url.path
+                }
             }
             .buttonStyle(SettingsButtonStyle())
-        }
-        .fileImporter(
-            isPresented: $showPicker,
-            allowedContentTypes: [.folder],
-            allowsMultipleSelection: false
-        ) { result in
-            if case .success(let urls) = result, let url = urls.first {
-                path = url.path
-            }
         }
     }
 }

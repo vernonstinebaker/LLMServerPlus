@@ -101,13 +101,13 @@ public struct StatusPanelView: View {
     private var statusDot: some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(viewModel.endpointReachable ? Color.green : Color.secondary)
+                .fill(viewModel.endpointReachable ? Color.green : Color.red)
                 .frame(width: 7, height: 7)
-                .shadow(color: viewModel.endpointReachable ? .green.opacity(0.5) : .clear, radius: 4)
+                .shadow(color: viewModel.endpointReachable ? .green.opacity(0.5) : .red.opacity(0.3), radius: 4)
             Text(viewModel.endpointReachable ? "Running" : "Stopped")
                 .font(.system(size: 10, weight: .medium))
         }
-        .foregroundStyle(viewModel.endpointReachable ? .green : .secondary)
+        .foregroundStyle(viewModel.endpointReachable ? .green : .red)
     }
 
     private var copyableURL: some View {

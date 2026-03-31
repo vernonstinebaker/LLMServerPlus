@@ -6,6 +6,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     products: [
         .executable(name: "llmserverplus", targets: ["LLMServerPlus"]),
+        .executable(name: "LLMServerPlusUI", targets: ["LLMServerPlusUI"]),
         .library(name: "LLMServerUI", targets: ["LLMServerUI"]),
         .library(name: "LLMServerCLI", targets: ["LLMServerCLI"]),
         .library(name: "LLMServerModels", targets: ["LLMServerModels"]),
@@ -88,12 +89,21 @@ let package = Package(
             dependencies: [
                 "LLMServerCLI",
                 "LLMServerModels",
-                "LLMServerUI",
                 "Inference",
                 "Providers",
                 "ServerCore",
             ],
             path: "Sources/LLMServerPlus"
+        ),
+        .executableTarget(
+            name: "LLMServerPlusUI",
+            dependencies: [
+                "LLMServerUI",
+                "LLMServerCLI",
+                "LLMServerModels",
+                "Providers",
+            ],
+            path: "Sources/LLMServerPlusUI"
         ),
         .testTarget(
             name: "ModelTests",

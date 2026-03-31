@@ -7,7 +7,6 @@ public protocol MenuBarActionPerforming: AnyObject {
     func startServerFromUI()
     func stopServerFromUI()
     func quitAndStopServerFromUI()
-    func reloadServerFromUI()
     func showSettings()
     func showOnboarding()
 }

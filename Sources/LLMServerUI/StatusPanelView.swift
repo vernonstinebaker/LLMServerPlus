@@ -138,9 +138,6 @@ public struct StatusPanelView: View {
     private var actionBar: some View {
         HStack(spacing: 8) {
             toggleButton
-            if viewModel.isServerAvailable {
-                reloadButton
-            }
             Spacer()
             CircularIconButton(systemName: "gearshape", help: "Settings") {
                 actions.showSettings()
@@ -151,15 +148,6 @@ public struct StatusPanelView: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
-    }
-
-    private var reloadButton: some View {
-        Button {
-            actions.reloadServerFromUI()
-        } label: {
-            secondaryPillLabel("Reload", icon: "arrow.clockwise")
-        }
-        .buttonStyle(.plain)
     }
 
     @ViewBuilder

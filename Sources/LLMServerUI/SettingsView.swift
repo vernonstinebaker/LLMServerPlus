@@ -68,7 +68,7 @@ public struct SettingsView: View {
             divider
             contentArea
         }
-        .frame(minWidth: 900, minHeight: 580)
+        .frame(minWidth: 900, minHeight: 680)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: selectedTab) { _, _ in viewModel.lastError = nil }
     }
@@ -283,11 +283,6 @@ public struct SettingsView: View {
                         .foregroundStyle(.tertiary)
                         .tracking(0.55)
                     HStack(spacing: 10) {
-                        Button { viewModel.reload() } label: {
-                            Label("Reload", systemImage: "arrow.clockwise")
-                        }
-                        .buttonStyle(DashboardActionButtonStyle(color: .blue))
-
                         Button { viewModel.stopServer() } label: {
                             Label("Stop Server", systemImage: "stop.fill")
                         }
@@ -500,7 +495,7 @@ public struct SettingsView: View {
         }
         .onAppear { Task { await viewModel.refreshDiagnostics() } }
         .sheet(isPresented: $showMCPSheet) {
-            MCPServerFormSheet(editing: editingMCPServer) { name, transport, command, url, toolPrefix, environment, enabled in
+            MCPServerFormSheet(editing: editingMCPServer) { name, transport, command, url, toolPrefix, environment, headers, enabled in
                 try await viewModel.upsertMCPServer(
                     editingName: editingMCPServer?.name,
                     name: name,
@@ -509,6 +504,7 @@ public struct SettingsView: View {
                     url: url,
                     toolPrefix: toolPrefix,
                     environment: environment,
+                    headers: headers,
                     enabled: enabled
                 )
             }

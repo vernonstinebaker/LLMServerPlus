@@ -46,7 +46,6 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         super.init()
 
         vm.stopServerAction = { [weak self] in self?.stopServerFromUI() }
-        vm.reloadAction = { [weak self] in self?.reloadServerFromUI() }
 
         vm.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }
@@ -131,17 +130,6 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             await self.runtime.stop()
             self.quitWithoutDialog = true
             NSApplication.shared.terminate(nil)
-        }
-    }
-
-    func reloadServerFromUI() {
-        Task {
-            let config = viewModel.config
-            let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-            guard let url = URL(string: "http://\(host):\(config.port)/reload") else { return }
-            var request = URLRequest(url: url, timeoutInterval: 3)
-            request.httpMethod = "POST"
-            _ = try? await URLSession.shared.data(for: request)
         }
     }
 

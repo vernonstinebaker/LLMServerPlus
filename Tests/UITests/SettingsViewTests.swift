@@ -167,7 +167,6 @@ private final class MockMenuBarActions: MenuBarActionPerforming {
     func startServerFromUI() {}
     func stopServerFromUI() {}
     func quitAndStopServerFromUI() {}
-    func reloadServerFromUI() {}
     func showSettings() { settingsCallCount += 1 }
     func showOnboarding() { onboardingCallCount += 1 }
 }

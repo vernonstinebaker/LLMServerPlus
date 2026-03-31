@@ -258,6 +258,16 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
+    public func clearLog() async {
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        guard let url = URL(string: "http://\(host):\(config.port)/log") else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "DELETE"
+        request.timeoutInterval = 3
+        _ = try? await URLSession.shared.data(for: request)
+        requestLog = []
+    }
+
     public func resetToDefaults() throws {
         let defaults = ServerConfig(modelsDirectory: config.modelsDirectory)
         try store.saveConfig(defaults)

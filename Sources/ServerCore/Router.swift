@@ -15,6 +15,7 @@ public struct Router {
         case mcpTools
         case mcpCall
         case log
+        case logClear
         // Management API
         case v1Shutdown
         case v1Reload
@@ -92,6 +93,8 @@ public struct Router {
             return .v1MCPServersUpsert
         case (.GET, "/log"):
             return .log
+        case (.DELETE, "/log"):
+            return .logClear
         case (.POST, "/shutdown"):
             return .v1Shutdown
         case (.POST, "/reload"):

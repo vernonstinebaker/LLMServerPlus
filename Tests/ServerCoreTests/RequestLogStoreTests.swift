@@ -39,10 +39,22 @@ struct RequestLogStoreTests {
         #expect(entries[4].path == "/9")
     }
 
-    @Test("RequestLogEntry Codable round-trip")
+    @Test("RequestLogEntry Codable round-trip with inference fields")
     func requestLogEntryCodable() throws {
         let now = Date()
-        let entry = RequestLogEntry(id: "abc", timestamp: now, method: "POST", path: "/v1/messages", statusCode: 201, durationMs: 55.0)
+        let entry = RequestLogEntry(
+            id: "abc",
+            timestamp: now,
+            method: "POST",
+            path: "/v1/messages",
+            statusCode: 201,
+            durationMs: 55.0,
+            model: "mlx-community/gemma-3",
+            promptTokens: 100,
+            completionTokens: 250,
+            tokensPerSecond: 45.5,
+            finishReason: "stop"
+        )
         let data = try JSONCoding.encode(entry)
         let decoded = try JSONCoding.decode(RequestLogEntry.self, from: data)
         #expect(decoded.id == "abc")
@@ -50,5 +62,28 @@ struct RequestLogStoreTests {
         #expect(decoded.path == "/v1/messages")
         #expect(decoded.statusCode == 201)
         #expect(decoded.durationMs == 55.0)
+        #expect(decoded.model == "mlx-community/gemma-3")
+        #expect(decoded.promptTokens == 100)
+        #expect(decoded.completionTokens == 250)
+        #expect(decoded.tokensPerSecond == 45.5)
+        #expect(decoded.finishReason == "stop")
+    }
+
+    @Test("RequestLogEntry Codable round-trip without inference fields (backward compat)")
+    func requestLogEntryCodableBackwardCompat() throws {
+        let entry = RequestLogEntry(method: "GET", path: "/health", statusCode: 200, durationMs: 1.0)
+        let data = try JSONCoding.encode(entry)
+        let decoded = try JSONCoding.decode(RequestLogEntry.self, from: data)
+        #expect(decoded.model == nil)
+        #expect(decoded.promptTokens == nil)
+        #expect(decoded.completionTokens == nil)
+        #expect(decoded.tokensPerSecond == nil)
+        #expect(decoded.finishReason == nil)
+    }
+
+    @Test("logClear route is recognized")
+    func logClearRoute() {
+        let route = Router.route(method: .DELETE, path: "/log")
+        #expect(route == .logClear)
     }
 }

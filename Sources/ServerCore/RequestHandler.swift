@@ -121,6 +121,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 }
 
                 var responseStatus = HTTPResponseStatus.ok
+                var inferenceModel: String? = nil
+                var inferencePromptTokens: Int? = nil
+                var inferenceCompletionTokens: Int? = nil
+                var inferenceTokensPerSecond: Double? = nil
+                var inferenceFinishReason: String? = nil
 
                 switch route {
                 case .head:
@@ -152,13 +157,28 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 case .chatCompletions:
                     let handler = OpenAIHandler(modelService: modelService)
                     let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
-                    let isStreamingRequest = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: $0).stream } == true
+                    let chatRequest = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: $0) }
+                    let isStreamingRequest = chatRequest?.stream == true
                     if isStreamingRequest {
+                        inferenceModel = chatRequest?.model
                         await handler.handleChatCompletionStream(body: bodyData, priority: priority, context: ctxBound, eventLoop: loop, corsHeaders: corsHeaders)
                         loop.execute { ctxBound.value.close(promise: nil) }
                     } else {
                         let (status, json, extraHeaders) = await handler.handleChatCompletionWithHeaders(body: bodyData, priority: priority)
                         responseStatus = status
+                        if let data = json.data(using: .utf8),
+                           let resp = try? JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data) {
+                            inferenceModel = resp.model
+                            inferencePromptTokens = resp.usage?.promptTokens
+                            inferenceCompletionTokens = resp.usage?.completionTokens
+                            inferenceFinishReason = resp.choices.first?.finishReason
+                            if let ct = resp.usage?.completionTokens, ct > 0 {
+                                let durationSec = Date().timeIntervalSince(requestStart)
+                                if durationSec > 0 {
+                                    inferenceTokensPerSecond = Double(ct) / durationSec
+                                }
+                            }
+                        }
                         loop.execute {
                             let ctx = ctxBound.value
                             guard ctx.channel.isActive else { return }
@@ -169,13 +189,29 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
                 case .anthropicMessages:
                     let handler = AnthropicHandler(modelService: modelService)
-                    let isStreamingRequest = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0).stream } == true
+                    let anthropicRequest = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0) }
+                    let isStreamingRequest = anthropicRequest?.stream == true
                     if isStreamingRequest {
+                        inferenceModel = anthropicRequest?.model
                         await handler.handleMessagesStream(body: bodyData, context: ctxBound, eventLoop: loop, corsHeaders: corsHeaders)
                         loop.execute { ctxBound.value.close(promise: nil) }
                     } else {
                         let (status, json) = await handler.handleMessages(body: bodyData)
                         responseStatus = status
+                        if let data = json.data(using: .utf8),
+                           let resp = try? JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: data) {
+                            inferenceModel = resp.model
+                            inferencePromptTokens = resp.usage.inputTokens
+                            inferenceCompletionTokens = resp.usage.outputTokens
+                            inferenceFinishReason = resp.stopReason
+                            let ct = resp.usage.outputTokens
+                            if ct > 0 {
+                                let durationSec = Date().timeIntervalSince(requestStart)
+                                if durationSec > 0 {
+                                    inferenceTokensPerSecond = Double(ct) / durationSec
+                                }
+                            }
+                        }
                         loop.execute {
                             let ctx = ctxBound.value
                             guard ctx.channel.isActive else { return }
@@ -222,6 +258,16 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                         guard ctx.channel.isActive else { return }
                         self.writeResponse(context: ctx, status: .ok,
                                           headers: corsHeaders + [("Content-Type", "application/json")], body: json)
+                    }
+
+                case .logClear:
+                    await logStore?.clear()
+                    loop.execute {
+                        let ctx = ctxBound.value
+                        guard ctx.channel.isActive else { return }
+                        self.writeResponse(context: ctx, status: .ok,
+                                          headers: corsHeaders + [("Content-Type", "application/json")],
+                                          body: #"{"cleared":true}"#)
                     }
 
                 case .v1Shutdown:
@@ -485,7 +531,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
                 let shouldLog: Bool
                 switch route {
-                case .health, .head, .mcpHealth, .mcpStatus, .log: shouldLog = false
+                case .health, .head, .mcpHealth, .mcpStatus, .log, .logClear: shouldLog = false
                 default: shouldLog = true
                 }
 
@@ -495,7 +541,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                         method: head.method.rawValue,
                         path: path,
                         statusCode: Int(responseStatus.code),
-                        durationMs: duration
+                        durationMs: duration,
+                        model: inferenceModel,
+                        promptTokens: inferencePromptTokens,
+                        completionTokens: inferenceCompletionTokens,
+                        tokensPerSecond: inferenceTokensPerSecond,
+                        finishReason: inferenceFinishReason
                     )
                     await store.append(entry)
                 }

@@ -105,6 +105,7 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var discoveredLocalModels: [LocalModelInfo] = []
     @Published public private(set) var discoveredRemoteModels: [LocalModelInfo] = []
     @Published public private(set) var requestLog: [RequestLogEntry] = []
+    @Published public private(set) var lastDiagnosticsRefreshDate: Date?
     @Published public var lastError: String?
     @Published public var editablePort: String
     @Published public var editableModelsDirectory: String
@@ -122,6 +123,8 @@ public final class MenuBarViewModel: ObservableObject {
 
     private let store: any AppStateStore
     private let quitAction: () -> Void
+    public var stopServerAction: (() -> Void)?
+    public var reloadAction: (() -> Void)?
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private var diagnosticsTask: Task<Void, Never>?
@@ -202,6 +205,7 @@ public final class MenuBarViewModel: ObservableObject {
         mcpState = diagnostics.mcpState
         providerDiagnostics = diagnostics.providerDetails
         mcpDiagnostics = diagnostics.mcpDetails
+        lastDiagnosticsRefreshDate = Date()
     }
 
     public func setBusy(_ value: Bool) {
@@ -364,6 +368,14 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func quit() {
         quitAction()
+    }
+
+    public func stopServer() {
+        stopServerAction?()
+    }
+
+    public func reload() {
+        reloadAction?()
     }
 
     private func syncEditableFields() {

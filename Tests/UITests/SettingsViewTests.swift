@@ -13,7 +13,7 @@ struct SettingsViewTests {
     func settingsTabCases() {
         let allCases = SettingsTab.allCases
         #expect(allCases.count == 6)
-        #expect(allCases.contains(.server))
+        #expect(allCases.contains(.dashboard))
         #expect(allCases.contains(.providers))
         #expect(allCases.contains(.mcp))
         #expect(allCases.contains(.diagnostics))
@@ -30,7 +30,7 @@ struct SettingsViewTests {
 
     @Test("SettingsTab raw values match display names")
     func settingsTabRawValues() {
-        #expect(SettingsTab.server.rawValue == "Server")
+        #expect(SettingsTab.dashboard.rawValue == "Dashboard")
         #expect(SettingsTab.providers.rawValue == "Providers")
         #expect(SettingsTab.mcp.rawValue == "MCP")
         #expect(SettingsTab.diagnostics.rawValue == "Diagnostics")

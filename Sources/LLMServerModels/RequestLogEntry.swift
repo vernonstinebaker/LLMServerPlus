@@ -7,14 +7,36 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
     public let path: String
     public let statusCode: Int
     public let durationMs: Double
+    public let model: String?
+    public let promptTokens: Int?
+    public let completionTokens: Int?
+    public let tokensPerSecond: Double?
+    public let finishReason: String?
 
-    public init(id: String = UUID().uuidString, timestamp: Date = Date(), method: String, path: String, statusCode: Int, durationMs: Double) {
+    public init(
+        id: String = UUID().uuidString,
+        timestamp: Date = Date(),
+        method: String,
+        path: String,
+        statusCode: Int,
+        durationMs: Double,
+        model: String? = nil,
+        promptTokens: Int? = nil,
+        completionTokens: Int? = nil,
+        tokensPerSecond: Double? = nil,
+        finishReason: String? = nil
+    ) {
         self.id = id
         self.timestamp = timestamp
         self.method = method
         self.path = path
         self.statusCode = statusCode
         self.durationMs = durationMs
+        self.model = model
+        self.promptTokens = promptTokens
+        self.completionTokens = completionTokens
+        self.tokensPerSecond = tokensPerSecond
+        self.finishReason = finishReason
     }
 }
 

@@ -21,7 +21,7 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
         case .mcp: return "wrench.and.screwdriver.fill"
         case .diagnostics: return "stethoscope"
         case .models: return "cube.fill"
-        case .insights: return "list.bullet.clock"
+        case .insights: return "chart.xyaxis.line"
         }
     }
 
@@ -38,6 +38,11 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     }
 }
 
+fileprivate enum InsightsSubTab: String, CaseIterable {
+    case summary = "Summary"
+    case logs = "Logs"
+}
+
 public struct SettingsView: View {
     @ObservedObject var viewModel: MenuBarViewModel
     @State private var selectedTab: SettingsTab = .dashboard
@@ -45,9 +50,7 @@ public struct SettingsView: View {
     @State private var modelSearchText = ""
     @State private var collapsedLocalProviders: Set<String> = []
     @State private var collapsedRemoteProviders: Set<String> = []
-    @State private var insightSearchText = ""
-    @State private var insightMethodFilter = "All"
-    @State private var insightStatusFilter = "All"
+    @State private var insightsSubTab: InsightsSubTab = .summary
     @Namespace private var sidebarNamespace
 
     public init(viewModel: MenuBarViewModel) {
@@ -175,6 +178,7 @@ public struct SettingsView: View {
                 regularScrollContent
             }
         }
+        .background(Color(nsColor: .controlBackgroundColor))
     }
 
     private var dashboardScrollContent: some View {
@@ -666,87 +670,197 @@ public struct SettingsView: View {
 
     // MARK: - Insights Tab
 
-    private var filteredLogEntries: [RequestLogEntry] {
-        viewModel.requestLog.filter { entry in
-            let matchesSearch = insightSearchText.isEmpty
-                || entry.path.localizedCaseInsensitiveContains(insightSearchText)
-                || entry.method.localizedCaseInsensitiveContains(insightSearchText)
-            let matchesMethod = insightMethodFilter == "All" || entry.method == insightMethodFilter
-            let matchesStatus: Bool
-            switch insightStatusFilter {
-            case "2xx": matchesStatus = (200..<300).contains(entry.statusCode)
-            case "4xx": matchesStatus = (400..<500).contains(entry.statusCode)
-            case "5xx": matchesStatus = (500..<600).contains(entry.statusCode)
-            default: matchesStatus = true
-            }
-            return matchesSearch && matchesMethod && matchesStatus
-        }
+    private var inferenceEntries: [RequestLogEntry] {
+        viewModel.requestLog.filter { $0.model != nil }
     }
 
     private var insightsContent: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 12) {
-                TextField("Search path or method...", text: $insightSearchText)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.system(size: 13))
-
-                Picker("", selection: $insightMethodFilter) {
-                    Text("All").tag("All")
-                    Text("GET").tag("GET")
-                    Text("POST").tag("POST")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 120)
-
-                Picker("", selection: $insightStatusFilter) {
-                    Text("All").tag("All")
-                    Text("2xx").tag("2xx")
-                    Text("4xx").tag("4xx")
-                    Text("5xx").tag("5xx")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 160)
-            }
-            .padding(.horizontal, 24)
-            .padding(.top, 16)
-            .padding(.bottom, 10)
-
+            insightsSubTabPicker
             Divider()
-
-            if filteredLogEntries.isEmpty {
-                VStack(spacing: 10) {
-                    Image(systemName: "list.bullet.clock")
-                        .font(.system(size: 32, weight: .light))
-                        .foregroundStyle(.secondary)
-                    Text(viewModel.requestLog.isEmpty ? "No requests logged" : "No results")
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(.secondary)
-                    if viewModel.requestLog.isEmpty {
-                        Text("Requests appear here after they are handled by the server.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.tertiary)
-                            .multilineTextAlignment(.center)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                ScrollView {
-                    LazyVStack(spacing: 5) {
-                        ForEach(filteredLogEntries) { entry in
-                            LogEntryRow(entry: entry)
-                        }
-                    }
-                    .padding(.horizontal, 24)
-                    .padding(.vertical, 14)
-                }
-                .refreshable { await viewModel.fetchLog() }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            switch insightsSubTab {
+            case .summary: insightsSummaryContent
+            case .logs:    insightsLogsContent
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { Task { await viewModel.fetchLog() } }
+    }
+
+    private var insightsSubTabPicker: some View {
+        HStack {
+            Picker("", selection: $insightsSubTab) {
+                ForEach(InsightsSubTab.allCases, id: \.self) { tab in
+                    Text(tab.rawValue).tag(tab)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 200)
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
+    }
+
+    private var insightsSummaryContent: some View {
+        let stats = InsightsStats(entries: inferenceEntries)
+        return VStack(spacing: 0) {
+            insightsStatsGrid(stats: stats)
+            Divider()
+            insightsTable
+            Divider()
+            insightsBottomBar
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func insightsStatsGrid(stats: InsightsStats) -> some View {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+            InsightStatCard(
+                label: "Requests",
+                value: "\(stats.totalRequests)",
+                secondary: "\(stats.successCount) successful"
+            )
+            InsightStatCard(
+                label: "Tokens Generated",
+                value: InsightsStats.formatTokenCount(stats.totalCompletionTokens),
+                secondary: "\(InsightsStats.formatTokenCount(stats.totalPromptTokens)) prompt"
+            )
+            InsightStatCard(
+                label: "Avg Speed",
+                value: stats.avgTokensPerSecond.map { String(format: "%.1f tok/s", $0) } ?? "—",
+                secondary: stats.speedSampleCount == 0 ? "no data" : "\(stats.speedSampleCount) samples"
+            )
+            InsightStatCard(
+                label: "Top Model",
+                value: stats.topModel?.components(separatedBy: "/").last ?? "—",
+                secondary: stats.topModel != nil ? "\(stats.topModelCount) requests" : "no data"
+            )
+            InsightStatCard(
+                label: "Success Rate",
+                value: stats.successRate.map { String(format: "%.1f%%", $0) } ?? "—",
+                secondary: stats.totalRequests > 0 ? "\(stats.totalRequests - stats.successCount) errors" : "no data"
+            )
+            InsightStatCard(
+                label: "Tracking Since",
+                value: stats.trackingSince.map { Self.insightsDateFormatter.string(from: $0) } ?? "—",
+                secondary: stats.trackingSince == nil ? "no data" : "\(stats.totalRequests) total"
+            )
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 16)
+    }
+
+    private static let insightsDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d, yyyy"
+        return f
+    }()
+
+    private var insightsTable: some View {
+        VStack(spacing: 0) {
+            insightsTableHeader
+            Divider().opacity(0.5)
+            List {
+                if inferenceEntries.isEmpty {
+                    VStack(spacing: 10) {
+                        Image(systemName: "chart.xyaxis.line")
+                            .font(.system(size: 32, weight: .light))
+                            .foregroundStyle(.secondary)
+                        Text("No inference requests yet")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        Text("Make a /v1/chat/completions or /v1/messages request to see data here.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.tertiary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 40)
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+                } else {
+                    ForEach(inferenceEntries) { entry in
+                        InsightsTableRow(entry: entry)
+                            .listRowSeparator(.visible)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                }
+            }
+            .listStyle(.plain)
+            .refreshable { await viewModel.fetchLog() }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var insightsTableHeader: some View {
+        HStack(spacing: 0) {
+            Text("Date").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: 130, alignment: .leading).padding(.leading, 16)
+            Text("Model").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text("Prompt").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: 72, alignment: .trailing)
+            Text("Completion").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: 84, alignment: .trailing)
+            Text("Speed").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: 80, alignment: .trailing)
+            Text("Status").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                .frame(width: 60, alignment: .trailing).padding(.trailing, 16)
+        }
+        .padding(.vertical, 8)
+        .background(Color.primary.opacity(0.03))
+    }
+
+    private var insightsBottomBar: some View {
+        HStack {
+            Text("\(inferenceEntries.count) record\(inferenceEntries.count == 1 ? "" : "s")")
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+            Spacer()
+            Button("Clear History") {
+                Task { await viewModel.clearLog() }
+            }
+            .buttonStyle(DashboardActionButtonStyle(color: .red))
+            .disabled(viewModel.requestLog.isEmpty)
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 10)
+    }
+
+    private var insightsLogsContent: some View {
+        List {
+            if viewModel.requestLog.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: "list.bullet.clock")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text("No requests logged")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text("All server requests appear here after they are handled.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(viewModel.requestLog) { entry in
+                    LogEntryRow(entry: entry)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 3, leading: 20, bottom: 3, trailing: 20))
+                        .listRowBackground(Color.clear)
+                }
+            }
+        }
+        .listStyle(.plain)
+        .refreshable { await viewModel.fetchLog() }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -1024,6 +1138,90 @@ private struct LogEntryRow: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 7)
         .background { InputSurface(cornerRadius: 10) }
+    }
+}
+
+// MARK: - Insights Views
+
+private struct InsightStatCard: View {
+    let label: String
+    let value: String
+    let secondary: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(value)
+                .font(.system(size: 20, weight: .bold, design: .rounded))
+                .lineLimit(1)
+            Text(label)
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(.secondary)
+            Text(secondary)
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background { InputSurface(cornerRadius: 12) }
+    }
+}
+
+private struct InsightsTableRow: View {
+    let entry: RequestLogEntry
+
+    private var statusColor: Color {
+        switch entry.statusCode {
+        case 200..<300: return .green
+        case 400..<500: return .orange
+        case 500...: return .red
+        default: return .secondary
+        }
+    }
+
+    private static let rowDateFormatter: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "MMM d, HH:mm:ss"
+        return f
+    }()
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Text(Self.rowDateFormatter.string(from: entry.timestamp))
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 130, alignment: .leading)
+                .padding(.leading, 16)
+
+            Text(entry.model?.components(separatedBy: "/").last ?? "—")
+                .font(.system(size: 12))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(entry.promptTokens.map { "\($0)" } ?? "—")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 72, alignment: .trailing)
+
+            Text(entry.completionTokens.map { "\($0)" } ?? "—")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 84, alignment: .trailing)
+
+            Text(entry.tokensPerSecond.map { String(format: "%.1f", $0) } ?? "—")
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(.secondary)
+                .frame(width: 80, alignment: .trailing)
+
+            Text(String(entry.statusCode))
+                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                .foregroundStyle(statusColor)
+                .frame(width: 60, alignment: .trailing)
+                .padding(.trailing, 16)
+        }
+        .padding(.vertical, 8)
+        .contentShape(Rectangle())
     }
 }
 

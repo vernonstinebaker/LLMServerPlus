@@ -71,6 +71,77 @@ struct LogFetchIntegrationTests {
         #expect(!viewModel.requestLog.isEmpty)
         #expect(viewModel.requestLog.allSatisfy { $0.path.starts(with: "/") })
     }
+
+    @Test("chat completion response populates inference fields in log entry")
+    func chatCompletionPopulatesInferenceFields() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let server = LLMServer(config: config, modelService: InsightsCaptureModelService())
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = #"{"model":"insights-model","messages":[{"role":"user","content":"hi"}]}"#.data(using: .utf8)
+        _ = try? await URLSession.shared.data(for: req)
+
+        let store = InMemoryLogFetchAppStateStore(
+            config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+        await viewModel.fetchLog()
+
+        let entry = viewModel.requestLog.first { $0.path.contains("chat/completions") }
+        #expect(entry != nil)
+        #expect(entry?.model == "insights-model")
+        #expect(entry?.promptTokens == 10)
+        #expect(entry?.completionTokens == 20)
+        #expect(entry?.finishReason == "stop")
+        #expect(entry?.tokensPerSecond != nil)
+        #expect(entry?.statusCode == 200)
+    }
+
+    @Test("InsightsStats matches expected values after chat completions request")
+    func insightsStatsMatchAfterChatCompletion() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let server = LLMServer(config: config, modelService: InsightsCaptureModelService())
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = #"{"model":"insights-model","messages":[{"role":"user","content":"hi"}]}"#.data(using: .utf8)
+        _ = try? await URLSession.shared.data(for: req)
+
+        let store = InMemoryLogFetchAppStateStore(
+            config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+        await viewModel.fetchLog()
+
+        let inferenceEntries = viewModel.requestLog.filter { $0.model != nil }
+        let stats = InsightsStats(entries: inferenceEntries)
+        #expect(stats.totalRequests == 1)
+        #expect(stats.successCount == 1)
+        #expect(stats.successRate == 100.0)
+        #expect(stats.topModel == "insights-model")
+        #expect(stats.topModelCount == 1)
+        #expect(stats.totalPromptTokens == 10)
+        #expect(stats.totalCompletionTokens == 20)
+        #expect(stats.avgTokensPerSecond != nil)
+        #expect(stats.trackingSince != nil)
+    }
 }
 
 private final class InMemoryLogFetchAppStateStore: AppStateStore, @unchecked Sendable {
@@ -106,3 +177,22 @@ private struct LogFetchNullModelService: ModelService {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }
+
+private struct InsightsCaptureModelService: ModelService {
+    func listModels() async -> [ModelInfo] { [] }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        OpenAIModels.ChatCompletionResponse(
+            id: "insights-test-id",
+            created: 0,
+            model: request.model,
+            choices: [.init(index: 0, message: .init(role: "assistant", content: .text("hello")), finishReason: "stop")],
+            usage: .init(promptTokens: 10, completionTokens: 20, totalTokens: 30)
+        )
+    }
+
+    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        AsyncThrowingStream { continuation in continuation.finish() }
+    }
+}
+

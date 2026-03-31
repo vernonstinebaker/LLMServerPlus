@@ -36,12 +36,14 @@ public struct MCPServerDiagnostic: Equatable, Sendable {
     public let connected: Bool
     public let toolCount: Int
     public let lastError: String?
+    public let tools: [MCPToolDescriptor]
 
-    public init(name: String, connected: Bool, toolCount: Int, lastError: String?) {
+    public init(name: String, connected: Bool, toolCount: Int, lastError: String?, tools: [MCPToolDescriptor] = []) {
         self.name = name
         self.connected = connected
         self.toolCount = toolCount
         self.lastError = lastError
+        self.tools = tools
     }
 }
 
@@ -572,27 +574,39 @@ public final class MenuBarViewModel: ObservableObject {
 
     private nonisolated static func loadMCPDiagnostics(config: ServerConfig, host: String) async -> [MCPServerDiagnostic] {
         guard !config.mcpServers.isEmpty else { return [] }
-        guard let url = URL(string: "http://\(host):\(config.port)/mcp/status") else {
-            return config.mcpServers.map { MCPServerDiagnostic(name: $0.name, connected: false, toolCount: 0, lastError: "Endpoint unreachable") }
-        }
 
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 2
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return config.mcpServers.map { MCPServerDiagnostic(name: $0.name, connected: false, toolCount: 0, lastError: nil) }
-            }
-            let statusResponse = try JSONCoding.decode(MCPStatusResponse.self, from: data)
-            let byName = Dictionary(uniqueKeysWithValues: statusResponse.servers.map { ($0.name, $0) })
-            return config.mcpServers.map { server in
-                if let detail = byName[server.name] {
-                    return MCPServerDiagnostic(name: server.name, connected: detail.connected, toolCount: detail.toolCount, lastError: detail.lastError)
+        return await withTaskGroup(of: MCPServerDiagnostic.self) { group in
+            for server in config.mcpServers {
+                group.addTask {
+                    guard let url = URL(string: "http://\(host):\(config.port)/mcp/servers/\(server.name)/health") else {
+                        return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0, lastError: "Endpoint unreachable")
+                    }
+                    var request = URLRequest(url: url)
+                    request.timeoutInterval = 4
+                    do {
+                        let (data, response) = try await URLSession.shared.data(for: request)
+                        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                            return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0, lastError: nil)
+                        }
+                        let summary = try JSONCoding.decode(MCPServerSummary.self, from: data)
+                        return MCPServerDiagnostic(
+                            name: summary.name,
+                            connected: summary.connected,
+                            toolCount: summary.toolCount,
+                            lastError: summary.lastError,
+                            tools: summary.tools ?? []
+                        )
+                    } catch {
+                        return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0, lastError: nil)
+                    }
                 }
-                return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0, lastError: nil)
             }
-        } catch {
-            return config.mcpServers.map { MCPServerDiagnostic(name: $0.name, connected: false, toolCount: 0, lastError: nil) }
+            var results: [MCPServerDiagnostic] = []
+            for await result in group {
+                results.append(result)
+            }
+            let order = Dictionary(uniqueKeysWithValues: config.mcpServers.enumerated().map { ($0.element.name, $0.offset) })
+            return results.sorted { (order[$0.name] ?? 0) < (order[$1.name] ?? 0) }
         }
     }
 }

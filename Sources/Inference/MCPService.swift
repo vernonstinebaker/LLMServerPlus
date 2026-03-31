@@ -8,6 +8,7 @@ public protocol MCPService: Sendable {
     func refreshServers(_ servers: [MCPServerConfig]) async
     func status() async throws -> MCPStatusResponse
     func listTools() async throws -> MCPToolsResponse
+    func listToolsForServer(_ name: String) async throws -> MCPServerSummary
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse
 }
 
@@ -138,6 +139,29 @@ public final actor MCPServiceManager: MCPService {
             MCPToolDescriptor(name: $0.prefixedName, description: $0.description, inputSchema: $0.inputSchema)
         }
         return MCPToolsResponse(servers: summaries, tools: tools)
+    }
+
+    public func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
+        guard let server = configuredServers.first(where: { $0.name == name }) else {
+            throw MCPServiceError.invalidConfiguration("Unknown MCP server: \(name)")
+        }
+
+        try? await connectIfNeeded(server)
+
+        let state = states[server.id] ?? MCPServerState(id: server.id)
+        let serverTools = toolsByName.values
+            .filter { $0.serverID == server.id }
+            .sorted { $0.prefixedName < $1.prefixedName }
+            .map { MCPToolDescriptor(name: $0.prefixedName, description: $0.description, inputSchema: $0.inputSchema) }
+
+        return MCPServerSummary(
+            id: server.id,
+            name: server.name,
+            connected: state.isConnected,
+            toolCount: state.toolCount,
+            lastError: state.lastError,
+            tools: serverTools
+        )
     }
 
     public func status() async throws -> MCPStatusResponse {

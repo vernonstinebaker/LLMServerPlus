@@ -153,6 +153,25 @@ struct MCPServersHandlerTests {
         #expect(status.code == 200)
         #expect(body.contains("webdav"))
     }
+
+    @Test("GET mcp/servers/webdav/health response includes tools array")
+    func serverHealthIncludesTools() async throws {
+        let server = MCPServerConfig(name: "webdav", transport: .streamableHTTP, url: "http://localhost:9000")
+        let config = ServerConfig(mcpServers: [server])
+        let stub: any MCPService = StubMCPService()
+        let handler = MCPServersHandler(
+            currentConfig: { config },
+            mutate: { _ in config },
+            mcpService: stub
+        )
+        let (status, body) = await handler.handleServerHealth(name: "webdav")
+        #expect(status.code == 200)
+        let data = try #require(body.data(using: .utf8))
+        let summary = try JSONCoding.decode(MCPServerSummary.self, from: data)
+        #expect(summary.tools != nil)
+        #expect(summary.tools?.count == 1)
+        #expect(summary.tools?.first?.name == "webdav_list_files")
+    }
 }
 
 private actor ConfigSpy {
@@ -166,11 +185,20 @@ private actor StubMCPService: MCPService {
     func refreshServers(_ servers: [MCPServerConfig]) async {}
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [
-            MCPServerSummary(id: UUID(), name: "webdav", connected: true, toolCount: 2)
+            MCPServerSummary(id: UUID(), name: "webdav", connected: true, toolCount: 1)
         ])
     }
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(servers: [], tools: [])
+    }
+    func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
+        MCPServerSummary(
+            id: UUID(),
+            name: name,
+            connected: true,
+            toolCount: 1,
+            tools: [MCPToolDescriptor(name: "webdav_list_files", description: "List files", inputSchema: .object([:]))]
+        )
     }
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
         throw MCPServiceError.serverNotConnected("stub")

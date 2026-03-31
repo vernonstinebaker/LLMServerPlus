@@ -141,13 +141,25 @@ public struct MCPServerSummary: Codable, Sendable, Equatable {
     public let connected: Bool
     public let toolCount: Int
     public let lastError: String?
+    public let tools: [MCPToolDescriptor]?
 
-    public init(id: UUID, name: String, connected: Bool, toolCount: Int, lastError: String? = nil) {
+    public init(id: UUID, name: String, connected: Bool, toolCount: Int, lastError: String? = nil, tools: [MCPToolDescriptor]? = nil) {
         self.id = id
         self.name = name
         self.connected = connected
         self.toolCount = toolCount
         self.lastError = lastError
+        self.tools = tools
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        connected = try c.decode(Bool.self, forKey: .connected)
+        toolCount = try c.decode(Int.self, forKey: .toolCount)
+        lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
+        tools = try c.decodeIfPresent([MCPToolDescriptor].self, forKey: .tools)
     }
 }
 

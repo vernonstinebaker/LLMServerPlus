@@ -61,6 +61,10 @@ private actor StubMCPService: MCPService {
         )
     }
 
+    func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
+        MCPServerSummary(id: UUID(), name: name, connected: true, toolCount: 1)
+    }
+
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
         lastCall = (name, arguments)
         return MCPCallResponse(content: [.init(type: "text", text: "ok")], isError: false)

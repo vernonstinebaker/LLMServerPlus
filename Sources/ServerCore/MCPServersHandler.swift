@@ -67,11 +67,8 @@ struct MCPServersHandler {
         guard let service = mcpService else {
             return (.notFound, #"{"error":"mcp service unavailable"}"#)
         }
-        guard let status = try? await service.status() else {
+        guard let summary = try? await service.listToolsForServer(name) else {
             return (.internalServerError, #"{"error":"status unavailable"}"#)
-        }
-        guard let summary = status.servers.first(where: { $0.name == name }) else {
-            return (.notFound, #"{"error":"mcp server not found in service"}"#)
         }
         guard let data = try? JSONCoding.encode(summary),
               let json = String(data: data, encoding: .utf8) else {

@@ -76,6 +76,28 @@ struct MCPServiceTests {
         #expect(!summary.connected)
         #expect(summary.lastError != nil)
     }
+
+    @Test("listToolsForServer returns summary with empty tools for disconnected server")
+    func listToolsForServerReturnsDisconnectedSummary() async throws {
+        let server = MCPServerConfig(name: "missing", transport: .stdio, command: "/nonexistent/binary", autoConnect: true)
+        let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: [server])
+
+        let summary = try await manager.listToolsForServer("missing")
+
+        #expect(summary.name == "missing")
+        #expect(!summary.connected)
+        #expect(summary.tools != nil)
+        #expect(summary.tools?.isEmpty == true)
+    }
+
+    @Test("listToolsForServer throws for unknown server name")
+    func listToolsForServerThrowsForUnknown() async throws {
+        let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: [])
+
+        await #expect(throws: MCPServiceError.self) {
+            _ = try await manager.listToolsForServer("ghost")
+        }
+    }
 }
 
 private struct StubModelService: ModelService {

@@ -991,30 +991,73 @@ private struct DiagnosticRow: View {
 
 private struct MCPDiagnosticRow: View {
     let diagnostic: MCPServerDiagnostic
+    @State private var expanded = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            ServiceDot(state: diagnostic.connected ? .healthy : .unhealthy)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(diagnostic.name)
-                    .font(.system(size: 13, weight: .medium))
-                if let err = diagnostic.lastError {
-                    Text(err)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.red.opacity(0.8))
-                        .lineLimit(1)
-                } else {
-                    Text(diagnostic.connected ? "\(diagnostic.toolCount) tool\(diagnostic.toolCount == 1 ? "" : "s")" : "Disconnected")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                ServiceDot(state: diagnostic.connected ? .healthy : .unhealthy)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(diagnostic.name)
+                        .font(.system(size: 13, weight: .medium))
+                    if let err = diagnostic.lastError {
+                        Text(err)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.red.opacity(0.8))
+                            .lineLimit(1)
+                    } else {
+                        Text(diagnostic.connected ? "\(diagnostic.toolCount) tool\(diagnostic.toolCount == 1 ? "" : "s")" : "Disconnected")
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                Spacer()
+                Text(diagnostic.connected ? "Connected" : "Disconnected")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(diagnostic.connected ? .green : .secondary)
+                if !diagnostic.tools.isEmpty {
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
+                    } label: {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(expanded ? 90 : 0))
+                            .animation(.easeInOut(duration: 0.18), value: expanded)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
-            Spacer()
-            Text(diagnostic.connected ? "Connected" : "Disconnected")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(diagnostic.connected ? .green : .secondary)
+            .padding(10)
+
+            if expanded && !diagnostic.tools.isEmpty {
+                Divider().opacity(0.4).padding(.leading, 30)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(diagnostic.tools, id: \.name) { tool in
+                        HStack(spacing: 8) {
+                            Image(systemName: "wrench")
+                                .font(.system(size: 10))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 16)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(tool.name)
+                                    .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                if let desc = tool.description, !desc.isEmpty {
+                                    Text(desc)
+                                        .font(.system(size: 10))
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        Divider().opacity(0.3).padding(.leading, 34)
+                    }
+                }
+            }
         }
-        .padding(10)
         .background { InputSurface(cornerRadius: 12) }
     }
 }

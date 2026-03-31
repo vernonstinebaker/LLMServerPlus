@@ -139,6 +139,30 @@ struct MenuBarViewModelTests {
         #expect((try store.loadConfig().mcpServers).isEmpty)
     }
 
+    @Test("upsertMCPServer persists headers for HTTP transport")
+    func mcpHTTPHeadersPersisted() async throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        try await viewModel.upsertMCPServer(
+            name: "remote",
+            transport: .streamableHTTP,
+            command: "",
+            url: "http://host:9000/mcp",
+            toolPrefix: "",
+            environment: [:],
+            headers: ["Authorization": "Bearer tok", "X-Custom": "val"],
+            enabled: true
+        )
+        let saved = try store.loadConfig().mcpServers.first { $0.name == "remote" }
+        #expect(saved?.headers["Authorization"] == "Bearer tok")
+        #expect(saved?.headers["X-Custom"] == "val")
+    }
+
     @Test("diagnostics can mark server reachable")
     func diagnosticsExposeReachability() async {
         let store = InMemoryAppStateStore(config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/models"), launchState: .init(hasCompletedOnboarding: true))

@@ -126,7 +126,6 @@ public final class MenuBarViewModel: ObservableObject {
     private let store: any AppStateStore
     private let quitAction: () -> Void
     public var stopServerAction: (() -> Void)?
-    public var reloadAction: (() -> Void)?
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private var diagnosticsTask: Task<Void, Never>?
@@ -354,6 +353,7 @@ public final class MenuBarViewModel: ObservableObject {
         url: String,
         toolPrefix: String,
         environment: [String: String],
+        headers: [String: String] = [:],
         enabled: Bool
     ) async throws {
         guard !name.isEmpty else {
@@ -361,6 +361,7 @@ public final class MenuBarViewModel: ObservableObject {
         }
         let server: MCPServerConfig
         let filteredEnv = environment.filter { !$0.key.isEmpty }
+        let filteredHeaders = headers.filter { !$0.key.isEmpty }
         switch transport {
         case .stdio:
             guard !command.isEmpty else {
@@ -384,6 +385,7 @@ public final class MenuBarViewModel: ObservableObject {
                 transport: .streamableHTTP,
                 environment: filteredEnv,
                 url: url,
+                headers: filteredHeaders,
                 toolPrefix: toolPrefix.isEmpty ? nil : toolPrefix
             )
         }
@@ -413,10 +415,6 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func stopServer() {
         stopServerAction?()
-    }
-
-    public func reload() {
-        reloadAction?()
     }
 
     private func syncEditableFields() {

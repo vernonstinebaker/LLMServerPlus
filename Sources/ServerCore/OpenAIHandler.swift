@@ -45,7 +45,7 @@ public struct OpenAIHandler {
             let headers = backpressureHeaders + [("Retry-After", "\(retryAfterSeconds)")]
             return (.tooManyRequests, errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."), headers)
         } catch {
-            return (.internalServerError, errorJSON(error.localizedDescription), backpressureHeaders)
+            return (.internalServerError, errorJSON(String(describing: error)), backpressureHeaders)
         }
     }
 
@@ -90,7 +90,7 @@ public struct OpenAIHandler {
             return
         } catch {
             keepAliveTask.cancel()
-            SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
+            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
             return
         }
@@ -108,7 +108,7 @@ public struct OpenAIHandler {
         } catch {
             keepAliveTask.cancel()
             writer.flush()
-            SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
+            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         }
     }

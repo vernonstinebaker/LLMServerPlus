@@ -9,7 +9,7 @@ private struct EnvEntry: Identifiable {
 
 struct MCPServerFormSheet: View {
     let editing: MCPServerConfig?
-    let onSave: (String, MCPServerConfig.Transport, String, String, String, [String: String], Bool) async throws -> Void
+    let onSave: (String, MCPServerConfig.Transport, String, String, String, [String: String], [String: String], Bool) async throws -> Void
 
     @State private var name: String
     @State private var transport: MCPServerConfig.Transport
@@ -17,6 +17,7 @@ struct MCPServerFormSheet: View {
     @State private var url: String
     @State private var toolPrefix: String
     @State private var envEntries: [EnvEntry]
+    @State private var headerEntries: [EnvEntry]
     @State private var enabled: Bool
     @State private var isSaving = false
     @State private var saveError: String?
@@ -24,7 +25,7 @@ struct MCPServerFormSheet: View {
 
     init(
         editing: MCPServerConfig?,
-        onSave: @escaping (String, MCPServerConfig.Transport, String, String, String, [String: String], Bool) async throws -> Void
+        onSave: @escaping (String, MCPServerConfig.Transport, String, String, String, [String: String], [String: String], Bool) async throws -> Void
     ) {
         self.editing = editing
         self.onSave = onSave
@@ -33,10 +34,14 @@ struct MCPServerFormSheet: View {
         _command = State(initialValue: editing?.command ?? "")
         _url = State(initialValue: editing?.url ?? "")
         _toolPrefix = State(initialValue: editing?.toolPrefix ?? "")
-        let existingEntries = (editing?.environment ?? [:]).sorted { $0.key < $1.key }.map {
+        let existingEnv = (editing?.environment ?? [:]).sorted { $0.key < $1.key }.map {
             EnvEntry(key: $0.key, value: $0.value)
         }
-        _envEntries = State(initialValue: existingEntries)
+        _envEntries = State(initialValue: existingEnv)
+        let existingHeaders = (editing?.headers ?? [:]).sorted { $0.key < $1.key }.map {
+            EnvEntry(key: $0.key, value: $0.value)
+        }
+        _headerEntries = State(initialValue: existingHeaders)
         _enabled = State(initialValue: editing?.enabled ?? true)
     }
 
@@ -54,6 +59,10 @@ struct MCPServerFormSheet: View {
 
     private var envDict: [String: String] {
         Dictionary(uniqueKeysWithValues: envEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
+    }
+
+    private var headersDict: [String: String] {
+        Dictionary(uniqueKeysWithValues: headerEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
     }
 
     var body: some View {
@@ -91,6 +100,31 @@ struct MCPServerFormSheet: View {
                                 .multilineTextAlignment(.trailing)
                                 .autocorrectionDisabled()
                         }
+                        ForEach($headerEntries) { $entry in
+                            HStack(spacing: 6) {
+                                TextField("Header-Name", text: $entry.key)
+                                    .autocorrectionDisabled()
+                                Text(":")
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 2)
+                                TextField("value", text: $entry.value)
+                                    .autocorrectionDisabled()
+                                Button {
+                                    headerEntries.removeAll { $0.id == entry.id }
+                                } label: {
+                                    Image(systemName: "minus.circle.fill")
+                                        .foregroundStyle(.red)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        Button {
+                            headerEntries.append(EnvEntry(key: "", value: ""))
+                        } label: {
+                            Label("Add Header", systemImage: "plus.circle")
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(Color.accentColor)
                     }
                 }
 
@@ -154,7 +188,7 @@ struct MCPServerFormSheet: View {
                             isSaving = true
                             saveError = nil
                             do {
-                                try await onSave(name, transport, command, url, toolPrefix, envDict, enabled)
+                                try await onSave(name, transport, command, url, toolPrefix, envDict, headersDict, enabled)
                                 dismiss()
                             } catch {
                                 saveError = error.localizedDescription

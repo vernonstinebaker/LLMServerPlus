@@ -6,6 +6,7 @@ import LLMServerModels
 public enum ServiceIndicatorState: Equatable, Sendable {
     case unknown
     case healthy
+    case degraded
     case unhealthy
     case unavailable
 
@@ -13,6 +14,7 @@ public enum ServiceIndicatorState: Equatable, Sendable {
         switch self {
         case .unknown: return "Checking"
         case .healthy: return "Healthy"
+        case .degraded: return "Degraded"
         case .unhealthy: return "Issue"
         case .unavailable: return "Not Configured"
         }
@@ -544,6 +546,8 @@ public final class MenuBarViewModel: ObservableObject {
             providerState = .unavailable
         } else if pd.allSatisfy({ $0.state == .healthy }) {
             providerState = .healthy
+        } else if pd.contains(where: { $0.state == .healthy }) {
+            providerState = .degraded
         } else {
             providerState = .unhealthy
         }
@@ -553,6 +557,8 @@ public final class MenuBarViewModel: ObservableObject {
             mcpState = .unavailable
         } else if md.allSatisfy(\.connected) {
             mcpState = .healthy
+        } else if md.contains(where: \.connected) {
+            mcpState = .degraded
         } else {
             mcpState = .unhealthy
         }

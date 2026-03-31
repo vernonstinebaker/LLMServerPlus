@@ -98,6 +98,23 @@ struct MCPServiceTests {
             _ = try await manager.listToolsForServer("ghost")
         }
     }
+
+    @Test("records connection timeout error when stdio server does not respond")
+    func recordsTimeoutErrorForHangingProcess() async throws {
+        let server = MCPServerConfig(name: "sleep-cmd", transport: .stdio, command: "/bin/sleep", arguments: ["10"], autoConnect: true)
+        let manager = MCPServiceManager(
+            modelService: StubModelService(),
+            configuredServers: [server],
+            connectTimeout: .milliseconds(200)
+        )
+
+        let statusResponse = try await manager.status()
+
+        let summary = try #require(statusResponse.servers.first)
+        #expect(!summary.connected)
+        #expect(summary.lastError != nil)
+        #expect(summary.lastError?.contains("sleep-cmd") == true)
+    }
 }
 
 private struct StubModelService: ModelService {

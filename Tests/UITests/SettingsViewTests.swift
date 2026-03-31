@@ -12,12 +12,11 @@ struct SettingsViewTests {
     @Test("SettingsTab has expected cases")
     func settingsTabCases() {
         let allCases = SettingsTab.allCases
-        #expect(allCases.count == 7)
+        #expect(allCases.count == 6)
         #expect(allCases.contains(.dashboard))
         #expect(allCases.contains(.server))
         #expect(allCases.contains(.providers))
         #expect(allCases.contains(.mcp))
-        #expect(allCases.contains(.diagnostics))
         #expect(allCases.contains(.models))
         #expect(allCases.contains(.insights))
     }
@@ -29,13 +28,20 @@ struct SettingsViewTests {
         }
     }
 
+    @Test("SettingsTab icons match expected SF Symbols")
+    func settingsTabIconsMatchExpected() {
+        #expect(SettingsTab.providers.icon == "cloud.fill")
+        #expect(SettingsTab.mcp.icon == "wrench.and.screwdriver.fill")
+        #expect(SettingsTab.models.icon == "cube.fill")
+        #expect(SettingsTab.dashboard.icon == "rectangle.3.group.fill")
+    }
+
     @Test("SettingsTab raw values match display names")
     func settingsTabRawValues() {
         #expect(SettingsTab.dashboard.rawValue == "Dashboard")
         #expect(SettingsTab.server.rawValue == "Server")
         #expect(SettingsTab.providers.rawValue == "Providers")
         #expect(SettingsTab.mcp.rawValue == "MCP")
-        #expect(SettingsTab.diagnostics.rawValue == "Diagnostics")
         #expect(SettingsTab.models.rawValue == "Models")
         #expect(SettingsTab.insights.rawValue == "Insights")
     }

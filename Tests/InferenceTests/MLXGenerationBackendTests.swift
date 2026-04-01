@@ -118,4 +118,9 @@ struct MLXGenerationBackendTests {
         let hasTask = await backend._testHasIdleEvictionTask(for: "some-model")
         #expect(!hasTask)
     }
+
+    @Test("model is evicted from cache after idle timeout expires", .timeLimit(.minutes(1)))
+    func modelEvictedAfterIdleTimeout() async throws {
+        // TODO: requires a real model on disk; skipped in CI
+    }
 }

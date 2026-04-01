@@ -37,7 +37,7 @@ struct MCPServersHandler {
         let config = currentConfig()
         var servers = config.mcpServers.filter { $0.name != server.name }
         servers.append(server)
-        let updated = config.with(mcpServers: servers)
+        let updated = config.with(mcpEnabled: true, mcpServers: servers)
         guard let result = try? await mutate(updated) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }

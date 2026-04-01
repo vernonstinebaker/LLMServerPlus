@@ -84,12 +84,12 @@ public struct AnthropicProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
+                    let dataPrefix = Data([100, 97, 116, 97, 58, 32]) // "data: "
                     var finishReason: String? = nil
                     for try await line in lineStream {
-                        guard line.hasPrefix("data: ") else { continue }
-                        let payload = String(line.dropFirst(6))
-                        guard let jsonData = payload.data(using: .utf8),
-                              let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: jsonData)
+                        guard line.starts(with: dataPrefix) else { continue }
+                        let payloadData = line.dropFirst(6)
+                        guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payloadData)
                         else { continue }
 
                         switch event.type {

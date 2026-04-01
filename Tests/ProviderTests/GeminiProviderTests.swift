@@ -52,8 +52,8 @@ struct GeminiProviderTests {
                     "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Hello\"}]}}]}",
                     "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" world\"}]}}]}"
                 ]
-                let stream = AsyncThrowingStream<String, Error> { continuation in
-                    for line in lines { continuation.yield(line) }
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
                     continuation.finish()
                 }
                 return (stream, response)

@@ -91,8 +91,8 @@ struct OpenAIProviderTests {
                     "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}",
                     "data: [DONE]"
                 ]
-                let stream = AsyncThrowingStream<String, Error> { continuation in
-                    for line in lines { continuation.yield(line) }
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
                     continuation.finish()
                 }
                 return (stream, response)

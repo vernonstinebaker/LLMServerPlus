@@ -113,6 +113,38 @@ struct LLMServerReloadTests {
 
         try await server.stop()
     }
+    @Test("applyConfig with changed maxConcurrentInferenceSlots replaces the service instance")
+    func applyConfigReplacesConcurrentService() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let initialService = StubReloadModelService(tag: "initial")
+        let factoryService = StubReloadModelService(tag: "concurrent-built")
+        let factoryCalled = ActorBool()
+        let factory: @Sendable (ServerConfig) async -> any ModelService = { _ in
+            await factoryCalled.set(true)
+            return factoryService
+        }
+        let server = LLMServer(
+            config: config,
+            modelService: initialService,
+            modelServiceFactory: factory,
+            persist: { _ in }
+        )
+        let boundPort = try await server.start()
+
+        let updatedConfig = ServerConfig(
+            port: boundPort,
+            listenHost: "127.0.0.1",
+            maxConcurrentInferenceSlots: 4
+        )
+        _ = try await server.applyConfig(updatedConfig)
+
+        let wasCalled = await factoryCalled.value
+        #expect(wasCalled, "modelServiceFactory must be called when maxConcurrentInferenceSlots changes")
+        let serviceTag = await server.currentModelServiceTag
+        #expect(serviceTag == "concurrent-built")
+
+        try await server.stop()
+    }
 }
 
 private actor StubReloadModelService: ModelService, TaggedModelService {

@@ -191,7 +191,21 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                         }
                     }
 
+                    if rollingBuffer.contains("<tool_call>") {
+                        isMaskingToolBlock = true
+                    }
+
                     if seenOpenBrace, braceDepth == 0,
+                       let tools,
+                       let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
+                    {
+                        await progressTracker.prefillDidFinish()
+                        generationTask?.cancel()
+                        finished = true
+                        return .toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1)
+                    }
+
+                    if rollingBuffer.contains("</tool_call>"),
                        let tools,
                        let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
                     {

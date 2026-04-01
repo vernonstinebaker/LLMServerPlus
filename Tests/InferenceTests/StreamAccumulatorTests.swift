@@ -206,6 +206,43 @@ struct StreamAccumulatorTests {
         #expect(spy.prefillFinishCount >= 1)
     }
 
+    @Test("GLM XML tool call without braces emits toolInvocation")
+    func glmXMLToolCallNoStopSequences() async {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "web_search", parameters: .object([:])))
+        let xml = "<tool_call>web_search<arg_key>query</arg_key><arg_value>swift concurrency</arg_value></tool_call>"
+        let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: [tool]
+        )
+        var invocation: (String, String)?
+        for await event in events {
+            if case .toolInvocation(let name, let args) = event { invocation = (name, args) }
+        }
+        #expect(invocation?.0 == "web_search")
+        #expect(invocation?.1.contains("query") == true)
+    }
+
+    @Test("GLM XML tool call without braces does not leak tokens")
+    func glmXMLToolCallDoesNotLeakTokens() async {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "web_search", parameters: .object([:])))
+        let xml = "<tool_call>web_search<arg_key>query</arg_key><arg_value>swift concurrency</arg_value></tool_call>"
+        let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: [tool]
+        )
+        var tokenText = ""
+        for await event in events {
+            if case .tokens(let chunk) = event { tokenText += chunk }
+        }
+        #expect(tokenText.isEmpty)
+    }
+
     @Test("masking tool_call block emits toolInvocation on finish")
     func maskingToolCallBlockEmitsInvocation() async {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "search", parameters: .object([:])))

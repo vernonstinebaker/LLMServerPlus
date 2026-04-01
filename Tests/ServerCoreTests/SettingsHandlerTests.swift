@@ -116,6 +116,32 @@ struct SettingsHandlerTests {
         let (status, _) = await handler.handlePatch(body: nil)
         #expect(status.code == 400)
     }
+
+    @Test("GET settings includes maxConcurrentInferenceSlots and maxInferenceQueueDepth")
+    func settingsIncludesConcurrencyFields() async {
+        let config = ServerConfig(maxConcurrentInferenceSlots: 3, maxInferenceQueueDepth: 20)
+        let handler = SettingsHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, body) = await handler.handleGet()
+        #expect(status.code == 200)
+        #expect(body.contains("maxConcurrentInferenceSlots"))
+        #expect(body.contains("maxInferenceQueueDepth"))
+    }
+
+    @Test("PATCH settings updates maxConcurrentInferenceSlots")
+    func patchSettingsUpdatesConcurrency() async {
+        let config = ServerConfig(maxConcurrentInferenceSlots: 1, maxInferenceQueueDepth: 10)
+        let spy = ConfigSpy()
+        let handler = SettingsHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let patch = #"{"maxConcurrentInferenceSlots":4}"#
+        let (status, _) = await handler.handlePatch(body: patch.data(using: .utf8))
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.maxConcurrentInferenceSlots == 4)
+        #expect(received?.maxInferenceQueueDepth == 10)
+    }
 }
 
 private actor ConfigSpy {

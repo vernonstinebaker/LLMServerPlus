@@ -408,6 +408,20 @@ public struct SettingsView: View {
 
             SettingsDivider()
 
+            SettingsSubsection(label: "Inference") {
+                SettingsField(label: "Concurrent inference slots", hint: "Number of requests that can run in parallel (1–8). Requires restart.") {
+                    Stepper(
+                        value: $viewModel.editableMaxConcurrentInferenceSlots,
+                        in: 1...8
+                    ) {
+                        Text("\(viewModel.editableMaxConcurrentInferenceSlots)")
+                            .monospacedDigit()
+                    }
+                }
+            }
+
+            SettingsDivider()
+
             HStack(spacing: 10) {
                 Button("Save Settings") {
                     Task {

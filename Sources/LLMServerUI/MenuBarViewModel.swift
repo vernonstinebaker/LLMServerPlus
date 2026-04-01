@@ -128,6 +128,7 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public var editableMCPEnabled: Bool
     @Published public var editableAuthToken: String
     @Published public var editableLogLevel: LogLevel
+    @Published public var editableMaxConcurrentInferenceSlots: Int
     private let store: any AppStateStore
     private let quitAction: () -> Void
     public var stopServerAction: (() -> Void)?
@@ -161,6 +162,7 @@ public final class MenuBarViewModel: ObservableObject {
         self.editableMCPEnabled = initialConfig.mcpEnabled
         self.editableAuthToken = initialConfig.authToken ?? ""
         self.editableLogLevel = initialConfig.logLevel
+        self.editableMaxConcurrentInferenceSlots = initialConfig.maxConcurrentInferenceSlots
         syncEditableFields()
     }
 
@@ -375,7 +377,8 @@ public final class MenuBarViewModel: ObservableObject {
             authToken: authToken,
             listenHost: listenHost,
             mcpEnabled: editableMCPEnabled,
-            logLevel: editableLogLevel
+            logLevel: editableLogLevel,
+            maxConcurrentInferenceSlots: editableMaxConcurrentInferenceSlots
         )
         let result = try await applyMutation(updated)
         config = result
@@ -508,6 +511,7 @@ public final class MenuBarViewModel: ObservableObject {
         editableMCPEnabled = config.mcpEnabled
         editableAuthToken = config.authToken ?? ""
         editableLogLevel = config.logLevel
+        editableMaxConcurrentInferenceSlots = config.maxConcurrentInferenceSlots
     }
 
     public func startDiagnosticsPolling(interval: Duration = .seconds(10)) {

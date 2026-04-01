@@ -12,9 +12,11 @@ public struct SettingsDTO: Codable {
     public var logLevel: LogLevel
     public var modelIdleTimeoutSeconds: Int
     public var maxCachedModels: Int
+    public var maxConcurrentInferenceSlots: Int
+    public var maxInferenceQueueDepth: Int
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, relayEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, relayEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
     }
 
     public init(from config: ServerConfig) {
@@ -29,6 +31,8 @@ public struct SettingsDTO: Codable {
         self.logLevel = config.logLevel
         self.modelIdleTimeoutSeconds = config.modelIdleTimeoutSeconds
         self.maxCachedModels = config.maxCachedModels
+        self.maxConcurrentInferenceSlots = config.maxConcurrentInferenceSlots
+        self.maxInferenceQueueDepth = config.maxInferenceQueueDepth
     }
 
     public init(from decoder: Decoder) throws {
@@ -45,6 +49,8 @@ public struct SettingsDTO: Codable {
         let defaults = ServerConfig()
         modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? defaults.modelIdleTimeoutSeconds
         maxCachedModels = try c.decodeIfPresent(Int.self, forKey: .maxCachedModels) ?? defaults.maxCachedModels
+        maxConcurrentInferenceSlots = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? defaults.maxConcurrentInferenceSlots
+        maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? defaults.maxInferenceQueueDepth
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -59,7 +65,9 @@ public struct SettingsDTO: Codable {
             relayEnabled: relayEnabled,
             logLevel: logLevel,
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
-            maxCachedModels: maxCachedModels
+            maxCachedModels: maxCachedModels,
+            maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
+            maxInferenceQueueDepth: maxInferenceQueueDepth
         )
     }
 }

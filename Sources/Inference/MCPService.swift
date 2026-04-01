@@ -316,6 +316,7 @@ public final actor MCPServiceManager: MCPService {
                 streaming: true,
                 requestModifier: { request in
                     var request = request
+                    request.setValue(nil, forHTTPHeaderField: "MCP-Protocol-Version")
                     for (header, value) in server.headers {
                         request.setValue(value, forHTTPHeaderField: header)
                     }

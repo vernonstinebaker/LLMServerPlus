@@ -20,6 +20,9 @@ public enum ToolDetection {
             if let toolCall = extractToolCall(fromJSON: inner), toolNames.contains(toolCall.0) {
                 return toolCall
             }
+            if let toolCall = extractGLMToolCall(from: inner), toolNames.contains(toolCall.0) {
+                return toolCall
+            }
         }
 
         if let toolCall = extractXMLAttributes(fromXML: window), toolNames.contains(toolCall.0) {
@@ -108,6 +111,56 @@ public enum ToolDetection {
         }
 
         return nil
+    }
+
+    private static func extractGLMToolCall(from inner: String) -> (String, String)? {
+        let nameEnd: String.Index
+        if let firstTag = inner.range(of: "<arg_key>") {
+            nameEnd = firstTag.lowerBound
+        } else if let firstTag = inner.range(of: "<") {
+            nameEnd = firstTag.lowerBound
+        } else {
+            nameEnd = inner.endIndex
+        }
+
+        let name = String(inner[inner.startIndex ..< nameEnd])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+
+        guard !name.isEmpty else { return nil }
+
+        guard let keyRegex = try? NSRegularExpression(pattern: "(?s)<arg_key>(.*?)</arg_key>"),
+              let valueRegex = try? NSRegularExpression(pattern: "(?s)<arg_value>(.*?)</arg_value>") else {
+            return (name, "{}")
+        }
+
+        let fullRange = NSRange(inner.startIndex..., in: inner)
+        let keyMatches = keyRegex.matches(in: inner, range: fullRange)
+        let valueMatches = valueRegex.matches(in: inner, range: fullRange)
+
+        guard keyMatches.count == valueMatches.count, !keyMatches.isEmpty else {
+            return (name, "{}")
+        }
+
+        var arguments: [String: Any] = [:]
+        for (keyMatch, valueMatch) in zip(keyMatches, valueMatches) {
+            guard let keyRange = Range(keyMatch.range(at: 1), in: inner),
+                  let valueRange = Range(valueMatch.range(at: 1), in: inner) else { continue }
+            let key = String(inner[keyRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawValue = String(inner[valueRange]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if let data = rawValue.data(using: .utf8),
+               let parsed = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) {
+                arguments[key] = parsed
+            } else {
+                arguments[key] = rawValue
+            }
+        }
+
+        guard let data = try? JSONSerialization.data(withJSONObject: arguments),
+              let argsJSON = String(data: data, encoding: .utf8) else {
+            return (name, "{}")
+        }
+
+        return (name, argsJSON)
     }
 
     private static func extractToolCall(fromJSON jsonText: String) -> (String, String)? {

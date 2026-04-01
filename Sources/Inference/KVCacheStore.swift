@@ -3,6 +3,14 @@ import LLMServerModels
 import MLX
 @preconcurrency import MLXLMCommon
 
+public actor CacheDiskCoordinator {
+    public static let shared = CacheDiskCoordinator()
+    
+    public func save(url: URL, cache: [any KVCache], metadata: [String: String]) throws {
+        try savePromptCache(url: url, cache: cache, metadata: metadata)
+    }
+}
+
 public struct KVCacheStore {
     public final class Entry {
         var cache: [any KVCache]?
@@ -156,7 +164,7 @@ public struct KVCacheStore {
                         metadata["tokens"] = string
                     }
                 }
-                try savePromptCache(url: url, cache: box.cache, metadata: metadata)
+                try await CacheDiskCoordinator.shared.save(url: url, cache: box.cache, metadata: metadata)
             } catch {
             }
         }

@@ -138,6 +138,8 @@ public final class MenuBarViewModel: ObservableObject {
     private var diagnosticsTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
 
+    public var isPolling: Bool { pollingTask != nil }
+
     public init(
         store: any AppStateStore = FileAppStateStore(),
         quitAction: @escaping () -> Void,
@@ -215,6 +217,56 @@ public final class MenuBarViewModel: ObservableObject {
         providerDiagnostics = diagnostics.providerDetails
         mcpDiagnostics = diagnostics.mcpDetails
         lastDiagnosticsRefreshDate = Date()
+    }
+
+    public func refreshProviderDiagnostics() async {
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        guard let url = URL(string: "http://\(host):\(config.port)/health") else {
+            endpointReachable = false
+            return
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 1.5
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            endpointReachable = (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            endpointReachable = false
+        }
+        guard endpointReachable else {
+            providerState = config.providers.isEmpty ? .unavailable : .unhealthy
+            providerDiagnostics = config.providers.map {
+                ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy)
+            }
+            return
+        }
+        let pd = await Self.loadProviderDiagnostics(config: config, host: host)
+        if pd.isEmpty {
+            providerState = .unavailable
+        } else if pd.allSatisfy({ $0.state == .healthy }) {
+            providerState = .healthy
+        } else if pd.contains(where: { $0.state == .healthy }) {
+            providerState = .degraded
+        } else {
+            providerState = .unhealthy
+        }
+        providerDiagnostics = pd
+        lastDiagnosticsRefreshDate = Date()
+    }
+
+    public func refreshMCPDiagnostics() async {
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        let md = await Self.loadMCPDiagnostics(config: config, host: host)
+        if md.isEmpty {
+            mcpState = .unavailable
+        } else if md.allSatisfy(\.connected) {
+            mcpState = .healthy
+        } else if md.contains(where: \.connected) {
+            mcpState = .degraded
+        } else {
+            mcpState = .unhealthy
+        }
+        mcpDiagnostics = md
     }
 
     public func refreshEndpointReachability() async {
@@ -458,12 +510,12 @@ public final class MenuBarViewModel: ObservableObject {
         editableLogLevel = config.logLevel
     }
 
-    public func startDiagnosticsPolling(interval: Duration = .seconds(30)) {
+    public func startDiagnosticsPolling(interval: Duration = .seconds(10)) {
         pollingTask?.cancel()
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                await self.refreshDiagnostics()
+                await self.refreshProviderDiagnostics()
                 try? await Task.sleep(for: interval)
             }
         }
@@ -599,7 +651,7 @@ public final class MenuBarViewModel: ObservableObject {
         )
     }
 
-    private nonisolated static func loadProviderDiagnostics(config: ServerConfig, host: String) async -> [ProviderDiagnostic] {
+    nonisolated static func loadProviderDiagnostics(config: ServerConfig, host: String) async -> [ProviderDiagnostic] {
         guard !config.providers.isEmpty else { return [] }
         guard let url = URL(string: "http://\(host):\(config.port)/v1/models") else {
             return config.providers.map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
@@ -623,7 +675,7 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
-    private nonisolated static func loadMCPDiagnostics(config: ServerConfig, host: String) async -> [MCPServerDiagnostic] {
+    nonisolated static func loadMCPDiagnostics(config: ServerConfig, host: String) async -> [MCPServerDiagnostic] {
         guard !config.mcpServers.isEmpty else { return [] }
 
         return await withTaskGroup(of: MCPServerDiagnostic.self) { group in

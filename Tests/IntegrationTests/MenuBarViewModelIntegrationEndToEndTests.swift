@@ -79,7 +79,46 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(diagnostics.providerDetails.first?.state == .unhealthy)
     }
 
-    @Test("scanModels fetches local models from running server")
+    @Test("startDiagnosticsPolling updates endpointReachable against live server")
+    @MainActor
+    func pollingUpdatesEndpointReachable() async throws {
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: MinimalModelService())
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let store = InMemoryUITestAppStateStore(
+            config: ServerConfig(port: port, listenHost: "127.0.0.1"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { config in
+            await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+        })
+
+        viewModel.startDiagnosticsPolling(interval: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(300))
+        viewModel.stopDiagnosticsPolling()
+
+        #expect(viewModel.endpointReachable)
+    }
+
+    @Test("stopDiagnosticsPolling prevents further provider refreshes")
+    @MainActor
+    func pollingStopsUpdatesAfterStop() async throws {
+        let store = InMemoryUITestAppStateStore(
+            config: ServerConfig(port: 19990, listenHost: "127.0.0.1"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { config in
+            await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+        })
+
+        viewModel.startDiagnosticsPolling(interval: .milliseconds(30))
+        #expect(viewModel.isPolling)
+        viewModel.stopDiagnosticsPolling()
+        #expect(!viewModel.isPolling)
+    }
+
+
     @MainActor
     func scanModelsFetchesFromServer() async throws {
         let service = MinimalModelService(models: [

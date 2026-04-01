@@ -33,7 +33,10 @@ public struct StatusPanelView: View {
         }
         .frame(width: 320)
         .background(.ultraThinMaterial)
-        .onAppear { viewModel.startDiagnosticsPolling(interval: .seconds(5)) }
+        .onAppear {
+            viewModel.startDiagnosticsPolling()
+            Task { await viewModel.refreshMCPDiagnostics() }
+        }
         .onDisappear { viewModel.stopDiagnosticsPolling() }
     }
 

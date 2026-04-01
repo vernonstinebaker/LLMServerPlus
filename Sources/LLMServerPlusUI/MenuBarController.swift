@@ -59,6 +59,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
 
         refreshTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            await self.viewModel.refreshEndpointReachability()
             await self.viewModel.refreshDiagnostics()
 
             while !Task.isCancelled {

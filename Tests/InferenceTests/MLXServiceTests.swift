@@ -75,6 +75,58 @@ struct MLXServiceTests {
         #expect(generation?.sessionId == "bench-session")
     }
 
+    @Test("MLXService accepts maxConcurrentInferenceSlots parameter")
+    func acceptsConcurrencyParameter() async {
+        let service = MLXService(modelsDirectory: "/tmp", maxConcurrentInferenceSlots: 4)
+        let pending = await service.pendingQueueDepth()
+        let active = await service.activeSlotCount()
+        #expect(pending == 0)
+        #expect(active == 0)
+    }
+
+    @Test("two concurrent streamChat requests both run simultaneously when slots > 1")
+    func concurrentStreamChatWithSchedulerBackend() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let backend = BlockingBackend()
+        let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 2)
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        )
+
+        async let s1 = service.streamChat(request: request)
+        async let s2 = service.streamChat(request: request)
+
+        let id1 = await backend.waitForCall()
+        let id2 = await backend.waitForCall()
+        #expect(id1 != id2)
+
+        await backend.releaseAll()
+
+        _ = try await s1
+        _ = try await s2
+    }
+
+    @Test("completeChat with default (non-concurrent) MLXService returns a response")
+    func completeChatNonConcurrentRegression() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let response = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        #expect(response.choices.first?.message.role == "assistant")
+    }
+
     private func makeModelRoot() throws -> String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)
@@ -136,5 +188,63 @@ private actor StubRuntime: ModelRuntimeServing {
     ) async throws -> AsyncThrowingStream<String, Error> {
         lastGeneration = generation
         return streamFactory()
+    }
+}
+
+private actor BlockingBackend: GenerationBackend {
+    struct Call {
+        let id: String
+        let continuation: CheckedContinuation<Void, Never>
+    }
+
+    private(set) var activeCalls: [String: Call] = [:]
+    private var arrivals: [String] = []
+    private var waiters: [CheckedContinuation<String, Never>] = []
+
+    func waitForCall() async -> String {
+        if !arrivals.isEmpty {
+            return arrivals.removeFirst()
+        }
+        return await withCheckedContinuation { c in
+            waiters.append(c)
+        }
+    }
+
+    func releaseAll() {
+        for call in activeCalls.values {
+            call.continuation.resume()
+        }
+        activeCalls.removeAll()
+    }
+
+    private func registerAndBlock(id: String) async {
+        await withCheckedContinuation { (blocker: CheckedContinuation<Void, Never>) in
+            activeCalls[id] = Call(id: id, continuation: blocker)
+            if let waiter = waiters.first {
+                waiters.removeFirst()
+                waiter.resume(returning: id)
+            } else {
+                arrivals.append(id)
+            }
+        }
+    }
+
+    nonisolated func generate(
+        requestId: String,
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        parameters: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        Task {
+            await registerAndBlock(id: requestId)
+            continuation.yield(.tokens("ok"))
+            continuation.finish()
+        }
+        return stream
     }
 }

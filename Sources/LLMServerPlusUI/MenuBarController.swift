@@ -56,8 +56,8 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             await self.viewModel.refreshDiagnostics()
 
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                await self.viewModel.refreshDiagnostics()
+                try? await Task.sleep(for: .seconds(30))
+                await self.viewModel.refreshEndpointReachability()
             }
         }
 

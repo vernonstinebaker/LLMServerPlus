@@ -214,6 +214,22 @@ public final class MenuBarViewModel: ObservableObject {
         lastDiagnosticsRefreshDate = Date()
     }
 
+    public func refreshEndpointReachability() async {
+        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        guard let url = URL(string: "http://\(host):\(config.port)/health") else {
+            endpointReachable = false
+            return
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 1.5
+        do {
+            let (_, response) = try await URLSession.shared.data(for: request)
+            endpointReachable = (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            endpointReachable = false
+        }
+    }
+
     public func setBusy(_ value: Bool) {
         isBusy = value
     }

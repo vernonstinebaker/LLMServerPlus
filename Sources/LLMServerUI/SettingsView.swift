@@ -68,7 +68,7 @@ public struct SettingsView: View {
         .frame(minWidth: 900, minHeight: 680)
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: selectedTab) { _, _ in viewModel.lastError = nil }
-        .onAppear { viewModel.startDiagnosticsPolling() }
+        .onAppear { viewModel.startDiagnosticsPolling(interval: .seconds(5)) }
         .onDisappear { viewModel.stopDiagnosticsPolling() }
     }
 
@@ -800,11 +800,12 @@ public struct SettingsView: View {
             .refreshable { await viewModel.fetchLog() }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
+         .frame(maxWidth: .infinity, maxHeight: .infinity)
+         .onAppear { Task { await viewModel.fetchLog() } }
+     }
+ }
 
-// MARK: - Sidebar Item
+ // MARK: - Sidebar Item
 
 private struct SidebarItemView: View {
     let tab: SettingsTab
@@ -1315,9 +1316,6 @@ private struct DashboardStatCard: View {
                 Text(label)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
-                if let state = healthState {
-                    ServiceDot(state: state)
-                }
                 if onTap != nil {
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
@@ -1332,6 +1330,12 @@ private struct DashboardStatCard: View {
             if hovered && onTap != nil {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color.primary.opacity(0.04))
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if let state = healthState {
+                ServiceDot(state: state)
+                    .padding(10)
             }
         }
         .onHover { hovered = onTap != nil ? $0 : false }

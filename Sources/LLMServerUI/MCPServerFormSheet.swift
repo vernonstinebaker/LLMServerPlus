@@ -7,6 +7,45 @@ private struct EnvEntry: Identifiable {
     var value: String
 }
 
+private struct KeyValueRow: View {
+    @Binding var key: String
+    @Binding var value: String
+    let keyPlaceholder: String
+    let valuePlaceholder: String
+    let separator: String
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("", text: $key, prompt: Text(keyPlaceholder).foregroundStyle(.tertiary))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .background { InputSurface(cornerRadius: 10) }
+                .autocorrectionDisabled()
+
+            Text(separator)
+                .foregroundStyle(.secondary)
+                .font(.system(size: 13, weight: .medium))
+
+            TextField("", text: $value, prompt: Text(valuePlaceholder).foregroundStyle(.tertiary))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .background { InputSurface(cornerRadius: 10) }
+                .autocorrectionDisabled()
+
+            Button(action: onRemove) {
+                Image(systemName: "minus.circle.fill")
+                    .foregroundStyle(.red)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 public struct MCPServerFormSheet: View {
     let editing: MCPServerConfig?
     let onSave: (String, MCPServerConfig.Transport, String, String, String, [String: String], [String: String], Bool) async throws -> Void
@@ -67,117 +106,110 @@ public struct MCPServerFormSheet: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
-                Section("Server") {
-                    LabeledContent("Name") {
-                        TextField("server-name", text: $name)
-                            .autocorrectionDisabled()
-                    }
-                    Picker("Transport", selection: $transport) {
-                        Text("stdio").tag(MCPServerConfig.Transport.stdio)
-                        Text("HTTP").tag(MCPServerConfig.Transport.streamableHTTP)
-                    }
-                    Toggle("Enabled", isOn: $enabled)
-                }
-
-                if transport == .stdio {
-                    Section("Stdio") {
-                        LabeledContent("Command") {
-                            TextField("~/bin/webdav-mcp", text: $command)
-                                .autocorrectionDisabled()
-                        }
-                    }
-                } else {
-                    Section("HTTP") {
-                        LabeledContent("URL") {
-                            TextField("http://host:8931/mcp", text: $url)
-                                .autocorrectionDisabled()
-                        }
-                        ForEach($headerEntries) { $entry in
-                            LabeledContent {
-                                HStack(spacing: 6) {
-                                    TextField("Header-Name", text: $entry.key)
-                                        .autocorrectionDisabled()
-                                        .frame(maxWidth: .infinity)
-                                    Text(":")
-                                        .foregroundStyle(.secondary)
-                                    TextField("value", text: $entry.value)
-                                        .autocorrectionDisabled()
-                                        .frame(maxWidth: .infinity)
-                                    Button {
-                                        headerEntries.removeAll { $0.id == entry.id }
-                                    } label: {
-                                        Image(systemName: "minus.circle.fill")
-                                            .foregroundStyle(.red)
-                                    }
-                                    .buttonStyle(.plain)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    SettingsSubsection(label: "Server") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SettingsField(label: "Name") {
+                                StyledSettingsTextField(text: $name, placeholder: "server-name")
+                            }
+                            SettingsField(label: "Transport") {
+                                Picker("", selection: $transport) {
+                                    Text("stdio").tag(MCPServerConfig.Transport.stdio)
+                                    Text("HTTP").tag(MCPServerConfig.Transport.streamableHTTP)
                                 }
-                            } label: {
-                                EmptyView()
+                                .labelsHidden()
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                            HStack {
+                                Text("Enabled")
+                                    .font(.system(size: 13, weight: .medium))
+                                Spacer()
+                                Toggle("", isOn: $enabled)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
                             }
                         }
-                        Button {
-                            headerEntries.append(EnvEntry(key: "", value: ""))
-                        } label: {
-                            Label("Add Header", systemImage: "plus.circle")
-                        }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Color.accentColor)
                     }
-                }
 
-                Section {
-                    LabeledContent("Tool Prefix") {
-                        TextField(toolPrefixPlaceholder, text: $toolPrefix)
-                            .autocorrectionDisabled()
-                    }
-                    ForEach($envEntries) { $entry in
-                        LabeledContent {
-                            HStack(spacing: 6) {
-                                TextField("VARIABLE_NAME", text: $entry.key)
-                                    .autocorrectionDisabled()
-                                    .frame(maxWidth: .infinity)
-                                Text("=")
-                                    .foregroundStyle(.secondary)
-                                TextField("value", text: $entry.value)
-                                    .autocorrectionDisabled()
-                                    .frame(maxWidth: .infinity)
+                    SettingsDivider()
+
+                    if transport == .stdio {
+                        SettingsSubsection(label: "Stdio") {
+                            SettingsField(label: "Command") {
+                                StyledSettingsTextField(text: $command, placeholder: "~/bin/server-name")
+                            }
+                        }
+                    } else {
+                        SettingsSubsection(label: "HTTP") {
+                            VStack(alignment: .leading, spacing: 12) {
+                                SettingsField(label: "URL") {
+                                    StyledSettingsTextField(text: $url, placeholder: "http://host:8931/mcp")
+                                }
+
+                                ForEach($headerEntries) { $entry in
+                                    KeyValueRow(
+                                        key: $entry.key,
+                                        value: $entry.value,
+                                        keyPlaceholder: "Header-Name",
+                                        valuePlaceholder: "value",
+                                        separator: ":",
+                                        onRemove: { headerEntries.removeAll { $0.id == entry.id } }
+                                    )
+                                }
+
                                 Button {
-                                    envEntries.removeAll { $0.id == entry.id }
+                                    headerEntries.append(EnvEntry(key: "", value: ""))
                                 } label: {
-                                    Image(systemName: "minus.circle.fill")
-                                        .foregroundStyle(.red)
+                                    Label("Add Header", systemImage: "plus.circle")
                                 }
                                 .buttonStyle(.plain)
+                                .foregroundStyle(Color.accentColor)
                             }
-                        } label: {
-                            EmptyView()
                         }
                     }
-                    Button {
-                        envEntries.append(EnvEntry(key: "", value: ""))
-                    } label: {
-                        Label("Add Env Variable", systemImage: "plus.circle")
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                } header: {
-                    Text("Options")
-                } footer: {
-                    Text("Tool prefix namespaces tool names. Leave empty to use the server name. Env variables are passed to the MCP process.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
 
-                if let error = saveError {
-                    Section {
+                    SettingsDivider()
+
+                    SettingsSubsection(label: "Options") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SettingsField(label: "Tool Prefix") {
+                                StyledSettingsTextField(text: $toolPrefix, placeholder: toolPrefixPlaceholder)
+                            }
+
+                            ForEach($envEntries) { $entry in
+                                KeyValueRow(
+                                    key: $entry.key,
+                                    value: $entry.value,
+                                    keyPlaceholder: "VARIABLE_NAME",
+                                    valuePlaceholder: "value",
+                                    separator: "=",
+                                    onRemove: { envEntries.removeAll { $0.id == entry.id } }
+                                )
+                            }
+
+                            Button {
+                                envEntries.append(EnvEntry(key: "", value: ""))
+                            } label: {
+                                Label("Add Env Variable", systemImage: "plus.circle")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+
+                            Text("Tool prefix namespaces tool names. Leave empty to use the server name. Env variables are passed to the MCP process.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if let error = saveError {
                         Text(error)
                             .foregroundStyle(.red)
                             .font(.system(size: 12))
                     }
                 }
+                .padding(24)
             }
-            .formStyle(.grouped)
             .navigationTitle(editing != nil ? "Edit MCP Server" : "Add MCP Server")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

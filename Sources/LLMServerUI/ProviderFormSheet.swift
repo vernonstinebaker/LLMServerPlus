@@ -7,6 +7,50 @@ private struct EnvEntry: Identifiable {
     var value: String
 }
 
+private struct EnvVariableRow: View {
+    @Binding var key: String
+    @Binding var value: String
+    let valueIsSecure: Bool
+    let valuePlaceholder: String
+    let onRemove: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("", text: $key, prompt: Text("VARIABLE_NAME").foregroundStyle(.tertiary))
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 9)
+                .background { InputSurface(cornerRadius: 10) }
+                .autocorrectionDisabled()
+
+            Text("=")
+                .foregroundStyle(.secondary)
+                .font(.system(size: 13, weight: .medium))
+
+            Group {
+                if valueIsSecure {
+                    SecureField("", text: $value, prompt: Text(valuePlaceholder).foregroundStyle(.tertiary))
+                } else {
+                    TextField("", text: $value, prompt: Text(valuePlaceholder).foregroundStyle(.tertiary))
+                }
+            }
+            .textFieldStyle(.plain)
+            .font(.system(size: 13))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 9)
+            .background { InputSurface(cornerRadius: 10) }
+            .autocorrectionDisabled()
+
+            Button(action: onRemove) {
+                Image(systemName: "minus.circle.fill")
+                    .foregroundStyle(.red)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+}
+
 public struct ProviderFormSheet: View {
     let editing: RemoteProviderConfig?
     let onSave: (String, String, String, [String: String], Bool) async throws -> Void
@@ -46,70 +90,67 @@ public struct ProviderFormSheet: View {
 
     public var body: some View {
         NavigationStack {
-            Form {
-                Section("Provider") {
-                    LabeledContent("Name") {
-                        TextField("provider-name", text: $name)
-                            .autocorrectionDisabled()
-                    }
-                    LabeledContent("Base URL") {
-                        TextField("https://openrouter.ai/api/v1", text: $baseURL)
-                            .autocorrectionDisabled()
-                    }
-                    Toggle("Enabled", isOn: $enabled)
-                }
-
-                Section {
-                    LabeledContent("API Key") {
-                        SecureField("sk-...", text: $apiKey)
-                    }
-                    ForEach($envEntries) { $entry in
-                        LabeledContent {
-                            HStack(spacing: 6) {
-                                TextField("VARIABLE_NAME", text: $entry.key)
-                                    .autocorrectionDisabled()
-                                    .frame(maxWidth: .infinity)
-                                Text("=")
-                                    .foregroundStyle(.secondary)
-                                SecureField("value or empty to read from env", text: $entry.value)
-                                    .autocorrectionDisabled()
-                                    .frame(maxWidth: .infinity)
-                                Button {
-                                    envEntries.removeAll { $0.id == entry.id }
-                                } label: {
-                                    Image(systemName: "minus.circle.fill")
-                                        .foregroundStyle(.red)
-                                }
-                                .buttonStyle(.plain)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    SettingsSubsection(label: "Provider") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SettingsField(label: "Name") {
+                                StyledSettingsTextField(text: $name, placeholder: "provider-name")
                             }
-                        } label: {
-                            EmptyView()
+                            SettingsField(label: "Base URL") {
+                                StyledSettingsTextField(text: $baseURL, placeholder: "https://openrouter.ai/api/v1")
+                            }
+                            HStack {
+                                Text("Enabled")
+                                    .font(.system(size: 13, weight: .medium))
+                                Spacer()
+                                Toggle("", isOn: $enabled)
+                                    .labelsHidden()
+                                    .toggleStyle(.switch)
+                            }
                         }
                     }
-                    Button {
-                        envEntries.append(EnvEntry(key: "", value: ""))
-                    } label: {
-                        Label("Add Env Variable", systemImage: "plus.circle")
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(Color.accentColor)
-                } header: {
-                    Text("Authentication")
-                } footer: {
-                    Text("Provide an inline API Key, or add env variable entries (leave value empty to read from system environment). At least one is required.")
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                }
 
-                if let error = saveError {
-                    Section {
+                    SettingsDivider()
+
+                    SettingsSubsection(label: "Authentication") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            SettingsField(label: "API Key") {
+                                StyledSecureSettingsTextField(text: $apiKey, placeholder: "sk-...")
+                            }
+
+                            ForEach($envEntries) { $entry in
+                                EnvVariableRow(
+                                    key: $entry.key,
+                                    value: $entry.value,
+                                    valueIsSecure: true,
+                                    valuePlaceholder: "value or empty to read from env",
+                                    onRemove: { envEntries.removeAll { $0.id == entry.id } }
+                                )
+                            }
+
+                            Button {
+                                envEntries.append(EnvEntry(key: "", value: ""))
+                            } label: {
+                                Label("Add Env Variable", systemImage: "plus.circle")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+
+                            Text("Provide an inline API Key, or add env variable entries (leave value empty to read from system environment). At least one is required.")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+
+                    if let error = saveError {
                         Text(error)
                             .foregroundStyle(.red)
                             .font(.system(size: 12))
                     }
                 }
+                .padding(24)
             }
-            .formStyle(.grouped)
             .navigationTitle(editing != nil ? "Edit Provider" : "Add Provider")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

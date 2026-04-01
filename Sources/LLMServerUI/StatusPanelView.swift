@@ -33,6 +33,8 @@ public struct StatusPanelView: View {
         }
         .frame(width: 320)
         .background(.ultraThinMaterial)
+        .onAppear { viewModel.startDiagnosticsPolling(interval: .seconds(5)) }
+        .onDisappear { viewModel.stopDiagnosticsPolling() }
     }
 
     private var serviceHealthSection: some View {

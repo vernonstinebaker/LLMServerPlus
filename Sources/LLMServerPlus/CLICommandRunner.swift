@@ -169,6 +169,26 @@ enum CLICommandRunner {
             try? await mcpService.startStdioServer()
         }
 
+        let modelServiceFactory: @Sendable (ServerConfig) async -> any ModelService = { newConfig in
+            let newProviders = buildProviders(from: newConfig)
+            return newProviders.isEmpty
+                ? localService
+                : ModelServiceRouter(localService: localService, providers: newProviders)
+        }
+
+        let remoteModelListerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { newConfig in
+            let newProviders = buildProviders(from: newConfig)
+            return {
+                var remote: [ModelInfo] = []
+                for provider in newProviders.values {
+                    if let models = try? await provider.listModels() {
+                        remote.append(contentsOf: models)
+                    }
+                }
+                return remote.sorted { $0.id < $1.id }
+            }
+        }
+
         let server = LLMServer(
             config: config,
             modelService: service,
@@ -182,7 +202,9 @@ enum CLICommandRunner {
                     }
                 }
                 return remote.sorted { $0.id < $1.id }
-            }
+            },
+            modelServiceFactory: modelServiceFactory,
+            remoteModelListerFactory: remoteModelListerFactory
         )
         let actualPort = try await server.start()
         return EmbeddedServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService)

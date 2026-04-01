@@ -63,6 +63,15 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlusUI
         SWIFT_STRICT_CONCURRENCY: complete
     postBuildScripts:
+      - name: Inject Git Version
+        script: |
+          set -e
+          TAG=$(git -C "${SRCROOT}" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || echo "0.0.0")
+          COMMIT=$(git -C "${SRCROOT}" rev-parse --short HEAD 2>/dev/null || echo "unknown")
+          PLIST="${BUILT_PRODUCTS_DIR}/${WRAPPER_NAME}/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${TAG}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${COMMIT}" "$PLIST"
+        basedOnDependencyAnalysis: false
       - name: Embed llmserverplus
         script: |
           set -e

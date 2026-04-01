@@ -78,7 +78,7 @@ struct SettingsHeader<Trailing: View>: View {
         .padding(.vertical, 18)
         .background {
             Rectangle()
-                .fill(.regularMaterial)
+                .fill(Color(nsColor: .windowBackgroundColor))
                 .overlay(alignment: .bottom) {
                     Rectangle()
                         .fill(Color.primary.opacity(0.08))

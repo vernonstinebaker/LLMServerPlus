@@ -68,7 +68,7 @@ Every change must include appropriate tests:
 - Prefer protocols and dependency injection over singletons
 - Use `actor` for thread-safe state (not classes with locks)
 - All DTOs must be `Codable`
-- Use `IkigaJSON` for JSON encoding/decoding (not Foundation's JSONEncoder/Decoder)
+- Use Foundation's `JSONEncoder/Decoder`, utilizing cache pools (`ThreadLocal` or singletons) for high-throughput JSON coding.
 
 ## File Organization
 

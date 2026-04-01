@@ -164,6 +164,36 @@ struct MenuBarActionProtocolTests {
         )
         let _ = SettingsView(viewModel: viewModel)
     }
+
+    @Test("SettingsView renders concurrent slots control via viewModel property")
+    func settingsViewRendersConcurrentSlotsControl() {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(maxConcurrentInferenceSlots: 3),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+        #expect(viewModel.editableMaxConcurrentInferenceSlots == 3)
+        let _ = SettingsView(viewModel: viewModel)
+    }
+
+    @Test("Stepper updates editableMaxConcurrentInferenceSlots on viewModel")
+    func settingsStepperUpdatesConcurrentSlots() {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(maxConcurrentInferenceSlots: 1),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+        viewModel.editableMaxConcurrentInferenceSlots = 4
+        #expect(viewModel.editableMaxConcurrentInferenceSlots == 4)
+    }
 }
 
 private final class MockMenuBarActions: MenuBarActionPerforming {

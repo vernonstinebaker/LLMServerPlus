@@ -20,6 +20,8 @@ struct ServerConfigTests {
         #expect(config.mcpEnabled == false)
         #expect(config.mcpServers.isEmpty)
         #expect(config.relayEnabled == false)
+        #expect(config.maxConcurrentInferenceSlots == 1)
+        #expect(config.maxInferenceQueueDepth == 10)
     }
 
     @Test("Custom initialization")
@@ -54,7 +56,9 @@ struct ServerConfigTests {
             trustLoopback: true,
             mcpEnabled: true,
             mcpServers: [.init(name: "webdav", transport: .stdio, command: "/Users/user/bin/webdav-mcp")],
-            relayEnabled: false
+            relayEnabled: false,
+            maxConcurrentInferenceSlots: 4,
+            maxInferenceQueueDepth: 20
         )
         let data = try JSONCoding.encode(config)
         let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
@@ -64,6 +68,8 @@ struct ServerConfigTests {
         #expect(decoded.allowedOrigins == ["*"])
         #expect(decoded.mcpEnabled == true)
         #expect(decoded.mcpServers.count == 1)
+        #expect(decoded.maxConcurrentInferenceSlots == 4)
+        #expect(decoded.maxInferenceQueueDepth == 20)
     }
 
     @Test("with() returns new instance with changed values")
@@ -106,5 +112,71 @@ struct ServerConfigTests {
         let json = #"{"port":5801}"#.data(using: .utf8)!
         let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
         #expect(decoded.logLevel == .info)
+    }
+
+    @Test("maxConcurrentInferenceSlots defaults to 1")
+    func defaultMaxConcurrentInferenceSlots() {
+        let config = ServerConfig()
+        #expect(config.maxConcurrentInferenceSlots == 1)
+    }
+
+    @Test("maxInferenceQueueDepth defaults to 10")
+    func defaultMaxInferenceQueueDepth() {
+        let config = ServerConfig()
+        #expect(config.maxInferenceQueueDepth == 10)
+    }
+
+    @Test("maxConcurrentInferenceSlots round-trips through JSON")
+    func roundTripMaxConcurrentInferenceSlots() throws {
+        let config = ServerConfig(maxConcurrentInferenceSlots: 3)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.maxConcurrentInferenceSlots == 3)
+    }
+
+    @Test("maxInferenceQueueDepth round-trips through JSON")
+    func roundTripMaxInferenceQueueDepth() throws {
+        let config = ServerConfig(maxInferenceQueueDepth: 25)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.maxInferenceQueueDepth == 25)
+    }
+
+    @Test("decoding config without new fields falls back to defaults")
+    func backwardCompatNewConcurrencyFields() throws {
+        let json = #"{"port":5801}"#.data(using: .utf8)!
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.maxConcurrentInferenceSlots == 1)
+        #expect(decoded.maxInferenceQueueDepth == 10)
+    }
+
+    @Test("with(maxConcurrentInferenceSlots:) produces updated copy")
+    func withMaxConcurrentInferenceSlots() {
+        let config = ServerConfig()
+        let modified = config.with(maxConcurrentInferenceSlots: 4)
+        #expect(modified.maxConcurrentInferenceSlots == 4)
+        #expect(config.maxConcurrentInferenceSlots == 1)
+    }
+
+    @Test("with(maxInferenceQueueDepth:) produces updated copy")
+    func withMaxInferenceQueueDepth() {
+        let config = ServerConfig()
+        let modified = config.with(maxInferenceQueueDepth: 50)
+        #expect(modified.maxInferenceQueueDepth == 50)
+        #expect(config.maxInferenceQueueDepth == 10)
+    }
+
+    @Test("decoding maxConcurrentInferenceSlots <= 0 clamps to 1")
+    func clampsConcurrentSlotsToMinimum() throws {
+        let json = #"{"maxConcurrentInferenceSlots":0}"#.data(using: .utf8)!
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.maxConcurrentInferenceSlots == 1)
+    }
+
+    @Test("decoding maxInferenceQueueDepth < 0 clamps to 0")
+    func clampsQueueDepthToMinimum() throws {
+        let json = #"{"maxInferenceQueueDepth":-5}"#.data(using: .utf8)!
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.maxInferenceQueueDepth == 0)
     }
 }

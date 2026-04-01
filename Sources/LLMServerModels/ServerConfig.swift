@@ -14,6 +14,8 @@ public struct ServerConfig: Codable, Sendable {
     public let logLevel: LogLevel
     public let modelIdleTimeoutSeconds: Int
     public let maxCachedModels: Int
+    public let maxConcurrentInferenceSlots: Int
+    public let maxInferenceQueueDepth: Int
 
     public static let defaultPort = 5801
 
@@ -31,6 +33,8 @@ public struct ServerConfig: Codable, Sendable {
         case logLevel
         case modelIdleTimeoutSeconds
         case maxCachedModels
+        case maxConcurrentInferenceSlots
+        case maxInferenceQueueDepth
     }
 
     public static var defaultModelsDirectory: String {
@@ -67,7 +71,9 @@ public struct ServerConfig: Codable, Sendable {
         providers: [RemoteProviderConfig] = [],
         logLevel: LogLevel = .info,
         modelIdleTimeoutSeconds: Int = 600,
-        maxCachedModels: Int = 2
+        maxCachedModels: Int = 2,
+        maxConcurrentInferenceSlots: Int = 1,
+        maxInferenceQueueDepth: Int = 10
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -82,6 +88,8 @@ public struct ServerConfig: Codable, Sendable {
         self.logLevel = logLevel
         self.modelIdleTimeoutSeconds = modelIdleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
+        self.maxConcurrentInferenceSlots = maxConcurrentInferenceSlots
+        self.maxInferenceQueueDepth = maxInferenceQueueDepth
     }
 
     public func with(
@@ -97,7 +105,9 @@ public struct ServerConfig: Codable, Sendable {
         providers: [RemoteProviderConfig]? = nil,
         logLevel: LogLevel? = nil,
         modelIdleTimeoutSeconds: Int? = nil,
-        maxCachedModels: Int? = nil
+        maxCachedModels: Int? = nil,
+        maxConcurrentInferenceSlots: Int? = nil,
+        maxInferenceQueueDepth: Int? = nil
     ) -> ServerConfig {
         ServerConfig(
             port: port ?? self.port,
@@ -112,7 +122,9 @@ public struct ServerConfig: Codable, Sendable {
             providers: providers ?? self.providers,
             logLevel: logLevel ?? self.logLevel,
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds ?? self.modelIdleTimeoutSeconds,
-            maxCachedModels: maxCachedModels ?? self.maxCachedModels
+            maxCachedModels: maxCachedModels ?? self.maxCachedModels,
+            maxConcurrentInferenceSlots: maxConcurrentInferenceSlots ?? self.maxConcurrentInferenceSlots,
+            maxInferenceQueueDepth: maxInferenceQueueDepth ?? self.maxInferenceQueueDepth
         )
     }
 
@@ -131,6 +143,8 @@ public struct ServerConfig: Codable, Sendable {
         self.logLevel = try container.decodeIfPresent(LogLevel.self, forKey: .logLevel) ?? .info
         self.modelIdleTimeoutSeconds = try container.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? 600
         self.maxCachedModels = try container.decodeIfPresent(Int.self, forKey: .maxCachedModels) ?? 2
+        self.maxConcurrentInferenceSlots = max(1, try container.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? 1)
+        self.maxInferenceQueueDepth = max(0, try container.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? 10)
     }
 
     public static func load() -> Result<ServerConfig, Error> {

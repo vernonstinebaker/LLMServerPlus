@@ -146,8 +146,8 @@ struct AnthropicProviderTests {
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
-                let stream = AsyncThrowingStream<String, Error> { continuation in
-                    for line in lines { continuation.yield(line) }
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
                     continuation.finish()
                 }
                 return (stream, httpResponse)
@@ -183,8 +183,8 @@ struct AnthropicProviderTests {
                 if let key = request.value(forHTTPHeaderField: "x-api-key") { headers["x-api-key"] = key }
                 if let ver = request.value(forHTTPHeaderField: "anthropic-version") { headers["anthropic-version"] = ver }
                 await headersBox.set(headers)
-                let stream = AsyncThrowingStream<String, Error> { continuation in
-                    continuation.yield("data: {\"type\":\"message_stop\"}")
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    continuation.yield("data: {\"type\":\"message_stop\"}".data(using: .utf8)!)
                     continuation.finish()
                 }
                 return (stream, httpResponse)

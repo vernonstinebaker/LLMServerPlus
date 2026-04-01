@@ -83,15 +83,16 @@ public struct OpenAIProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
+                    let dataPrefix = Data([100, 97, 116, 97, 58, 32]) // "data: "
+                    let doneBytes = Data([91, 68, 79, 78, 69, 93]) // "[DONE]"
                     for try await line in lineStream {
-                        guard line.hasPrefix("data: ") else { continue }
-                        let payload = String(line.dropFirst(6))
-                        if payload == "[DONE]" {
+                        guard line.starts(with: dataPrefix) else { continue }
+                        let payloadData = line.dropFirst(6)
+                        if payloadData == doneBytes {
                             continuation.finish()
                             return
                         }
-                        if let jsonData = payload.data(using: .utf8),
-                           let chunk = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: jsonData) {
+                        if let chunk = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: payloadData) {
                             continuation.yield(chunk)
                         }
                     }

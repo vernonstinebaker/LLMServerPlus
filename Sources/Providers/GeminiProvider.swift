@@ -90,11 +90,11 @@ public struct GeminiProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
+                    let dataPrefix = Data([100, 97, 116, 97, 58, 32]) // "data: "
                     for try await line in lineStream {
-                        guard line.hasPrefix("data: ") else { continue }
-                        let payload = String(line.dropFirst(6))
-                        if let jsonData = payload.data(using: .utf8),
-                           let chunk = try? JSONCoding.decode(GeminiGenerateResponse.self, from: jsonData) {
+                        guard line.starts(with: dataPrefix) else { continue }
+                        let payloadData = line.dropFirst(6)
+                        if let chunk = try? JSONCoding.decode(GeminiGenerateResponse.self, from: payloadData) {
                             let text = chunk.candidates?.first?.content?.parts?.first?.text ?? ""
                             if !text.isEmpty {
                                 continuation.yield(OpenAIModels.ChatCompletionChunk(

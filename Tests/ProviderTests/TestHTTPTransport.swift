@@ -3,11 +3,11 @@ import Foundation
 
 final class TestHTTPTransport: HTTPTransport, @unchecked Sendable {
     var dataHandler: @Sendable (URLRequest) async throws -> (Data, URLResponse)
-    var streamHandler: @Sendable (URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse)
+    var streamHandler: @Sendable (URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse)
 
     init(
         dataHandler: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse),
-        streamHandler: @escaping @Sendable (URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse)
+        streamHandler: @escaping @Sendable (URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse)
     ) {
         self.dataHandler = dataHandler
         self.streamHandler = streamHandler
@@ -17,7 +17,7 @@ final class TestHTTPTransport: HTTPTransport, @unchecked Sendable {
         try await dataHandler(request)
     }
 
-    func byteStream(for request: URLRequest) async throws -> (AsyncThrowingStream<String, Error>, URLResponse) {
+    func byteStream(for request: URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse) {
         try await streamHandler(request)
     }
 }

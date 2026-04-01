@@ -52,12 +52,13 @@ public actor LLMServer {
         return ""
     }
 
-    public func applyReload(config newConfig: ServerConfig, mcpService newMCPService: (any MCPService)?, modelService newModelService: (any ModelService)? = nil) {
+    public func applyReload(config newConfig: ServerConfig, mcpService newMCPService: (any MCPService)?, modelService newModelService: (any ModelService)? = nil, remoteModelLister newRemoteModelLister: (@Sendable () async -> [ModelInfo])? = nil) {
         let preservedPort = channel?.localAddress?.port ?? config.port
         let preservedHost = config.listenHost
         config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
         if let svc = newModelService { modelService = svc }
         mcpService = newMCPService
+        if let lister = newRemoteModelLister { remoteModelLister = lister }
     }
 
     func currentHandlerDependencies() -> (modelService: any ModelService, mcpService: (any MCPService)?, config: ServerConfig, logStore: RequestLogStore, localModelLister: (@Sendable () async -> [ModelInfo])?, remoteModelLister: (@Sendable () async -> [ModelInfo])?) {

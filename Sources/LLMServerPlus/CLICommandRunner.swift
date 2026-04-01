@@ -110,7 +110,12 @@ enum CLICommandRunner {
                 if let mcpService {
                     await mcpService.refreshServers(newConfig.mcpServers)
                 }
-                await server.applyReload(config: newConfig, mcpService: mcpService, modelService: service)
+                await server.applyReload(
+                    config: newConfig,
+                    mcpService: mcpService,
+                    modelService: service,
+                    remoteModelLister: buildRemoteLister(from: providers)
+                )
                 print("Config reloaded.")
             }
         }
@@ -178,15 +183,7 @@ enum CLICommandRunner {
 
         let remoteModelListerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { newConfig in
             let newProviders = buildProviders(from: newConfig)
-            return {
-                var remote: [ModelInfo] = []
-                for provider in newProviders.values {
-                    if let models = try? await provider.listModels() {
-                        remote.append(contentsOf: models)
-                    }
-                }
-                return remote.sorted { $0.id < $1.id }
-            }
+            return buildRemoteLister(from: newProviders)
         }
 
         let server = LLMServer(
@@ -194,15 +191,7 @@ enum CLICommandRunner {
             modelService: service,
             mcpService: mcpService,
             localModelLister: { await localService.listModels() },
-            remoteModelLister: {
-                var remote: [ModelInfo] = []
-                for provider in providers.values {
-                    if let models = try? await provider.listModels() {
-                        remote.append(contentsOf: models)
-                    }
-                }
-                return remote.sorted { $0.id < $1.id }
-            },
+            remoteModelLister: buildRemoteLister(from: providers),
             modelServiceFactory: modelServiceFactory,
             remoteModelListerFactory: remoteModelListerFactory
         )
@@ -246,6 +235,19 @@ enum CLICommandRunner {
 
             if cooldownSeconds > 0 {
                 try? await Task.sleep(for: .seconds(cooldownSeconds))
+            }
+        }
+    }
+
+    static func buildRemoteLister(from providers: [String: any ProviderService]) -> @Sendable () async -> [ModelInfo] {
+        return {
+            await withTaskGroup(of: [ModelInfo].self) { group in
+                for provider in providers.values {
+                    group.addTask { (try? await provider.listModels()) ?? [] }
+                }
+                var all: [ModelInfo] = []
+                for await models in group { all.append(contentsOf: models) }
+                return all.sorted { $0.id < $1.id }
             }
         }
     }

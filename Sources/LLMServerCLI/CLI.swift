@@ -2,7 +2,8 @@ import Foundation
 
 public enum CLI {
     public enum Command: Equatable {
-        case serve(port: Int?, modelsDir: String?, expose: Bool)
+        case serve(port: Int?, modelsDir: String?, expose: Bool,
+                   maxConcurrentSlots: Int?, maxQueueDepth: Int?)
         case list(modelsDir: String?)
         case stress(modelsDir: String?, models: [String], cooldownSeconds: Double)
         case providers
@@ -27,6 +28,8 @@ public enum CLI {
             var port: Int?
             var modelsDir: String?
             var expose = false
+            var maxConcurrentSlots: Int?
+            var maxQueueDepth: Int?
             var i = 2
             while i < arguments.count {
                 switch arguments[i] {
@@ -39,11 +42,18 @@ public enum CLI {
                 case "--expose":
                     expose = true
                     i += 1
+                case "--max-concurrent-slots" where i + 1 < arguments.count:
+                    maxConcurrentSlots = Int(arguments[i + 1])
+                    i += 2
+                case "--max-queue-depth" where i + 1 < arguments.count:
+                    maxQueueDepth = Int(arguments[i + 1])
+                    i += 2
                 default:
                     i += 1
                 }
             }
-            return .serve(port: port, modelsDir: modelsDir, expose: expose)
+            return .serve(port: port, modelsDir: modelsDir, expose: expose,
+                          maxConcurrentSlots: maxConcurrentSlots, maxQueueDepth: maxQueueDepth)
 
         case "list":
             var modelsDir: String?
@@ -194,9 +204,11 @@ public enum CLI {
       help                    Show this help
 
     Serve Options:
-      --port <port>          Server port (default: 5801)
-      --models-dir <path>    Models directory (default: ~/MLXModels)
-      --expose               Allow LAN connections
+      --port <port>                  Server port (default: 5801)
+      --models-dir <path>            Models directory (default: ~/MLXModels)
+      --expose                       Allow LAN connections
+      --max-concurrent-slots <n>     Max concurrent inference slots (default: from config)
+      --max-queue-depth <n>          Max queued requests (default: from config)
 
     Stress Options:
       --models-dir <path>    Models directory override

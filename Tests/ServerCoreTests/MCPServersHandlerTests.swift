@@ -50,6 +50,24 @@ struct MCPServersHandlerTests {
         let received = await spy.received
         #expect(received?.mcpServers.count == 1)
         #expect(received?.mcpServers.first?.name == "webdav")
+        #expect(received?.mcpEnabled == true)
+    }
+
+    @Test("POST mcp/servers sets mcpEnabled true even when config started with mcpEnabled false")
+    func upsertEnablesMCPWhenDisabled() async throws {
+        let config = ServerConfig(mcpEnabled: false, mcpServers: [])
+        let spy = ConfigSpy()
+        let handler = MCPServersHandler(
+            currentConfig: { config },
+            mutate: { new in await spy.record(new); return new },
+            mcpService: (nil as (any MCPService)?)
+        )
+        let serverConfig = MCPServerConfig(name: "webdav", transport: .streamableHTTP, url: "http://localhost:9000")
+        let body = try JSONCoding.encode(serverConfig)
+        let (status, _) = await handler.handleUpsert(body: body)
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.mcpEnabled == true)
     }
 
     @Test("POST mcp/servers replaces server with same name preserving other servers")

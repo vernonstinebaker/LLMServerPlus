@@ -39,6 +39,46 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(diagnostics.providerState == ServiceIndicatorState.unhealthy)
     }
 
+    @Test("loadRuntimeDiagnostics marks provider healthy when /v1/models returns model with provider name prefix")
+    func loadRuntimeDiagnosticsProviderHealthyWhenModelsPresent() async throws {
+        let service = MinimalModelService(models: [
+            ModelInfo(id: "openrouter/llama-3.2-1b", name: "llama-3.2-1b", path: "", sizeBytes: 0),
+        ])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let config = ServerConfig(
+            port: port,
+            listenHost: "127.0.0.1",
+            providers: [.custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1")]
+        )
+        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+
+        #expect(diagnostics.providerState == .healthy)
+        #expect(diagnostics.providerDetails.first?.state == .healthy)
+    }
+
+    @Test("loadRuntimeDiagnostics marks provider unhealthy when /v1/models returns no model with provider name prefix")
+    func loadRuntimeDiagnosticsProviderUnhealthyWhenNoMatchingModels() async throws {
+        let service = MinimalModelService(models: [
+            ModelInfo(id: "other-provider/some-model", name: "some-model", path: "", sizeBytes: 0),
+        ])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let config = ServerConfig(
+            port: port,
+            listenHost: "127.0.0.1",
+            providers: [.custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1")]
+        )
+        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+
+        #expect(diagnostics.providerState == .unhealthy)
+        #expect(diagnostics.providerDetails.first?.state == .unhealthy)
+    }
+
     @Test("scanModels fetches local models from running server")
     @MainActor
     func scanModelsFetchesFromServer() async throws {

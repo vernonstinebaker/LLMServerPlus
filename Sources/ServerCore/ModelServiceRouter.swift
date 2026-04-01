@@ -12,15 +12,15 @@ public struct ModelServiceRouter: ModelService {
     }
 
     public func listModels() async -> [ModelInfo] {
-        var allModels = await localService.listModels()
-
-        for provider in providers.values {
-            if let remoteModels = try? await provider.listModels() {
-                allModels.append(contentsOf: remoteModels)
+        await withTaskGroup(of: [ModelInfo].self) { group in
+            group.addTask { await self.localService.listModels() }
+            for provider in self.providers.values {
+                group.addTask { (try? await provider.listModels()) ?? [] }
             }
+            var all: [ModelInfo] = []
+            for await models in group { all.append(contentsOf: models) }
+            return all.sorted { $0.id < $1.id }
         }
-
-        return allModels.sorted { $0.id < $1.id }
     }
 
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {

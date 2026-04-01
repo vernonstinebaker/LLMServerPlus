@@ -53,6 +53,8 @@ public struct SettingsView: View {
     @State private var editingProvider: RemoteProviderConfig? = nil
     @State private var showMCPSheet = false
     @State private var editingMCPServer: MCPServerConfig? = nil
+    @State private var showQuitMenubarConfirm = false
+    @State private var showQuitAllConfirm = false
     @Namespace private var sidebarNamespace
 
     public init(viewModel: MenuBarViewModel) {
@@ -70,6 +72,21 @@ public struct SettingsView: View {
         .onChange(of: selectedTab) { _, _ in viewModel.lastError = nil }
         .onAppear { viewModel.startDiagnosticsPolling(interval: .seconds(5)) }
         .onDisappear { viewModel.stopDiagnosticsPolling() }
+        .sheet(isPresented: $viewModel.showingAbout) {
+            AboutView(viewModel: viewModel)
+        }
+        .alert("Quit Menubar App?", isPresented: $showQuitMenubarConfirm) {
+            Button("Quit Menubar", role: .destructive) { viewModel.quitMenuBar() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("The server will keep running. You can restart the menubar app at any time.")
+        }
+        .alert("Stop Server & Quit?", isPresented: $showQuitAllConfirm) {
+            Button("Stop Server & Quit", role: .destructive) { viewModel.quitAll() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This will stop the server and quit the menubar app. Any in-progress requests will be interrupted.")
+        }
     }
 
     private var sidebar: some View {
@@ -78,12 +95,13 @@ public struct SettingsView: View {
             if !sidebarCollapsed { branding }
             itemList
             Spacer(minLength: 0)
+            sidebarBottomButtons
         }
         .padding(.top, 26)
         .padding(.bottom, 16)
         .padding(.horizontal, sidebarCollapsed ? 8 : 12)
         .frame(width: sidebarCollapsed ? 64 : 220)
-        .background(.ultraThinMaterial)
+        .background(Color(nsColor: .windowBackgroundColor))
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: sidebarCollapsed)
     }
 
@@ -158,6 +176,33 @@ public struct SettingsView: View {
         .scrollIndicators(.hidden)
     }
 
+    private var sidebarBottomButtons: some View {
+        VStack(spacing: 2) {
+            SidebarActionButton(
+                icon: "info.circle",
+                label: "About",
+                isCollapsed: sidebarCollapsed
+            ) {
+                viewModel.showingAbout = true
+            }
+            SidebarActionButton(
+                icon: "rectangle.portrait.and.arrow.right",
+                label: "Quit Menubar",
+                isCollapsed: sidebarCollapsed
+            ) {
+                showQuitMenubarConfirm = true
+            }
+            SidebarActionButton(
+                icon: "power",
+                label: "Quit All",
+                isCollapsed: sidebarCollapsed
+            ) {
+                showQuitAllConfirm = true
+            }
+        }
+        .padding(.top, 8)
+    }
+
     private var divider: some View {
         Rectangle()
             .fill(Color.primary.opacity(0.08))
@@ -180,7 +225,7 @@ public struct SettingsView: View {
                 regularScrollContent
             }
         }
-        .background(Color(nsColor: .controlBackgroundColor))
+        .background(Color(nsColor: .windowBackgroundColor))
     }
 
     private var dashboardScrollContent: some View {
@@ -805,7 +850,57 @@ public struct SettingsView: View {
      }
  }
 
- // MARK: - Sidebar Item
+ // MARK: - Sidebar Action Button
+
+private struct SidebarActionButton: View {
+    let icon: String
+    let label: String
+    let isCollapsed: Bool
+    let action: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            if isCollapsed {
+                Image(systemName: icon)
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 32)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(isHovering ? Color.primary.opacity(0.05) : Color.clear)
+                    )
+                    .contentShape(RoundedRectangle(cornerRadius: 8))
+                    .help(label)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 18)
+                    Text(label)
+                        .font(.system(size: 12, weight: .regular, design: .rounded))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 7)
+                        .fill(isHovering ? Color.primary.opacity(0.05) : Color.clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 7))
+            }
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.12)) { isHovering = hovering }
+        }
+    }
+}
+
+// MARK: - Sidebar Item
 
 private struct SidebarItemView: View {
     let tab: SettingsTab

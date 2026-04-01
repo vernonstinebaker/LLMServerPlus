@@ -26,6 +26,7 @@ public final class WindowManager {
         window.title = "LLMServerPlus Settings"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        window.backgroundColor = .windowBackgroundColor
         window.contentViewController = hosting
         window.center()
         window.isReleasedWhenClosed = false
@@ -53,6 +54,7 @@ public final class WindowManager {
         window.title = "LLMServerPlus Setup"
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
+        window.backgroundColor = .windowBackgroundColor
         window.contentViewController = hosting
         window.center()
         window.isReleasedWhenClosed = false

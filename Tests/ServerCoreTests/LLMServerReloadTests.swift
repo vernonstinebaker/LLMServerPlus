@@ -56,6 +56,63 @@ struct LLMServerReloadTests {
 
         try await server.stop()
     }
+
+    @Test("modelServiceFactory is called by applyConfig when providers change")
+    func modelServiceFactoryCalledOnApplyConfig() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let initialService = StubReloadModelService(tag: "initial")
+        let factoryService = StubReloadModelService(tag: "factory-built")
+        let factoryCalled = ActorBool()
+        let factory: @Sendable (ServerConfig) async -> any ModelService = { _ in
+            await factoryCalled.set(true)
+            return factoryService
+        }
+        let server = LLMServer(
+            config: config,
+            modelService: initialService,
+            modelServiceFactory: factory,
+            persist: { _ in }
+        )
+        let boundPort = try await server.start()
+
+        let provider = RemoteProviderConfig(name: "test-provider", baseURL: "https://example.com", apiKey: "key")
+        let updatedConfig = ServerConfig(port: boundPort, listenHost: "127.0.0.1", providers: [provider])
+        _ = try await server.applyConfig(updatedConfig)
+
+        let wasCalled = await factoryCalled.value
+        #expect(wasCalled)
+        let serviceTag = await server.currentModelServiceTag
+        #expect(serviceTag == "factory-built")
+
+        try await server.stop()
+    }
+
+    @Test("remoteModelListerFactory is called by applyConfig and updates remoteModelLister")
+    func remoteModelListerFactoryCalledOnApplyConfig() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let initialService = StubReloadModelService(tag: "initial")
+        let factoryCalled = ActorBool()
+        let listerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { _ in
+            await factoryCalled.set(true)
+            return { [ModelInfo(id: "factory-model", name: "Factory Model", path: "", sizeBytes: 0)] }
+        }
+        let server = LLMServer(
+            config: config,
+            modelService: initialService,
+            remoteModelListerFactory: listerFactory,
+            persist: { _ in }
+        )
+        let boundPort = try await server.start()
+
+        let provider = RemoteProviderConfig(name: "test-provider", baseURL: "https://example.com", apiKey: "key")
+        let updatedConfig = ServerConfig(port: boundPort, listenHost: "127.0.0.1", providers: [provider])
+        _ = try await server.applyConfig(updatedConfig)
+
+        let wasCalled = await factoryCalled.value
+        #expect(wasCalled)
+
+        try await server.stop()
+    }
 }
 
 private actor StubReloadModelService: ModelService, TaggedModelService {
@@ -71,3 +128,8 @@ private actor StubReloadModelService: ModelService, TaggedModelService {
 }
 
 private enum StubReloadError: Error { case notImplemented }
+
+private actor ActorBool {
+    private(set) var value = false
+    func set(_ v: Bool) { value = v }
+}

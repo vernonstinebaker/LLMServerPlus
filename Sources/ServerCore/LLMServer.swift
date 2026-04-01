@@ -15,14 +15,20 @@ public actor LLMServer {
     private var config: ServerConfig
     public nonisolated let logStore = RequestLogStore()
     private let localModelLister: (@Sendable () async -> [ModelInfo])?
-    private let remoteModelLister: (@Sendable () async -> [ModelInfo])?
+    private var remoteModelLister: (@Sendable () async -> [ModelInfo])?
+    private let modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)?
+    private let remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
+    private let persist: @Sendable (ServerConfig) throws -> Void
 
     public init(
         config: ServerConfig,
         modelService: any ModelService,
         mcpService: (any MCPService)? = nil,
         localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
-        remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil
+        remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+        modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)? = nil,
+        remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
+        persist: (@Sendable (ServerConfig) throws -> Void)? = nil
     ) {
         self.config = config
         self.port = config.port
@@ -30,6 +36,9 @@ public actor LLMServer {
         self.mcpService = mcpService
         self.localModelLister = localModelLister
         self.remoteModelLister = remoteModelLister
+        self.modelServiceFactory = modelServiceFactory
+        self.remoteModelListerFactory = remoteModelListerFactory
+        self.persist = persist ?? { try $0.save() }
     }
 
     public static func eventLoopThreadCount() -> Int {
@@ -55,11 +64,17 @@ public actor LLMServer {
         (modelService, mcpService, config, logStore, localModelLister, remoteModelLister)
     }
 
-    public func applyConfig(_ newConfig: ServerConfig) throws -> ServerConfig {
+    public func applyConfig(_ newConfig: ServerConfig) async throws -> ServerConfig {
         let preservedPort = channel?.localAddress?.port ?? config.port
         let preservedHost = config.listenHost
         config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
-        try config.save()
+        try persist(config)
+        if let factory = modelServiceFactory {
+            modelService = await factory(config)
+        }
+        if let listerFactory = remoteModelListerFactory {
+            remoteModelLister = await listerFactory(config)
+        }
         return config
     }
 

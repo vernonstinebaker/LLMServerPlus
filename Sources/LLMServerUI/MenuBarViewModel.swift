@@ -121,6 +121,7 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var requestLog: [RequestLogEntry] = []
     @Published public private(set) var lastDiagnosticsRefreshDate: Date?
     @Published public var lastError: String?
+    @Published public var showingAbout = false
     @Published public var editablePort: String
     @Published public var editableModelsDirectory: String
     @Published public var editableListenHost: String
@@ -130,6 +131,8 @@ public final class MenuBarViewModel: ObservableObject {
     private let store: any AppStateStore
     private let quitAction: () -> Void
     public var stopServerAction: (() -> Void)?
+    public var quitMenuBarAction: (() -> Void)?
+    public var quitAllAction: (() -> Void)?
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private var diagnosticsTask: Task<Void, Never>?
@@ -432,6 +435,14 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func quit() {
         quitAction()
+    }
+
+    public func quitMenuBar() {
+        quitMenuBarAction?()
+    }
+
+    public func quitAll() {
+        quitAllAction?()
     }
 
     public func stopServer() {

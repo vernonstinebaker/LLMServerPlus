@@ -269,6 +269,7 @@ public enum MLXGenerationEngine {
 
                     let arraysToEval = cache.flatMap(\.state)
                     if !arraysToEval.isEmpty {
+                        await Task.yield()
                         eval(arraysToEval)
                     }
 
@@ -373,6 +374,7 @@ public enum MLXGenerationEngine {
 
                                 let stepArraysToEval = generationContext.cache.flatMap(\.state)
                                 if !stepArraysToEval.isEmpty {
+                                    await Task.yield()
                                     eval(stepArraysToEval)
                                 }
 
@@ -435,6 +437,7 @@ public enum MLXGenerationEngine {
 
                 let arraysToEval = cache.flatMap(\.state)
                 if !arraysToEval.isEmpty {
+                    await Task.yield()
                     eval(arraysToEval)
                 }
 

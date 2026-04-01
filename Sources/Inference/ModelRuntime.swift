@@ -572,6 +572,7 @@ public actor ModelRuntime {
                 let tokensToStore = snapshotTokens ?? promptTokens
                 let arraysToEval = cacheToStore.flatMap(\.state)
                 if !arraysToEval.isEmpty {
+                    await Task.yield()
                     eval(arraysToEval)
                 }
                 let cacheOffset = effectiveCacheOffset(cacheToStore)
@@ -700,6 +701,7 @@ public actor ModelRuntime {
 
             let arraysToEval = cacheToStore.flatMap(\.state)
             if !arraysToEval.isEmpty {
+                await Task.yield()
                 eval(arraysToEval)
             }
 

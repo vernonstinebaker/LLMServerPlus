@@ -19,8 +19,9 @@ enum CLICommandRunner {
         case .help:
             print(CLI.helpText)
 
-        case .serve(let port, let modelsDir, let expose):
-            let config = loadConfig(port: port, modelsDir: modelsDir, expose: expose)
+        case .serve(let port, let modelsDir, let expose, let maxConcurrentSlots, let maxQueueDepth):
+            let config = loadConfig(port: port, modelsDir: modelsDir, expose: expose,
+                                    maxConcurrentSlots: maxConcurrentSlots, maxQueueDepth: maxQueueDepth)
             do {
                 let handle = try await startEmbeddedServer(config: config)
                 print("LLMServerPlus running on http://localhost:\(handle.config.port)")
@@ -98,6 +99,8 @@ enum CLICommandRunner {
                 let providers = buildProviders(from: newConfig)
                 let localService = MLXService(
                     modelsDirectory: newConfig.modelsDirectory,
+                    maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
+                    maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                     maxCachedModels: newConfig.maxCachedModels
                 )
@@ -122,7 +125,8 @@ enum CLICommandRunner {
         source.resume()
     }
 
-    static func loadConfig(port: Int?, modelsDir: String?, expose: Bool = false) -> ServerConfig {
+    static func loadConfig(port: Int?, modelsDir: String?, expose: Bool = false,
+                           maxConcurrentSlots: Int? = nil, maxQueueDepth: Int? = nil) -> ServerConfig {
         var config: ServerConfig
         switch ServerConfig.load() {
         case .success(let c): config = c
@@ -136,6 +140,8 @@ enum CLICommandRunner {
         if let port { config = config.with(port: port) }
         if let modelsDir { config = config.with(modelsDirectory: modelsDir) }
         if expose { config = config.with(listenHost: "0.0.0.0") }
+        if let slots = maxConcurrentSlots { config = config.with(maxConcurrentInferenceSlots: slots) }
+        if let depth = maxQueueDepth { config = config.with(maxInferenceQueueDepth: depth) }
         return config
     }
 
@@ -154,6 +160,8 @@ enum CLICommandRunner {
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
         let localService = MLXService(
             modelsDirectory: config.modelsDirectory,
+            maxConcurrentInferenceSlots: config.maxConcurrentInferenceSlots,
+            maxInferenceQueueDepth: config.maxInferenceQueueDepth,
             idleTimeoutSeconds: config.modelIdleTimeoutSeconds,
             maxCachedModels: config.maxCachedModels
         )
@@ -174,11 +182,19 @@ enum CLICommandRunner {
             try? await mcpService.startStdioServer()
         }
 
+        let modelsDir = config.modelsDirectory
         let modelServiceFactory: @Sendable (ServerConfig) async -> any ModelService = { newConfig in
+            let newLocalService = MLXService(
+                modelsDirectory: modelsDir,
+                maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
+                maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
+                idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
+                maxCachedModels: newConfig.maxCachedModels
+            )
             let newProviders = buildProviders(from: newConfig)
             return newProviders.isEmpty
-                ? localService
-                : ModelServiceRouter(localService: localService, providers: newProviders)
+                ? newLocalService
+                : ModelServiceRouter(localService: newLocalService, providers: newProviders)
         }
 
         let remoteModelListerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { newConfig in

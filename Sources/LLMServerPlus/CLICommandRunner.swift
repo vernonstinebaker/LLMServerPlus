@@ -317,16 +317,17 @@ enum CLICommandRunner {
         guard let url = URL(string: "http://\(host):\(port)\(path)") else { return false }
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.httpMethod = "POST"
-        var success = false
+        final class BoolBox: @unchecked Sendable { var value = false }
+        let box = BoolBox()
         let sema = DispatchSemaphore(value: 0)
         URLSession.shared.dataTask(with: request) { _, response, _ in
             if let code = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) {
-                success = true
+                box.value = true
             }
             sema.signal()
         }.resume()
         sema.wait()
-        return success
+        return box.value
     }
 
     // MARK: - Provider management

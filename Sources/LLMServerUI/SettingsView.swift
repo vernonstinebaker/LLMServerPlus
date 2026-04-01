@@ -69,8 +69,28 @@ public struct SettingsView: View {
         }
         .frame(minWidth: 900, minHeight: 680)
         .background(Color(nsColor: .windowBackgroundColor))
-        .onChange(of: selectedTab) { _, _ in viewModel.lastError = nil }
-        .onAppear { viewModel.startDiagnosticsPolling(interval: .seconds(5)) }
+        .onChange(of: selectedTab) { _, newTab in
+            viewModel.lastError = nil
+            switch newTab {
+            case .dashboard, .providers, .insights:
+                viewModel.startDiagnosticsPolling()
+            case .mcp:
+                viewModel.stopDiagnosticsPolling()
+                Task { await viewModel.refreshMCPDiagnostics() }
+            default:
+                viewModel.stopDiagnosticsPolling()
+            }
+        }
+        .onAppear {
+            switch selectedTab {
+            case .dashboard, .providers, .insights:
+                viewModel.startDiagnosticsPolling()
+            case .mcp:
+                Task { await viewModel.refreshMCPDiagnostics() }
+            default:
+                break
+            }
+        }
         .onDisappear { viewModel.stopDiagnosticsPolling() }
         .sheet(isPresented: $viewModel.showingAbout) {
             AboutView(viewModel: viewModel)

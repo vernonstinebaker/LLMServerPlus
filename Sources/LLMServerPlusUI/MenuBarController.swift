@@ -62,9 +62,14 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             await self.viewModel.refreshEndpointReachability()
             await self.viewModel.refreshDiagnostics()
 
+            var tickCount = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
                 await self.viewModel.refreshEndpointReachability()
+                tickCount += 1
+                if tickCount % 10 == 0 {
+                    await self.viewModel.refreshProviderDiagnostics()
+                }
             }
         }
 

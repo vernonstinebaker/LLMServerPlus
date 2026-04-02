@@ -1,5 +1,6 @@
 import Foundation
 import LLMServerModels
+import os.log
 
 public struct DetachedServerHandle: Sendable {
     public let config: ServerConfig
@@ -26,7 +27,11 @@ public enum DetachedServerController {
             .appendingPathComponent(".llmserverplus/server.log")
         let logDir = logURL.deletingLastPathComponent().path
         if !FileManager.default.fileExists(atPath: logDir) {
-            try? FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
+            do {
+                try FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
+            } catch {
+                os_log(.error, "DetachedServerController: failed to create log directory at %{public}@: %{public}@", logDir, error.localizedDescription)
+            }
         }
         FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: nil)
         if let logHandle = FileHandle(forWritingAtPath: logURL.path) {

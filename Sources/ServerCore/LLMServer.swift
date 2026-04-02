@@ -14,9 +14,10 @@ public actor LLMServer {
     private var mcpService: (any MCPService)?
     private var config: ServerConfig
     public nonisolated let logStore = RequestLogStore()
-    private let localModelLister: (@Sendable () async -> [ModelInfo])?
+    private var localModelLister: (@Sendable () async -> [ModelInfo])?
     private var remoteModelLister: (@Sendable () async -> [ModelInfo])?
     private let modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)?
+    private let localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let persist: @Sendable (ServerConfig) throws -> Void
 
@@ -27,6 +28,7 @@ public actor LLMServer {
         localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)? = nil,
+        localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         persist: (@Sendable (ServerConfig) throws -> Void)? = nil
     ) {
@@ -37,6 +39,7 @@ public actor LLMServer {
         self.localModelLister = localModelLister
         self.remoteModelLister = remoteModelLister
         self.modelServiceFactory = modelServiceFactory
+        self.localModelListerFactory = localModelListerFactory
         self.remoteModelListerFactory = remoteModelListerFactory
         self.persist = persist ?? { try $0.save() }
     }
@@ -72,6 +75,9 @@ public actor LLMServer {
         try persist(config)
         if let factory = modelServiceFactory {
             modelService = await factory(config)
+        }
+        if let listerFactory = localModelListerFactory {
+            localModelLister = await listerFactory(config)
         }
         if let listerFactory = remoteModelListerFactory {
             remoteModelLister = await listerFactory(config)

@@ -328,7 +328,6 @@ public struct KVCacheStore {
                 return dst
 
             default:
-                assertionFailure("Unhandled KVCache subtype: \(type(of: layer))")
                 let dst = KVCacheSimple()
                 dst.state = layer.state
                 return dst
@@ -362,7 +361,9 @@ public struct KVCacheStore {
     #endif
 
     private static func defaultCacheDirectory() -> URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first!
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        return base
             .appendingPathComponent("llmserverplus", isDirectory: true)
             .appendingPathComponent("kv", isDirectory: true)
     }

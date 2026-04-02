@@ -4,8 +4,8 @@ import MLX
 @preconcurrency import MLXLMCommon
 
 public actor CacheDiskCoordinator {
-    public static let shared = CacheDiskCoordinator()
-    
+    public init() {}
+
     public func save(url: URL, cache: [any KVCache], metadata: [String: String]) throws {
         try savePromptCache(url: url, cache: cache, metadata: metadata)
     }
@@ -45,6 +45,7 @@ public struct KVCacheStore {
 
     private let ssdCacheDir: URL
     private let maxSSDBytes: Int
+    private let diskCoordinator: CacheDiskCoordinator
 
     #if DEBUG
     public var lastSaveTask: Task<Void, Never>?
@@ -52,11 +53,12 @@ public struct KVCacheStore {
     var lastSaveTask: Task<Void, Never>?
     #endif
 
-    public init(ssdCacheDir: URL? = nil, maxSSDBytes: Int = 4 * 1024 * 1024 * 1024) {
+    public init(ssdCacheDir: URL? = nil, maxSSDBytes: Int = 4 * 1024 * 1024 * 1024, diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator()) {
         let cacheRoot = ssdCacheDir ?? Self.defaultCacheDirectory()
         try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
         self.ssdCacheDir = cacheRoot
         self.maxSSDBytes = maxSSDBytes
+        self.diskCoordinator = diskCoordinator
     }
 
     public static func computeBudget(modelWeightsBytes: Int64) -> Int {
@@ -154,6 +156,7 @@ public struct KVCacheStore {
         let url = ssdCacheDir.appendingPathComponent("\(sessionId).safetensors")
         let box = CacheBox(cache)
         entries[sessionId]?.ssdPath = url
+        let coordinator = diskCoordinator
 
         let task = Task.detached(priority: .background) {
             do {
@@ -164,7 +167,7 @@ public struct KVCacheStore {
                         metadata["tokens"] = string
                     }
                 }
-                try await CacheDiskCoordinator.shared.save(url: url, cache: box.cache, metadata: metadata)
+                try await coordinator.save(url: url, cache: box.cache, metadata: metadata)
             } catch {
             }
         }

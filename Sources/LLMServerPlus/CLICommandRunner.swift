@@ -11,6 +11,8 @@ enum CLICommandRunner {
         let config: ServerConfig
         let server: LLMServer
         let mcpService: MCPServiceManager?
+        let progressTracker: any InferenceProgress
+        let diskCoordinator: CacheDiskCoordinator
     }
 
     static func run() async {
@@ -27,7 +29,7 @@ enum CLICommandRunner {
                 let handle = try await startEmbeddedServer(config: config)
                 print("LLMServerPlus running on http://localhost:\(handle.config.port)")
                 print("Models directory: \(handle.config.modelsDirectory)")
-                installSIGHUPHandler(server: handle.server, initialPort: handle.config.port, initialHost: handle.config.listenHost)
+                installSIGHUPHandler(server: handle.server, initialPort: handle.config.port, initialHost: handle.config.listenHost, progressTracker: handle.progressTracker, diskCoordinator: handle.diskCoordinator)
                 while true {
                     try? await Task.sleep(for: .seconds(3600))
                 }
@@ -90,7 +92,7 @@ enum CLICommandRunner {
 
     // MARK: - Server bootstrap
 
-    static func installSIGHUPHandler(server: LLMServer, initialPort: Int, initialHost: String) {
+    static func installSIGHUPHandler(server: LLMServer, initialPort: Int, initialHost: String, progressTracker: any InferenceProgress, diskCoordinator: CacheDiskCoordinator) {
         signal(SIGHUP, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .global())
         source.setEventHandler {
@@ -100,6 +102,8 @@ enum CLICommandRunner {
                 let providers = buildProviders(from: newConfig)
                 let localService = MLXService(
                     modelsDirectory: newConfig.modelsDirectory,
+                    progressTracker: progressTracker,
+                    diskCoordinator: diskCoordinator,
                     maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                     maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
@@ -147,8 +151,12 @@ enum CLICommandRunner {
     }
 
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
+        let progressTracker = InferenceProgressManager()
+        let diskCoordinator = CacheDiskCoordinator()
         let localService = MLXService(
             modelsDirectory: config.modelsDirectory,
+            progressTracker: progressTracker,
+            diskCoordinator: diskCoordinator,
             maxConcurrentInferenceSlots: config.maxConcurrentInferenceSlots,
             maxInferenceQueueDepth: config.maxInferenceQueueDepth,
             idleTimeoutSeconds: config.modelIdleTimeoutSeconds,
@@ -178,6 +186,8 @@ enum CLICommandRunner {
         let modelServiceFactory: @Sendable (ServerConfig) async -> any ModelService = { newConfig in
             let newLocalService = MLXService(
                 modelsDirectory: newConfig.modelsDirectory,
+                progressTracker: progressTracker,
+                diskCoordinator: diskCoordinator,
                 maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                 maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                 idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
@@ -192,6 +202,8 @@ enum CLICommandRunner {
         let localModelListerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { newConfig in
             let newLocalService = MLXService(
                 modelsDirectory: newConfig.modelsDirectory,
+                progressTracker: progressTracker,
+                diskCoordinator: diskCoordinator,
                 maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                 maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                 idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
@@ -216,7 +228,7 @@ enum CLICommandRunner {
             remoteModelListerFactory: remoteModelListerFactory
         )
         let actualPort = try await server.start()
-        return EmbeddedServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService)
+        return EmbeddedServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService, progressTracker: progressTracker, diskCoordinator: diskCoordinator)
     }
 
     private static func runStress(models: [String], config: ServerConfig, cooldownSeconds: Double) async {
@@ -279,20 +291,7 @@ enum CLICommandRunner {
                 print("Warning: No API key configured for provider '\(providerConfig.name)', skipping")
                 continue
             }
-            switch providerConfig.name {
-            case "openai":
-                result["openai"] = OpenAIProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
-            case "gemini":
-                result["gemini"] = GeminiProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
-            case "anthropic":
-                result["anthropic"] = AnthropicProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
-            default:
-                result[providerConfig.name] = OpenAIProvider(
-                    baseURL: providerConfig.baseURL,
-                    apiKey: apiKey,
-                    name: providerConfig.name
-                )
-            }
+            result[providerConfig.name] = ProviderRegistry.make(config: providerConfig, apiKey: apiKey)
         }
         return result
     }
@@ -427,11 +426,7 @@ enum CLICommandRunner {
             return
         }
         print("Testing provider '\(name)' (\(providerConfig.baseURL))...")
-        let provider: any ProviderService = switch name {
-        case "gemini":  GeminiProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
-        case "anthropic": AnthropicProvider(baseURL: providerConfig.baseURL, apiKey: apiKey)
-        default: OpenAIProvider(baseURL: providerConfig.baseURL, apiKey: apiKey, name: name)
-        }
+        let provider = ProviderRegistry.make(config: providerConfig, apiKey: apiKey)
         do {
             let models = try await provider.listModels()
             print("Connected. \(models.count) models available:")

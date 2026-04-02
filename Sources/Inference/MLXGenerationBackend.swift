@@ -35,11 +35,12 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     public init(
         cacheDirectory: URL? = nil,
-        progressTracker: any InferenceProgress = InferenceProgressManager.shared,
+        progressTracker: any InferenceProgress = NullInferenceProgress(),
+        diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator(),
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1
     ) {
-        self.kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory)
+        self.kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory, diskCoordinator: diskCoordinator)
         self.progressTracker = progressTracker
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels

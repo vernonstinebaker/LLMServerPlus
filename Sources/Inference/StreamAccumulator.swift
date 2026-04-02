@@ -24,7 +24,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
         generationTask: Task<Void, Never>? = nil,
-        progressTracker: any InferenceProgress = InferenceProgressManager.shared,
+        progressTracker: any InferenceProgress = NullInferenceProgress(),
         clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
     ) -> StreamAccumulator {
         StreamAccumulator(
@@ -96,7 +96,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             stopSequences: [String],
             tools: [OpenAIModels.ToolDefinition]?,
             generationTask: Task<Void, Never>?,
-            progressTracker: any InferenceProgress = InferenceProgressManager.shared,
+            progressTracker: any InferenceProgress = NullInferenceProgress(),
             clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
         ) {
             self.eventIterator = eventIterator
@@ -388,7 +388,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
         generationTask: Task<Void, Never>?,
-        progressTracker: any InferenceProgress = InferenceProgressManager.shared,
+        progressTracker: any InferenceProgress = NullInferenceProgress(),
         clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
     ) {
         self.events = events

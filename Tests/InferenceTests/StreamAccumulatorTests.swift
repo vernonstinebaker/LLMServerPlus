@@ -116,10 +116,11 @@ struct StreamAccumulatorTests {
 
     @Test("prefill progress clears after first token")
     func prefillProgressClears() async throws {
-        await MainActor.run { InferenceProgressManager.shared.prefillWillStart(tokenCount: 5) }
-        _ = try await drainTokens(StreamAccumulator.accumulate(events: makeTokenStream([.token(65)]), tokenizer: tokenizer, stopSequences: [], tools: nil))
+        let tracker = InferenceProgressManager()
+        await MainActor.run { tracker.prefillWillStart(tokenCount: 5) }
+        _ = try await drainTokens(StreamAccumulator.accumulate(events: makeTokenStream([.token(65)]), tokenizer: tokenizer, stopSequences: [], tools: nil, progressTracker: tracker))
         try await Task.sleep(for: .milliseconds(50))
-        let value = await MainActor.run { InferenceProgressManager.shared.prefillTokenCount }
+        let value = await MainActor.run { tracker.prefillTokenCount }
         #expect(value == nil)
     }
 

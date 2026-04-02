@@ -6,8 +6,6 @@ public protocol InferenceProgress: Sendable {
 }
 
 public final class InferenceProgressManager: @unchecked Sendable, InferenceProgress {
-    public static let shared = InferenceProgressManager()
-
     @MainActor public private(set) var prefillTokenCount: Int?
     @MainActor public private(set) var prefillStartedAt: Date?
 

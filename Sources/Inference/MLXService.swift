@@ -10,6 +10,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         modelsDirectory: String,
         discovery: ModelDiscovery = ModelDiscovery(),
         runtime: (any ModelRuntimeServing)? = nil,
+        progressTracker: any InferenceProgress = NullInferenceProgress(),
+        diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator(),
         maxConcurrentInferenceSlots: Int = 1,
         maxInferenceQueueDepth: Int = 10,
         idleTimeoutSeconds: Int = 0,
@@ -20,11 +22,14 @@ public final class MLXService: ModelService, @unchecked Sendable {
             self.runtime = runtime
         } else {
             let backend = MLXGenerationBackend(
+                progressTracker: progressTracker,
+                diskCoordinator: diskCoordinator,
                 idleTimeoutSeconds: idleTimeoutSeconds,
                 maxCachedModels: maxCachedModels
             )
             self.runtime = ModelRuntime(
                 generationBackend: backend,
+                progressTracker: progressTracker,
                 maxConcurrentSlots: maxConcurrentInferenceSlots,
                 maxQueueDepth: maxInferenceQueueDepth,
                 idleTimeoutSeconds: idleTimeoutSeconds,

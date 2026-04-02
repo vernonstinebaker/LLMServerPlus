@@ -146,18 +146,6 @@ enum CLICommandRunner {
         return config
     }
 
-    static func startServer(config: ServerConfig) async throws -> DetachedServerHandle {
-        try await DetachedServerController.launchDetachedServer(
-            config: config,
-            executablePath: CommandLine.arguments[0],
-            environment: ProcessInfo.processInfo.environment
-        )
-    }
-
-    static func isDetachedServerRunning() -> Bool {
-        false
-    }
-
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
         let localService = MLXService(
             modelsDirectory: config.modelsDirectory,

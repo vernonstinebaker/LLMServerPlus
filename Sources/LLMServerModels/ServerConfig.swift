@@ -9,7 +9,6 @@ public struct ServerConfig: Codable, Sendable {
     public let listenHost: String
     public let mcpEnabled: Bool
     public let mcpServers: [MCPServerConfig]
-    public let relayEnabled: Bool
     public let providers: [RemoteProviderConfig]
     public let logLevel: LogLevel
     public let modelIdleTimeoutSeconds: Int
@@ -28,7 +27,6 @@ public struct ServerConfig: Codable, Sendable {
         case listenHost
         case mcpEnabled
         case mcpServers = "mcp_servers"
-        case relayEnabled
         case providers
         case logLevel
         case modelIdleTimeoutSeconds
@@ -67,7 +65,6 @@ public struct ServerConfig: Codable, Sendable {
         listenHost: String = "127.0.0.1",
         mcpEnabled: Bool = false,
         mcpServers: [MCPServerConfig] = [],
-        relayEnabled: Bool = false,
         providers: [RemoteProviderConfig] = [],
         logLevel: LogLevel = .info,
         modelIdleTimeoutSeconds: Int = 600,
@@ -83,7 +80,6 @@ public struct ServerConfig: Codable, Sendable {
         self.listenHost = listenHost
         self.mcpEnabled = mcpEnabled
         self.mcpServers = mcpServers
-        self.relayEnabled = relayEnabled
         self.providers = providers
         self.logLevel = logLevel
         self.modelIdleTimeoutSeconds = modelIdleTimeoutSeconds
@@ -101,7 +97,6 @@ public struct ServerConfig: Codable, Sendable {
         listenHost: String? = nil,
         mcpEnabled: Bool? = nil,
         mcpServers: [MCPServerConfig]? = nil,
-        relayEnabled: Bool? = nil,
         providers: [RemoteProviderConfig]? = nil,
         logLevel: LogLevel? = nil,
         modelIdleTimeoutSeconds: Int? = nil,
@@ -118,7 +113,6 @@ public struct ServerConfig: Codable, Sendable {
             listenHost: listenHost ?? self.listenHost,
             mcpEnabled: mcpEnabled ?? self.mcpEnabled,
             mcpServers: mcpServers ?? self.mcpServers,
-            relayEnabled: relayEnabled ?? self.relayEnabled,
             providers: providers ?? self.providers,
             logLevel: logLevel ?? self.logLevel,
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds ?? self.modelIdleTimeoutSeconds,
@@ -138,7 +132,6 @@ public struct ServerConfig: Codable, Sendable {
         self.listenHost = try container.decodeIfPresent(String.self, forKey: .listenHost) ?? "127.0.0.1"
         self.mcpEnabled = try container.decodeIfPresent(Bool.self, forKey: .mcpEnabled) ?? false
         self.mcpServers = try container.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? []
-        self.relayEnabled = try container.decodeIfPresent(Bool.self, forKey: .relayEnabled) ?? false
         self.providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
         self.logLevel = try container.decodeIfPresent(LogLevel.self, forKey: .logLevel) ?? .info
         self.modelIdleTimeoutSeconds = try container.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? 600

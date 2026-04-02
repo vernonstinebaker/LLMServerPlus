@@ -8,7 +8,6 @@ public struct SettingsDTO: Codable {
     public var trustLoopback: Bool
     public var listenHost: String
     public var mcpEnabled: Bool
-    public var relayEnabled: Bool
     public var logLevel: LogLevel
     public var modelIdleTimeoutSeconds: Int
     public var maxCachedModels: Int
@@ -16,7 +15,7 @@ public struct SettingsDTO: Codable {
     public var maxInferenceQueueDepth: Int
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, relayEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
     }
 
     public init(from config: ServerConfig) {
@@ -27,7 +26,6 @@ public struct SettingsDTO: Codable {
         self.trustLoopback = config.trustLoopback
         self.listenHost = config.listenHost
         self.mcpEnabled = config.mcpEnabled
-        self.relayEnabled = config.relayEnabled
         self.logLevel = config.logLevel
         self.modelIdleTimeoutSeconds = config.modelIdleTimeoutSeconds
         self.maxCachedModels = config.maxCachedModels
@@ -44,7 +42,6 @@ public struct SettingsDTO: Codable {
         trustLoopback = try c.decode(Bool.self, forKey: .trustLoopback)
         listenHost = try c.decode(String.self, forKey: .listenHost)
         mcpEnabled = try c.decode(Bool.self, forKey: .mcpEnabled)
-        relayEnabled = try c.decode(Bool.self, forKey: .relayEnabled)
         logLevel = try c.decode(LogLevel.self, forKey: .logLevel)
         let defaults = ServerConfig()
         modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? defaults.modelIdleTimeoutSeconds
@@ -62,7 +59,6 @@ public struct SettingsDTO: Codable {
             trustLoopback: trustLoopback,
             listenHost: listenHost,
             mcpEnabled: mcpEnabled,
-            relayEnabled: relayEnabled,
             logLevel: logLevel,
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
             maxCachedModels: maxCachedModels,

@@ -73,7 +73,6 @@ struct SettingsPatchDTO: Codable {
     var trustLoopback: Bool?
     var listenHost: String?
     var mcpEnabled: Bool?
-    var relayEnabled: Bool?
     var logLevel: LogLevel?
     var modelIdleTimeoutSeconds: Int?
     var maxCachedModels: Int?
@@ -81,7 +80,7 @@ struct SettingsPatchDTO: Codable {
     var maxInferenceQueueDepth: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, relayEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
     }
 
     init(from decoder: Decoder) throws {
@@ -92,7 +91,6 @@ struct SettingsPatchDTO: Codable {
         trustLoopback = try c.decodeIfPresent(Bool.self, forKey: .trustLoopback)
         listenHost = try c.decodeIfPresent(String.self, forKey: .listenHost)
         mcpEnabled = try c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)
-        relayEnabled = try c.decodeIfPresent(Bool.self, forKey: .relayEnabled)
         logLevel = try c.decodeIfPresent(LogLevel.self, forKey: .logLevel)
         modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds)
         maxCachedModels = try c.decodeIfPresent(Int.self, forKey: .maxCachedModels)
@@ -113,7 +111,6 @@ struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(trustLoopback, forKey: .trustLoopback)
         try c.encodeIfPresent(listenHost, forKey: .listenHost)
         try c.encodeIfPresent(mcpEnabled, forKey: .mcpEnabled)
-        try c.encodeIfPresent(relayEnabled, forKey: .relayEnabled)
         try c.encodeIfPresent(logLevel, forKey: .logLevel)
         try c.encodeIfPresent(modelIdleTimeoutSeconds, forKey: .modelIdleTimeoutSeconds)
         try c.encodeIfPresent(maxCachedModels, forKey: .maxCachedModels)
@@ -130,7 +127,6 @@ struct SettingsPatchDTO: Codable {
             trustLoopback: trustLoopback,
             listenHost: listenHost,
             mcpEnabled: mcpEnabled,
-            relayEnabled: relayEnabled,
             logLevel: logLevel,
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
             maxCachedModels: maxCachedModels,

@@ -200,20 +200,6 @@ public struct StatusPanelView: View {
                 .fill(Color.accentColor.gradient)
         )
     }
-
-    private func secondaryPillLabel(_ text: String, icon: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon)
-                .font(.system(size: 10, weight: .semibold))
-            Text(text)
-                .font(.system(size: 11, weight: .semibold))
-        }
-        .foregroundStyle(.primary)
-        .padding(.horizontal, 11)
-        .padding(.vertical, 5)
-        .background(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(.quaternary)
-        )
-    }
 }
+
+

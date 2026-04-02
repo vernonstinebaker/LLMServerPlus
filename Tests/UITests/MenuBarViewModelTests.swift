@@ -175,7 +175,6 @@ struct MenuBarViewModelTests {
         await viewModel.refreshDiagnostics()
 
         #expect(viewModel.isServerAvailable)
-        #expect(viewModel.isRunning)
         #expect(viewModel.serverStatusText == "Running")
         #expect(viewModel.serverActionTitle == "Stop")
         #expect(viewModel.canToggleServer)

@@ -37,9 +37,9 @@ struct ModelScanIntegrationTests {
         viewModel.scanModels()
         try await Task.sleep(for: .milliseconds(50))
 
-        let ids = viewModel.discoveredModels.map(\.name).sorted()
+        let ids = viewModel.discoveredLocalModels.map(\.name).sorted()
         #expect(ids == ["model-a", "model-b"])
-        #expect(!viewModel.discoveredModels.contains { $0.name == "not-a-model" })
+        #expect(!viewModel.discoveredLocalModels.contains { $0.name == "not-a-model" })
     }
 
     @Test("scanModels returns empty for non-existent directory")
@@ -57,7 +57,7 @@ struct ModelScanIntegrationTests {
         viewModel.scanModels()
         try await Task.sleep(for: .milliseconds(50))
 
-        #expect(viewModel.discoveredModels.isEmpty)
+        #expect(viewModel.discoveredLocalModels.isEmpty)
     }
 
     @Test("saveSettings expands tilde in models directory")
@@ -120,7 +120,7 @@ struct ModelScanIntegrationTests {
         viewModel.scanModels()
         try await Task.sleep(for: .milliseconds(50))
 
-        #expect(viewModel.discoveredModels.count == 1)
-        #expect(viewModel.discoveredModels.first?.name == "my-model")
+        #expect(viewModel.discoveredLocalModels.count == 1)
+        #expect(viewModel.discoveredLocalModels.first?.name == "my-model")
     }
 }

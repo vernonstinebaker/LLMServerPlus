@@ -19,8 +19,7 @@ struct SettingsHandlerTests {
             allowedOrigins: ["*"],
             trustLoopback: true,
             listenHost: "127.0.0.1",
-            mcpEnabled: false,
-            relayEnabled: false
+            mcpEnabled: false
         )
         let handler = SettingsHandler(currentConfig: { config }, mutate: { _ in config })
         let (status, body) = await handler.handleGet()
@@ -70,7 +69,7 @@ struct SettingsHandlerTests {
             await spy.record(new)
             return new
         })
-        let body = #"{"port":5802,"modelsDirectory":"/tmp","allowedOrigins":["*"],"trustLoopback":true,"listenHost":"127.0.0.1","mcpEnabled":false,"relayEnabled":false,"logLevel":"info"}"#
+        let body = #"{"port":5802,"modelsDirectory":"/tmp","allowedOrigins":["*"],"trustLoopback":true,"listenHost":"127.0.0.1","mcpEnabled":false,"logLevel":"info"}"#
         let (status, _) = await handler.handlePut(body: body.data(using: .utf8))
         #expect(status.code == 200)
         let received = await spy.received

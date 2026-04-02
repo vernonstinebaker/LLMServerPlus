@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import LLMServerModels
+import os.log
 
 public enum ServiceIndicatorState: Equatable, Sendable {
     case unknown
@@ -326,7 +327,7 @@ public final class MenuBarViewModel: ObservableObject {
             let response = try JSONCoding.decode(RequestLogResponse.self, from: data)
             requestLog = response.entries.reversed()
         } catch {
-            // keep stale log on failure
+            os_log(.error, "MenuBarViewModel: fetchLog failed: %{public}@", error.localizedDescription)
         }
     }
 
@@ -336,7 +337,9 @@ public final class MenuBarViewModel: ObservableObject {
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 3
-        _ = try? await URLSession.shared.data(for: request)
+        guard let (_, response) = try? await URLSession.shared.data(for: request),
+              let code = (response as? HTTPURLResponse)?.statusCode,
+              (200..<300).contains(code) else { return }
         requestLog = []
     }
 

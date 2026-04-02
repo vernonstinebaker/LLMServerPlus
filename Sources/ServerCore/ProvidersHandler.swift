@@ -51,7 +51,11 @@ struct ProvidersHandler {
             return (.notFound, #"{"error":"provider not found"}"#)
         }
         let updated = config.with(providers: config.providers.filter { $0.name != name })
-        _ = try? await mutate(updated)
+        do {
+            _ = try await mutate(updated)
+        } catch {
+            return (.internalServerError, #"{"error":"mutation failed"}"#)
+        }
         return (.noContent, "")
     }
 

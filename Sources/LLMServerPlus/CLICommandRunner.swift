@@ -4,6 +4,7 @@ import LLMServerModels
 import Inference
 import Providers
 import ServerCore
+import os.log
 
 enum CLICommandRunner {
     struct EmbeddedServerHandle: Sendable {
@@ -77,13 +78,13 @@ enum CLICommandRunner {
             removeMCPServer(name: name)
 
         case .status:
-            showStatus()
+            await showStatus()
 
         case .reload:
-            reloadServer()
+            await reloadServer()
 
         case .stop:
-            stopServer()
+            await stopServer()
         }
     }
 
@@ -179,13 +180,16 @@ enum CLICommandRunner {
 
         if let mcpService {
             await mcpService.refreshServers(config.mcpServers)
-            try? await mcpService.startStdioServer()
+            do {
+                try await mcpService.startStdioServer()
+            } catch {
+                os_log(.error, "MCP stdio server failed to start: %{public}@", error.localizedDescription)
+            }
         }
 
-        let modelsDir = config.modelsDirectory
         let modelServiceFactory: @Sendable (ServerConfig) async -> any ModelService = { newConfig in
             let newLocalService = MLXService(
-                modelsDirectory: modelsDir,
+                modelsDirectory: newConfig.modelsDirectory,
                 maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                 maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                 idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
@@ -195,6 +199,17 @@ enum CLICommandRunner {
             return newProviders.isEmpty
                 ? newLocalService
                 : ModelServiceRouter(localService: newLocalService, providers: newProviders)
+        }
+
+        let localModelListerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { newConfig in
+            let newLocalService = MLXService(
+                modelsDirectory: newConfig.modelsDirectory,
+                maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
+                maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
+                idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
+                maxCachedModels: newConfig.maxCachedModels
+            )
+            return { await newLocalService.listModels() }
         }
 
         let remoteModelListerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { newConfig in
@@ -209,6 +224,7 @@ enum CLICommandRunner {
             localModelLister: { await localService.listModels() },
             remoteModelLister: buildRemoteLister(from: providers),
             modelServiceFactory: modelServiceFactory,
+            localModelListerFactory: localModelListerFactory,
             remoteModelListerFactory: remoteModelListerFactory
         )
         let actualPort = try await server.start()
@@ -295,10 +311,10 @@ enum CLICommandRunner {
 
     // MARK: - Status / stop
 
-    static func showStatus() {
+    static func showStatus() async {
         let config = loadConfig(port: nil, modelsDir: nil)
         let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        let running = postManagementEndpoint(host: host, port: config.port, path: "/health")
+        let running = await getEndpoint(host: host, port: config.port, path: "/health")
         if running {
             print("Status: running")
             print("  Host: \(host)")
@@ -308,20 +324,20 @@ enum CLICommandRunner {
         }
     }
 
-    static func stopServer() {
+    static func stopServer() async {
         let config = loadConfig(port: nil, modelsDir: nil)
         let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        if postManagementEndpoint(host: host, port: config.port, path: "/v1/shutdown") {
+        if await postManagementEndpoint(host: host, port: config.port, path: "/v1/shutdown") {
             print("Server stopped.")
         } else {
             print("Server is not running.")
         }
     }
 
-    static func reloadServer() {
+    static func reloadServer() async {
         let config = loadConfig(port: nil, modelsDir: nil)
         let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        if postManagementEndpoint(host: host, port: config.port, path: "/v1/reload") {
+        if await postManagementEndpoint(host: host, port: config.port, path: "/v1/reload") {
             print("Config reloaded.")
         } else {
             print("Server is not running.")
@@ -329,21 +345,23 @@ enum CLICommandRunner {
     }
 
     @discardableResult
-    private static func postManagementEndpoint(host: String, port: Int, path: String) -> Bool {
+    private static func getEndpoint(host: String, port: Int, path: String) async -> Bool {
+        guard let url = URL(string: "http://\(host):\(port)\(path)") else { return false }
+        var request = URLRequest(url: url, timeoutInterval: 3)
+        request.httpMethod = "GET"
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        if let code = (response as? HTTPURLResponse)?.statusCode { return (200..<300).contains(code) }
+        return false
+    }
+
+    @discardableResult
+    private static func postManagementEndpoint(host: String, port: Int, path: String) async -> Bool {
         guard let url = URL(string: "http://\(host):\(port)\(path)") else { return false }
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.httpMethod = "POST"
-        final class BoolBox: @unchecked Sendable { var value = false }
-        let box = BoolBox()
-        let sema = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: request) { _, response, _ in
-            if let code = (response as? HTTPURLResponse)?.statusCode, (200..<300).contains(code) {
-                box.value = true
-            }
-            sema.signal()
-        }.resume()
-        sema.wait()
-        return box.value
+        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
+        if let code = (response as? HTTPURLResponse)?.statusCode { return (200..<300).contains(code) }
+        return false
     }
 
     // MARK: - Provider management

@@ -2,6 +2,7 @@ import Foundation
 import NIOCore
 import NIOHTTP1
 import LLMServerModels
+import os.log
 
 public enum SSEStream {
     public static func writeHeaders(context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) {
@@ -36,9 +37,11 @@ public enum SSEStream {
     }
 
     public static func writeChunk<T: Encodable>(_ value: T, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
-        if let json = try? JSONCoding.encodeString(value) {
-            writeChunk(json, context: context, eventLoop: eventLoop)
+        guard let json = try? JSONCoding.encodeString(value) else {
+            os_log(.error, "SSEStream: failed to encode chunk of type %{public}@", String(describing: T.self))
+            return
         }
+        writeChunk(json, context: context, eventLoop: eventLoop)
     }
 
     public static func writeDone(context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {

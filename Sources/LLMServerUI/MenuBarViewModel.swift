@@ -133,9 +133,9 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public var editableMaxInferenceQueueDepth: Int
     private let store: any AppStateStore
     private let quitAction: () -> Void
-    public var stopServerAction: (() -> Void)?
-    public var quitMenuBarAction: (() -> Void)?
-    public var quitAllAction: (() -> Void)?
+    private var stopServerAction: (() -> Void)?
+    private var quitMenuBarAction: (() -> Void)?
+    private var quitAllAction: (() -> Void)?
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private var diagnosticsTask: Task<Void, Never>?
@@ -147,11 +147,17 @@ public final class MenuBarViewModel: ObservableObject {
     public init(
         store: any AppStateStore = FileAppStateStore(),
         quitAction: @escaping () -> Void,
+        stopServerAction: (() -> Void)? = nil,
+        quitMenuBarAction: (() -> Void)? = nil,
+        quitAllAction: (() -> Void)? = nil,
         diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil
     ) {
         self.store = store
         self.quitAction = quitAction
+        self.stopServerAction = stopServerAction
+        self.quitMenuBarAction = quitMenuBarAction
+        self.quitAllAction = quitAllAction
         self.diagnosticsProvider = diagnosticsProvider
         self.configMutator = configMutator
 
@@ -463,6 +469,16 @@ public final class MenuBarViewModel: ObservableObject {
         editableMCPEnabled = result.mcpEnabled
         lastError = nil
         scheduleDiagnosticsRefresh()
+    }
+
+    public func configureActions(
+        stopServer: @escaping () -> Void,
+        quitMenuBar: @escaping () -> Void,
+        quitAll: @escaping () -> Void
+    ) {
+        stopServerAction = stopServer
+        quitMenuBarAction = quitMenuBar
+        quitAllAction = quitAll
     }
 
     public func quit() {

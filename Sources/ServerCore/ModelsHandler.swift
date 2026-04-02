@@ -76,12 +76,3 @@ struct ModelsHandler {
     }
 }
 
-struct LocalModelsHealthResponse: Codable, Sendable {
-    let accessible: Bool
-    let directory: String
-    let modelCount: Int
-}
-
-struct RemoteModelsHealthResponse: Codable, Sendable {
-    let modelCount: Int
-}

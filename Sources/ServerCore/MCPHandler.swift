@@ -3,19 +3,19 @@ import Inference
 import LLMServerModels
 import NIOHTTP1
 
-public struct MCPHandler {
+struct MCPHandler {
     private let mcpService: any MCPService
 
-    public init(mcpService: any MCPService) {
+    init(mcpService: any MCPService) {
         self.mcpService = mcpService
     }
 
-    public func handleHealth() -> (HTTPResponseStatus, String) {
+    func handleHealth() -> (HTTPResponseStatus, String) {
         let body = #"{"status":"ok"}"#
         return (.ok, body)
     }
 
-    public func handleStatus() async -> (HTTPResponseStatus, String) {
+    func handleStatus() async -> (HTTPResponseStatus, String) {
         do {
             let response = try await mcpService.status()
             return (.ok, try JSONCoding.encodeString(response))
@@ -24,7 +24,7 @@ public struct MCPHandler {
         }
     }
 
-    public func handleListTools() async -> (HTTPResponseStatus, String) {
+    func handleListTools() async -> (HTTPResponseStatus, String) {
         do {
             let response = try await mcpService.listTools()
             return (.ok, try JSONCoding.encodeString(response))
@@ -33,7 +33,7 @@ public struct MCPHandler {
         }
     }
 
-    public func handleCallTool(body: Data?) async -> (HTTPResponseStatus, String) {
+    func handleCallTool(body: Data?) async -> (HTTPResponseStatus, String) {
         guard let body else {
             return (.badRequest, errorJSON("Missing request body"))
         }

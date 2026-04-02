@@ -1,5 +1,6 @@
 import Foundation
 import LLMServerModels
+import Providers
 import NIOCore
 import NIOHTTP1
 
@@ -19,11 +20,11 @@ public struct GeminiHandler {
             return (.badRequest, errorJSON("Invalid Gemini request body"))
         }
 
-        let openAIRequest = geminiToOpenAI(request, model: model)
+        let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
 
         do {
             let response = try await modelService.completeChat(request: openAIRequest)
-            let geminiResponse = openAIToGemini(response)
+            let geminiResponse = GeminiFormatMapper.openAIToGeminiResponse(response)
             return (.ok, try JSONCoding.encodeString(geminiResponse))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
@@ -39,7 +40,7 @@ public struct GeminiHandler {
             return
         }
 
-        let openAIRequest = geminiToOpenAI(request, model: model)
+        let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
 
         do {
@@ -82,64 +83,6 @@ public struct GeminiHandler {
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         }
-    }
-
-    // MARK: - Format Conversion
-
-    private func geminiToOpenAI(_ request: GeminiModels.GenerateContentRequest, model: String) -> OpenAIModels.ChatCompletionRequest {
-        var messages: [OpenAIModels.ChatMessage] = []
-
-        if let systemInstruction = request.systemInstruction {
-            let text = systemInstruction.parts.compactMap(\.text).joined(separator: "\n")
-            if !text.isEmpty {
-                messages.append(OpenAIModels.ChatMessage(role: "system", content: .text(text)))
-            }
-        }
-
-        for content in request.contents {
-            let text = content.parts.compactMap(\.text).joined(separator: "\n")
-            let role = content.role == "model" ? "assistant" : "user"
-            messages.append(OpenAIModels.ChatMessage(role: role, content: .text(text)))
-        }
-
-        return OpenAIModels.ChatCompletionRequest(
-            model: model,
-            messages: messages,
-            maxTokens: request.generationConfig?.maxOutputTokens,
-            temperature: request.generationConfig?.temperature,
-            topP: request.generationConfig?.topP,
-            stop: request.generationConfig?.stopSequences
-        )
-    }
-
-    private func openAIToGemini(_ response: OpenAIModels.ChatCompletionResponse) -> GeminiModels.GenerateContentResponse {
-        let text: String
-        switch response.choices.first?.message.content {
-        case .text(let t): text = t
-        case .parts(let parts): text = parts.compactMap(\.text).joined(separator: "\n")
-        case .none: text = ""
-        }
-
-        let finishReason: String = switch response.choices.first?.finishReason {
-        case "stop": "STOP"
-        case "length": "MAX_TOKENS"
-        case nil: "STOP"
-        case .some(let other): other.uppercased()
-        }
-
-        return GeminiModels.GenerateContentResponse(
-            candidates: [GeminiModels.Candidate(
-                content: GeminiModels.Content(role: "model", parts: [GeminiModels.Part(text: text)]),
-                finishReason: finishReason
-            )],
-            usageMetadata: response.usage.map {
-                GeminiModels.UsageMetadata(
-                    promptTokenCount: $0.promptTokens,
-                    candidatesTokenCount: $0.completionTokens,
-                    totalTokenCount: $0.totalTokens
-                )
-            }
-        )
     }
 
     private func errorJSON(_ message: String) -> String {

@@ -6,6 +6,14 @@ import LLMServerModels
 @Suite("ProvidersHandler Tests")
 struct ProvidersHandlerTests {
 
+    private static let stubbedUnreachable: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { p in
+        ProviderHealthEntry(name: p.name, reachable: false, latencyMs: nil)
+    }
+
+    private static let stubbedReachable: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { p in
+        ProviderHealthEntry(name: p.name, reachable: true, latencyMs: 42.0)
+    }
+
     @Test("GET providers returns empty array when no providers configured")
     func getProvidersEmpty() async {
         let config = ServerConfig(providers: [])
@@ -94,29 +102,43 @@ struct ProvidersHandlerTests {
     func getAllProvidersHealth() async {
         let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")
         let config = ServerConfig(providers: [provider])
-        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config }, probe: Self.stubbedReachable)
         let (status, body) = await handler.handleAllHealth()
         #expect(status.code == 200)
         #expect(body.contains("openai"))
         #expect(body.contains("reachable"))
+        #expect(body.contains("true"))
     }
 
     @Test("GET providers/openai/health returns health for single provider")
     func getSingleProviderHealth() async {
         let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")
         let config = ServerConfig(providers: [provider])
-        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config }, probe: Self.stubbedReachable)
         let (status, body) = await handler.handleHealth(name: "openai")
         #expect(status.code == 200)
         #expect(body.contains("openai"))
+        #expect(body.contains("true"))
     }
 
     @Test("GET providers/ghost/health returns 404 for unknown provider")
     func getSingleProviderHealthNotFound() async {
         let config = ServerConfig(providers: [])
-        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config }, probe: Self.stubbedUnreachable)
         let (status, _) = await handler.handleHealth(name: "ghost")
         #expect(status.code == 404)
+    }
+
+    @Test("failed server connection does not prevent other servers from attempting connection")
+    func allHealthProbesRunConcurrently() async {
+        let p1 = RemoteProviderConfig(name: "alpha", baseURL: "https://alpha.example.com")
+        let p2 = RemoteProviderConfig(name: "beta", baseURL: "https://beta.example.com")
+        let config = ServerConfig(providers: [p1, p2])
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config }, probe: Self.stubbedUnreachable)
+        let (status, body) = await handler.handleAllHealth()
+        #expect(status.code == 200)
+        #expect(body.contains("alpha"))
+        #expect(body.contains("beta"))
     }
 }
 

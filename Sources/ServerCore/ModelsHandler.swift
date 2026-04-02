@@ -37,6 +37,10 @@ struct ModelsHandler {
         return (.ok, json)
     }
 
+    func handleHealth() async -> (HTTPResponseStatus, String) {
+        await handleLocalHealth()
+    }
+
     func handleLocalHealth() async -> (HTTPResponseStatus, String) {
         var isDir: ObjCBool = false
         let accessible = FileManager.default.fileExists(atPath: modelsDirectory, isDirectory: &isDir) && isDir.boolValue

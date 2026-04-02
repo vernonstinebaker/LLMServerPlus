@@ -5,13 +5,43 @@ import LLMServerModels
 struct ProvidersHandler {
     private let currentConfig: @Sendable () -> ServerConfig
     private let mutate: @Sendable (ServerConfig) async throws -> ServerConfig
+    private let probe: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry
 
     init(
         currentConfig: @escaping @Sendable () -> ServerConfig,
-        mutate: @escaping @Sendable (ServerConfig) async throws -> ServerConfig
+        mutate: @escaping @Sendable (ServerConfig) async throws -> ServerConfig,
+        probe: ((@Sendable (RemoteProviderConfig) async -> ProviderHealthEntry))? = nil
     ) {
         self.currentConfig = currentConfig
         self.mutate = mutate
+        self.probe = probe ?? Self.defaultProbe
+    }
+
+    private static let defaultProbe: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { provider in
+        guard let baseURL = URL(string: provider.baseURL) else {
+            return ProviderHealthEntry(name: provider.name, reachable: false, latencyMs: nil)
+        }
+        let modelsURL = baseURL.appendingPathComponent("v1/models")
+        var request = URLRequest(url: modelsURL, timeoutInterval: 3)
+        request.httpMethod = "GET"
+        if let key = provider.resolvedAPIKey() {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        let session = URLSession(configuration: {
+            let cfg = URLSessionConfiguration.ephemeral
+            cfg.timeoutIntervalForRequest = 3
+            cfg.timeoutIntervalForResource = 3
+            return cfg
+        }())
+        let start = Date()
+        do {
+            let (_, response) = try await session.data(for: request)
+            let latencyMs = Date().timeIntervalSince(start) * 1000
+            let reachable = (response as? HTTPURLResponse).map { $0.statusCode < 500 } ?? false
+            return ProviderHealthEntry(name: provider.name, reachable: reachable, latencyMs: latencyMs)
+        } catch {
+            return ProviderHealthEntry(name: provider.name, reachable: false, latencyMs: nil)
+        }
     }
 
     func handleGet() async -> (HTTPResponseStatus, String) {
@@ -61,10 +91,16 @@ struct ProvidersHandler {
 
     func handleAllHealth() async -> (HTTPResponseStatus, String) {
         let providers = currentConfig().providers
-        let entries = providers.map { p in
-            ProviderHealthEntry(name: p.name, reachable: false, latencyMs: nil)
+        let entries = await withTaskGroup(of: ProviderHealthEntry.self) { group in
+            for p in providers {
+                group.addTask { await probe(p) }
+            }
+            var results: [ProviderHealthEntry] = []
+            for await entry in group { results.append(entry) }
+            return results
         }
-        let response = ProvidersHealthResponse(providers: entries)
+        let sorted = entries.sorted { $0.name < $1.name }
+        let response = ProvidersHealthResponse(providers: sorted)
         guard let data = try? JSONCoding.encode(response),
               let json = String(data: data, encoding: .utf8) else {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
@@ -77,7 +113,7 @@ struct ProvidersHandler {
         guard let provider = config.providers.first(where: { $0.name == name }) else {
             return (.notFound, #"{"error":"provider not found"}"#)
         }
-        let entry = ProviderHealthEntry(name: provider.name, reachable: false, latencyMs: nil)
+        let entry = await probe(provider)
         guard let data = try? JSONCoding.encode(entry),
               let json = String(data: data, encoding: .utf8) else {
             return (.internalServerError, #"{"error":"encoding failed"}"#)

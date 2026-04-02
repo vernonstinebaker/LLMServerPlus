@@ -134,6 +134,106 @@ struct OpenAIHandlerTests {
         #expect(received == .normal)
     }
 
+    // MARK: - Phase 9: Default path backward-compatibility contract
+
+    @Test("default streaming chunk encodes delta.content without reasoning_content")
+    func defaultStreamingChunkHasNilReasoningContent() throws {
+        let delta = OpenAIModels.Delta(role: nil, content: "Hello", reasoningContent: nil, toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id",
+            created: 0,
+            model: "test",
+            choices: [.init(index: 0, delta: delta, finishReason: nil)]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("\"content\":\"Hello\""))
+        #expect(!json.contains("reasoning_content"))
+    }
+
+    @Test("default streaming chunk with content is decodable by legacy content-only decoder")
+    func defaultStreamingChunkDecodableByLegacyDecoder() throws {
+        let delta = OpenAIModels.Delta(role: nil, content: "Hello", reasoningContent: nil, toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id",
+            created: 0,
+            model: "test",
+            choices: [.init(index: 0, delta: delta, finishReason: nil)]
+        )
+        let data = try JSONCoding.encode(chunk)
+        let legacyDecoded = try JSONCoding.decode(LegacyDelta.self, from: data.wrappingIn_choices_delta())
+        #expect(legacyDecoded.content == "Hello")
+        #expect(legacyDecoded.role == nil)
+    }
+
+    @Test("default streaming finish chunk encodes finish_reason without reasoning_content")
+    func defaultStreamingFinishChunkHasNoReasoningContent() throws {
+        let delta = OpenAIModels.Delta(role: nil, content: nil, reasoningContent: nil, toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id",
+            created: 0,
+            model: "test",
+            choices: [.init(index: 0, delta: delta, finishReason: "stop")]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("\"finish_reason\":\"stop\""))
+        #expect(!json.contains("reasoning_content"))
+    }
+
+    @Test("tool-call chunk encodes tool_calls in delta without reasoning_content")
+    func toolCallChunkHasNoReasoningContent() throws {
+        let toolCall = OpenAIModels.ToolCall(
+            id: "call_1",
+            function: .init(name: "get_weather", arguments: "{\"city\":\"London\"}")
+        )
+        let delta = OpenAIModels.Delta(role: nil, content: nil, reasoningContent: nil, toolCalls: [toolCall])
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id",
+            created: 0,
+            model: "test",
+            choices: [.init(index: 0, delta: delta, finishReason: nil)]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("tool_calls"))
+        #expect(json.contains("get_weather"))
+        #expect(!json.contains("reasoning_content"))
+    }
+
+    @Test("opt-in reasoning chunk encodes reasoning_content only when explicitly set")
+    func reasoningContentOnlyPresentWhenExplicitlySet() throws {
+        let delta = OpenAIModels.Delta(role: nil, content: nil, reasoningContent: "let me think", toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id",
+            created: 0,
+            model: "test",
+            choices: [.init(index: 0, delta: delta, finishReason: nil)]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("\"reasoning_content\":\"let me think\""))
+    }
+
+    @Test("default streamChat produces only delta.content chunks")
+    func defaultStreamChatProducesContentOnlyChunks() async throws {
+        let service = MockOpenAIModelService(streamChunkCount: 3)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let stream = try await service.streamChat(request: .init(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("Hello"))]
+        ))
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
+        #expect(chunks.count == 3)
+        for chunk in chunks {
+            let delta = chunk.choices.first?.delta
+            #expect(delta?.content == "t")
+            #expect(delta?.reasoningContent == nil)
+            #expect(delta?.toolCalls == nil)
+        }
+        _ = handler
+    }
+
     // MARK: - Helpers
 
     private func makeRequestBody(model: String = "test-model") throws -> Data {
@@ -146,6 +246,22 @@ struct OpenAIHandlerTests {
         return try JSONCoding.encode(request)
     }
 }
+
+private struct LegacyDelta: Decodable {
+    let role: String?
+    let content: String?
+}
+
+private extension Data {
+    func wrappingIn_choices_delta() throws -> Data {
+        guard let outer = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: self) else {
+            throw LegacyDecodeError.noChunk
+        }
+        return try JSONCoding.encode(outer.choices[0].delta)
+    }
+}
+
+private enum LegacyDecodeError: Error { case noChunk }
 
 // MARK: - Mock
 

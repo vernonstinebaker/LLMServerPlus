@@ -140,18 +140,19 @@ struct OpenAIProviderTests {
         #expect(!events.contains { if case .reasoning = $0 { return true } else { return false } })
     }
 
-    @Test("streamChat reasoning_content field is present in raw delta JSON but ignored by current Delta model")
-    func streamChatReasoningContentFieldIgnoredByCurrentModel() throws {
+    @Test("Delta decodes reasoning_content field from raw JSON")
+    func deltaDecodesReasoningContentField() throws {
         let rawDeltaJSON = """
         {"role":"assistant","content":null,"reasoning_content":"Let me think step by step."}
         """.data(using: .utf8)!
         let delta = try JSONCoding.decode(OpenAIModels.Delta.self, from: rawDeltaJSON)
         #expect(delta.content == nil)
         #expect(delta.role == "assistant")
+        #expect(delta.reasoningContent == "Let me think step by step.")
     }
 
-    @Test("streamChat reasoning_content alongside content delta - content is preserved")
-    func streamChatReasoningContentAlongsideContentDelta() async throws {
+    @Test("streamChat strips reasoning_content from forwarded chunks")
+    func streamChatStripsReasoningContent() async throws {
         let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
@@ -177,6 +178,7 @@ struct OpenAIProviderTests {
         let contentChunks = chunks.filter { $0.choices.first?.delta.content != nil }
         #expect(contentChunks.count == 1)
         #expect(contentChunks.first?.choices.first?.delta.content == "The answer is 42.")
+        #expect(chunks.allSatisfy { $0.choices.first?.delta.reasoningContent == nil })
     }
 
     @Test("streamChat decodes SSE chunks")
@@ -206,6 +208,65 @@ struct OpenAIProviderTests {
 
         #expect(chunks.count == 1)
         #expect(chunks.first?.choices.first?.delta.content == "Hello")
+    }
+
+    @Test("completeChat encodes include_reasoning in upstream request body when set")
+    func completeChatEncodesIncludeReasoning() async throws {
+        let payloadBox = LockedData()
+        let transport = TestHTTPTransport(
+            dataHandler: { request in
+                await payloadBox.set(request.httpBody)
+                let response = HTTPURLResponse(url: try #require(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let body = try JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "deepseek-r1",
+                    choices: [.init(index: 0, message: .init(role: "assistant", content: .text("ok")), finishReason: "stop")]
+                ))
+                return (body, response)
+            },
+            streamHandler: { _ in throw ProviderError.notImplemented }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        _ = try await provider.completeChat(request: .init(
+            model: "deepseek-r1",
+            messages: [.init(role: "user", content: .text("Hi"))],
+            includeReasoning: true
+        ))
+
+        let payload = try #require(await payloadBox.get())
+        let json = try #require(try JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        #expect(json["include_reasoning"] as? Bool == true)
+    }
+
+    @Test("streamChat encodes include_reasoning in upstream request body when set")
+    func streamChatEncodesIncludeReasoning() async throws {
+        let payloadBox = LockedData()
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { request in
+                await payloadBox.set(request.httpBody)
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    continuation.yield("data: [DONE]".data(using: .utf8)!)
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamChat(request: .init(
+            model: "deepseek-r1",
+            messages: [.init(role: "user", content: .text("Hi"))],
+            includeReasoning: true
+        ))
+        for try await _ in stream {}
+
+        let payload = try #require(await payloadBox.get())
+        let json = try #require(try JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        #expect(json["include_reasoning"] as? Bool == true)
     }
 }
 

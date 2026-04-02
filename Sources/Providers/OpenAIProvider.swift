@@ -58,7 +58,8 @@ public struct OpenAIProvider: ProviderService {
             stop: request.stop,
             tools: request.tools,
             toolChoice: request.toolChoice,
-            responseFormat: request.responseFormat
+            responseFormat: request.responseFormat,
+            includeReasoning: request.includeReasoning
         ))
 
         let (data, response) = try await transport.data(for: httpRequest)
@@ -85,7 +86,8 @@ public struct OpenAIProvider: ProviderService {
             stop: request.stop,
             tools: request.tools,
             toolChoice: request.toolChoice,
-            responseFormat: request.responseFormat
+            responseFormat: request.responseFormat,
+            includeReasoning: request.includeReasoning
         ))
 
         let (lineStream, response) = try await transport.byteStream(for: httpRequest)
@@ -104,7 +106,20 @@ public struct OpenAIProvider: ProviderService {
                             return
                         }
                         if let chunk = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: payload) {
-                            continuation.yield(chunk)
+                            let sanitizedChoices = chunk.choices.map { choice in
+                                OpenAIModels.ChunkChoice(
+                                    index: choice.index,
+                                    delta: OpenAIModels.Delta(
+                                        role: choice.delta.role,
+                                        content: choice.delta.content,
+                                        toolCalls: choice.delta.toolCalls
+                                    ),
+                                    finishReason: choice.finishReason
+                                )
+                            }
+                            continuation.yield(OpenAIModels.ChatCompletionChunk(
+                                id: chunk.id, created: chunk.created, model: chunk.model, choices: sanitizedChoices
+                            ))
                         }
                     }
                     continuation.finish()

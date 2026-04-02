@@ -97,7 +97,11 @@ public struct GeminiProvider: ProviderService {
                     for try await line in lineStream {
                         guard let payload = SSELineParser.payload(from: line) else { continue }
                         if let chunk = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: payload) {
-                            let text = chunk.candidates?.first?.content?.parts.first?.text ?? ""
+                            let text = chunk.candidates?.first?.content?.parts
+                                .filter { $0.thought != true }
+                                .compactMap(\.text)
+                                .joined()
+                                ?? ""
                             if !text.isEmpty {
                                 continuation.yield(OpenAIModels.ChatCompletionChunk(
                                     id: id, created: created, model: request.model,

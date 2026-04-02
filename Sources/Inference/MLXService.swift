@@ -47,6 +47,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
+        try validateModelConfig(at: modelPath)
 
         let generation = GenerationParameters(
             temperature: Float(request.temperature ?? 0.7),
@@ -106,6 +107,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
+        try validateModelConfig(at: modelPath)
 
         let tokenStream = try await runtime.streamWithTools(
             modelPath: modelPath,
@@ -220,15 +222,32 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
         return url.path
     }
+
+    private func validateModelConfig(at path: String) throws {
+        let configURL = URL(fileURLWithPath: path).appendingPathComponent("config.json")
+        guard let data = try? Data(contentsOf: configURL),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let quantization = json["quantization"] as? [String: Any],
+              let bits = quantization["bits"] as? Int else {
+            return
+        }
+        let supported = [2, 3, 4, 5, 6, 8]
+        guard supported.contains(bits) else {
+            throw MLXServiceError.unsupportedQuantization(bits)
+        }
+    }
 }
 
-public enum MLXServiceError: Error, Sendable, CustomStringConvertible {
+public enum MLXServiceError: Error, Sendable, Equatable, CustomStringConvertible {
     case modelNotFound(String)
+    case unsupportedQuantization(Int)
 
     public var description: String {
         switch self {
         case .modelNotFound(let name):
             "Model not found: \(name)"
+        case .unsupportedQuantization(let bits):
+            "Model uses \(bits)-bit quantization which is not supported by MLX (supported: 2, 3, 4, 5, 6, 8)"
         }
     }
 }

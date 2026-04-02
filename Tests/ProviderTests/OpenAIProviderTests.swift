@@ -50,7 +50,7 @@ struct OpenAIProviderTests {
 
     @Test("pooledSession uses expected URLSessionConfiguration")
     func pooledSessionConfiguration() {
-        let session = OpenAIProvider.makePooledSession()
+        let session = URLSession.makePooledSession()
         let config = session.configuration
         #expect(config.httpMaximumConnectionsPerHost == 20)
         #expect(config.timeoutIntervalForRequest == 120)

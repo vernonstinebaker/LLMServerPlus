@@ -45,21 +45,17 @@ public struct GeminiProvider: ProviderService {
         return request
     }
 
-    private func makeGeminiRequest(from request: OpenAIModels.ChatCompletionRequest) -> GeminiGenerateRequest {
-        GeminiGenerateRequest(
-            contents: openAIToGeminiContents(request),
+    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        var httpRequest = makeGenerateRequest(model: request.model, stream: false)
+        httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
+            contents: GeminiFormatMapper.openAIToGeminiContents(request),
             generationConfig: .init(
                 temperature: request.temperature,
                 topP: request.topP,
                 maxOutputTokens: request.maxTokens,
                 stopSequences: request.stop
             )
-        )
-    }
-
-    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
-        var httpRequest = makeGenerateRequest(model: request.model, stream: false)
-        httpRequest.httpBody = try JSONCoding.encode(makeGeminiRequest(from: request))
+        ))
 
         let (data, response) = try await transport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
@@ -70,13 +66,21 @@ public struct GeminiProvider: ProviderService {
             throw ProviderError.requestFailed("Gemini chat failed (HTTP \(http.statusCode)): \(body.prefix(200))")
         }
 
-        let geminiResponse = try JSONCoding.decode(GeminiGenerateResponse.self, from: data)
-        return geminiToOpenAI(geminiResponse, model: request.model)
+        let geminiResponse = try JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: data)
+        return GeminiFormatMapper.geminiResponseToOpenAI(geminiResponse, model: request.model)
     }
 
     public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         var httpRequest = makeGenerateRequest(model: request.model, stream: true)
-        httpRequest.httpBody = try JSONCoding.encode(makeGeminiRequest(from: request))
+        httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
+            contents: GeminiFormatMapper.openAIToGeminiContents(request),
+            generationConfig: .init(
+                temperature: request.temperature,
+                topP: request.topP,
+                maxOutputTokens: request.maxTokens,
+                stopSequences: request.stop
+            )
+        ))
 
         let (lineStream, response) = try await transport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -90,12 +94,10 @@ public struct GeminiProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    let dataPrefix = Data([100, 97, 116, 97, 58, 32]) // "data: "
                     for try await line in lineStream {
-                        guard line.starts(with: dataPrefix) else { continue }
-                        let payloadData = line.dropFirst(6)
-                        if let chunk = try? JSONCoding.decode(GeminiGenerateResponse.self, from: payloadData) {
-                            let text = chunk.candidates?.first?.content?.parts?.first?.text ?? ""
+                        guard let payload = SSELineParser.payload(from: line) else { continue }
+                        if let chunk = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: payload) {
+                            let text = chunk.candidates?.first?.content?.parts.first?.text ?? ""
                             if !text.isEmpty {
                                 continuation.yield(OpenAIModels.ChatCompletionChunk(
                                     id: id, created: created, model: request.model,
@@ -122,51 +124,7 @@ public struct GeminiProvider: ProviderService {
             }
         }
     }
-
-    // MARK: - Format Conversion
-
-    private func openAIToGeminiContents(_ request: OpenAIModels.ChatCompletionRequest) -> [GeminiContent] {
-        request.messages.map { msg in
-            let parts: [GeminiPart]
-            switch msg.content {
-            case .text(let t):
-                parts = [GeminiPart(text: t)]
-            case .parts(let p):
-                parts = p.map { GeminiPart(text: $0.text ?? "") }
-            case .none:
-                parts = []
-            }
-            let role = msg.role == "assistant" ? "model" : "user"
-            return GeminiContent(role: role, parts: parts)
-        }
-    }
-
-    private func geminiToOpenAI(_ response: GeminiGenerateResponse, model: String) -> OpenAIModels.ChatCompletionResponse {
-        let text = response.candidates?.first?.content?.parts?.first?.text ?? ""
-        let finishReason = response.candidates?.first?.finishReason ?? "STOP"
-        let openAIFinish = finishReason == "STOP" ? "stop" : "length"
-
-        return OpenAIModels.ChatCompletionResponse(
-            id: "chatcmpl-\(UUID().uuidString.prefix(8))",
-            created: Int64(Date().timeIntervalSince1970),
-            model: model,
-            choices: [OpenAIModels.Choice(
-                index: 0,
-                message: OpenAIModels.ChatMessage(role: "assistant", content: .text(text)),
-                finishReason: openAIFinish
-            )],
-            usage: response.usageMetadata.map { u in
-                OpenAIModels.Usage(
-                    promptTokens: u.promptTokenCount ?? 0,
-                    completionTokens: u.candidatesTokenCount ?? 0,
-                    totalTokens: u.totalTokenCount ?? 0
-                )
-            }
-        )
-    }
 }
-
-// MARK: - Gemini API Types
 
 private struct GeminiModelsListResponse: Decodable {
     let models: [GeminiModel]
@@ -176,41 +134,4 @@ private struct GeminiModel: Decodable {
     let name: String
     let displayName: String
     let supportedGenerationMethods: [String]
-}
-
-private struct GeminiGenerateRequest: Encodable {
-    let contents: [GeminiContent]
-    let generationConfig: GeminiGenerationConfig?
-}
-
-private struct GeminiGenerationConfig: Encodable {
-    let temperature: Double?
-    let topP: Double?
-    let maxOutputTokens: Int?
-    let stopSequences: [String]?
-}
-
-private struct GeminiContent: Codable {
-    let role: String?
-    let parts: [GeminiPart]?
-}
-
-private struct GeminiPart: Codable {
-    let text: String?
-}
-
-private struct GeminiGenerateResponse: Decodable {
-    let candidates: [GeminiCandidate]?
-    let usageMetadata: GeminiUsage?
-}
-
-private struct GeminiCandidate: Decodable {
-    let content: GeminiContent?
-    let finishReason: String?
-}
-
-private struct GeminiUsage: Decodable {
-    let promptTokenCount: Int?
-    let candidatesTokenCount: Int?
-    let totalTokenCount: Int?
 }

@@ -7,19 +7,11 @@ public struct OpenAIProvider: ProviderService {
     private let apiKey: String
     private let transport: any HTTPTransport
 
-    public static func makePooledSession() -> URLSession {
-        let config = URLSessionConfiguration.default
-        config.httpMaximumConnectionsPerHost = 20
-        config.timeoutIntervalForRequest = 120
-        config.httpShouldUsePipelining = true
-        return URLSession(configuration: config)
-    }
-
     public init(baseURL: String, apiKey: String, name: String = "openai", transport: (any HTTPTransport)? = nil) {
         self.providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
-        self.transport = transport ?? OpenAIProvider.makePooledSession()
+        self.transport = transport ?? URLSession.makePooledSession()
     }
 
     public func listModels() async throws -> [ModelInfo] {
@@ -34,7 +26,7 @@ public struct OpenAIProvider: ProviderService {
             throw ProviderError.requestFailed("OpenAI models list failed (HTTP \(code))")
         }
 
-        let decoded = try JSONCoding.decode(OpenAIModelsListResponse.self, from: data)
+        let decoded = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
         return decoded.data.map { ModelInfo(
             id: "\(providerName)/\($0.id)",
             name: $0.id,
@@ -56,7 +48,18 @@ public struct OpenAIProvider: ProviderService {
 
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         var httpRequest = makeChatRequest()
-        httpRequest.httpBody = try JSONCoding.encode(ProxyChatRequest(request: request, stream: false))
+        httpRequest.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: request.model,
+            messages: request.messages,
+            maxTokens: request.maxTokens,
+            temperature: request.temperature,
+            topP: request.topP,
+            stream: false,
+            stop: request.stop,
+            tools: request.tools,
+            toolChoice: request.toolChoice,
+            responseFormat: request.responseFormat
+        ))
 
         let (data, response) = try await transport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
@@ -72,7 +75,18 @@ public struct OpenAIProvider: ProviderService {
 
     public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         var httpRequest = makeChatRequest()
-        httpRequest.httpBody = try JSONCoding.encode(ProxyChatRequest(request: request, stream: true))
+        httpRequest.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: request.model,
+            messages: request.messages,
+            maxTokens: request.maxTokens,
+            temperature: request.temperature,
+            topP: request.topP,
+            stream: true,
+            stop: request.stop,
+            tools: request.tools,
+            toolChoice: request.toolChoice,
+            responseFormat: request.responseFormat
+        ))
 
         let (lineStream, response) = try await transport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -83,16 +97,13 @@ public struct OpenAIProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    let dataPrefix = Data([100, 97, 116, 97, 58, 32]) // "data: "
-                    let doneBytes = Data([91, 68, 79, 78, 69, 93]) // "[DONE]"
                     for try await line in lineStream {
-                        guard line.starts(with: dataPrefix) else { continue }
-                        let payloadData = line.dropFirst(6)
-                        if payloadData == doneBytes {
+                        guard let payload = SSELineParser.payload(from: line) else { continue }
+                        if payload == SSELineParser.donePayload {
                             continuation.finish()
                             return
                         }
-                        if let chunk = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: payloadData) {
+                        if let chunk = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: payload) {
                             continuation.yield(chunk)
                         }
                     }
@@ -102,47 +113,5 @@ public struct OpenAIProvider: ProviderService {
                 }
             }
         }
-    }
-}
-
-private struct OpenAIModelsListResponse: Decodable {
-    let data: [OpenAIModelEntry]
-}
-
-private struct OpenAIModelEntry: Decodable {
-    let id: String
-}
-
-private struct ProxyChatRequest: Encodable {
-    let model: String
-    let messages: [OpenAIModels.ChatMessage]
-    let maxTokens: Int?
-    let temperature: Double?
-    let topP: Double?
-    let stream: Bool
-    let stop: [String]?
-    let tools: [OpenAIModels.ToolDefinition]?
-    let toolChoice: OpenAIModels.ToolChoice?
-    let responseFormat: OpenAIModels.ResponseFormat?
-
-    enum CodingKeys: String, CodingKey {
-        case model, messages, temperature, stream, stop, tools
-        case maxTokens = "max_tokens"
-        case topP = "top_p"
-        case toolChoice = "tool_choice"
-        case responseFormat = "response_format"
-    }
-
-    init(request: OpenAIModels.ChatCompletionRequest, stream: Bool) {
-        self.model = request.model
-        self.messages = request.messages
-        self.maxTokens = request.maxTokens
-        self.temperature = request.temperature
-        self.topP = request.topP
-        self.stream = stream
-        self.stop = request.stop
-        self.tools = request.tools
-        self.toolChoice = request.toolChoice
-        self.responseFormat = request.responseFormat
     }
 }

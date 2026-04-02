@@ -59,7 +59,6 @@ let package = Package(
             dependencies: [
                 "LLMServerCLI",
                 "LLMServerModels",
-                "Providers",
             ],
             path: "Sources/LLMServerUI"
         ),

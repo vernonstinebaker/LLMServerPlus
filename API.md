@@ -154,6 +154,56 @@ Public paths exempt from auth: `/health`, `/` (HEAD/GET).
 
 **Rate limiting:** 429 responses include `Retry-After` and `X-Queue-Depth` headers. The body type is `rate_limit_error`.
 
+#### Reasoning-aware streaming (`include_reasoning`)
+
+Add `"include_reasoning": true` to a streaming `/v1/chat/completions` request to receive reasoning (thinking) tokens as a separate field in each SSE chunk.
+
+**Request** (streaming only):
+```json
+{
+  "model": "mlx-community/Qwen3-9B-4bit",
+  "stream": true,
+  "include_reasoning": true,
+  "messages": [{"role": "user", "content": "Why is the sky blue?"}]
+}
+```
+
+Each SSE `data:` chunk has the standard OpenAI streaming shape. When `include_reasoning` is `true`, chunks may carry reasoning tokens in `delta.reasoning_content` and/or answer tokens in `delta.content`. The two fields are mutually exclusive within a single chunk — a chunk carries one or the other, not both.
+
+**Streaming chunk with reasoning token:**
+```json
+{
+  "id": "chatcmpl-abc123",
+  "object": "chat.completion.chunk",
+  "created": 1712000000,
+  "model": "mlx-community/Qwen3-9B-4bit",
+  "choices": [
+    {
+      "index": 0,
+      "delta": {"role": "assistant", "reasoning_content": "Let me think..."},
+      "finish_reason": null
+    }
+  ]
+}
+```
+
+**Streaming chunk with answer token:**
+```json
+{
+  "choices": [
+    {
+      "index": 0,
+      "delta": {"content": "Rayleigh scattering"},
+      "finish_reason": null
+    }
+  ]
+}
+```
+
+The final chunk has `"finish_reason": "stop"` and an empty `delta`.
+
+Omitting `include_reasoning` or setting it to `false` returns the default OpenAI-compatible stream — reasoning tokens are not surfaced and the output is identical to the standard path.
+
 ---
 
 ### Providers

@@ -122,18 +122,3 @@ struct ProvidersHandler {
     }
 }
 
-struct ProviderHealthEntry: Codable, Sendable {
-    let name: String
-    let reachable: Bool
-    let latencyMs: Double?
-
-    init(name: String, reachable: Bool, latencyMs: Double?) {
-        self.name = name
-        self.reachable = reachable
-        self.latencyMs = latencyMs
-    }
-}
-
-struct ProvidersHealthResponse: Codable, Sendable {
-    let providers: [ProviderHealthEntry]
-}

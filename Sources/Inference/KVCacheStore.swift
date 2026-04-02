@@ -1,6 +1,7 @@
 import Foundation
 import LLMServerModels
 import MLX
+import os.log
 @preconcurrency import MLXLMCommon
 
 public actor CacheDiskCoordinator {
@@ -169,6 +170,7 @@ public struct KVCacheStore {
                 }
                 try await coordinator.save(url: url, cache: box.cache, metadata: metadata)
             } catch {
+                os_log(.error, "KVCacheStore: failed to save cache to disk: %{public}@", error.localizedDescription)
             }
         }
 

@@ -44,13 +44,15 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         self.viewModel = vm
         super.init()
 
-        vm.stopServerAction = { [weak self] in self?.stopServerFromUI() }
-        vm.quitMenuBarAction = { [weak self] in
-            guard let self else { return }
-            self.quitWithoutDialog = true
-            NSApplication.shared.terminate(nil)
-        }
-        vm.quitAllAction = { [weak self] in self?.quitAndStopServerFromUI() }
+        vm.configureActions(
+            stopServer: { [weak self] in self?.stopServerFromUI() },
+            quitMenuBar: { [weak self] in
+                guard let self else { return }
+                self.quitWithoutDialog = true
+                NSApplication.shared.terminate(nil)
+            },
+            quitAll: { [weak self] in self?.quitAndStopServerFromUI() }
+        )
 
         vm.objectWillChange
             .sink { [weak self] _ in self?.objectWillChange.send() }

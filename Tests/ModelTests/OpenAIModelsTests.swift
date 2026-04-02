@@ -115,6 +115,40 @@ struct OpenAIModelsTests {
         #expect(resp.data[0].id == "gpt-4")
     }
 
+    @Test("ModelsResponse decodes when object field is absent")
+    func decodeModelsResponseMissingObject() throws {
+        let json = """
+        {
+            "data": [{
+                "id": "openrouter/llama-3",
+                "created": 1700000000
+            }]
+        }
+        """.data(using: .utf8)!
+        let resp = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: json)
+        #expect(resp.object == "list")
+        #expect(resp.data.count == 1)
+        #expect(resp.data[0].id == "openrouter/llama-3")
+        #expect(resp.data[0].object == "model")
+        #expect(resp.data[0].ownedBy == "unknown")
+    }
+
+    @Test("ModelEntry decodes when object and owned_by fields are absent")
+    func decodeModelEntryMissingFields() throws {
+        let json = """
+        {
+            "data": [{
+                "id": "some-model"
+            }]
+        }
+        """.data(using: .utf8)!
+        let resp = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: json)
+        #expect(resp.data[0].id == "some-model")
+        #expect(resp.data[0].created == 0)
+        #expect(resp.data[0].object == "model")
+        #expect(resp.data[0].ownedBy == "unknown")
+    }
+
     @Test("MessageContent text variant")
     func textContent() throws {
         let json = """

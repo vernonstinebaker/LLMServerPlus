@@ -127,11 +127,59 @@ struct MLXServiceTests {
         #expect(response.choices.first?.message.role == "assistant")
     }
 
-    private func makeModelRoot() throws -> String {
+    @Test("completeChat throws unsupportedQuantization for 1-bit model")
+    func completeChatRejectsUnsupportedQuantization() async throws {
+        let root = try makeModelRoot(configJSON: #"{"quantization":{"bits":1}}"#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        await #expect(throws: MLXServiceError.unsupportedQuantization(1)) {
+            _ = try await service.completeChat(request: .init(
+                model: "org/model",
+                messages: [.init(role: "user", content: .text("hi"))]
+            ))
+        }
+    }
+
+    @Test("streamChat throws unsupportedQuantization for 1-bit model")
+    func streamChatRejectsUnsupportedQuantization() async throws {
+        let root = try makeModelRoot(configJSON: #"{"quantization":{"bits":1}}"#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        await #expect(throws: MLXServiceError.unsupportedQuantization(1)) {
+            _ = try await service.streamChat(request: .init(
+                model: "org/model",
+                messages: [.init(role: "user", content: .text("hi"))]
+            ))
+        }
+    }
+
+    @Test("completeChat accepts supported 4-bit quantization")
+    func completeChatAcceptsSupportedQuantization() async throws {
+        let root = try makeModelRoot(configJSON: #"{"quantization":{"bits":4}}"#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let response = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        #expect(response.choices.first?.message.role == "assistant")
+    }
+
+    private func makeModelRoot(configJSON: String = "{}") throws -> String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)
         try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-        try "{}".write(to: modelDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        try configJSON.write(to: modelDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
         return root.path
     }
 }

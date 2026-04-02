@@ -11,12 +11,9 @@ extension URLSession: HTTPTransport {
         let stream = AsyncThrowingStream<Data, Error> { continuation in
             Task {
                 do {
-                    // Extract byte chunks as raw data blocks splitting cleanly on SSE newlines (\n)
-                    // This fully bypasses intermediate String mapping/allocations
                     var buffer = Data(capacity: 1024)
                     for try await byte in bytes {
-                        if byte == 10 { // \n
-                            // Check if last byte is \r (13)
+                        if byte == 10 {
                             if buffer.last == 13 {
                                 buffer.removeLast()
                             }

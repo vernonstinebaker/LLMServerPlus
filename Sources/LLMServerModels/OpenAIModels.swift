@@ -1,7 +1,6 @@
 import Foundation
 
 public enum OpenAIModels {
-    // MARK: - Chat Completion Request
 
     public struct ChatCompletionRequest: Codable, Sendable {
         public let model: String
@@ -73,8 +72,6 @@ public enum OpenAIModels {
             self.responseFormat = responseFormat
         }
     }
-
-    // MARK: - Chat Message
 
     public struct ChatMessage: Codable, Sendable {
         public let role: String
@@ -150,8 +147,6 @@ public enum OpenAIModels {
         public let url: String
         public init(url: String) { self.url = url }
     }
-
-    // MARK: - Tool Definitions
 
     public struct ToolDefinition: Codable, Sendable {
         public let type: String
@@ -248,8 +243,6 @@ public enum OpenAIModels {
         public init(type: String) { self.type = type }
     }
 
-    // MARK: - Chat Completion Response
-
     public struct ChatCompletionResponse: Codable, Sendable {
         public let id: String
         public let object: String
@@ -303,8 +296,6 @@ public enum OpenAIModels {
         }
     }
 
-    // MARK: - Streaming Chunk
-
     public struct ChatCompletionChunk: Codable, Sendable {
         public let id: String
         public let object: String
@@ -354,8 +345,6 @@ public enum OpenAIModels {
             self.toolCalls = toolCalls
         }
     }
-
-    // MARK: - Models List Response
 
     public struct ModelsResponse: Codable, Sendable {
         public let object: String

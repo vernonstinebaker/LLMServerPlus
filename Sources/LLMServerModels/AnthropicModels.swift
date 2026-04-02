@@ -1,7 +1,6 @@
 import Foundation
 
 public enum AnthropicModels {
-    // MARK: - Messages Request
 
     public struct MessagesRequest: Codable, Sendable {
         public let model: String
@@ -52,8 +51,6 @@ public enum AnthropicModels {
         }
     }
 
-    // MARK: - System Content
-
     public enum SystemContent: Codable, Sendable {
         case text(String)
         case blocks([SystemBlock])
@@ -87,8 +84,6 @@ public enum AnthropicModels {
             }
         }
     }
-
-    // MARK: - Message
 
     public struct Message: Codable, Sendable {
         public let role: String
@@ -206,8 +201,6 @@ public enum AnthropicModels {
         }
     }
 
-    // MARK: - Tool Definition
-
     public struct ToolDefinition: Codable, Sendable {
         public let name: String
         public let description: String?
@@ -224,8 +217,6 @@ public enum AnthropicModels {
             self.inputSchema = inputSchema
         }
     }
-
-    // MARK: - Tool Choice
 
     public enum ToolChoice: Codable, Sendable {
         case auto
@@ -276,8 +267,6 @@ public enum AnthropicModels {
         }
     }
 
-    // MARK: - Messages Response
-
     public struct MessagesResponse: Codable, Sendable {
         public let id: String
         public let type: String
@@ -326,8 +315,6 @@ public enum AnthropicModels {
             self.cacheReadInputTokens = cacheReadInputTokens
         }
     }
-
-    // MARK: - Streaming Events
 
     public enum StreamEvent: Codable, Sendable {
         case messageStart(MessageStartEvent)

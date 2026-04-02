@@ -11,8 +11,6 @@ private let backendLog = Logger(subsystem: "LLMServerPlus", category: "MLXGenera
 
 public actor MLXGenerationBackend: GenerationBackend {
 
-    // MARK: - State
-
     private struct ModelEntry: Sendable {
         let name: String
         let container: ModelContainer
@@ -31,8 +29,6 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let maxCachedModels: Int
     private var warmedPrefixHashes: Set<String> = []
 
-    // MARK: - Init
-
     public init(
         cacheDirectory: URL? = nil,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
@@ -45,8 +41,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
     }
-
-    // MARK: - GenerationBackend conformance
 
     nonisolated public func generate(
         requestId: String,
@@ -81,8 +75,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
         return stream
     }
-
-    // MARK: - Actor-isolated generation
 
     private func runGeneration(
         requestId: String,
@@ -132,7 +124,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             )
         }
 
-        // Pre-compute actor-isolated values before forming @Sendable closures
         let mlxMessages = mapOpenAIChatToMLX(messages)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
         let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
@@ -214,8 +205,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             throw error
         }
     }
-
-    // MARK: - Model loading
 
     private func loadContainer(modelPath: String, name: String) async throws -> ModelEntry {
         await prepareForModelSwitch(to: name)
@@ -318,16 +307,12 @@ public actor MLXGenerationBackend: GenerationBackend {
         modelCache.values.reduce(Int64(0)) { $0 + $1.weightsSizeBytes }
     }
 
-    // MARK: - Config
-
     private func getConfig() async -> RuntimeConfig {
         if let cachedConfig { return cachedConfig }
         let config = await RuntimeConfig.snapshot(modelWeightsBytes: totalWeightsBytes())
         cachedConfig = config
         return config
     }
-
-    // MARK: - Prefix cache warmup
 
     private func scheduleWarmupIfNeeded(
         entry: ModelEntry,
@@ -367,7 +352,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             .init(role: .user, content: "Hi", images: [], videos: []),
         ]
         let generation = GenerationParameters(temperature: 0, maxTokens: 1)
-        // Pre-compute actor-isolated value before @Sendable closure
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
 
         do {
@@ -400,8 +384,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         } catch {
         }
     }
-
-    // MARK: - Cache helpers
 
     private func invalidateCaches(sessionId: String?, modelName: String, prefixHash: String) {
         if let sessionId { kvCacheStore.invalidate(sessionId: sessionId) }

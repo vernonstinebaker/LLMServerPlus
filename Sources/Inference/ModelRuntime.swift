@@ -224,8 +224,6 @@ public actor ModelRuntime {
         }
     }
 
-    // MARK: - Scheduler path (GenerationBackend)
-
     private func scheduleGeneration(
         modelPath: String,
         modelName: String,
@@ -364,8 +362,6 @@ public actor ModelRuntime {
         activeSlots[requestId] = GenerationSlot(id: requestId, task: slotTask)
         pending.continuation.resume(returning: forwardedStream)
     }
-
-    // MARK: - Model loading
 
     private func loadContainer(modelPath: String, name: String) async throws -> SessionHolder {
         await prepareForModelSwitch(to: name)

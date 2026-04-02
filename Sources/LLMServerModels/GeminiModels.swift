@@ -1,7 +1,6 @@
 import Foundation
 
 public enum GeminiModels {
-    // MARK: - Generate Content Request
 
     public struct GenerateContentRequest: Codable, Sendable {
         public let contents: [Content]
@@ -57,8 +56,6 @@ public enum GeminiModels {
         }
     }
 
-    // MARK: - Generate Content Response
-
     public struct GenerateContentResponse: Codable, Sendable {
         public let candidates: [Candidate]?
         public let usageMetadata: UsageMetadata?
@@ -95,8 +92,6 @@ public enum GeminiModels {
             self.totalTokenCount = totalTokenCount
         }
     }
-
-    // MARK: - Stream Chunk
 
     public struct StreamChunk: Codable, Sendable {
         public let candidates: [Candidate]?

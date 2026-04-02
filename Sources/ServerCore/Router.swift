@@ -16,7 +16,6 @@ public struct Router {
         case mcpCall
         case log
         case logClear
-        // Management API
         case v1Shutdown
         case v1Reload
         case v1SettingsGet

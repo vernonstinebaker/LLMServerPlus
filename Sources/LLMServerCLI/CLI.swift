@@ -92,12 +92,10 @@ public enum CLI {
                 guard arguments.count >= 5 else { return .help }
                 let name = arguments[3]
                 if arguments.count >= 7, arguments[4] == "--url" {
-                    // provider add <name> --url <url> --key <key>
                     let url = arguments[5]
                     let key = arguments.count >= 8 && arguments[6] == "--key" ? arguments[7] : ""
                     return .providerAdd(name: name, url: url, key: key)
                 }
-                // provider add <name> <url> <key>
                 return .providerAdd(name: name, url: arguments[4], key: arguments.count > 5 ? arguments[5] : "")
 
             case "remove":

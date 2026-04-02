@@ -125,4 +125,71 @@ struct ReasoningDetectionTests {
         let result = segments(["<sum", "mary>stuff</summary>"])
         #expect(result == [.content("<summary>stuff</summary>")])
     }
-}
+
+    @Test("long plain-text stream produces no false reasoning events")
+    func longPlainTextNoFalseReasoning() {
+        let longText = String(repeating: "The quick brown fox jumps over the lazy dog. ", count: 200)
+        let result = segments(longText)
+        let hasReasoning = result.contains { if case .reasoning = $0 { return true }; return false }
+        #expect(!hasReasoning)
+        let joined = result.compactMap { if case .content(let t) = $0 { return t } else { return nil } }.joined()
+        #expect(joined == longText)
+    }
+
+    @Test("long reasoning section accumulates correctly")
+    func longReasoningSection() {
+        let inner = String(repeating: "step reasoning unit ", count: 200)
+        let input = "<think>\(inner)</think>"
+        let result = segments(input)
+        #expect(result == [.reasoning(inner)])
+    }
+
+    @Test("many alternating reasoning and content blocks preserve order")
+    func manyAlternatingBlocks() {
+        var input = ""
+        var expected: [ReasoningSegment] = []
+        for i in 0..<5 {
+            let r = "reason\(i)"
+            let c = "content\(i)"
+            input += "<think>\(r)</think>\(c)"
+            expected.append(.reasoning(r))
+            expected.append(.content(c))
+        }
+        let result = segments(input)
+        #expect(result == expected)
+    }
+
+    @Test("reasoning-like text split char by char across many fragments produces correct output")
+    func reasoningLikeTextSplitCharByChar() {
+        let input = "<think>abc</think>xyz"
+        let fragments = input.map { String($0) }
+        let result = segments(fragments)
+        let reasoning = result.compactMap { if case .reasoning(let r) = $0 { return r } else { return nil } }.joined()
+        let content = result.compactMap { if case .content(let c) = $0 { return c } else { return nil } }.joined()
+        #expect(reasoning == "abc")
+        #expect(content == "xyz")
+    }
+
+    @Test("nested less-than inside reasoning content is preserved")
+    func lessThanInsideReasoning() {
+        let result = segments("<think>a < b</think>")
+        #expect(result == [.reasoning("a < b")])
+    }
+
+    @Test("open tag with space is not treated as reasoning tag")
+    func openTagWithSpaceIsContent() {
+        let result = segments("<think >hello</think >")
+        #expect(result == [.content("<think >hello</think >")])
+    }
+
+    @Test("close tag for wrong allowlisted tag is emitted as content after reasoning")
+    func closeTagWrongAllowlisted() {
+        let result = segments("<think>text</thinking>")
+        #expect(result == [.reasoning("text"), .content("</thinking>")])
+    }
+
+    @Test("partial close tag mid-stream resolves correctly when completed")
+    func partialCloseTagMidStream() {
+        let result = segments(["<think>hello</thi", "nk> world"])
+        #expect(result == [.reasoning("hello"), .content(" world")])
+    }}

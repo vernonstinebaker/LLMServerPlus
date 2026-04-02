@@ -349,6 +349,25 @@ struct StreamAccumulatorTests {
         #expect(toolInvoked)
         #expect(!reasoningEmitted)
     }
+
+    @Test("reasoning tags inside masked XML tool_call block do not emit reasoning events")
+    func reasoningTagsInsideMaskedXMLToolBlock() async {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "search", parameters: .object([:])))
+        let xml = #"<tool_call>{"function":{"name":"search","arguments":{"q":"<think>test</think>"}}}</tool_call>"#
+        let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: ["</tool_call>"], tools: [tool])
+        var reasoningEmitted = false
+        var toolInvoked = false
+        for await event in events {
+            switch event {
+            case .reasoning: reasoningEmitted = true
+            case .toolInvocation: toolInvoked = true
+            case .tokens: break
+            }
+        }
+        #expect(toolInvoked)
+        #expect(!reasoningEmitted)
+    }
 }
 
 private final class LockedCounter: @unchecked Sendable {

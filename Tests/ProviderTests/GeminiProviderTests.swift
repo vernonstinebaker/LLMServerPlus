@@ -74,8 +74,8 @@ struct GeminiProviderTests {
         #expect(events.contains(.finish(reason: "stop")))
     }
 
-    @Test("streamChat thought:true parts are present in Gemini thinking wire format but currently ignored")
-    func streamChatThoughtPartsIgnoredByCurrentModel() async throws {
+    @Test("default streamChat suppresses thought:true parts from forwarded chunks")
+    func streamChatSuppressesThoughtParts() async throws {
         let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
@@ -105,7 +105,7 @@ struct GeminiProviderTests {
             }
         }
 
-        #expect(contents == ["Let me think about this.", "The answer is 42."])
+        #expect(contents == ["The answer is 42."])
     }
 
     @Test("thought:true part wire shape carries thought boolean field")
@@ -118,13 +118,14 @@ struct GeminiProviderTests {
         #expect(json["thought"] as? Bool == true)
     }
 
-    @Test("GeminiModels.Part does not yet decode thought field - documents current model gap")
-    func geminiPartDoesNotDecodeThoughtField() throws {
+    @Test("GeminiModels.Part decodes thought field")
+    func geminiPartDecodesThoughtField() throws {
         let rawPartJSON = """
         {"text":"Let me reason through this.","thought":true}
         """.data(using: .utf8)!
         let part = try JSONCoding.decode(GeminiModels.Part.self, from: rawPartJSON)
         #expect(part.text == "Let me reason through this.")
+        #expect(part.thought == true)
     }
 
     @Test("streamChat emits converted OpenAI chunks")

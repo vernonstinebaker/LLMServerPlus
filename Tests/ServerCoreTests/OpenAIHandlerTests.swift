@@ -309,6 +309,7 @@ private actor MockOpenAIModelService: ModelService {
 
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
+    private(set) var lastStreamNormalizedRequest: OpenAIModels.ChatCompletionRequest?
     let shouldThrow: ThrowBehavior?
     let _queueDepth: Int
     let _activeSlots: Int
@@ -375,6 +376,15 @@ private actor MockOpenAIModelService: ModelService {
 
     func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         try await streamChat(request: request, priority: .normal)
+    }
+
+    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        lastStreamNormalizedRequest = request
+        return AsyncThrowingStream { continuation in
+            continuation.yield(.content("normalized"))
+            continuation.yield(.finish(reason: "stop"))
+            continuation.finish()
+        }
     }
 }
 

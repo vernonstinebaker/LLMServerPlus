@@ -6,8 +6,6 @@ import LLMServerModels
 @Suite("AnthropicProvider Tests")
 struct AnthropicProviderTests {
 
-    // MARK: - listModels
-
     @Test("listModels parses Anthropic models list response")
     func listModelsParsesResponse() async throws {
         let responseJSON = """
@@ -31,8 +29,6 @@ struct AnthropicProviderTests {
         #expect(models[0].id == "anthropic/claude-opus-4-5")
         #expect(models[1].id == "anthropic/claude-sonnet-4-5")
     }
-
-    // MARK: - completeChat
 
     @Test("completeChat translates request to Anthropic format")
     func completeChatTranslatesRequest() async throws {
@@ -202,8 +198,8 @@ struct AnthropicProviderTests {
         #expect(events.contains(.finish(reason: "length")))
     }
 
-    @Test("streamChat thinking_delta events are present in Anthropic extended thinking wire format but currently ignored")
-    func streamChatThinkingDeltaEventsIgnoredByCurrentModel() async throws {
+    @Test("default streamChat suppresses thinking_delta events")
+    func streamChatSuppressesThinkingDeltaEvents() async throws {
         let lines = [
             "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"role\":\"assistant\"}}",
             "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}",
@@ -262,8 +258,6 @@ struct AnthropicProviderTests {
         #expect(json["thinking"] as? String == "Let me reason through this carefully.")
         #expect(json["text"] == nil)
     }
-
-    // MARK: - streamChat
 
     @Test("streamChat decodes content_block_delta and message_stop events")
     func streamChatDecodesEvents() async throws {
@@ -337,8 +331,6 @@ struct AnthropicProviderTests {
         #expect(headers["x-api-key"] == "my-key")
         #expect(headers["anthropic-version"] == "2023-06-01")
     }
-
-    // MARK: - Provider name
 
     @Test("custom name is used for model id prefix")
     func customNameUsedForModelPrefix() async throws {

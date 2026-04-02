@@ -82,7 +82,8 @@ private struct ProviderAdapter: ModelService {
             stop: request.stop,
             tools: request.tools,
             toolChoice: request.toolChoice,
-            responseFormat: request.responseFormat
+            responseFormat: request.responseFormat,
+            includeReasoning: request.includeReasoning
         )
     }
 }

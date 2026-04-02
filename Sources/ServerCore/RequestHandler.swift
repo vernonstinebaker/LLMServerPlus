@@ -414,18 +414,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                                           headers: corsHeaders + [("Content-Type", "application/json")], body: body)
                     }
 
-                case .v1ModelsHealth:
-                    let modelsHandler = ModelsHealthHandler(modelsDirectory: config.modelsDirectory)
-                    let (status, body) = await modelsHandler.handleHealth()
-                    responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
-
-                case .v1ModelsLocalGet, .v1ModelsLocalHealth, .v1ModelsRemoteGet, .v1ModelsRemoteHealth:
+                case .v1ModelsHealth, .v1ModelsLocalGet, .v1ModelsLocalHealth, .v1ModelsRemoteGet, .v1ModelsRemoteHealth:
                     let localLister: @Sendable () async -> [ModelInfo] = self.localModelLister ?? { await modelService.listModels() }
                     let remoteLister: @Sendable () async -> [ModelInfo] = self.remoteModelLister ?? { [] }
                     let modelsHandler = ModelsHandler(
@@ -435,6 +424,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body): (HTTPResponseStatus, String)
                     switch route {
+                    case .v1ModelsHealth:      (status, body) = await modelsHandler.handleHealth()
                     case .v1ModelsLocalGet:    (status, body) = await modelsHandler.handleGetLocal()
                     case .v1ModelsLocalHealth: (status, body) = await modelsHandler.handleLocalHealth()
                     case .v1ModelsRemoteGet:   (status, body) = await modelsHandler.handleGetRemote()

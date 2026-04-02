@@ -298,7 +298,11 @@ struct MenuBarViewModelTests {
     @MainActor
     func restartPollingCancelsPrevious() async throws {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
-        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
 
         viewModel.startDiagnosticsPolling(interval: .milliseconds(200))
         #expect(viewModel.isPolling)
@@ -306,6 +310,40 @@ struct MenuBarViewModelTests {
         #expect(viewModel.isPolling)
         viewModel.stopDiagnosticsPolling()
         #expect(!viewModel.isPolling)
+    }
+
+    @Test("fetchLog preserves empty requestLog when server is offline")
+    func fetchLogPreservesStateOnFailure() async {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 59995, modelsDirectory: "/tmp"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        await viewModel.fetchLog()
+
+        #expect(viewModel.requestLog.isEmpty)
+    }
+
+    @Test("clearLog does not modify requestLog when server is offline")
+    func clearLogPreservesStateOnFailure() async {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 59994, modelsDirectory: "/tmp"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        await viewModel.clearLog()
+
+        #expect(viewModel.requestLog.isEmpty)
     }
 }
 

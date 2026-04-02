@@ -98,6 +98,32 @@ struct CLITests {
         #expect(ServerLaunchCommandBuilder.arguments(for: config) == ["serve", "--port", "18080", "--models-dir", "/tmp/models", "--expose"])
     }
 
+    @Test("server launch command builder omits --expose for localhost")
+    func serverLaunchCommandBuilderLocalhostNoExpose() {
+        let config = ServerConfig(port: 5801, modelsDirectory: "/tmp/models", listenHost: "127.0.0.1")
+        let args = ServerLaunchCommandBuilder.arguments(for: config)
+        #expect(args == ["serve", "--port", "5801", "--models-dir", "/tmp/models"])
+        #expect(!args.contains("--expose"))
+    }
+
+    @Test("server launch command builder uses custom port")
+    func serverLaunchCommandBuilderCustomPort() {
+        let config = ServerConfig(port: 9999, modelsDirectory: "/data/models")
+        let args = ServerLaunchCommandBuilder.arguments(for: config)
+        #expect(args[2] == "9999")
+    }
+
+    @Test("DetachedServerController.isHealthy returns false when server is offline")
+    func detachedServerControllerIsHealthyOffline() async {
+        let healthy = await DetachedServerController.isHealthy(host: "127.0.0.1", port: 59997)
+        #expect(!healthy)
+    }
+
+    @Test("DetachedServerController.stopRunningServer completes without error when offline")
+    func detachedServerControllerStopOffline() async {
+        await DetachedServerController.stopRunningServer(host: "127.0.0.1", port: 59996)
+    }
+
     @Test("parse stress command options")
     func parseStressCommandOptions() {
         let command = CLI.parse([

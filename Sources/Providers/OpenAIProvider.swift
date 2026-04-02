@@ -74,7 +74,7 @@ public struct OpenAIProvider: ProviderService {
         return try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
     }
 
-    public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    private func rawChunkStream(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         var httpRequest = makeChatRequest()
         httpRequest.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
             model: request.model,
@@ -106,20 +106,7 @@ public struct OpenAIProvider: ProviderService {
                             return
                         }
                         if let chunk = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: payload) {
-                            let sanitizedChoices = chunk.choices.map { choice in
-                                OpenAIModels.ChunkChoice(
-                                    index: choice.index,
-                                    delta: OpenAIModels.Delta(
-                                        role: choice.delta.role,
-                                        content: choice.delta.content,
-                                        toolCalls: choice.delta.toolCalls
-                                    ),
-                                    finishReason: choice.finishReason
-                                )
-                            }
-                            continuation.yield(OpenAIModels.ChatCompletionChunk(
-                                id: chunk.id, created: chunk.created, model: chunk.model, choices: sanitizedChoices
-                            ))
+                            continuation.yield(chunk)
                         }
                     }
                     continuation.finish()
@@ -130,8 +117,37 @@ public struct OpenAIProvider: ProviderService {
         }
     }
 
+    public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        let chunks = try await rawChunkStream(request: request)
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await chunk in chunks {
+                        let sanitizedChoices = chunk.choices.map { choice in
+                            OpenAIModels.ChunkChoice(
+                                index: choice.index,
+                                delta: OpenAIModels.Delta(
+                                    role: choice.delta.role,
+                                    content: choice.delta.content,
+                                    toolCalls: choice.delta.toolCalls
+                                ),
+                                finishReason: choice.finishReason
+                            )
+                        }
+                        continuation.yield(OpenAIModels.ChatCompletionChunk(
+                            id: chunk.id, created: chunk.created, model: chunk.model, choices: sanitizedChoices
+                        ))
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
     public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
-        let chunks = try await streamChat(request: request)
+        let chunks = try await rawChunkStream(request: request)
         return AsyncThrowingStream { continuation in
             Task {
                 do {

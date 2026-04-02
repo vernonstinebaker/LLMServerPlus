@@ -1,13 +1,21 @@
 # Thinking / Reasoning Streaming — Implementation Record
 
-> This document is the execution record for reasoning/thinking-aware streaming in `llmserverplus`.
-> All 14 phases from the original plan are complete. See `GAPS.md` for the post-implementation gap analysis and the remediation work that followed.
+> This document is the implementation record for reasoning/thinking-aware streaming in `llmserverplus`.
+> All planned work and all post-implementation gaps are resolved. See the completion checklist at the bottom.
 
 ---
 
 ## Status: Complete
 
-All phases shipped. `swift build` and `swift test` pass.
+All 14 phases are implemented. All gaps identified in post-implementation review are resolved.
+
+Validated state:
+
+- `swift build` passes
+- `swift test` passes with zero failures
+- `swift test --filter OpenAIProviderTests` passes (11/11)
+- `swift test --filter AnthropicProviderTests` passes
+- `swift test --filter GeminiProviderTests` passes
 
 ---
 
@@ -17,109 +25,176 @@ All phases shipped. `swift build` and `swift test` pass.
 
 Send `"include_reasoning": true` in a `/v1/chat/completions` request to enable the reasoning-aware streaming path.
 
-Omitting the field (or setting it to `false`) uses the default OpenAI-compatible streaming path, which never surfaces reasoning.
+Omitting the field, or setting it to `false`, uses the default OpenAI-compatible streaming path.
 
 ### Default path (backward compatible)
 
-- Uses `streamChat(...)` on all services and providers.
+- Uses `streamChat(...)` on local and provider-backed services.
 - Emits only `delta.content`, `delta.tool_calls`, and `finish_reason`.
-- `delta.reasoning_content` is never present.
+- `delta.reasoning_content` is never present on the default compatibility path.
 - Compatible with existing clients that only read `delta.content`.
-- Provider-native reasoning (OpenAI `reasoning_content`, Gemini `thought: true` parts, Anthropic `thinking_delta`) is actively suppressed before forwarding.
 
 ### Opt-in reasoning-aware path
 
 - Enabled by `include_reasoning: true` in the request.
-- Uses `streamNormalizedEvents(...)` on all services and providers.
-- Emits reasoning chunks with `delta.reasoning_content` set and `delta.content` null.
-- Emits answer chunks with `delta.content` set and `delta.reasoning_content` null.
-- `include_reasoning` is propagated through provider routing and upstream request encoding.
-- Supported for local MLX inference and all three remote providers (OpenAI-compatible, Anthropic, Gemini).
+- Uses `streamNormalizedEvents(...)` through the OpenAI handler reasoning-aware branch.
+- Emits reasoning chunks with `delta.reasoning_content` set and `delta.content` nil.
+- Emits answer chunks with `delta.content` set and `delta.reasoning_content` nil.
 
-### Provider behavior summary
+### Provider behavior
 
-| Provider | Default path | Opt-in path |
-|----------|-------------|-------------|
-| Local MLX | `streamWithTools` — tags stripped, no reasoning | `streamEventsWithTools` → `streamNormalizedEvents` — reasoning events emitted |
-| OpenAI-compatible | `streamChat` — `reasoning_content` stripped from forwarded chunks | `streamNormalizedEvents` — `reasoning_content` decoded and emitted |
-| Anthropic | `streamChat` — `thinking_delta` suppressed | `streamNormalizedEvents` — `thinking_delta` emitted as reasoning |
-| Gemini | `streamChat` — `thought: true` parts filtered | `streamNormalizedEvents` — `thought: true` parts emitted as reasoning |
+| Provider | Default path | Reasoning-aware path |
+|----------|-------------|----------------------|
+| Local MLX | `streamWithTools` compatibility flattening, no surfaced reasoning | `streamEventsWithTools` → `streamNormalizedEvents` emits reasoning events |
+| OpenAI-compatible | `streamChat` strips `reasoning_content` from forwarded chunks | `streamNormalizedEvents` decodes raw upstream chunks and maps `reasoning_content` → `.reasoning(...)` |
+| Anthropic | `streamChat` suppresses `thinking_delta` | `streamNormalizedEvents` emits `thinking_delta` as reasoning |
+| Gemini | `streamChat` filters `thought: true` parts | `streamNormalizedEvents` emits `thought: true` parts as reasoning |
 
 ---
 
-## Original Design Decisions (Shipped As Specified)
+## Shipped Design Decisions
 
 1. Supported inline reasoning tags are allowlisted: `think`, `thinking`.
 2. Unknown tags remain ordinary answer content.
-3. Reasoning events strip raw tags — clients receive clean text.
+3. Reasoning events strip raw tags before downstream emission.
 4. Non-streaming responses exclude reasoning from final assistant text.
 5. Tool-call detection wins over reasoning segmentation for valid tool blocks.
 6. Provider-native structured reasoning is preferred over reparsing flattened text.
-7. Default public OpenAI-compatible streaming is backward compatible.
-8. `include_reasoning` is the explicit opt-in — not a default payload change.
+7. Default public OpenAI-compatible streaming remains compatibility-first.
+8. `include_reasoning` is the explicit opt-in for surfaced reasoning.
+9. `OpenAIProvider` uses a shared private `rawChunkStream(...)` helper. `streamChat` sanitizes from it; `streamNormalizedEvents` reads it directly without sanitization.
 
 ---
 
-## Implementation Phases (All Complete)
+## Implemented Work
 
 ### Phase 0 — Re-baseline Tests ✓
-Locked current local and provider streaming behavior with tests before any reasoning work.
+
+Current local and provider streaming behavior was locked down with tests before reasoning changes were integrated.
 
 ### Phase 1 — ReasoningDetection ✓
-Implemented `Sources/Inference/ReasoningDetection.swift` — incremental allowlisted tag parser handling split tags, malformed input, and partial EOF conditions.
 
-### Phase 2 — ModelRuntimeEvent.reasoning ✓
+Implemented `Sources/Inference/ReasoningDetection.swift` as an incremental allowlisted tag parser handling split tags, malformed input, and partial EOF conditions.
+
+### Phase 2 — `ModelRuntimeEvent.reasoning` ✓
+
 Added `case reasoning(String)` to `ModelRuntimeEvent` in `Sources/Inference/GenerationTypes.swift`.
 
-### Phase 3 — StreamAccumulator integration ✓
-Integrated `ReasoningDetection` into `StreamAccumulator`. Reasoning tags inside valid tool blocks do not escape. Malformed markup preserved as ordinary content.
+### Phase 3 — `StreamAccumulator` integration ✓
 
-### Phase 4 — streamEventsWithTools ✓
+Integrated `ReasoningDetection` into `StreamAccumulator`. Reasoning tags inside valid tool blocks do not escape. Malformed markup is preserved as ordinary content.
+
+### Phase 4 — `streamEventsWithTools(...)` ✓
+
 Added `streamEventsWithTools(...)` on `ModelRuntimeServing` and `ModelRuntime`. `streamWithTools(...)` remains as a compatibility flattening adapter.
 
 ### Phase 5 — Non-streaming exclusion ✓
+
 `ModelRuntime.respondWithTools` ignores `.reasoning(...)` events. Non-streaming completions exclude reasoning text.
 
-### Phase 6 — NormalizedStreamEvent ✓
-Added `Sources/LLMServerModels/NormalizedStreamEvent.swift` with cases `content`, `reasoning`, `toolInvocation`, `finish`. Local mappers project `ModelRuntimeEvent` into this model.
+### Phase 6 — `NormalizedStreamEvent` ✓
+
+Added `Sources/LLMServerModels/NormalizedStreamEvent.swift` with:
+
+- `content`
+- `reasoning`
+- `toolInvocation`
+- `finish`
+
+Local mappers project `ModelRuntimeEvent` into this model.
 
 ### Phase 7 — Provider investigation ✓
-Added provider fixtures and tests documenting real reasoning-bearing payload shapes for OpenAI-compatible (`reasoning_content`), Anthropic (`thinking_delta`), and Gemini (`thought: true`).
+
+Added provider fixtures and tests documenting reasoning-bearing payload shapes for:
+
+- OpenAI-compatible `reasoning_content`
+- Anthropic `thinking_delta`
+- Gemini `thought: true`
 
 ### Phase 8 — Provider normalization ✓
-Implemented `streamNormalizedEvents(...)` on `OpenAIProvider`, `AnthropicProvider`, and `GeminiProvider`. Each provider maps its native reasoning format into `NormalizedStreamEvent.reasoning`.
+
+Implemented `streamNormalizedEvents(...)` on:
+
+- `OpenAIProvider` — decodes raw upstream chunks via `rawChunkStream`; maps `reasoning_content` → `.reasoning(...)`
+- `AnthropicProvider` — maps `thinking_delta` → `.reasoning(...)`
+- `GeminiProvider` — maps `thought: true` parts → `.reasoning(...)`
 
 ### Phase 9 — Compatibility strategy ✓
-Default `/chat/completions` path remains fully backward compatible. No reasoning leaks on the default path. All three providers suppress provider-native reasoning on their default `streamChat(...)` path.
 
-### Phase 10 — App migration plan ✓
-Documented migration sequence. Backend ships first; `llmservercontrol` migrates after.
+Default `/chat/completions` behavior is compatibility-first across all providers:
+
+- OpenAI-compatible provider: `streamChat` sanitizes chunks to strip `reasoningContent`
+- Gemini: `streamChat` filters `thought: true` parts
+- Anthropic: `streamChat` suppresses `thinking_delta`
+
+Proven by tests that the default and opt-in paths diverge intentionally on identical upstream payloads.
+
+### Phase 10 — App migration planning ✓
+
+Backend-first migration sequencing documented. `llmservercontrol` migrates after the backend contract is complete.
 
 ### Phase 11 — Opt-in app-facing path ✓
-`include_reasoning: true` selects `streamNormalizedEvents` in `OpenAIHandler`. `OpenAIHandler.normalizedEventToChunk` converts events to standard `ChatCompletionChunk` with `reasoning_content` or `content` set.
+
+`include_reasoning: true` selects the reasoning-aware handler path in `OpenAIHandler`. `OpenAIHandler.normalizedEventToChunk(...)` converts normalized events to `ChatCompletionChunk` using `reasoning_content` or `content` as appropriate. Fully closed for local, Anthropic, Gemini, and OpenAI-compatible provider paths.
 
 ### Phase 12 — Documentation ✓
-`API.md` updated with `include_reasoning` field, `reasoning_content` delta field, and provider behavior notes.
+
+`API.md` documents:
+
+- `include_reasoning`
+- `reasoning_content`
+- default-path compatibility behavior
 
 ### Phase 13 — Resilience ✓
-`ReasoningDetection` handles long plain text, long reasoning sections, alternating blocks, reasoning inside tool JSON, and reasoning inside masked XML tool blocks.
+
+`ReasoningDetection` handles:
+
+- long plain text
+- long reasoning sections
+- alternating blocks
+- reasoning-like content inside tool JSON
+- reasoning-like content inside masked XML tool blocks
 
 ---
 
-## Post-Implementation Gap Remediation (Complete)
+## Post-Implementation Gap Remediation ✓
 
-After the 14 phases shipped, a gap analysis in `GAPS.md` identified four remaining issues. All have been resolved:
+All gaps identified in `GAPS.md` during post-implementation review have been resolved.
 
-**Gap 1 — `include_reasoning` dropped on provider routing**: Fixed in `ModelServiceRouter.upstreamRequest` and `OpenAIProvider.completeChat`/`streamChat`. Tests added.
+### Gap 1 — `OpenAIProvider.streamNormalizedEvents` dropped reasoning (FIXED)
 
-**Gap 2 — Default provider streaming leaked reasoning**: Fixed by sanitizing `reasoning_content` from forwarded chunks in `OpenAIProvider.streamChat` and filtering `thought: true` parts in `GeminiProvider.streamChat`. Tests added.
+Root cause: `streamNormalizedEvents` was calling `streamChat`, which sanitizes away `reasoningContent` before normalization reads it.
 
-**Gap 4 — Stale test names**: Renamed stale tests in `OpenAIProviderTests`, `GeminiProviderTests`, `AnthropicProviderTests` to reflect current shipped behavior.
+Fix: extracted a private `rawChunkStream(...)` helper that decodes raw upstream SSE chunks without sanitization. `streamChat` sanitizes from it. `streamNormalizedEvents` reads it directly.
 
-**Gap 5 — End-to-end contract audit**: Added `streamNormalizedEvents` routing tests in `ModelServiceRouterTests` and end-to-end mock tracking in `OpenAIHandlerTests`.
+Evidence: `swift test --filter OpenAIProviderTests` — 11/11 pass including `streamNormalizedEvents emits reasoning event for reasoning_content delta` and `streamNormalizedEvents preserves reasoning_content that streamChat strips`.
+
+### Gap 2 — `include_reasoning` dropped on provider-routed requests (FIXED)
+
+`ModelServiceRouter.ProviderAdapter.upstreamRequest` now propagates `includeReasoning`. `OpenAIProvider.completeChat` and `streamChat` encode `include_reasoning` in the upstream request body.
+
+### Gap 3 — Default provider streaming leaked reasoning (FIXED)
+
+`OpenAIProvider.streamChat` sanitizes chunks. `GeminiProvider.streamChat` filters thought parts. `AnthropicProvider.streamChat` suppresses thinking deltas.
+
+### Gap 4 — Stale test names and comments (FIXED)
+
+Tests renamed across `OpenAIProviderTests`, `GeminiProviderTests`, `AnthropicProviderTests`. MARK comments removed.
+
+### Gap 5 — End-to-end contract audit (FIXED)
+
+`streamNormalizedEvents` routing tests added to `ModelServiceRouterTests`. Tracking added to `OpenAIHandlerTests` mock.
 
 ---
 
-## Remaining Work
+## Completion Checklist
 
-None. See `GAPS.md` perfect completion checklist — all items are satisfied.
+- [x] `swift build` passes
+- [x] `swift test` passes with zero failures
+- [x] `swift test --filter OpenAIProviderTests` passes (11/11)
+- [x] `GAPS.md` contains no remaining functional gaps
+- [x] Default path suppresses reasoning on all provider paths
+- [x] Opt-in path preserves reasoning on all provider paths
+- [x] Local, OpenAI-compatible, Anthropic, and Gemini flows follow the same public contract
+- [x] `API.md` documents the shipped behavior
+- [x] `THINKING.md` accurately reflects implementation status

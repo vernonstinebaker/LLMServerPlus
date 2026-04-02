@@ -81,6 +81,65 @@ struct OpenAIProviderTests {
         #expect(header == "gzip")
     }
 
+    @Test("streamNormalizedEvents emits reasoning event for reasoning_content delta")
+    func streamNormalizedEventsEmitsReasoningForReasoningContent() async throws {
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-r1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"Let me think.\"},\"finish_reason\":null}]}",
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-r1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"42.\"},\"finish_reason\":null}]}",
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-r1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}",
+                    "data: [DONE]"
+                ]
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamNormalizedEvents(request: .init(model: "deepseek-r1", messages: [.init(role: "user", content: .text("Hi"))]))
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+
+        #expect(events.contains(.reasoning("Let me think.")))
+        #expect(events.contains(.content("42.")))
+        #expect(events.contains(.finish(reason: "stop")))
+    }
+
+    @Test("streamNormalizedEvents emits content and finish for regular stream")
+    func streamNormalizedEventsEmitsContentAndFinish() async throws {
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"Hello\"},\"finish_reason\":null}]}",
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"gpt-4o\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}",
+                    "data: [DONE]"
+                ]
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamNormalizedEvents(request: .init(model: "gpt-4o", messages: [.init(role: "user", content: .text("Hi"))]))
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+
+        #expect(events.contains(.content("Hello")))
+        #expect(events.contains(.finish(reason: "stop")))
+        #expect(!events.contains { if case .reasoning = $0 { return true } else { return false } })
+    }
+
     @Test("streamChat reasoning_content field is present in raw delta JSON but ignored by current Delta model")
     func streamChatReasoningContentFieldIgnoredByCurrentModel() throws {
         let rawDeltaJSON = """

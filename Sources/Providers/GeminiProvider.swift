@@ -124,6 +124,51 @@ public struct GeminiProvider: ProviderService {
             }
         }
     }
+
+    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        var httpRequest = makeGenerateRequest(model: request.model, stream: true)
+        httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
+            contents: GeminiFormatMapper.openAIToGeminiContents(request),
+            generationConfig: .init(
+                temperature: request.temperature,
+                topP: request.topP,
+                maxOutputTokens: request.maxTokens,
+                stopSequences: request.stop
+            )
+        ))
+
+        let (lineStream, response) = try await transport.byteStream(for: httpRequest)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            throw ProviderError.requestFailed("Gemini stream failed (HTTP \(code))")
+        }
+
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await line in lineStream {
+                        guard let payload = SSELineParser.payload(from: line) else { continue }
+                        if let chunk = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: payload) {
+                            if let parts = chunk.candidates?.first?.content?.parts {
+                                for part in parts {
+                                    guard let text = part.text, !text.isEmpty else { continue }
+                                    if part.thought == true {
+                                        continuation.yield(.reasoning(text))
+                                    } else {
+                                        continuation.yield(.content(text))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    continuation.yield(.finish(reason: "stop"))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
 }
 
 private struct GeminiModelsListResponse: Decodable {

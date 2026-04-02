@@ -42,6 +42,38 @@ struct GeminiProviderTests {
         #expect(stopSequences == ["DONE"])
     }
 
+    @Test("streamNormalizedEvents emits reasoning for thought:true parts and content for regular parts")
+    func streamNormalizedEventsEmitsReasoningForThoughtParts() async throws {
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Let me think.\",\"thought\":true}]}}]}",
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"The answer is 42.\"}]},\"finishReason\":\"STOP\"}]}"
+                ]
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = GeminiProvider(baseURL: "https://example.com/v1beta", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamNormalizedEvents(request: .init(
+            model: "gemini-2.0-flash-thinking-exp",
+            messages: [.init(role: "user", content: .text("What is 6*7?"))]
+        ))
+
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+
+        #expect(events.contains(.reasoning("Let me think.")))
+        #expect(events.contains(.content("The answer is 42.")))
+        #expect(events.contains(.finish(reason: "stop")))
+    }
+
     @Test("streamChat thought:true parts are present in Gemini thinking wire format but currently ignored")
     func streamChatThoughtPartsIgnoredByCurrentModel() async throws {
         let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!

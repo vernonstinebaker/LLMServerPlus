@@ -332,16 +332,19 @@ public enum OpenAIModels {
     public struct Delta: Codable, Sendable {
         public let role: String?
         public let content: String?
+        public let reasoningContent: String?
         public let toolCalls: [ToolCall]?
 
         private enum CodingKeys: String, CodingKey {
             case role, content
+            case reasoningContent = "reasoning_content"
             case toolCalls = "tool_calls"
         }
 
-        public init(role: String? = nil, content: String? = nil, toolCalls: [ToolCall]? = nil) {
+        public init(role: String? = nil, content: String? = nil, reasoningContent: String? = nil, toolCalls: [ToolCall]? = nil) {
             self.role = role
             self.content = content
+            self.reasoningContent = reasoningContent
             self.toolCalls = toolCalls
         }
     }

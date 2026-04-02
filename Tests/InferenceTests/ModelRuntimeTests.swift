@@ -242,4 +242,63 @@ struct ModelRuntimeTests {
         for try await event in stream { events.append(event) }
         #expect(events == [.toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)])
     }
+
+    @Test("respondWithTools returns only token text, reasoning excluded")
+    func respondWithToolsExcludesReasoning() async throws {
+        let backend = EventStubBackend(events: [
+            .reasoning("deep thought"),
+            .tokens("the answer"),
+        ])
+        let runtime = ModelRuntime(generationBackend: backend)
+        let result = try await runtime.respondWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 100),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        #expect(result == "the answer")
+    }
+
+    @Test("respondWithTools returns empty string for reasoning-only output")
+    func respondWithToolsReasoningOnlyIsEmpty() async throws {
+        let backend = EventStubBackend(events: [
+            .reasoning("only reasoning here"),
+        ])
+        let runtime = ModelRuntime(generationBackend: backend)
+        let result = try await runtime.respondWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 100),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        #expect(result.isEmpty)
+    }
+
+    @Test("respondWithTools throws on toolInvocation event")
+    func respondWithToolsThrowsOnToolInvocation() async throws {
+        let backend = EventStubBackend(events: [
+            .toolInvocation(name: "search", argsJSON: #"{"q":"x"}"#),
+        ])
+        let runtime = ModelRuntime(generationBackend: backend)
+        do {
+            _ = try await runtime.respondWithTools(
+                modelPath: "/fake",
+                modelName: "m",
+                messages: [],
+                generation: GenerationParameters(temperature: nil, maxTokens: 100),
+                stopSequences: [],
+                tools: [],
+                toolChoice: nil
+            )
+            Issue.record("Expected ServiceToolInvocation to be thrown")
+        } catch let invocation as ServiceToolInvocation {
+            #expect(invocation.toolName == "search")
+        }
+    }
 }

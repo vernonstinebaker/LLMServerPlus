@@ -102,6 +102,7 @@ public enum StreamingToolHint: Sendable {
 
 public enum ModelRuntimeEvent: Sendable, Equatable {
     case tokens(String)
+    case reasoning(String)
     case toolInvocation(name: String, argsJSON: String)
 }
 

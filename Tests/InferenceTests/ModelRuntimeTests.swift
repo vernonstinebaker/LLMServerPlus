@@ -4,6 +4,8 @@ import Testing
 @testable import Inference
 
 private actor StubBackend: GenerationBackend {
+    var events: [ModelRuntimeEvent] = []
+
     nonisolated func generate(
         requestId: String, modelPath: String, modelName: String,
         messages: [OpenAIModels.ChatMessage], parameters: GenerationParameters,
@@ -11,6 +13,27 @@ private actor StubBackend: GenerationBackend {
         toolChoice: ToolChoiceOption?
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         AsyncThrowingStream { $0.finish() }
+    }
+}
+
+private actor EventStubBackend: GenerationBackend {
+    let eventsToEmit: [ModelRuntimeEvent]
+
+    init(events: [ModelRuntimeEvent]) {
+        self.eventsToEmit = events
+    }
+
+    nonisolated func generate(
+        requestId: String, modelPath: String, modelName: String,
+        messages: [OpenAIModels.ChatMessage], parameters: GenerationParameters,
+        stopSequences: [String], tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let events = eventsToEmit
+        return AsyncThrowingStream { continuation in
+            for event in events { continuation.yield(event) }
+            continuation.finish()
+        }
     }
 }
 
@@ -140,5 +163,21 @@ struct ModelRuntimeTests {
         let runtime = ModelRuntime(generationBackend: StubBackend(), idleTimeoutSeconds: 0)
         let hasTask = await runtime._testHasIdleEvictionTask(for: "model-y")
         #expect(!hasTask)
+    }
+
+    @Test("reasoning event case exists and is equatable")
+    func reasoningEventEquatable() {
+        let a = ModelRuntimeEvent.reasoning("hello")
+        let b = ModelRuntimeEvent.reasoning("hello")
+        let c = ModelRuntimeEvent.reasoning("other")
+        #expect(a == b)
+        #expect(a != c)
+    }
+
+    @Test("reasoning event is distinct from tokens event")
+    func reasoningEventDistinctFromTokens() {
+        let r = ModelRuntimeEvent.reasoning("x")
+        let t = ModelRuntimeEvent.tokens("x")
+        #expect(r != t)
     }
 }

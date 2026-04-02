@@ -33,6 +33,11 @@ public struct ModelServiceRouter: ModelService {
         return try await service.streamChat(request: request)
     }
 
+    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        let service = resolveService(for: request.model)
+        return try await service.streamNormalizedEvents(request: request)
+    }
+
     private func resolveService(for modelId: String) -> any ModelService {
         for (name, provider) in providers.sorted(by: { $0.key.count > $1.key.count }) {
             if modelId.hasPrefix("\(name)/") {
@@ -56,6 +61,10 @@ private struct ProviderAdapter: ModelService {
 
     func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         try await provider.streamChat(request: upstreamRequest(from: request))
+    }
+
+    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        try await provider.streamNormalizedEvents(request: upstreamRequest(from: request))
     }
 
     private func upstreamRequest(from request: OpenAIModels.ChatCompletionRequest) -> OpenAIModels.ChatCompletionRequest {

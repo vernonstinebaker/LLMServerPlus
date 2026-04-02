@@ -17,6 +17,32 @@ extension ModelService {
         try await streamChat(request: request)
     }
 
+    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        let chunks = try await streamChat(request: request)
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await chunk in chunks {
+                        guard let choice = chunk.choices.first else { continue }
+                        if let text = choice.delta.content, !text.isEmpty {
+                            continuation.yield(.content(text))
+                        }
+                        if let reason = choice.finishReason {
+                            continuation.yield(.finish(reason: reason))
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
+    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        try await streamNormalizedEvents(request: request)
+    }
+
     public func queueDepth() async -> Int { 0 }
     public func activeSlotCount() async -> Int { 0 }
 }

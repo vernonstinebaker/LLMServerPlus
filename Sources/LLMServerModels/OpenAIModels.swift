@@ -14,6 +14,7 @@ public enum OpenAIModels {
         public let tools: [ToolDefinition]?
         public let toolChoice: ToolChoice?
         public let responseFormat: ResponseFormat?
+        public let includeReasoning: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, stop, tools
@@ -22,6 +23,7 @@ public enum OpenAIModels {
             case topP = "top_p"
             case toolChoice = "tool_choice"
             case responseFormat = "response_format"
+            case includeReasoning = "include_reasoning"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -36,6 +38,7 @@ public enum OpenAIModels {
             tools = try container.decodeIfPresent([ToolDefinition].self, forKey: .tools)
             toolChoice = try container.decodeIfPresent(ToolChoice.self, forKey: .toolChoice)
             responseFormat = try container.decodeIfPresent(ResponseFormat.self, forKey: .responseFormat)
+            includeReasoning = try container.decodeIfPresent(Bool.self, forKey: .includeReasoning)
 
             if let stops = try? container.decode([String].self, forKey: .stop) {
                 stop = stops
@@ -57,7 +60,8 @@ public enum OpenAIModels {
             stop: [String]? = nil,
             tools: [ToolDefinition]? = nil,
             toolChoice: ToolChoice? = nil,
-            responseFormat: ResponseFormat? = nil
+            responseFormat: ResponseFormat? = nil,
+            includeReasoning: Bool? = nil
         ) {
             self.model = model
             self.messages = messages
@@ -70,6 +74,7 @@ public enum OpenAIModels {
             self.tools = tools
             self.toolChoice = toolChoice
             self.responseFormat = responseFormat
+            self.includeReasoning = includeReasoning
         }
     }
 

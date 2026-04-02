@@ -4,10 +4,6 @@ import LLMServerModels
 
 @testable import Inference
 
-// MARK: - Controllable test backend
-
-/// A generation backend where each call blocks until the test explicitly releases it.
-/// This lets tests verify true concurrency vs serialisation.
 private actor ControllableBackend: GenerationBackend {
     struct Call {
         let id: String
@@ -18,7 +14,6 @@ private actor ControllableBackend: GenerationBackend {
     private var arrivals: [String] = []
     private var waiters: [CheckedContinuation<String, Never>] = []
 
-    /// Returns the ID of the next newly-registered call (each arrival is yielded exactly once).
     func waitForCall() async -> String {
         if !arrivals.isEmpty {
             return arrivals.removeFirst()
@@ -28,13 +23,11 @@ private actor ControllableBackend: GenerationBackend {
         }
     }
 
-    /// Release a held call so its stream finishes normally.
     func release(id: String) {
         activeCalls[id]?.continuation.resume()
         activeCalls.removeValue(forKey: id)
     }
 
-    /// Release all held calls.
     func releaseAll() {
         for call in activeCalls.values {
             call.continuation.resume()
@@ -76,8 +69,6 @@ private actor ControllableBackend: GenerationBackend {
     }
 }
 
-// MARK: - Helpers
-
 private func makeRuntime(
     backend: some GenerationBackend,
     maxConcurrentSlots: Int = 2,
@@ -111,8 +102,6 @@ private func waitForQueueDepth(_ runtime: ModelRuntime, depth: Int) async {
     }
 }
 
-// MARK: - Tests
-
 @Suite("Scheduler – concurrent slot execution")
 struct SchedulerConcurrencyTests {
 
@@ -121,7 +110,6 @@ struct SchedulerConcurrencyTests {
         let backend = ControllableBackend()
         let runtime = makeRuntime(backend: backend, maxConcurrentSlots: 2)
 
-        // Start both requests without awaiting either
         async let stream1 = runtime.streamWithTools(
             modelPath: "/fake/model",
             modelName: "test/model",
@@ -144,7 +132,6 @@ struct SchedulerConcurrencyTests {
         let s1 = try await stream1
         let s2 = try await stream2
 
-        // Both calls should be visible to the backend simultaneously
         let id1 = await backend.waitForCall()
         let id2 = await backend.waitForCall()
         #expect(id1 != id2, "both requests must be in-flight at the same time")
@@ -173,14 +160,12 @@ struct SchedulerConcurrencyTests {
             stopSequences: [], tools: [], toolChoice: nil
         )
 
-        // Wait until both slots are occupied
         _ = await backend.waitForCall()
         _ = await backend.waitForCall()
 
         let activeCount = await backend.activeCalls.count
         #expect(activeCount == 2, "exactly two calls should be active")
 
-        // Issue a third — it must not start until we free a slot
         let thirdTask = Task<Bool, Error> {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/fake/model", modelName: "test/model",
@@ -192,17 +177,13 @@ struct SchedulerConcurrencyTests {
             return true
         }
 
-        // Give the third a moment to try (and fail) to start
         try await Task.sleep(nanoseconds: 10_000_000) // 10 ms
         #expect(await backend.activeCalls.count == 2, "third request must not start while slots are full")
 
-        // Release one slot
         let ids = await backend.activeCalls.keys
         await backend.release(id: ids.first!)
 
-        // Now the third should start
         _ = await backend.waitForCall()
-        // Note: backend call is registered — release to let everything finish
         await backend.releaseAll()
 
         _ = try await thirdTask.value
@@ -215,7 +196,6 @@ struct SchedulerConcurrencyTests {
         let backend = ControllableBackend()
         let runtime = makeRuntime(backend: backend, maxConcurrentSlots: 1)
 
-        // First request occupies the single slot
         async let s1 = runtime.streamWithTools(
             modelPath: "/fake/model", modelName: "test/model",
             messages: emptyMessages(),
@@ -226,7 +206,6 @@ struct SchedulerConcurrencyTests {
         let id1 = await backend.waitForCall()
         #expect(await backend.activeCalls.count == 1)
 
-        // Second request queues
         let t2 = Task<Bool, Error> {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/fake/model", modelName: "test/model",
@@ -241,11 +220,9 @@ struct SchedulerConcurrencyTests {
         try await Task.sleep(nanoseconds: 10_000_000)
         #expect(await backend.activeCalls.count == 1, "second must still be queued")
 
-        // Complete first
         await backend.release(id: id1)
         _ = try await s1
 
-        // Second should now be promoted
         _ = await backend.waitForCall()
         await backend.releaseAll()
         let secondConsumed = try await t2.value
@@ -273,7 +250,6 @@ struct SchedulerCancellationTests {
 
         _ = await backend.waitForCall()
 
-        // Queue a second
         let t2 = Task<Bool, Error> {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/fake/model", modelName: "test/model",
@@ -285,11 +261,9 @@ struct SchedulerCancellationTests {
             return true
         }
 
-        // Cancel first task (simulates client disconnect)
         t1.cancel()
         try await Task.sleep(nanoseconds: 10_000_000)
 
-        // Second should now be running
         _ = await backend.waitForCall()
         await backend.releaseAll()
         let secondCompleted = try await t2.value
@@ -301,7 +275,6 @@ struct SchedulerCancellationTests {
         let backend = ControllableBackend()
         let runtime = makeRuntime(backend: backend, maxConcurrentSlots: 1)
 
-        // Occupy the single slot
         let t1 = Task {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/fake/model", modelName: "test/model",
@@ -313,7 +286,6 @@ struct SchedulerCancellationTests {
         }
         _ = await backend.waitForCall()
 
-        // Queue a second — it should get cancelled or error when cancelAllGenerations fires
         let t2 = Task<Void, Error> {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/fake/model", modelName: "test/model",
@@ -326,18 +298,15 @@ struct SchedulerCancellationTests {
 
         try await Task.sleep(nanoseconds: 30_000_000)
 
-        // Cancel everything
         await runtime.cancelAllGenerations()
 
         await backend.releaseAll()
         try await t1.value
 
-        // Second must have ended with an error (cancellation)
         do {
             try await t2.value
             Issue.record("queued request must not complete normally")
         } catch {
-            // expected: CancellationError or similar
         }
     }
 }
@@ -348,10 +317,8 @@ struct SchedulerQueueDepthTests {
     @Test("request beyond maxQueueDepth is rejected with SchedulerError.queueFull")
     func requestBeyondQueueDepthIsRejected() async throws {
         let backend = ControllableBackend()
-        // 1 slot, queue depth 1: slot + 1 queued = 2 total; 3rd must be rejected
         let runtime = makeRuntime(backend: backend, maxConcurrentSlots: 1, maxQueueDepth: 1)
 
-        // Occupy the slot
         let t1 = Task {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/fake/model", modelName: "test/model",
@@ -363,7 +330,6 @@ struct SchedulerQueueDepthTests {
         }
         _ = await backend.waitForCall()
 
-        // Fill the queue
         let t2 = Task {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/fake/model", modelName: "test/model",
@@ -375,7 +341,6 @@ struct SchedulerQueueDepthTests {
         }
         try await Task.sleep(nanoseconds: 30_000_000)
 
-        // Third must be rejected immediately
         var thrownError: Error?
         do {
             _ = try await runtime.streamWithTools(
@@ -393,18 +358,14 @@ struct SchedulerQueueDepthTests {
             Issue.record("wrong error type: \(String(describing: thrownError))")
         }
 
-        // Drain: release t1's active slot, t2 gets promoted and runs, release it too
-        await backend.releaseAll()          // releases t1
-        _ = await backend.waitForCall()     // t2 is now running
-        await backend.releaseAll()          // releases t2
+        await backend.releaseAll()
+        _ = await backend.waitForCall()
+        await backend.releaseAll()
         try? await t1.value
         try? await t2.value
     }
 }
 
-// MARK: - Phase B: Ephemeral session ID tests
-
-/// A spy backend that records the sessionId it received per requestId.
 private actor SessionSpyBackend: GenerationBackend {
     private(set) var recordedSessions: [String: String?] = [:]
     private var arrivals: [String] = []
@@ -556,7 +517,6 @@ struct SchedulerEphemeralSessionTests {
         await spy.releaseAll()
         _ = try await collectAll(stream)
 
-        // Slot has finished — slotDidFinish must have removed the ephemeral entry
         let remaining = await runtime._testEphemeralSessionIds()
         #expect(remaining.isEmpty, "ephemeralSessionIds must be empty after slot finishes normally; found: \(remaining)")
         _ = id
@@ -593,7 +553,6 @@ struct SchedulerEphemeralSessionTests {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy, maxConcurrentSlots: 1)
 
-        // First request occupies the single slot
         async let s1 = runtime.streamWithTools(
             modelPath: "/fake/model", modelName: "test/model",
             messages: emptyMessages(),
@@ -604,7 +563,6 @@ struct SchedulerEphemeralSessionTests {
         let id1 = await spy.waitForCall()
         let session1 = await spy.recordedSessions[id1]
 
-        // Second request queues
         let t2 = Task<String?, Error> {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/fake/model", modelName: "test/model",
@@ -616,7 +574,6 @@ struct SchedulerEphemeralSessionTests {
             return nil
         }
 
-        // Release first — promotes the second
         await spy.release(id: id1)
         _ = try await s1
 
@@ -645,15 +602,12 @@ struct SchedulerEphemeralSessionTests {
         let id = await spy.waitForCall()
         let ephemeralId = await spy.recordedSessions[id]!!
 
-        // Manually seed the KV cache store with this ephemeral session
-        // so we can verify it gets invalidated when the slot finishes.
         await runtime._testKVCachePutSized(sessionId: ephemeralId, modelName: "test/model", sizeBytes: 1024)
         #expect(await runtime._testKVCacheHasSession(id: ephemeralId), "precondition: session must be seeded")
 
         await spy.releaseAll()
         _ = try await collectAll(stream)
 
-        // After slot completion, the live store should no longer have the entry
         #expect(!(await runtime._testKVCacheHasSession(id: ephemeralId)), "ephemeral KV cache entry must be invalidated after slot finishes")
         _ = id
     }
@@ -682,10 +636,6 @@ struct SchedulerSlotCountTests {
     }
 }
 
-// MARK: - Priority tracking backend
-
-/// Records the priority of each dispatched call (before blocking), in dispatch order.
-/// Also blocks each call until released, so callers can sequence dispatch events.
 private actor PriorityTrackingBackend: GenerationBackend {
     struct Call {
         let id: String
@@ -697,7 +647,6 @@ private actor PriorityTrackingBackend: GenerationBackend {
     private var arrivals: [(id: String, priority: RequestPriority)] = []
     private var waiters: [CheckedContinuation<(id: String, priority: RequestPriority), Never>] = []
 
-    /// Wait until the next call is dispatched and return its (id, priority).
     func waitForCall() async -> (id: String, priority: RequestPriority) {
         if !arrivals.isEmpty { return arrivals.removeFirst() }
         return await withCheckedContinuation { waiters.append($0) }
@@ -746,8 +695,6 @@ private actor PriorityTrackingBackend: GenerationBackend {
         return stream
     }
 }
-
-// MARK: - Priority queue tests
 
 @Suite("Scheduler – priority queue ordering")
 struct SchedulerPriorityTests {

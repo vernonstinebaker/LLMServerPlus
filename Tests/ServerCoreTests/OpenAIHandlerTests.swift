@@ -134,6 +134,45 @@ struct OpenAIHandlerTests {
         #expect(received == .normal)
     }
 
+    // MARK: - Phase 11: Reasoning-aware opt-in path
+
+    @Test("streamNormalizedEvents request with include_reasoning encodes correctly")
+    func includeReasoningRequestEncodesCorrectly() throws {
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("Hello"))],
+            includeReasoning: true
+        )
+        let data = try JSONCoding.encode(request)
+        let json = String(data: data, encoding: .utf8) ?? ""
+        #expect(json.contains("\"include_reasoning\":true"))
+    }
+
+    @Test("request without include_reasoning does not emit the field")
+    func noIncludeReasoningFieldByDefault() throws {
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let data = try JSONCoding.encode(request)
+        let json = String(data: data, encoding: .utf8) ?? ""
+        #expect(!json.contains("include_reasoning"))
+    }
+
+    @Test("request with include_reasoning decodes back to true")
+    func includeReasoningDecodesCorrectly() throws {
+        let json = #"{"model":"m","messages":[{"role":"user","content":"hi"}],"include_reasoning":true}"#
+        let request = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: Data(json.utf8))
+        #expect(request.includeReasoning == true)
+    }
+
+    @Test("request without include_reasoning decodes to nil")
+    func missingIncludeReasoningDecodesToNil() throws {
+        let json = #"{"model":"m","messages":[{"role":"user","content":"hi"}]}"#
+        let request = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: Data(json.utf8))
+        #expect(request.includeReasoning == nil)
+    }
+
     // MARK: - Phase 9: Default path backward-compatibility contract
 
     @Test("default streaming chunk encodes delta.content without reasoning_content")

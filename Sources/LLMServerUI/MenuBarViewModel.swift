@@ -35,6 +35,7 @@ public final class MenuBarViewModel: ObservableObject {
     private var quitAllAction: (() -> Void)?
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
+    private let serverModelsFetcher: @Sendable (String, Int) async -> (local: [LocalModelInfo]?, remote: [LocalModelInfo]?)
     private var diagnosticsTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
@@ -48,7 +49,8 @@ public final class MenuBarViewModel: ObservableObject {
         quitMenuBarAction: (() -> Void)? = nil,
         quitAllAction: (() -> Void)? = nil,
         diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
-        configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil
+        configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
+        serverModelsFetcher: (@Sendable (String, Int) async -> (local: [LocalModelInfo]?, remote: [LocalModelInfo]?))? = nil
     ) {
         self.store = store
         self.quitAction = quitAction
@@ -57,6 +59,11 @@ public final class MenuBarViewModel: ObservableObject {
         self.quitAllAction = quitAllAction
         self.diagnosticsProvider = diagnosticsProvider
         self.configMutator = configMutator
+        self.serverModelsFetcher = serverModelsFetcher ?? { host, port in
+            async let local = MenuBarViewModel.fetchModelsFromServer(host: host, port: port, path: "/models/local", isRemote: false)
+            async let remote = MenuBarViewModel.fetchModelsFromServer(host: host, port: port, path: "/models/remote", isRemote: true)
+            return await (local: local, remote: remote)
+        }
 
         let initialConfig = (try? store.loadConfig()) ?? ServerConfig()
         let initialLaunchState = (try? store.loadLaunchState()) ?? AppLaunchState()
@@ -174,12 +181,11 @@ public final class MenuBarViewModel: ObservableObject {
         let directory = config.modelsDirectory
         let localHost = config.localHost
         let port = config.port
+        let fetcher = serverModelsFetcher
         scanTask?.cancel()
         scanTask = Task { [weak self] in
             guard let self else { return }
-            async let localFetch = Self.fetchModelsFromServer(host: localHost, port: port, path: "/models/local", isRemote: false)
-            async let remoteFetch = Self.fetchModelsFromServer(host: localHost, port: port, path: "/models/remote", isRemote: true)
-            let (serverLocal, serverRemote) = await (localFetch, remoteFetch)
+            let (serverLocal, serverRemote) = await fetcher(localHost, port)
             guard !Task.isCancelled else { return }
             if let local = serverLocal, let remote = serverRemote {
                 discoveredLocalModels = local

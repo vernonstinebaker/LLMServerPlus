@@ -202,6 +202,47 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
     }
 
+    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        guard let modelPath = resolveModelPath(request.model) else {
+            throw MLXServiceError.modelNotFound(request.model)
+        }
+        try validateModelConfig(at: modelPath)
+
+        let eventStream = try await runtime.streamEventsWithTools(
+            modelPath: modelPath,
+            modelName: request.model,
+            messages: request.messages,
+            generation: GenerationParameters(
+                temperature: Float(request.temperature ?? 0.7),
+                maxTokens: request.maxTokens ?? 2048,
+                topPOverride: request.topP.map(Float.init),
+                sessionId: request.sessionId
+            ),
+            stopSequences: request.stop ?? [],
+            tools: request.tools ?? [],
+            toolChoice: request.toolChoice?.runtimeChoice
+        )
+
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await event in eventStream {
+                        if let normalized = event.normalized {
+                            continuation.yield(normalized)
+                        }
+                    }
+                    continuation.yield(.finish(reason: "stop"))
+                    continuation.finish()
+                } catch let invocation as ServiceToolInvocation {
+                    continuation.yield(.toolInvocation(name: invocation.toolName, argsJSON: invocation.jsonArguments))
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
     public func pendingQueueDepth() async -> Int {
         await runtime.pendingQueueDepth()
     }

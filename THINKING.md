@@ -1,7 +1,8 @@
 # Thinking / Reasoning Streaming Implementation Plan
 
 > Step-by-step, TDD-first execution plan for adding reasoning/thinking-aware streaming to `llmserverplus`.
-> This document is intentionally implementation-oriented. Every phase is incremental, test-driven, and must keep the repo green before moving forward.
+> This document has been reconciled against the current `llmserverplus` codebase and the sibling iOS app at `../llmservercontrol`.
+> No code changes are implied by this document alone.
 
 ---
 
@@ -14,38 +15,17 @@ Implement backend support for reasoning/thinking-aware streaming so that:
 - provider-backed models can normalize structured reasoning when available
 - inline tagged reasoning works without model-specific hardcoding
 - existing OpenAI-compatible behavior remains backward compatible by default
-- the app can consume a richer stream contract instead of reconstructing fragmented tags client-side
+- `llmservercontrol` can evolve from its current client-side tag parsing to a cleaner backend-supported reasoning/result contract
 
 ---
 
-## Core Constraints
+## Current Backend Reality
 
-### Functional constraints
+The plan must start from the code that exists today, not from the pre-refactor state.
 
-- Do not hardcode per-model logic for Qwen, GLM, or any other model family.
-- Support allowlisted balanced reasoning tags such as `<think>...</think>` and `<thinking>...</thinking>`.
-- Accommodate both:
-  - inline XML-like tagged reasoning
-  - structured JSON/provider-native reasoning fields or event types
-- Preserve existing tool-call parsing behavior for JSON and XML-based tool syntaxes.
+### Local inference and runtime
 
-### Compatibility constraints
-
-- Do not silently change the default public OpenAI-compatible stream payload shape.
-- Non-streaming responses should exclude reasoning by default.
-- Default public clients should continue receiving valid completion streams even before app-specific reasoning support is exposed.
-
-### Performance constraints
-
-- The parser must be incremental.
-- No whole-stream rescans on every token.
-- No model-specific regex trees evaluated repeatedly in the hot path.
-
----
-
-## Current Baseline
-
-Current local runtime events:
+Current local runtime event model:
 
 ```swift
 public enum ModelRuntimeEvent: Sendable, Equatable {
@@ -54,34 +34,160 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
 }
 ```
 
-Current relevant files:
+Relevant files:
 
 - `Sources/Inference/GenerationTypes.swift`
 - `Sources/Inference/StreamAccumulator.swift`
 - `Sources/Inference/ToolDetection.swift`
 - `Sources/Inference/ModelRuntime.swift`
 - `Sources/Inference/MLXService.swift`
-- `Sources/LLMServerModels/OpenAIModels.swift`
+
+Important current facts:
+
+- `StreamAccumulator` still emits only `.tokens` and `.toolInvocation`
+- tool-call parsing is already incremental and handles JSON plus XML-like formats
+- `GenerationBackend.generate(...)` already returns `AsyncThrowingStream<ModelRuntimeEvent, Error>`
+- `ModelRuntime.scheduleGeneration(...)` already operates on `ModelRuntimeEvent`
+- `ModelRuntimeServing` still flattens streaming to `AsyncThrowingStream<String, Error>` via `streamWithTools(...)`
+- non-streaming local completions still accumulate all emitted text as final assistant content
+
+### Current refactor state that changes the plan
+
+The older assumptions about singletons and helper extraction are no longer accurate.
+
+Current seams already in place:
+
+- `StreamAccumulator` defaults to `NullInferenceProgress()` rather than `InferenceProgressManager.shared`
+- `ModelRuntime` accepts `progressTracker` injection
+- `MLXService` accepts both `progressTracker` and `diskCoordinator`
+- `KVCacheStore` accepts `diskCoordinator`
+- provider SSE parsing already uses `SSELineParser`
+- Anthropic/Gemini request/response mapping already uses dedicated format mappers
+
+Relevant files:
+
+- `Sources/Inference/NullInferenceProgress.swift`
+- `Sources/Inference/StreamAccumulator.swift`
+- `Sources/Inference/ModelRuntime.swift`
+- `Sources/Inference/MLXService.swift`
 - `Sources/Providers/OpenAIProvider.swift`
 - `Sources/Providers/AnthropicProvider.swift`
 - `Sources/Providers/GeminiProvider.swift`
 
-Current limitations:
+Implication:
 
-- reasoning tags are treated as ordinary text
-- reasoning markers can be split across token boundaries
-- local runtime has no first-class reasoning event
-- provider adapters flatten content to text without a shared reasoning normalization path
+- `THINKING.md` must treat these as existing foundations, not future work
+
+### Provider layer
+
+Current provider behavior remains reasoning-unaware.
+
+Current facts:
+
+- `OpenAIProvider.streamChat(...)` forwards OpenAI-compatible chunks as-is
+- `AnthropicProvider.streamChat(...)` converts text deltas to `OpenAIModels.Delta(content:)`
+- `GeminiProvider.streamChat(...)` extracts text into `OpenAIModels.Delta(content:)`
+- `OpenAIModels.Delta` only contains `role`, `content`, and `toolCalls`
+
+Relevant files:
+
+- `Sources/Providers/OpenAIProvider.swift`
+- `Sources/Providers/AnthropicProvider.swift`
+- `Sources/Providers/GeminiProvider.swift`
+- `Sources/LLMServerModels/OpenAIModels.swift`
+
+There is currently no first-class reasoning field or reasoning event in the provider-facing public chunk model.
+
+### Existing tests and helper seams
+
+Current test seams that should be extended rather than replaced:
+
+- `Tests/InferenceTests/StreamAccumulatorTests.swift`
+- `Tests/ProviderTests/SSELineParserTests.swift`
+- `Tests/ProviderTests/OpenAIProviderTests.swift`
+- `Tests/ProviderTests/AnthropicProviderTests.swift`
+- `Tests/ProviderTests/GeminiProviderTests.swift`
+- `Tests/ProviderTests/AnthropicFormatMapperTests.swift`
+- `Tests/ProviderTests/GeminiFormatMapperTests.swift`
+
+Implication:
+
+- new reasoning work should build on these existing test targets and helper types
 
 ---
 
-## Recommended End-State Architecture
+## Current `llmservercontrol` Reality
 
-Implement in this shape, but land it incrementally:
+The sibling iOS app is important because it already has UI behavior for separate thinking and result bubbles.
 
-### Internal semantic event model
+Relevant files:
 
-Additive first step:
+- `../llmservercontrol/LLMServerControl/ViewModels/ChatViewModel.swift`
+- `../llmservercontrol/LLMServerControl/Views/Chat/ChatPlaygroundView.swift`
+- `../llmservercontrol/LLMServerControl/Models/APIModels.swift`
+- `../llmservercontrol/LLMServerControl/Services/APIClient.swift`
+- `../llmservercontrol/LLMServerControlTests/Unit/ChatViewModelTests.swift`
+
+### What the app currently does
+
+The current app contract is:
+
+- it streams one accumulated assistant string via `streamingContent`
+- it only reads `delta.content` from OpenAI-compatible chunks
+- it does not decode a separate reasoning field
+- it renders separate bubbles by parsing the accumulated string client-side
+
+Current UI extraction behavior in `ChatPlaygroundView.swift`:
+
+- thinking bubble is extracted from `<think>...</think>`
+- fallback behavior exists for the current backend bug where only `</think>` survives in the accumulated content
+- result bubble is everything after `</think>`
+
+Important limitation:
+
+- the current app only knows about `<think>`, not `<thinking>`
+
+Implication:
+
+- if the backend changes default `/chat/completions` streaming semantics too early, the existing iOS thinking bubble will break
+- if the backend emits `<thinking>` in the compatibility path, the current iOS app will not recognize it
+
+### Planning consequence
+
+The backend plan must explicitly support a migration sequence:
+
+1. keep existing default compatibility behavior working for `llmservercontrol`
+2. add a richer backend reasoning-aware path
+3. finalize and ship the backend reasoning-aware path
+4. update `llmservercontrol` to consume structured reasoning/result semantics
+5. only then consider reducing compatibility fallback behavior on the default path
+
+---
+
+## Design Decisions For This Plan
+
+These defaults keep the plan aligned with both the current backend and the current iOS UI.
+
+1. Supported inline reasoning tags are allowlisted, not arbitrary.
+2. Internal allowlist starts with `think` and `thinking`.
+3. Unknown tags remain ordinary answer content.
+4. Internal normalized reasoning events strip raw tags.
+5. Non-streaming responses exclude reasoning from final assistant text.
+6. Tool-call detection wins over reasoning segmentation for valid tool blocks.
+7. Provider-native structured reasoning is preferred over reparsing flattened text.
+8. Default public OpenAI-compatible streaming must remain backward compatible.
+9. Until `llmservercontrol` is migrated, existing `/chat/completions` compatibility behavior must continue to support its current single-string accumulation model.
+10. If a compatibility-tagged merged stream must be generated intentionally, canonicalize to `<think>...</think>` rather than `<thinking>...</thinking>` because the current iOS app only parses `<think>`.
+
+---
+
+## Intended End-State Architecture
+
+Land this incrementally.
+
+### Internal local runtime events
+
+Recommended additive shape:
 
 ```swift
 public enum ModelRuntimeEvent: Sendable, Equatable {
@@ -91,9 +197,9 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
 }
 ```
 
-### Shared reasoning segmenter
+### Shared reasoning parser
 
-Add a focused incremental parser that emits:
+Recommended internal parser output:
 
 ```swift
 enum ReasoningSegment: Equatable {
@@ -102,9 +208,9 @@ enum ReasoningSegment: Equatable {
 }
 ```
 
-### Shared normalized stream model
+### Shared semantic stream model
 
-After the local path is stable, introduce:
+After the local path is stable:
 
 ```swift
 public enum NormalizedStreamEvent: Sendable, Equatable {
@@ -115,32 +221,17 @@ public enum NormalizedStreamEvent: Sendable, Equatable {
 }
 ```
 
-Why this structure:
+Why this is still the right end state:
 
-- `ModelRuntimeEvent` solves local inference first
-- `ReasoningSegment` keeps parsing isolated and testable
-- `NormalizedStreamEvent` gives local and remote providers a shared semantic target later
-
----
-
-## Default Decisions
-
-These are the default decisions for implementation unless explicitly overridden.
-
-1. Supported inline reasoning tags are allowlisted, not arbitrary.
-2. Initial allowlist is: `think`, `thinking`.
-3. Unknown tags remain ordinary answer content.
-4. Normalized reasoning events strip the raw tags.
-5. Non-streaming responses exclude reasoning from final assistant text.
-6. Tool-call detection wins over reasoning segmentation for valid tool blocks.
-7. Provider-native structured reasoning is preferred over reparsing flattened text.
-8. Default public OpenAI-compatible streaming does not expose reasoning separately.
+- the backend needs first-class reasoning semantics locally
+- providers need a common target once reasoning normalization exists
+- the app should eventually consume separated reasoning/result semantics rather than reparsing text
 
 ---
 
 ## TDD Rules
 
-Every implementation phase must follow this exact sequence:
+Every phase must follow this exact sequence:
 
 1. **Red**: add or update tests that fail for the targeted behavior.
 2. **Green**: make the smallest production change that makes those tests pass.
@@ -158,39 +249,69 @@ Do not continue to the next phase if either command fails.
 
 ---
 
-## Phase 0 - Baseline Lock-In
+## App Alignment
+
+The sibling iOS/iPadOS app plan lives at:
+
+- `../llmservercontrol/CHAT-IMPROVEMENT.md`
+
+Backend-first sequencing for this project is:
+
+- complete the backend work in this document first
+- preserve the current default compatibility path throughout backend implementation
+- finalize and ship the reasoning-aware app-facing backend contract
+- only then begin the `llmservercontrol` migration plan
+
+This means the app plan is downstream of this document, not parallel to it.
+
+If these two documents ever disagree, update both together.
+
+---
+
+## Phase 0 - Re-baseline Tests Against The Current Refactored Code
 
 Purpose:
 
-- lock down current streaming behavior before introducing reasoning support
+- lock current behavior against the current post-refactor codebase
+- prevent the reasoning work from accidentally regressing recent cleanup/refactor changes
 
 ### Red
 
-Expand existing coverage in `Tests/InferenceTests/StreamAccumulatorTests.swift` to explicitly protect:
+Expand coverage for the current code as it exists now.
 
-- plain token text emission
-- stop-sequence truncation
+Backend tests to strengthen:
+
+- `Tests/InferenceTests/StreamAccumulatorTests.swift`
+- `Tests/ProviderTests/OpenAIProviderTests.swift`
+- `Tests/ProviderTests/AnthropicProviderTests.swift`
+- `Tests/ProviderTests/GeminiProviderTests.swift`
+- `Tests/ProviderTests/SSELineParserTests.swift`
+
+At minimum, lock down:
+
+- plain token emission
+- stop-sequence behavior
 - incomplete UTF-8 handling
 - JSON tool-call detection
-- `<tool_call>...</tool_call>` detection
-- GLM-style XML tool-call detection
-- `<function=...>` / `<parameter=...>` detection
-- no token leakage from masked tool-call blocks
+- XML tool-call detection
+- masked tool block behavior
+- provider SSE line parsing
+- provider streaming chunk passthrough behavior as it exists today
 
 ### Green
 
-- Only fix tests if they reveal existing breakage unrelated to the new feature.
-- Do not add reasoning support yet.
+- only fix unrelated breakage if the new test coverage reveals an existing mismatch
+- do not add reasoning behavior yet
 
 ### Refactor
 
-- Consolidate test helpers if needed.
-- Keep all behavior unchanged.
+- consolidate shared test helpers where helpful
+- keep production behavior unchanged
 
 ### Exit criteria
 
-- Current stream behavior is explicitly documented by tests.
-- No production behavior changes beyond bug-for-bug stabilization.
+- current local and provider streaming behavior is explicitly documented by tests
+- recent refactor seams are covered enough to safely build on them
 
 ### Regression gate
 
@@ -199,15 +320,15 @@ Expand existing coverage in `Tests/InferenceTests/StreamAccumulatorTests.swift` 
 
 ---
 
-## Phase 1 - Define reasoning behavior at the parser boundary
+## Phase 1 - Define And Test Reasoning Detection In Isolation
 
 Purpose:
 
-- specify the target reasoning behavior before touching runtime code
+- define the actual reasoning segmentation contract before changing runtime behavior
 
 ### Red
 
-Create `Tests/InferenceTests/ReasoningDetectionTests.swift` with failing tests for:
+Add `Tests/InferenceTests/ReasoningDetectionTests.swift` with failing tests for:
 
 - `<think>Hello</think>` in one fragment
 - `<think>` split across fragments
@@ -221,17 +342,17 @@ Create `Tests/InferenceTests/ReasoningDetectionTests.swift` with failing tests f
 - incomplete close tag at EOF
 - malformed tag sequences
 
-Recommended first-version fallback behavior:
+Recommended fallback behavior:
 
-- malformed/incomplete reasoning markup is flushed as ordinary content, not dropped
+- malformed or incomplete reasoning markup flushes as ordinary content, not dropped output
 
 ### Green
 
-Implement `Sources/Inference/ReasoningDetection.swift` with the smallest incremental parser that passes the above tests.
+Implement `Sources/Inference/ReasoningDetection.swift` as the smallest incremental parser that passes those tests.
 
-Implementation constraints:
+Constraints:
 
-- allowlisted tag names only
+- allowlisted tags only
 - incremental state machine
 - small rolling buffer
 - no full XML parser
@@ -240,14 +361,14 @@ Implementation constraints:
 ### Refactor
 
 - tighten buffer logic
-- remove duplicated parser branches
-- keep all tests green
+- eliminate duplicated parser branches
+- preserve green tests
 
 ### Exit criteria
 
-- `ReasoningDetection` exists and is independently tested.
-- It handles split opening and closing tags correctly.
-- It strips reasoning tags from emitted segments.
+- `ReasoningDetection` exists and is independently tested
+- split opening and closing tags are handled correctly
+- reasoning tags are stripped from emitted segments
 
 ### Regression gate
 
@@ -256,22 +377,62 @@ Implementation constraints:
 
 ---
 
-## Phase 2 - Integrate reasoning detection into `StreamAccumulator`
+## Phase 2 - Extend `ModelRuntimeEvent` First
 
 Purpose:
 
-- make local streamed token output reasoning-aware without changing higher layers yet
+- fix the event-model gap before integrating reasoning into `StreamAccumulator`
+
+This ordering matters because `StreamAccumulator` cannot emit `.reasoning(...)` until the event enum supports it.
 
 ### Red
 
-Add failing tests to `StreamAccumulatorTests.swift` for:
+Add failing tests for code paths that switch over `ModelRuntimeEvent`, including:
 
-- `<think>reasoning</think>` emits reasoning events, not raw tagged text
-- `<thinking>reasoning</thinking>` emits reasoning events
+- equality and event matching expectations in tests
+- runtime consumers that currently assume only `.tokens` and `.toolInvocation`
+
+### Green
+
+Update `Sources/Inference/GenerationTypes.swift`:
+
+- add `case reasoning(String)` to `ModelRuntimeEvent`
+
+Update only the minimal affected tests and switches.
+
+### Refactor
+
+- simplify affected switch statements where useful
+- do not rename `.tokens` in this phase
+
+### Exit criteria
+
+- reasoning is now a first-class local runtime event type
+- all current local consumers still compile and pass tests
+
+### Regression gate
+
+- [ ] `swift build`
+- [ ] `swift test`
+
+---
+
+## Phase 3 - Integrate Reasoning Detection Into `StreamAccumulator`
+
+Purpose:
+
+- make local token streaming reasoning-aware while preserving current tool semantics
+
+### Red
+
+Add failing tests to `Tests/InferenceTests/StreamAccumulatorTests.swift` for:
+
+- `<think>reasoning</think>` emits `.reasoning(...)`, not raw tagged `.tokens(...)`
+- `<thinking>reasoning</thinking>` emits `.reasoning(...)`
 - normal content before and after a reasoning block remains `.tokens(...)`
 - multiple reasoning blocks preserve order
 - malformed/incomplete reasoning blocks do not lose surrounding answer text
-- reasoning tags inside valid tool-call blocks do not escape separately
+- reasoning-like tags inside valid tool-call blocks do not escape separately
 - reasoning text elsewhere does not break tool-call detection
 
 ### Green
@@ -280,27 +441,21 @@ Integrate `ReasoningDetection` into `StreamAccumulator`.
 
 Required behavior:
 
-- decoded text that is not part of a tool block flows through `ReasoningDetection`
-- resulting segments emit as:
-  - `.tokens(String)` for answer content
-  - `.reasoning(String)` for reasoning content
-- tool invocation detection keeps current precedence
-
-Ordering rule:
-
-- valid tool-call parsing remains authoritative over reasoning parsing for the same block
+- decoded text that is not part of a valid tool block flows through `ReasoningDetection`
+- answer text emits as `.tokens(String)`
+- reasoning text emits as `.reasoning(String)`
+- tool invocation detection remains authoritative when a valid tool block is present
 
 ### Refactor
 
-- extract private helpers if necessary
-- keep the incremental hot path tight
+- keep the hot path incremental and tight
 - avoid broad rewrites of unrelated stop/tool logic
 
 ### Exit criteria
 
-- `StreamAccumulator` emits reasoning events for allowlisted inline tags.
-- Existing tool-call tests still pass.
-- No raw reasoning tags leak into answer token events.
+- `StreamAccumulator` emits reasoning events for allowlisted inline tags
+- no raw reasoning tags leak into answer token events
+- existing tool-call cases still pass
 
 ### Regression gate
 
@@ -309,49 +464,16 @@ Ordering rule:
 
 ---
 
-## Phase 3 - Extend the runtime event contract
+## Phase 4 - Add A Richer Local Streaming API Without Breaking Flat Streaming
 
 Purpose:
 
-- make reasoning a first-class local runtime concept
+- expose local runtime semantics without forcing all callers to flatten them immediately
 
-### Red
+Important current-code reality:
 
-Add failing tests for any code paths switching over `ModelRuntimeEvent`, including:
-
-- equality/round-trip expectations in tests that use event matching
-- stream consumers that currently assume only `.tokens` or `.toolInvocation`
-
-### Green
-
-Update `Sources/Inference/GenerationTypes.swift`:
-
-- add `case reasoning(String)` to `ModelRuntimeEvent`
-
-Update affected call sites and tests with the smallest necessary changes.
-
-### Refactor
-
-- consolidate switch statements where helpful
-- do not rename `.tokens` to `.content` in this phase
-
-### Exit criteria
-
-- The event model supports reasoning explicitly.
-- All local stream consumers compile and tests pass.
-
-### Regression gate
-
-- [ ] `swift build`
-- [ ] `swift test`
-
----
-
-## Phase 4 - Add a richer local streaming API
-
-Purpose:
-
-- stop flattening local event semantics too early
+- the backend already has event-based generation internally via `GenerationBackend.generate(...)` and `ModelRuntime.scheduleGeneration(...)`
+- the missing seam is protocol and consumer exposure, not a whole new runtime mechanism
 
 ### Red
 
@@ -373,18 +495,18 @@ func streamEventsWithTools(...) async throws -> AsyncThrowingStream<ModelRuntime
 
 Then:
 
-- keep `streamWithTools(...) -> AsyncThrowingStream<String, Error>` as a compatibility adapter for callers that still need flattened output
-- adapt it from the richer event stream rather than rebuilding semantics separately
+- keep `streamWithTools(...) -> AsyncThrowingStream<String, Error>` as a compatibility adapter
+- implement it as a thin flattening layer over the richer event stream
 
 ### Refactor
 
-- minimize duplication between `streamEventsWithTools` and `streamWithTools`
-- keep compatibility wrappers thin
+- minimize duplication between event-stream and string-stream implementations
+- keep the compatibility wrapper thin
 
 ### Exit criteria
 
-- There is a local internal stream path that preserves reasoning vs answer semantics.
-- Legacy flat-string streaming still works.
+- there is a local internal stream path that preserves reasoning vs answer semantics
+- the existing flat-string path still works unchanged for current consumers
 
 ### Regression gate
 
@@ -393,17 +515,17 @@ Then:
 
 ---
 
-## Phase 5 - Update non-streaming local completion behavior
+## Phase 5 - Update Non-Streaming Local Completion Behavior
 
 Purpose:
 
-- prevent reasoning from leaking into final default assistant text
+- stop reasoning from leaking into final non-streaming assistant messages
 
 ### Red
 
 Add failing tests for `ModelRuntime.respondWithTools` and `MLXService.completeChat` covering:
 
-- reasoning + answer yields only answer in non-streaming final content
+- reasoning plus answer yields only answer in final non-streaming content
 - reasoning-only output yields empty final text or the documented fallback
 - tool invocation behavior remains unchanged
 
@@ -419,12 +541,12 @@ Review `MLXService.completeChat` to ensure reasoning is not reintroduced into fi
 
 ### Refactor
 
-- keep reasoning filtering in one clear place where possible
+- keep reasoning filtering centralized and obvious
 
 ### Exit criteria
 
-- Non-streaming completions exclude reasoning by default.
-- Existing tool invocation semantics remain intact.
+- non-streaming completions exclude reasoning by default
+- tool invocation semantics remain intact
 
 ### Regression gate
 
@@ -433,15 +555,15 @@ Review `MLXService.completeChat` to ensure reasoning is not reintroduced into fi
 
 ---
 
-## Phase 6 - Introduce a shared semantic stream model
+## Phase 6 - Introduce `NormalizedStreamEvent`
 
 Purpose:
 
-- create one semantic representation that both local and remote streaming can target
+- create a single semantic stream model that both local and provider streaming can target
 
 ### Red
 
-Add failing unit tests for a new normalized stream model and its mappers:
+Add failing unit tests for:
 
 - local `.tokens` maps to `.content`
 - local `.reasoning` maps to `.reasoning`
@@ -469,13 +591,13 @@ Add local mappers from `ModelRuntimeEvent` into `NormalizedStreamEvent`.
 
 ### Refactor
 
-- keep mapping logic out of handler files
-- prefer dedicated mapper helpers
+- keep mapping logic out of handlers where possible
+- prefer dedicated mapping helpers
 
 ### Exit criteria
 
-- The codebase has a shared semantic stream representation.
-- The local inference path can project into it.
+- the codebase has one shared semantic stream representation
+- the local inference path can project into it
 
 ### Regression gate
 
@@ -484,37 +606,44 @@ Add local mappers from `ModelRuntimeEvent` into `NormalizedStreamEvent`.
 
 ---
 
-## Phase 7 - Provider investigation and test harness first
+## Phase 7 - Provider Investigation And Test Harness Against Current Provider Seams
 
 Purpose:
 
-- learn actual provider-native reasoning shapes before shipping provider normalization
+- learn actual provider-native reasoning shapes before implementing provider normalization
+- align the plan with the existing provider refactors already in the codebase
 
 ### Red
 
-Add or extend provider tests for:
+Add or extend tests in the existing provider test targets:
 
-- OpenAI-compatible streaming
-- Anthropic streaming
-- Gemini streaming
+- `Tests/ProviderTests/OpenAIProviderTests.swift`
+- `Tests/ProviderTests/AnthropicProviderTests.swift`
+- `Tests/ProviderTests/GeminiProviderTests.swift`
+- `Tests/ProviderTests/AnthropicFormatMapperTests.swift`
+- `Tests/ProviderTests/GeminiFormatMapperTests.swift`
 
-Tests should initially document current behavior and add placeholders/failing cases for structured reasoning when sample payloads are available.
+If needed, extend fixtures around the existing shared seams:
 
-At minimum, add fixtures or test notes for:
+- `SSELineParser`
+- `AnthropicFormatMapper`
+- `GeminiFormatMapper`
 
-- plain content delta
-- finish delta
+Add fixtures or failing placeholders for:
+
+- plain content deltas
+- finish deltas
 - potential provider-native reasoning field or block
 - fallback tagged reasoning text in provider content
 
 ### Green
 
-Do the investigation and encode the observed shapes into tests before broad provider refactors.
+Do the provider-shape investigation and encode the observed shapes into tests before large provider refactors.
 
 Expected outputs of this phase:
 
 - provider fixtures showing real or representative reasoning-bearing payloads
-- clear documentation in tests of what each provider exposes or does not expose
+- tests that clearly document what each provider exposes or does not expose
 
 ### Refactor
 
@@ -522,8 +651,8 @@ Expected outputs of this phase:
 
 ### Exit criteria
 
-- The provider layer has test fixtures that describe real reasoning-bearing stream shapes.
-- Implementation does not have to guess provider semantics later.
+- provider reasoning-bearing payload shapes are represented in tests
+- later provider normalization no longer depends on guesswork
 
 ### Regression gate
 
@@ -532,7 +661,7 @@ Expected outputs of this phase:
 
 ---
 
-## Phase 8 - Normalize provider-native reasoning
+## Phase 8 - Normalize Provider-Native Reasoning
 
 Purpose:
 
@@ -542,11 +671,11 @@ Purpose:
 
 Enable failing provider tests for:
 
-- structured provider-native reasoning mapped to `.reasoning(...)`
+- structured provider-native reasoning mapped to semantic reasoning events
 - tagged reasoning text handled through shared segmentation where appropriate
-- plain content still mapped to `.content(...)`
-- finish reasons still preserved
-- tool-call-related behavior not regressed
+- plain content still mapped correctly
+- finish reasons preserved
+- no regression in tool-call-related behavior
 
 ### Green
 
@@ -556,19 +685,19 @@ Implement provider normalization with these rules:
 - if the provider only emits text, preserve it and optionally run it through shared reasoning segmentation at the correct layer
 - do not duplicate balanced-tag parsing inside every provider
 
-Recommended shape:
+Recommended implementation target:
 
 - provider-specific adapters map into `NormalizedStreamEvent`
 
 ### Refactor
 
-- centralize shared provider-normalization utilities where justified
+- centralize shared provider-normalization helpers where justified
 - keep provider files focused on protocol translation, not generic parsing logic
 
 ### Exit criteria
 
-- At least the supported providers with real reasoning payloads can normalize reasoning semantically.
-- Providers without structured reasoning remain correct and backward compatible.
+- supported providers with real reasoning payloads can normalize reasoning semantically
+- providers without structured reasoning remain correct and backward compatible
 
 ### Regression gate
 
@@ -577,11 +706,114 @@ Recommended shape:
 
 ---
 
-## Phase 9 - Expose an app-facing reasoning-aware path
+## Phase 9 - Add Backend Compatibility Strategy For The Existing iOS App
 
 Purpose:
 
-- let the app consume reasoning semantics directly without breaking public clients
+- keep `../llmservercontrol` working while the richer reasoning model is introduced
+
+This phase is required because the current iOS app still expects:
+
+- a single accumulated assistant string
+- `delta.content` only
+- `<think>...</think>` parsing in the UI
+
+### Red
+
+Add backend integration tests documenting the current compatibility contract for the existing `/chat/completions` path.
+
+At minimum, cover:
+
+- the default public OpenAI-compatible path still yields a valid `delta.content` stream consumable by the current app
+- current tool-call behavior remains intact
+- no breaking payload-shape changes are introduced for existing clients
+
+### Green
+
+Implement and document the compatibility strategy.
+
+Recommended default strategy:
+
+- keep the default `/chat/completions` contract backward compatible
+- do not require `llmservercontrol` to understand a new reasoning field immediately
+- do not silently switch the default public stream to separated reasoning/result fields
+
+If the backend must offer a merged compatibility form intentionally:
+
+- canonicalize to `<think>...</think>` for the compatibility path
+- do not emit `<thinking>` in the compatibility path until the app is updated
+
+### Refactor
+
+- isolate compatibility behavior behind a thin adapter, not deep in local inference code
+
+### Exit criteria
+
+- the current iOS app can continue functioning on the default path during migration
+- backend compatibility behavior is explicit, not accidental
+
+### Regression gate
+
+- [ ] `swift build`
+- [ ] `swift test`
+
+---
+
+## Phase 10 - Plan The `llmservercontrol` Migration Path
+
+Purpose:
+
+- make sure backend work leads cleanly to a better UI contract for thinking and result bubbles
+
+This phase is planning and contract design, not code changes in the sibling repo.
+
+### Red
+
+Add planning tasks and future test targets for `../llmservercontrol` based on the current code:
+
+- `ChatViewModel` currently stores one `streamingContent` string
+- `APIModels.Delta` currently decodes only `role` and `content`
+- `MessageBubble` currently reparses `<think>` tags in the view layer
+
+Future app test targets to update later:
+
+- `LLMServerControlTests/Unit/ChatViewModelTests.swift`
+- `LLMServerControlTests/UI/ChatPlaygroundUITests.swift`
+
+### Green
+
+Document the intended app migration sequence:
+
+1. complete backend reasoning-aware implementation and compatibility coverage
+2. ship the backend app-facing path
+3. update the app API models to decode structured reasoning if chosen
+4. split `streamingContent` into separate reasoning/result state in `ChatViewModel`
+5. stop reparsing raw tags in `MessageBubble`
+6. keep the old compatibility path until the app ships on the new contract
+
+Mirror this sequencing in `../llmservercontrol/CHAT-IMPROVEMENT.md`.
+
+### Refactor
+
+- keep the migration notes precise and minimal
+
+### Exit criteria
+
+- the backend plan is aligned with the real UI implementation of thinking and result bubbles
+- the migration order is explicit and low risk
+
+### Regression gate
+
+- [ ] `swift build`
+- [ ] `swift test`
+
+---
+
+## Phase 11 - Expose A Reasoning-Aware App-Facing Path
+
+Purpose:
+
+- let the app consume reasoning semantics directly once migration begins
 
 ### Red
 
@@ -589,7 +821,7 @@ Add failing integration tests for the chosen app-facing path.
 
 Recommended default path:
 
-- internal app-facing endpoint or internal stream mode
+- internal app-facing endpoint or explicit opt-in stream mode
 
 Tests must cover:
 
@@ -597,7 +829,7 @@ Tests must cover:
 - answer text remains separate from reasoning text
 - tool invocation still works
 - provider-native reasoning arrives as reasoning when supported
-- default public OpenAI-compatible path remains unchanged
+- the default public OpenAI-compatible path remains unchanged
 
 ### Green
 
@@ -616,12 +848,12 @@ Recommendation:
 ### Refactor
 
 - keep public compatibility adapters thin
-- do not let UI concerns leak deep into inference code
+- do not let app/UI concerns leak deep into inference code
 
 ### Exit criteria
 
-- The app has a backend-supported reasoning-aware stream path.
-- Legacy public clients remain backward compatible.
+- there is a backend-supported reasoning-aware path for app consumers
+- default public clients remain backward compatible
 
 ### Regression gate
 
@@ -630,15 +862,15 @@ Recommendation:
 
 ---
 
-## Phase 10 - Public compatibility and documentation pass
+## Phase 12 - Public Compatibility And Documentation Pass
 
 Purpose:
 
-- make the final behavior explicit and documented
+- make the final backend behavior explicit and documented
 
 ### Red
 
-Add failing integration/API tests if a new internal or opt-in reasoning mode affects routing or payloads.
+Add failing integration/API tests if the new app-facing or opt-in reasoning mode affects routing or payloads.
 
 ### Green
 
@@ -646,9 +878,9 @@ Update compatibility surfaces as needed:
 
 - OpenAI-compatible streaming adapters
 - Anthropic/Gemini compatibility adapters if applicable
-- `API.md` for any new opt-in or internal reasoning-aware path that should be documented
+- `API.md` for any new reasoning-aware app-facing or opt-in path that actually ships
 
-Do not document behavior that has not shipped.
+Do not document unshipped behavior.
 
 ### Refactor
 
@@ -656,8 +888,8 @@ Do not document behavior that has not shipped.
 
 ### Exit criteria
 
-- Final reasoning behavior is documented where appropriate.
-- Default public protocol behavior remains explicit and stable.
+- final reasoning behavior is documented where appropriate
+- default public protocol behavior remains explicit and stable
 
 ### Regression gate
 
@@ -666,7 +898,7 @@ Do not document behavior that has not shipped.
 
 ---
 
-## Phase 11 - Performance and resilience hardening
+## Phase 13 - Performance And Resilience Hardening
 
 Purpose:
 
@@ -707,22 +939,22 @@ Optimize the parser or integration points only as needed to satisfy those tests 
 
 ---
 
-## Implementation Checklist
+## Condensed Execution Order
 
-This is the condensed execution sequence.
-
-1. Lock current streaming behavior with tests.
+1. Re-baseline tests against the current refactored backend.
 2. Build and test `ReasoningDetection` in isolation.
-3. Integrate reasoning segmentation into `StreamAccumulator`.
-4. Extend `ModelRuntimeEvent` with `.reasoning(String)`.
-5. Add a richer internal streaming API preserving event semantics.
+3. Extend `ModelRuntimeEvent` with `.reasoning(String)`.
+4. Integrate reasoning segmentation into `StreamAccumulator`.
+5. Add a richer internal local streaming API preserving event semantics.
 6. Exclude reasoning from default non-streaming final completions.
 7. Introduce `NormalizedStreamEvent` and local mappers.
-8. Add provider fixtures/tests describing real reasoning-bearing payloads.
+8. Add provider fixtures and tests describing real reasoning-bearing payloads.
 9. Normalize provider-native reasoning into semantic stream events.
-10. Expose an app-facing reasoning-aware stream path.
-11. Update compatibility adapters and docs.
-12. Add resilience and performance guardrails.
+10. Add an explicit backend compatibility strategy for the current `llmservercontrol` app.
+11. Document and prepare the `llmservercontrol` migration path.
+12. Expose a reasoning-aware app-facing backend path.
+13. Update compatibility adapters and docs.
+14. Add resilience and performance guardrails.
 
 ---
 
@@ -735,8 +967,103 @@ This work is done when all of the following are true:
 - malformed reasoning tags do not silently drop content or corrupt the stream
 - tool-call detection still passes all existing JSON/XML tool-call cases
 - non-streaming default completions exclude reasoning text
-- there is a richer internal/app-facing reasoning-aware stream contract
+- there is a richer internal semantic stream contract for local and provider-backed flows
 - provider-native reasoning is normalized where supported and covered by tests
+- the current `llmservercontrol` app remains compatible during migration
+- there is a clear backend-supported path for future thinking/result bubble consistency in `llmservercontrol`
 - default public OpenAI-compatible behavior remains backward compatible
 - `swift build` succeeds
 - `swift test` passes
+
+---
+
+## Agent Execution Handoff
+
+This section is the backend-only execution sequence to hand to an implementation agent.
+
+### Scope
+
+- Work only in `llmserverplus`.
+- Do not modify `../llmservercontrol` during this backend sequence.
+- Preserve the current default `/chat/completions` compatibility path while implementing the richer reasoning-aware backend model.
+
+### Mandatory Rules
+
+1. Complete phases strictly in order.
+2. Follow Red -> Green -> Refactor for every phase.
+3. After every phase run:
+   - `swift build`
+   - `swift test`
+4. Do not start app-facing contract changes until the local and provider semantic stream model is stable.
+5. Do not break the default OpenAI-compatible stream shape used by current clients.
+6. If a phase reveals a contract decision that is still ambiguous, stop and resolve it before continuing.
+
+### Backend-Only Execution Sequence
+
+1. Complete Phase 0.
+   - Lock down current local and provider streaming behavior with tests.
+   - Exit only when the current behavior is fully covered.
+
+2. Complete Phase 1.
+   - Add `ReasoningDetectionTests.swift`.
+   - Implement `ReasoningDetection.swift` for allowlisted balanced tags.
+   - Exit only when split-tag parsing works and malformed input is preserved as ordinary content.
+
+3. Complete Phase 2.
+   - Add `ModelRuntimeEvent.reasoning(String)`.
+   - Update all affected switches and tests.
+
+4. Complete Phase 3.
+   - Integrate reasoning detection into `StreamAccumulator`.
+   - Preserve tool-call precedence and all existing stop/tool behavior.
+
+5. Complete Phase 4.
+   - Add `streamEventsWithTools(...)`.
+   - Keep `streamWithTools(...)` as a compatibility adapter.
+
+6. Complete Phase 5.
+   - Exclude reasoning from non-streaming final assistant text.
+   - Keep tool invocation semantics unchanged.
+
+7. Complete Phase 6.
+   - Add `NormalizedStreamEvent`.
+   - Add local mappers into that semantic model.
+
+8. Complete Phase 7.
+   - Add provider fixtures/tests that document actual reasoning-bearing payloads.
+   - Do not implement provider normalization until the tests reflect the real provider shapes.
+
+9. Complete Phase 8.
+   - Normalize provider-native reasoning into semantic stream events where supported.
+   - Keep providers without structured reasoning backward compatible.
+
+10. Complete Phase 9.
+    - Implement the backend compatibility strategy for the existing app/client behavior.
+    - If a merged compatibility form is emitted intentionally, canonicalize to `<think>...</think>`.
+
+11. Complete Phase 10.
+    - Finalize the documented migration handoff for `../llmservercontrol`.
+    - Do not change that app in this phase.
+
+12. Complete Phase 11.
+    - Ship the backend reasoning-aware app-facing path.
+    - Keep the default public path backward compatible.
+
+13. Complete Phase 12.
+    - Update `API.md` for any actually shipped reasoning-aware path.
+    - Keep documentation aligned to the real shipped behavior only.
+
+14. Complete Phase 13.
+    - Add resilience and lightweight performance guardrails.
+
+### Stop Conditions
+
+Stop and ask for clarification if any of the following occurs:
+
+- a provider exposes multiple incompatible reasoning shapes and there is no clear preferred normalization
+- the app-facing contract cannot be added without changing the default public protocol behavior
+- a proposed compatibility adapter would require emitting non-standard payloads on the default path without an explicit opt-in/internal path
+
+### Handoff To App Work
+
+Only after all backend phases above are complete should an agent begin `../llmservercontrol/CHAT-IMPROVEMENT.md`.

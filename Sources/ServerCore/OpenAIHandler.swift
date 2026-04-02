@@ -79,6 +79,14 @@ public struct OpenAIHandler {
             }
         }
 
+        if request.includeReasoning == true {
+            await streamNormalized(request: request, priority: priority, writer: writer, context: context, eventLoop: eventLoop, keepAliveTask: keepAliveTask, isChannelActive: isChannelActive)
+        } else {
+            await streamDefault(request: request, priority: priority, writer: writer, context: context, eventLoop: eventLoop, keepAliveTask: keepAliveTask, isChannelActive: isChannelActive, queueDepth: queueDepth, activeSlots: activeSlots)
+        }
+    }
+
+    private func streamDefault(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority, writer: SSEStream.BufferedWriter, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, keepAliveTask: Task<Void, Never>, isChannelActive: @Sendable () async -> Bool, queueDepth: Int, activeSlots: Int) async {
         let stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
         do {
             stream = try await modelService.streamChat(request: request, priority: priority)
@@ -110,6 +118,65 @@ public struct OpenAIHandler {
             writer.flush()
             SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
+        }
+    }
+
+    private func streamNormalized(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority, writer: SSEStream.BufferedWriter, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, keepAliveTask: Task<Void, Never>, isChannelActive: @Sendable () async -> Bool) async {
+        let eventStream: AsyncThrowingStream<NormalizedStreamEvent, Error>
+        do {
+            eventStream = try await modelService.streamNormalizedEvents(request: request, priority: priority)
+        } catch {
+            keepAliveTask.cancel()
+            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return
+        }
+
+        let id = "chatcmpl-\(UUID().uuidString.prefix(8))"
+        let created = Int64(Date().timeIntervalSince1970)
+        let model = request.model
+
+        do {
+            for try await event in eventStream {
+                keepAliveTask.cancel()
+                guard await isChannelActive() else { break }
+                let chunk = normalizedEventToChunk(event, id: id, created: created, model: model)
+                if let json = try? JSONCoding.encodeString(chunk) {
+                    writer.writeChunk(json)
+                }
+            }
+            keepAliveTask.cancel()
+            writer.writeDone()
+        } catch {
+            keepAliveTask.cancel()
+            writer.flush()
+            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+        }
+    }
+
+    private func normalizedEventToChunk(_ event: NormalizedStreamEvent, id: String, created: Int64, model: String) -> OpenAIModels.ChatCompletionChunk {
+        switch event {
+        case .content(let text):
+            return OpenAIModels.ChatCompletionChunk(
+                id: id, created: created, model: model,
+                choices: [.init(index: 0, delta: .init(content: text), finishReason: nil)]
+            )
+        case .reasoning(let text):
+            return OpenAIModels.ChatCompletionChunk(
+                id: id, created: created, model: model,
+                choices: [.init(index: 0, delta: .init(reasoningContent: text), finishReason: nil)]
+            )
+        case .toolInvocation(let name, let argsJSON):
+            return OpenAIModels.ChatCompletionChunk(
+                id: id, created: created, model: model,
+                choices: [.init(index: 0, delta: .init(toolCalls: [.init(id: "call_\(id)", function: .init(name: name, arguments: argsJSON))]), finishReason: "tool_calls")]
+            )
+        case .finish(let reason):
+            return OpenAIModels.ChatCompletionChunk(
+                id: id, created: created, model: model,
+                choices: [.init(index: 0, delta: .init(), finishReason: reason ?? "stop")]
+            )
         }
     }
 

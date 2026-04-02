@@ -268,7 +268,8 @@ struct MenuBarViewModelMutationTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: false) }
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: false) },
+            serverModelsFetcher: { _, _ in (nil, nil) }
         )
 
         viewModel.scanModels()

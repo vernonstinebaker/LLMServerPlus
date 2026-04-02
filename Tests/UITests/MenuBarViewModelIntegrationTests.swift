@@ -31,7 +31,8 @@ struct ModelScanIntegrationTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            serverModelsFetcher: { _, _ in (nil, nil) }
         )
 
         viewModel.scanModels()
@@ -114,7 +115,8 @@ struct ModelScanIntegrationTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            serverModelsFetcher: { _, _ in (nil, nil) }
         )
 
         viewModel.scanModels()

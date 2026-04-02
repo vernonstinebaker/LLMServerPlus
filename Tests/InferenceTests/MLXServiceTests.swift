@@ -175,6 +175,83 @@ struct MLXServiceTests {
         #expect(response.choices.first?.message.role == "assistant")
     }
 
+    @Test("streamNormalizedEvents emits content events for plain tokens")
+    func streamNormalizedEventsEmitsContent() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("Hello"))
+                continuation.yield(.tokens(" world"))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+
+        #expect(events.contains(.content("Hello")))
+        #expect(events.contains(.content(" world")))
+        #expect(events.contains(.finish(reason: "stop")))
+    }
+
+    @Test("streamNormalizedEvents emits reasoning events for reasoning tokens")
+    func streamNormalizedEventsEmitsReasoning() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.reasoning("let me think"))
+                continuation.yield(.tokens("answer"))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+
+        #expect(events.contains(.reasoning("let me think")))
+        #expect(events.contains(.content("answer")))
+    }
+
+    @Test("streamNormalizedEvents emits toolInvocation for tool calls")
+    func streamNormalizedEventsEmitsToolInvocation() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.toolInvocation(name: "get_weather", argsJSON: #"{"city":"SF"}"#))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+
+        #expect(events.contains(.toolInvocation(name: "get_weather", argsJSON: #"{"city":"SF"}"#)))
+    }
+
     private func makeModelRoot(configJSON: String = "{}") throws -> String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)
@@ -192,6 +269,7 @@ private actor StubRuntime: ModelRuntimeServing {
 
     private let response: Response
     private let streamFactory: () -> AsyncThrowingStream<String, Error>
+    private let eventStreamFactory: (() -> AsyncThrowingStream<ModelRuntimeEvent, Error>)?
     private(set) var lastGeneration: GenerationParameters?
 
     init(
@@ -201,10 +279,12 @@ private actor StubRuntime: ModelRuntimeServing {
                 continuation.yield("ok")
                 continuation.finish()
             }
-        }
+        },
+        eventStreamFactory: (() -> AsyncThrowingStream<ModelRuntimeEvent, Error>)? = nil
     ) {
         self.response = response
         self.streamFactory = streamFactory
+        self.eventStreamFactory = eventStreamFactory
     }
 
     func respondWithTools(
@@ -235,6 +315,9 @@ private actor StubRuntime: ModelRuntimeServing {
         toolChoice: ToolChoiceOption?
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         lastGeneration = generation
+        if let factory = eventStreamFactory {
+            return factory()
+        }
         let flat = streamFactory()
         return AsyncThrowingStream { continuation in
             Task {

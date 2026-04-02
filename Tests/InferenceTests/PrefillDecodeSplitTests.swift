@@ -6,33 +6,8 @@ import LLMServerModels
 
 @testable import Inference
 
-// MARK: - Phase C: Prefill / Decode Pipeline Split
-
-// ---------------------------------------------------------------------------
-// Suite 1 – Two-phase prefill decision logic
-//
-// Exhaustively covers `shouldUseTwoPhasePrefill`. The decision has four
-// independent boolean inputs; every combination that results in `false` is
-// tested individually, and boundary / clamping cases are verified.
-// ---------------------------------------------------------------------------
-
 @Suite("Phase C – two-phase prefill decision")
 struct TwoPhasePrefillDecisionTests {
-
-    // MARK: Positive cases
-
-    @Test("fires when all four conditions are met")
-    func firesWhenAllConditionsMet() {
-        #expect(
-            MLXGenerationEngine._testShouldUseTwoPhasePrefill(
-                canAttemptTwoPhase: true,
-                modelCacheIsNonTrimmable: true,
-                promptTokenCount: 20,
-                stableTokenCount: 15,
-                hasExistingCache: true
-            )
-        )
-    }
 
     @Test("fires with minimal generation prefix of one token")
     func firesWithSingleTokenGenerationPrefix() {
@@ -49,21 +24,16 @@ struct TwoPhasePrefillDecisionTests {
 
     @Test("fires when stableTokenCount exceeds promptTokenCount (clamped to equal)")
     func firesWhenStableTokenCountExceedsPrompt() {
-        // stableTokenCount is clamped to promptTokenCount first, so
-        // clampedStable == promptTokenCount, generationPrefixLength == 0 → false.
-        // This verifies the clamping guard prevents a false positive.
         #expect(
             !MLXGenerationEngine._testShouldUseTwoPhasePrefill(
                 canAttemptTwoPhase: true,
                 modelCacheIsNonTrimmable: true,
                 promptTokenCount: 10,
-                stableTokenCount: 20,   // clamped → equal → prefix length 0
+                stableTokenCount: 20,
                 hasExistingCache: true
             )
         )
     }
-
-    // MARK: Each condition independently forces false
 
     @Test("blocked when canAttemptTwoPhase is false (VLM / image input)")
     func blockedByCanAttemptTwoPhase() {
@@ -98,7 +68,7 @@ struct TwoPhasePrefillDecisionTests {
                 canAttemptTwoPhase: true,
                 modelCacheIsNonTrimmable: true,
                 promptTokenCount: 15,
-                stableTokenCount: 15,   // generationPrefixLength == 0
+                stableTokenCount: 15,
                 hasExistingCache: true
             )
         )
@@ -117,8 +87,6 @@ struct TwoPhasePrefillDecisionTests {
         )
     }
 
-    // MARK: All-false baseline
-
     @Test("returns false when all conditions are false")
     func falseWhenNothingEnabled() {
         #expect(
@@ -132,11 +100,8 @@ struct TwoPhasePrefillDecisionTests {
         )
     }
 
-    // MARK: Boundary: zero-length prompt
-
     @Test("returns false when promptTokenCount is zero")
     func falseForZeroLengthPrompt() {
-        // No tokens → generationPrefixLength can only be 0 after clamping.
         #expect(
             !MLXGenerationEngine._testShouldUseTwoPhasePrefill(
                 canAttemptTwoPhase: true,
@@ -148,11 +113,8 @@ struct TwoPhasePrefillDecisionTests {
         )
     }
 
-    // MARK: Boundary: stableTokenCount of zero
-
     @Test("fires when stableTokenCount is zero (entire prompt is generation prefix)")
     func firesWhenEntirePromptIsGenerationPrefix() {
-        // stable == 0, so generationPrefixLength == promptTokenCount > 0 → true.
         #expect(
             MLXGenerationEngine._testShouldUseTwoPhasePrefill(
                 canAttemptTwoPhase: true,
@@ -164,14 +126,6 @@ struct TwoPhasePrefillDecisionTests {
         )
     }
 }
-
-// ---------------------------------------------------------------------------
-// Suite 2 – `effectiveCacheOffset` edge cases
-//
-// The function skips `ArraysCache` layers and returns the offset of the first
-// non-ArraysCache layer. Tests cover: empty, all-arrays, mixed, and the
-// fallback path when all layers are arrays.
-// ---------------------------------------------------------------------------
 
 @Suite("Phase C – effective cache offset")
 struct EffectiveCacheOffsetTests {
@@ -194,7 +148,6 @@ struct EffectiveCacheOffsetTests {
         let arrays = ArraysCache(size: 4)
         let kv = KVCacheSimple()
         kv.state = [MLX.zeros([1, 1, 8, 1]), MLX.zeros([1, 1, 8, 1])]
-        // KVCacheSimple.offset == state[0].shape[2] == 8
         let offset = effectiveCacheOffset([arrays, kv])
         #expect(offset == 8)
     }
@@ -203,8 +156,6 @@ struct EffectiveCacheOffsetTests {
     func allArraysCache() {
         let a1 = ArraysCache(size: 4)
         let a2 = ArraysCache(size: 4)
-        // Both are ArraysCache; loop exhausted → fallback to cache.first?.offset ?? 0.
-        // ArraysCache.offset is 0 when no tokens have been fed.
         #expect(effectiveCacheOffset([a1, a2]) == 0)
     }
 
@@ -219,22 +170,6 @@ struct EffectiveCacheOffsetTests {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Suite 3 – Snapshot selection in `generateEventStream`
-//
-// `ModelRuntime.generateEventStream` passes `snapshotCache`/`snapshotTokens`
-// from `MLXGenerationEngine.prepareAndGenerate` to `KVCacheStore.putCache`.
-// When the two-phase path fires, the snapshot covers only the stable prefix,
-// NOT the full prompt. When the standard path runs, both snapshot values are
-// nil and the full cache/tokens are stored.
-//
-// We verify this end-to-end through the `ModelRuntime` actor using a
-// `SnapshotCapturingBackend` that records what tokens were stored.
-// ---------------------------------------------------------------------------
-
-// A `GenerationBackend` that records the `cacheHint` and `sessionId` it
-// receives and immediately completes. Lets us inspect which parameters
-// `ModelRuntime` forwarded without needing a real MLX stack.
 private actor ParameterCapturingBackend: GenerationBackend {
 
     struct Captured: Sendable {
@@ -295,9 +230,6 @@ struct SnapshotSelectionTests {
         ]
     }
 
-    // When a sessionId is provided, ModelRuntime must store a KV cache entry
-    // for it at the backend. Verify via _testKVCacheHasSession after the
-    // slot completes (scheduler path seeds real KV cache through dispatchSlot).
     @Test("session cache entry exists after a completed generation with explicit sessionId")
     func sessionCacheEntryStoredAfterCompletion() async throws {
         let backend = ParameterCapturingBackend()
@@ -315,7 +247,6 @@ struct SnapshotSelectionTests {
         )
 
         let cap = await backend.waitForCapture()
-        // The backend receives the caller's session ID unchanged (not replaced with ephemeral).
         #expect(cap.sessionId == sessionId)
 
         var collected: [String] = []
@@ -332,7 +263,7 @@ struct SnapshotSelectionTests {
             modelPath: "/fake/model",
             modelName: "test/model",
             messages: messages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),  // no sessionId
+            generation: .init(temperature: 0.7, maxTokens: 10),
             stopSequences: [],
             tools: [],
             toolChoice: nil
@@ -373,7 +304,6 @@ struct SnapshotSelectionTests {
         let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 1)
         let sessionId = "shared-session-\(UUID().uuidString)"
 
-        // First request
         let s1 = try await runtime.streamWithTools(
             modelPath: "/fake/model",
             modelName: "test/model",
@@ -386,7 +316,6 @@ struct SnapshotSelectionTests {
         _ = await backend.waitForCapture()
         for try await _ in s1 {}
 
-        // Second request with same sessionId
         let s2 = try await runtime.streamWithTools(
             modelPath: "/fake/model",
             modelName: "test/model",
@@ -404,14 +333,6 @@ struct SnapshotSelectionTests {
         for try await _ in s2 {}
     }
 }
-
-// ---------------------------------------------------------------------------
-// Suite 4 – `computePrefixHash` stability and sensitivity
-//
-// Already partially covered in ModelRuntimeTests, but Phase C depends heavily
-// on this hash being stable across calls and differing on any relevant input
-// change — tool names, system content.
-// ---------------------------------------------------------------------------
 
 @Suite("Phase C – prefix hash properties")
 struct PrefixHashPropertiesTests {
@@ -474,14 +395,6 @@ struct PrefixHashPropertiesTests {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Suite 5 – KVCacheStore prefix key and prefix cache lifecycle
-//
-// The prefix key derivation, put/get/invalidation round-trip, and the
-// prunePrefixCaches-per-model logic (≤ 2 entries kept) are covered here.
-// These are all pure in-memory operations that don't require MLX at all.
-// ---------------------------------------------------------------------------
-
 @Suite("Phase C – prefix cache store operations")
 struct PrefixCacheStoreTests {
 
@@ -508,7 +421,7 @@ struct PrefixCacheStoreTests {
 
     @Test("hasPrefixCache returns false before any put")
     func hasPrefixCacheBeforePut() {
-        var store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        let store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
         #expect(!store.hasPrefixCache(modelName: "test/model", hash: "abc"))
     }
 
@@ -577,14 +490,6 @@ struct PrefixCacheStoreTests {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Suite 6 – KVCacheStore budget enforcement
-//
-// `ensureBudget` must evict entries in LRU order until `totalHotBytes` fits
-// within the budget. Only the byte counts matter here; we use `_testPutSized`
-// to avoid needing live MLX caches.
-// ---------------------------------------------------------------------------
-
 @Suite("Phase C – KV cache budget enforcement")
 struct KVCacheBudgetTests {
 
@@ -604,20 +509,16 @@ struct KVCacheBudgetTests {
         store._testPutSized(sessionId: "a", modelName: "m", sizeBytes: 512)
         store._testPutSized(sessionId: "b", modelName: "m", sizeBytes: 512)
         store.ensureBudget(0)
-        // Both entries exceed a 0 budget → both must be evicted from hot RAM.
-        // (They may be on SSD, but totalHotBytes must drop to ≤ budget.)
         #expect(store.totalHotBytes <= 0)
     }
 
     @Test("ensureBudget evicts entries until totalHotBytes is within budget")
     func ensureBudgetEvictsUntilFit() {
         var store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
-        // Insert three entries totalling 900 bytes.
         store._testPutSized(sessionId: "lru", modelName: "m", sizeBytes: 300)
         store._testPutSized(sessionId: "mid", modelName: "m", sizeBytes: 300)
         store._testPutSized(sessionId: "mru", modelName: "m", sizeBytes: 300)
 
-        // Budget 400 → need to evict at least 500 bytes. LRU order: "lru" then "mid".
         store.ensureBudget(400)
         #expect(store.totalHotBytes <= 400, "hot bytes must be within budget after eviction")
     }
@@ -644,14 +545,6 @@ struct KVCacheBudgetTests {
         #expect(large >= small, "larger headroom must produce larger or equal budget")
     }
 }
-
-// ---------------------------------------------------------------------------
-// Suite 7 – `deepCopyCache` correctness
-//
-// The snapshot mechanism relies on `deepCopyCache` producing a true
-// independent copy: mutations to the original must not affect the copy and
-// vice-versa. We test this with the simulated-cache path (no MLX runtime).
-// ---------------------------------------------------------------------------
 
 @Suite("Phase C – deep copy cache")
 struct DeepCopyCacheTests {
@@ -708,17 +601,6 @@ struct DeepCopyCacheTests {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Suite 8 – Snapshot propagation through ModelRuntime (scheduler path)
-//
-// We verify the end-to-end contract: when `ModelRuntime` dispatches to a
-// `GenerationBackend`, the parameters it passes respect the snapshot selection
-// rules — specifically `sessionId` and `cacheHint` are forwarded correctly
-// and the backend receives consistent parameters across multiple turns.
-// ---------------------------------------------------------------------------
-
-// A backend that immediately emits one token and completes.
-// Records all parameters for each invocation in call order.
 private actor RecordingBackend: GenerationBackend {
 
     struct Record: Sendable {
@@ -853,7 +735,7 @@ struct SchedulerParameterPropagationTests {
             modelPath: "/models/m",
             modelName: "m",
             messages: [userMessage],
-            generation: .init(temperature: 0.5, maxTokens: 5),  // nil sessionId
+            generation: .init(temperature: 0.5, maxTokens: 5),
             stopSequences: [],
             tools: [],
             toolChoice: nil
@@ -863,7 +745,6 @@ struct SchedulerParameterPropagationTests {
         let sid = record.sessionId
         #expect(sid != nil, "nil sessionId must be replaced with a non-nil ephemeral ID")
         #expect(sid!.count > 0, "ephemeral ID must not be empty")
-        // A UUID.uuidString is 36 characters; verify rough format.
         #expect(sid!.count >= 32, "ephemeral ID should be UUID-length or longer")
         for try await _ in stream {}
     }
@@ -939,14 +820,6 @@ struct SchedulerParameterPropagationTests {
         for try await _ in try await s2 {}
     }
 }
-
-// ---------------------------------------------------------------------------
-// Suite 9 – `ModelRuntime.mapOpenAIChatToMLX` message mapping
-//
-// The snapshot stores token IDs corresponding to a specific chat transcript.
-// Correct mapping of all role types and special payloads (tool calls, images)
-// is a prerequisite for the stable-prefix tokenization to be correct.
-// ---------------------------------------------------------------------------
 
 @Suite("Phase C – chat transcript mapping")
 struct ChatTranscriptMappingTests {

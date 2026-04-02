@@ -1,8 +1,18 @@
 import Foundation
+import LLMServerModels
 
 public enum ReasoningSegment: Equatable, Sendable {
     case content(String)
     case reasoning(String)
+
+    var runtimeEvent: ModelRuntimeEvent? {
+        switch self {
+        case .content(let text):
+            return text.isEmpty ? nil : .tokens(text)
+        case .reasoning(let text):
+            return .reasoning(text)
+        }
+    }
 }
 
 public struct ReasoningDetection: Sendable {
@@ -24,6 +34,9 @@ public struct ReasoningDetection: Sendable {
         var result: [ReasoningSegment] = []
         for char in input {
             process(char: char, into: &result)
+        }
+        if case .text = state {
+            result += drainContent()
         }
         return result
     }

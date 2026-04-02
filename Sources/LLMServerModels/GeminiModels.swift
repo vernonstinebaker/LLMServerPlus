@@ -32,7 +32,11 @@ public enum GeminiModels {
 
     public struct Part: Codable, Sendable {
         public let text: String?
-        public init(text: String?) { self.text = text }
+        public let thought: Bool?
+        public init(text: String?, thought: Bool? = nil) {
+            self.text = text
+            self.thought = thought
+        }
     }
 
     public struct GenerationConfig: Codable, Sendable {

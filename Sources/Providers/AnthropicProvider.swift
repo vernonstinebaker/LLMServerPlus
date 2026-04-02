@@ -125,6 +125,58 @@ public struct AnthropicProvider: ProviderService {
             }
         }
     }
+
+    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        var httpRequest = URLRequest(url: URL(string: "\(baseURL)/messages")!)
+        httpRequest.httpMethod = "POST"
+        httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
+        httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+        httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
+        httpRequest.timeoutInterval = 120
+        httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: true))
+
+        let (lineStream, response) = try await transport.byteStream(for: httpRequest)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+            throw ProviderError.requestFailed("Anthropic stream failed (HTTP \(code))")
+        }
+
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    var finishReason: String? = nil
+                    for try await line in lineStream {
+                        guard let payload = SSELineParser.payload(from: line) else { continue }
+                        guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
+                        switch event.type {
+                        case "content_block_delta":
+                            if let deltaType = event.delta?.type {
+                                if deltaType == "thinking_delta", let thinking = event.delta?.thinking, !thinking.isEmpty {
+                                    continuation.yield(.reasoning(thinking))
+                                } else if deltaType == "text_delta", let text = event.delta?.text, !text.isEmpty {
+                                    continuation.yield(.content(text))
+                                }
+                            }
+                        case "message_delta":
+                            finishReason = event.delta?.stopReason.map {
+                                $0 == "end_turn" ? "stop" : $0 == "max_tokens" ? "length" : $0
+                            }
+                        case "message_stop":
+                            continuation.yield(.finish(reason: finishReason))
+                            continuation.finish()
+                            return
+                        default:
+                            break
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
 }
 
 private struct AnthropicModelsListResponse: Decodable {
@@ -143,10 +195,11 @@ private struct AnthropicStreamEvent: Decodable {
 private struct AnthropicStreamDelta: Decodable {
     let type: String?
     let text: String?
+    let thinking: String?
     let stopReason: String?
 
     enum CodingKeys: String, CodingKey {
-        case type, text
+        case type, text, thinking
         case stopReason = "stop_reason"
     }
 }

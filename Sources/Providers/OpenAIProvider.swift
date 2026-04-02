@@ -114,4 +114,29 @@ public struct OpenAIProvider: ProviderService {
             }
         }
     }
+
+    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        let chunks = try await streamChat(request: request)
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await chunk in chunks {
+                        guard let choice = chunk.choices.first else { continue }
+                        if let reasoning = choice.delta.reasoningContent, !reasoning.isEmpty {
+                            continuation.yield(.reasoning(reasoning))
+                        }
+                        if let text = choice.delta.content, !text.isEmpty {
+                            continuation.yield(.content(text))
+                        }
+                        if let reason = choice.finishReason {
+                            continuation.yield(.finish(reason: reason))
+                        }
+                    }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
 }

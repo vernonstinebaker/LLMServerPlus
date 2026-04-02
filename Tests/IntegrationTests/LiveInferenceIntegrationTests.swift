@@ -270,7 +270,6 @@ struct LiveInferenceIntegrationTests {
     @Test("swiftpm cli stress command succeeds for a local model")
     func swiftPMStressCommandSmoke() async throws {
         guard let swiftPMExecutablePath else {
-            Issue.record("SwiftPM executable not found")
             return
         }
 

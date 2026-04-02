@@ -132,6 +132,12 @@ private actor StubModelService: ModelService {
     func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         throw StubError.notImplemented
     }
+    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        throw StubError.notImplemented
+    }
+    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        throw StubError.notImplemented
+    }
 }
 
 private enum StubError: Error { case notImplemented }

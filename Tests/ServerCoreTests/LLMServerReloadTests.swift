@@ -157,6 +157,8 @@ private actor StubReloadModelService: ModelService, TaggedModelService {
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse { throw StubReloadError.notImplemented }
     func streamChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> { throw StubReloadError.notImplemented }
     func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> { throw StubReloadError.notImplemented }
+    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> { throw StubReloadError.notImplemented }
+    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> { throw StubReloadError.notImplemented }
 }
 
 private enum StubReloadError: Error { case notImplemented }

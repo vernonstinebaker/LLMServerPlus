@@ -355,12 +355,16 @@ public struct SettingsView: View {
     private var serverContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsSection(title: "Network", icon: "network") {
-                VStack(alignment: .leading, spacing: 12) {
-                    SettingsField(label: "Port", hint: "Default is 5801") {
-                        StyledSettingsTextField(text: $viewModel.editablePort, placeholder: "5801")
-                    }
-                    SettingsField(label: "Listen Host", hint: "Use 127.0.0.1 for local only or 0.0.0.0 for LAN") {
-                        StyledSettingsTextField(text: $viewModel.editableListenHost, placeholder: "127.0.0.1")
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top, spacing: 10) {
+                        SettingsField(label: "Listen Host", hint: "127.0.0.1 for local only, 0.0.0.0 for LAN") {
+                            StyledSettingsTextField(text: $viewModel.editableListenHost, placeholder: "127.0.0.1")
+                        }
+                        .frame(maxWidth: .infinity)
+                        SettingsField(label: "Port") {
+                            StyledSettingsTextField(text: $viewModel.editablePort, placeholder: "5801")
+                        }
+                        .frame(width: 80)
                     }
                 }
             }
@@ -377,24 +381,28 @@ public struct SettingsView: View {
                 }
             }
 
-            SettingsSection(title: "Logging", icon: "doc.text.fill") {
-                SettingsField(label: "Log Level") {
-                    Picker("Log Level", selection: $viewModel.editableLogLevel) {
-                        ForEach(LogLevel.allCases, id: \.self) { level in
-                            Text(level.rawValue.capitalized).tag(level)
+            HStack(alignment: .top, spacing: 16) {
+                SettingsSection(title: "Logging", icon: "doc.text.fill") {
+                    SettingsField(label: "Log Level") {
+                        Picker("Log Level", selection: $viewModel.editableLogLevel) {
+                            ForEach(LogLevel.allCases, id: \.self) { level in
+                                Text(level.rawValue.capitalized).tag(level)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
                 }
-            }
+                .frame(maxWidth: .infinity)
 
-            SettingsSection(title: "Features", icon: "puzzlepiece.fill") {
-                SettingsToggle(
-                    title: "Enable MCP bridge",
-                    description: "Expose configured MCP tools through the server endpoints.",
-                    isOn: $viewModel.editableMCPEnabled
-                )
+                SettingsSection(title: "Features", icon: "puzzlepiece.fill") {
+                    SettingsToggle(
+                        title: "Enable MCP bridge",
+                        description: "Expose configured MCP tools through the server endpoints.",
+                        isOn: $viewModel.editableMCPEnabled
+                    )
+                }
+                .frame(maxWidth: .infinity)
             }
 
             SettingsSection(title: "Inference", icon: "cpu.fill") {

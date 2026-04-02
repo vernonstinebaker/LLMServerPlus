@@ -240,6 +240,41 @@ struct OpenAIProviderTests {
         #expect(json["include_reasoning"] as? Bool == true)
     }
 
+    @Test("streamNormalizedEvents preserves reasoning_content that streamChat strips")
+    func streamNormalizedEventsPreservesWhatStreamChatStrips() async throws {
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-r1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"Let me think.\"},\"finish_reason\":null}]}",
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-r1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"42.\"},\"finish_reason\":null}]}",
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-r1\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}",
+                    "data: [DONE]"
+                ]
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let req = OpenAIModels.ChatCompletionRequest(model: "deepseek-r1", messages: [.init(role: "user", content: .text("Hi"))])
+
+        let chatStream = try await provider.streamChat(request: req)
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in chatStream { chunks.append(chunk) }
+        #expect(chunks.allSatisfy { $0.choices.first?.delta.reasoningContent == nil })
+
+        let normalizedStream = try await provider.streamNormalizedEvents(request: req)
+        var events: [NormalizedStreamEvent] = []
+        for try await event in normalizedStream { events.append(event) }
+        #expect(events.contains(.reasoning("Let me think.")))
+        #expect(events.contains(.content("42.")))
+    }
+
     @Test("streamChat encodes include_reasoning in upstream request body when set")
     func streamChatEncodesIncludeReasoning() async throws {
         let payloadBox = LockedData()

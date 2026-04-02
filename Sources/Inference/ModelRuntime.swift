@@ -48,13 +48,14 @@ public actor ModelRuntime {
 
     public init(
         generationBackend: some GenerationBackend,
+        progressTracker: any InferenceProgress = NullInferenceProgress(),
         maxConcurrentSlots: Int = 1,
         maxQueueDepth: Int = 10,
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1
     ) {
         self.kvCacheStore = KVCacheStore(ssdCacheDir: nil)
-        self.progressTracker = InferenceProgressManager.shared
+        self.progressTracker = progressTracker
         self.generationBackend = generationBackend
         self.maxConcurrentSlots = maxConcurrentSlots
         self.maxQueueDepth = maxQueueDepth

@@ -1,56 +1,6 @@
 import LLMServerModels
 import SwiftUI
 
-private struct EnvEntry: Identifiable {
-    var id = UUID()
-    var key: String
-    var value: String
-}
-
-private struct EnvVariableRow: View {
-    @Binding var key: String
-    @Binding var value: String
-    let valueIsSecure: Bool
-    let valuePlaceholder: String
-    let onRemove: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            TextField("", text: $key, prompt: Text("VARIABLE_NAME").foregroundStyle(.tertiary))
-                .textFieldStyle(.plain)
-                .font(.system(size: 13))
-                .padding(.horizontal, 10)
-                .padding(.vertical, 9)
-                .background { InputSurface(cornerRadius: 10) }
-                .autocorrectionDisabled()
-
-            Text("=")
-                .foregroundStyle(.secondary)
-                .font(.system(size: 13, weight: .medium))
-
-            Group {
-                if valueIsSecure {
-                    SecureField("", text: $value, prompt: Text(valuePlaceholder).foregroundStyle(.tertiary))
-                } else {
-                    TextField("", text: $value, prompt: Text(valuePlaceholder).foregroundStyle(.tertiary))
-                }
-            }
-            .textFieldStyle(.plain)
-            .font(.system(size: 13))
-            .padding(.horizontal, 10)
-            .padding(.vertical, 9)
-            .background { InputSurface(cornerRadius: 10) }
-            .autocorrectionDisabled()
-
-            Button(action: onRemove) {
-                Image(systemName: "minus.circle.fill")
-                    .foregroundStyle(.red)
-            }
-            .buttonStyle(.plain)
-        }
-    }
-}
-
 public struct ProviderFormSheet: View {
     let editing: RemoteProviderConfig?
     let onSave: (String, String, String, [String: String], Bool) async throws -> Void
@@ -120,11 +70,12 @@ public struct ProviderFormSheet: View {
                             }
 
                             ForEach($envEntries) { $entry in
-                                EnvVariableRow(
+                                KeyValueRow(
                                     key: $entry.key,
                                     value: $entry.value,
-                                    valueIsSecure: true,
+                                    keyPlaceholder: "VARIABLE_NAME",
                                     valuePlaceholder: "value or empty to read from env",
+                                    valueIsSecure: true,
                                     onRemove: { envEntries.removeAll { $0.id == entry.id } }
                                 )
                             }

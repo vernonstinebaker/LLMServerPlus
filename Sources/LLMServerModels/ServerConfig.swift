@@ -140,6 +140,19 @@ public struct ServerConfig: Codable, Sendable {
         self.maxInferenceQueueDepth = max(0, try container.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? 10)
     }
 
+    public var localHost: String {
+        listenHost == "0.0.0.0" ? "127.0.0.1" : listenHost
+    }
+
+    public func localURL(path: String) -> URL? {
+        var components = URLComponents()
+        components.scheme = "http"
+        components.host = localHost
+        components.port = port
+        components.path = path
+        return components.url
+    }
+
     public static func load() -> Result<ServerConfig, Error> {
         load(from: configPath)
     }

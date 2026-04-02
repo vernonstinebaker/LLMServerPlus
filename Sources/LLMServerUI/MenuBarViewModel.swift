@@ -195,8 +195,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public var endpointText: String {
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        return "\(host):\(config.port)"
+        "\(config.localHost):\(config.port)"
     }
 
     public var serverStatusText: String {
@@ -218,8 +217,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func refreshProviderDiagnostics() async {
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        guard let url = URL(string: "http://\(host):\(config.port)/health") else {
+        guard let url = config.localURL(path: "/health") else {
             endpointReachable = false
             return
         }
@@ -238,38 +236,20 @@ public final class MenuBarViewModel: ObservableObject {
             }
             return
         }
-        let pd = await Self.loadProviderDiagnostics(config: config, host: host)
-        if pd.isEmpty {
-            providerState = .unavailable
-        } else if pd.allSatisfy({ $0.state == .healthy }) {
-            providerState = .healthy
-        } else if pd.contains(where: { $0.state == .healthy }) {
-            providerState = .degraded
-        } else {
-            providerState = .unhealthy
-        }
+        let pd = await Self.loadProviderDiagnostics(config: config)
+        providerState = Self.aggregateProviderState(pd)
         providerDiagnostics = pd
         lastDiagnosticsRefreshDate = Date()
     }
 
     public func refreshMCPDiagnostics() async {
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        let md = await Self.loadMCPDiagnostics(config: config, host: host)
-        if md.isEmpty {
-            mcpState = .unavailable
-        } else if md.allSatisfy(\.connected) {
-            mcpState = .healthy
-        } else if md.contains(where: \.connected) {
-            mcpState = .degraded
-        } else {
-            mcpState = .unhealthy
-        }
+        let md = await Self.loadMCPDiagnostics(config: config)
+        mcpState = Self.aggregateMCPState(md)
         mcpDiagnostics = md
     }
 
     public func refreshEndpointReachability() async {
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        guard let url = URL(string: "http://\(host):\(config.port)/health") else {
+        guard let url = config.localURL(path: "/health") else {
             endpointReachable = false
             return
         }
@@ -289,13 +269,13 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func scanModels() {
         let directory = config.modelsDirectory
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        let localHost = config.localHost
         let port = config.port
         scanTask?.cancel()
         scanTask = Task { [weak self] in
             guard let self else { return }
-            async let localFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/models/local", isRemote: false)
-            async let remoteFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/models/remote", isRemote: true)
+            async let localFetch = Self.fetchModelsFromServer(host: localHost, port: port, path: "/models/local", isRemote: false)
+            async let remoteFetch = Self.fetchModelsFromServer(host: localHost, port: port, path: "/models/remote", isRemote: true)
             let (serverLocal, serverRemote) = await (localFetch, remoteFetch)
             guard !Task.isCancelled else { return }
             if let local = serverLocal, let remote = serverRemote {
@@ -310,8 +290,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func fetchLog() async {
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        guard let url = URL(string: "http://\(host):\(config.port)/log") else { return }
+        guard let url = config.localURL(path: "/log") else { return }
         var request = URLRequest(url: url)
         request.timeoutInterval = 3
         do {
@@ -324,8 +303,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func clearLog() async {
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        guard let url = URL(string: "http://\(host):\(config.port)/log") else { return }
+        guard let url = config.localURL(path: "/log") else { return }
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 3
@@ -598,8 +576,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public nonisolated static func loadRuntimeDiagnostics(config: ServerConfig) async -> RuntimeDiagnostics {
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-        guard let healthURL = URL(string: "http://\(host):\(config.port)/health") else {
+        guard let healthURL = config.localURL(path: "/health") else {
             return RuntimeDiagnostics(
                 endpointReachable: false,
                 providerState: config.providers.isEmpty ? .unavailable : .unknown,
@@ -621,44 +598,22 @@ public final class MenuBarViewModel: ObservableObject {
             )
         }
 
-        async let providerResult = loadProviderDiagnostics(config: config, host: host)
-        async let mcpResult = loadMCPDiagnostics(config: config, host: host)
+        async let providerResult = loadProviderDiagnostics(config: config)
+        async let mcpResult = loadMCPDiagnostics(config: config)
         let (pd, md) = await (providerResult, mcpResult)
-
-        let providerState: ServiceIndicatorState
-        if pd.isEmpty {
-            providerState = .unavailable
-        } else if pd.allSatisfy({ $0.state == .healthy }) {
-            providerState = .healthy
-        } else if pd.contains(where: { $0.state == .healthy }) {
-            providerState = .degraded
-        } else {
-            providerState = .unhealthy
-        }
-
-        let mcpState: ServiceIndicatorState
-        if md.isEmpty {
-            mcpState = .unavailable
-        } else if md.allSatisfy(\.connected) {
-            mcpState = .healthy
-        } else if md.contains(where: \.connected) {
-            mcpState = .degraded
-        } else {
-            mcpState = .unhealthy
-        }
 
         return RuntimeDiagnostics(
             endpointReachable: endpointReachable,
-            providerState: providerState,
-            mcpState: mcpState,
+            providerState: aggregateProviderState(pd),
+            mcpState: aggregateMCPState(md),
             providerDetails: pd,
             mcpDetails: md
         )
     }
 
-    nonisolated static func loadProviderDiagnostics(config: ServerConfig, host: String) async -> [ProviderDiagnostic] {
+    nonisolated static func loadProviderDiagnostics(config: ServerConfig) async -> [ProviderDiagnostic] {
         guard !config.providers.isEmpty else { return [] }
-        guard let url = URL(string: "http://\(host):\(config.port)/v1/models") else {
+        guard let url = config.localURL(path: "/v1/models") else {
             return config.providers.map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
         }
 
@@ -680,13 +635,13 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
-    nonisolated static func loadMCPDiagnostics(config: ServerConfig, host: String) async -> [MCPServerDiagnostic] {
+    nonisolated static func loadMCPDiagnostics(config: ServerConfig) async -> [MCPServerDiagnostic] {
         guard !config.mcpServers.isEmpty else { return [] }
 
         return await withTaskGroup(of: MCPServerDiagnostic.self) { group in
             for server in config.mcpServers {
                 group.addTask {
-                    guard let url = URL(string: "http://\(host):\(config.port)/mcp/servers/\(server.name)/health") else {
+                    guard let url = config.localURL(path: "/mcp/servers/\(server.name)/health") else {
                         return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0, lastError: "Endpoint unreachable")
                     }
                     var request = URLRequest(url: url)
@@ -716,6 +671,20 @@ public final class MenuBarViewModel: ObservableObject {
             let order = Dictionary(uniqueKeysWithValues: config.mcpServers.enumerated().map { ($0.element.name, $0.offset) })
             return results.sorted { (order[$0.name] ?? 0) < (order[$1.name] ?? 0) }
         }
+    }
+
+    private nonisolated static func aggregateProviderState(_ diagnostics: [ProviderDiagnostic]) -> ServiceIndicatorState {
+        if diagnostics.isEmpty { return .unavailable }
+        if diagnostics.allSatisfy({ $0.state == .healthy }) { return .healthy }
+        if diagnostics.contains(where: { $0.state == .healthy }) { return .degraded }
+        return .unhealthy
+    }
+
+    private nonisolated static func aggregateMCPState(_ diagnostics: [MCPServerDiagnostic]) -> ServiceIndicatorState {
+        if diagnostics.isEmpty { return .unavailable }
+        if diagnostics.allSatisfy(\.connected) { return .healthy }
+        if diagnostics.contains(where: \.connected) { return .degraded }
+        return .unhealthy
     }
 }
 

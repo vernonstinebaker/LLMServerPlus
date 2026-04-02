@@ -353,6 +353,11 @@ public enum OpenAIModels {
             self.object = object
             self.data = data
         }
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            object = (try c.decodeIfPresent(String.self, forKey: .object)) ?? "list"
+            data = try c.decode([ModelEntry].self, forKey: .data)
+        }
     }
 
     public struct ModelEntry: Codable, Sendable {
@@ -371,6 +376,14 @@ public enum OpenAIModels {
             self.object = object
             self.created = created
             self.ownedBy = ownedBy
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            id = try c.decode(String.self, forKey: .id)
+            object = (try c.decodeIfPresent(String.self, forKey: .object)) ?? "model"
+            created = (try c.decodeIfPresent(Int64.self, forKey: .created)) ?? 0
+            ownedBy = (try c.decodeIfPresent(String.self, forKey: .ownedBy)) ?? "unknown"
         }
     }
 }

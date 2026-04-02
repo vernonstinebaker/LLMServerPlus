@@ -131,6 +131,8 @@ public actor ModelRuntime {
                 accumulated += text
             case .reasoning:
                 break
+            case .usage:
+                break
             case .toolInvocation(let name, let argsJSON):
                 throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
             }
@@ -188,6 +190,8 @@ public actor ModelRuntime {
                                 continuation.yield(text)
                             }
                         case .reasoning:
+                            break
+                        case .usage:
                             break
                         case .toolInvocation(let name, let argsJSON):
                             continuation.yield(StreamingToolHint.encode(name))

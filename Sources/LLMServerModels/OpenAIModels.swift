@@ -307,13 +307,19 @@ public enum OpenAIModels {
         public let created: Int64
         public let model: String
         public let choices: [ChunkChoice]
+        public let usage: Usage?
 
-        public init(id: String, object: String = "chat.completion.chunk", created: Int64, model: String, choices: [ChunkChoice]) {
+        private enum CodingKeys: String, CodingKey {
+            case id, object, created, model, choices, usage
+        }
+
+        public init(id: String, object: String = "chat.completion.chunk", created: Int64, model: String, choices: [ChunkChoice], usage: Usage? = nil) {
             self.id = id
             self.object = object
             self.created = created
             self.model = model
             self.choices = choices
+            self.usage = usage
         }
     }
 

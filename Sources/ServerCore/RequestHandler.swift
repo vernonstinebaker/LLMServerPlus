@@ -161,7 +161,15 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     let isStreamingRequest = chatRequest?.stream == true
                     if isStreamingRequest {
                         inferenceModel = chatRequest?.model
-                        await handler.handleChatCompletionStream(body: bodyData, priority: priority, context: ctxBound, eventLoop: loop, corsHeaders: corsHeaders)
+                        let streamUsage = await handler.handleChatCompletionStream(body: bodyData, priority: priority, context: ctxBound, eventLoop: loop, corsHeaders: corsHeaders)
+                        inferencePromptTokens = streamUsage.promptTokens
+                        inferenceCompletionTokens = streamUsage.completionTokens
+                        if let ct = streamUsage.completionTokens, ct > 0 {
+                            let durationSec = Date().timeIntervalSince(requestStart)
+                            if durationSec > 0 {
+                                inferenceTokensPerSecond = Double(ct) / durationSec
+                            }
+                        }
                         loop.execute { ctxBound.value.close(promise: nil) }
                     } else {
                         let (status, json, extraHeaders) = await handler.handleChatCompletionWithHeaders(body: bodyData, priority: priority)

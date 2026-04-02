@@ -275,6 +275,7 @@ struct StreamAccumulatorTests {
             case .tokens(let t): tokens += t
             case .reasoning(let r): reasoning += r
             case .toolInvocation: break
+            case .usage: break
             }
         }
         #expect(reasoning == "some reasoning")
@@ -299,7 +300,10 @@ struct StreamAccumulatorTests {
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
         let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
         var order: [ModelRuntimeEvent] = []
-        for await event in events { order.append(event) }
+        for await event in events {
+            if case .usage = event { continue }
+            order.append(event)
+        }
         #expect(order == [.tokens("Before"), .reasoning("reason"), .tokens("After")])
     }
 
@@ -309,7 +313,10 @@ struct StreamAccumulatorTests {
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
         let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
         var order: [ModelRuntimeEvent] = []
-        for await event in events { order.append(event) }
+        for await event in events {
+            if case .usage = event { continue }
+            order.append(event)
+        }
         #expect(order == [.reasoning("first"), .tokens("mid"), .reasoning("second")])
     }
 
@@ -325,6 +332,7 @@ struct StreamAccumulatorTests {
             case .tokens(let t): tokens += t
             case .reasoning(let r): reasoning += r
             case .toolInvocation: break
+            case .usage: break
             }
         }
         #expect(tokens == "A")
@@ -344,10 +352,34 @@ struct StreamAccumulatorTests {
             case .reasoning: reasoningEmitted = true
             case .toolInvocation: toolInvoked = true
             case .tokens: break
+            case .usage: break
             }
         }
         #expect(toolInvoked)
         #expect(!reasoningEmitted)
+    }
+
+    @Test("usage event is emitted with correct token counts")
+    func usageEventEmittedWithCorrectCounts() async throws {
+        let input = "Hello"
+        let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil,
+            promptTokenCount: 7
+        )
+        var usagePrompt: Int?
+        var usageCompletion: Int?
+        for await event in events {
+            if case .usage(let p, let c) = event {
+                usagePrompt = p
+                usageCompletion = c
+            }
+        }
+        #expect(usagePrompt == 7)
+        #expect(usageCompletion == input.unicodeScalars.count)
     }
 
     @Test("reasoning tags inside masked XML tool_call block do not emit reasoning events")
@@ -363,6 +395,7 @@ struct StreamAccumulatorTests {
             case .reasoning: reasoningEmitted = true
             case .toolInvocation: toolInvoked = true
             case .tokens: break
+            case .usage: break
             }
         }
         #expect(toolInvoked)

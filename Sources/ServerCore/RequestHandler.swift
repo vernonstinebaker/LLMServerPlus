@@ -546,8 +546,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
     }
 
-    // MARK: - Response Writing
-
     private func respond(
         context: ChannelHandlerContext,
         status: HTTPResponseStatus,

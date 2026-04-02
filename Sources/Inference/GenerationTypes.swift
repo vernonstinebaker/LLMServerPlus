@@ -3,8 +3,6 @@ import Jinja
 import LLMServerModels
 import OrderedCollections
 
-// MARK: - Scheduler types
-
 public protocol GenerationBackend: Sendable {
     func generate(
         requestId: String,
@@ -37,8 +35,6 @@ struct GenerationSlot: Sendable {
     let id: String
     let task: Task<Void, Never>
 }
-
-// MARK: -
 
 public struct GenerationParameters: Sendable {
     public let temperature: Float?

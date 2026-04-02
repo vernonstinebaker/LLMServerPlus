@@ -90,8 +90,6 @@ enum CLICommandRunner {
         }
     }
 
-    // MARK: - Server bootstrap
-
     static func installSIGHUPHandler(server: LLMServer, initialPort: Int, initialHost: String, progressTracker: any InferenceProgress, diskCoordinator: CacheDiskCoordinator) {
         signal(SIGHUP, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .global())
@@ -231,46 +229,6 @@ enum CLICommandRunner {
         return EmbeddedServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService, progressTracker: progressTracker, diskCoordinator: diskCoordinator)
     }
 
-    private static func runStress(models: [String], config: ServerConfig, cooldownSeconds: Double) async {
-        let discovery = ModelDiscovery()
-        let available = discovery.scanModels(at: config.modelsDirectory).map(\.id)
-        let targets = models.isEmpty ? available : models
-        let service = MLXService(modelsDirectory: config.modelsDirectory)
-
-        for model in targets {
-            guard available.contains(model) else {
-                print("Skipping unknown model: \(model)")
-                continue
-            }
-
-            do {
-                let response = try await service.completeChat(request: .init(
-                    model: model,
-                    messages: [.init(role: "user", content: .text("Reply with the single word OK."))],
-                    maxTokens: 8,
-                    temperature: 0,
-                    stop: ["DONE"]
-                ))
-                let content: String
-                switch response.choices.first?.message.content {
-                case .text(let text):
-                    content = text
-                case .parts(let parts):
-                    content = parts.compactMap(\.text).joined(separator: "\n")
-                case .none:
-                    content = ""
-                }
-                print("[stress] \(model): ok :: \(content.prefix(80))")
-            } catch {
-                print("[stress] \(model): error :: \(error.localizedDescription)")
-            }
-
-            if cooldownSeconds > 0 {
-                try? await Task.sleep(for: .seconds(cooldownSeconds))
-            }
-        }
-    }
-
     static func buildRemoteLister(from providers: [String: any ProviderService]) -> @Sendable () async -> [ModelInfo] {
         return {
             await withTaskGroup(of: [ModelInfo].self) { group in
@@ -295,8 +253,6 @@ enum CLICommandRunner {
         }
         return result
     }
-
-    // MARK: - Status / stop
 
     static func showStatus() async {
         let config = loadConfig(port: nil, modelsDir: nil)
@@ -351,154 +307,4 @@ enum CLICommandRunner {
         return false
     }
 
-    // MARK: - Provider management
-
-    static func listProviders() {
-        switch ServerConfig.load() {
-        case .success(let config):
-            if config.providers.isEmpty {
-                print("No providers configured.")
-                print("Add one: llmserverplus provider add openai https://api.openai.com/v1 sk-...")
-                return
-            }
-            print("Configured providers:")
-            for p in config.providers {
-                let hasKey = p.resolvedAPIKey() != nil
-                let status = p.enabled ? (hasKey ? "ready" : "no key") : "disabled"
-                print("  \(p.name) — \(p.baseURL) [\(status)]")
-            }
-        case .failure(let error):
-            print("Error loading config: \(error)")
-        }
-    }
-
-    static func addProvider(name: String, url: String, key: String) {
-        guard !key.isEmpty else {
-            print("Error: API key is required. Usage: llmserverplus provider add \(name) <url> <key>")
-            return
-        }
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
-        let providerConfig = RemoteProviderConfig.custom(name: name, baseURL: url, apiKey: key)
-        var providers = config.providers.filter { $0.name != name }
-        providers.append(providerConfig)
-        config = config.with(providers: providers)
-        do {
-            try config.save()
-            print("Provider '\(name)' added successfully.")
-            print("  URL: \(url)")
-            print("  Key: stored in config")
-            print("  Models will be available as: \(name)/<model-id>")
-        } catch {
-            print("Error adding provider: \(error)")
-        }
-    }
-
-    static func removeProvider(name: String) {
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
-        let count = config.providers.count
-        config = config.with(providers: config.providers.filter { $0.name != name })
-        if config.providers.count == count {
-            print("Provider '\(name)' not found.")
-            return
-        }
-        do {
-            try config.save()
-            print("Provider '\(name)' removed.")
-        } catch {
-            print("Error removing provider: \(error)")
-        }
-    }
-
-    static func testProvider(name: String) async {
-        let config: ServerConfig
-        switch ServerConfig.load() {
-        case .success(let c): config = c
-        case .failure(let error):
-            print("Error loading config: \(error)")
-            return
-        }
-        guard let providerConfig = config.providers.first(where: { $0.name == name }) else {
-            print("Provider '\(name)' not found. Use 'llmserverplus providers' to list.")
-            return
-        }
-        guard let apiKey = providerConfig.resolvedAPIKey(), !apiKey.isEmpty else {
-            print("No API key configured for '\(name)'. Use 'llmserverplus provider add \(name) ...' to configure.")
-            return
-        }
-        print("Testing provider '\(name)' (\(providerConfig.baseURL))...")
-        let provider = ProviderRegistry.make(config: providerConfig, apiKey: apiKey)
-        do {
-            let models = try await provider.listModels()
-            print("Connected. \(models.count) models available:")
-            for model in models.prefix(10) { print("  \(model.id)") }
-            if models.count > 10 { print("  ... and \(models.count - 10) more") }
-        } catch {
-            print("Connection failed: \(error)")
-        }
-    }
-
-    // MARK: - MCP management
-
-    static func listMCPServers() {
-        let config = (try? ServerConfig.load().get()) ?? ServerConfig()
-        if config.mcpServers.isEmpty {
-            print("No MCP servers configured.")
-            return
-        }
-        print("Configured MCP servers:")
-        for server in config.mcpServers {
-            switch server.transport {
-            case .stdio:
-                print("  \(server.name) [stdio] \(server.command ?? "<missing-command>")")
-            case .streamableHTTP:
-                print("  \(server.name) [http] \(server.url ?? "<missing-url>")")
-            }
-        }
-    }
-
-    static func addMCPStdioServer(name: String, command: String, args: [String], env: [String: String]) {
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
-        var servers = config.mcpServers.filter { $0.name != name }
-        let expandedCommand = (command as NSString).expandingTildeInPath
-        servers.append(MCPServerConfig(name: name, transport: .stdio, command: expandedCommand, arguments: args, environment: env))
-        config = config.with(mcpEnabled: true, mcpServers: servers)
-        do {
-            try config.save()
-            print("Added MCP stdio server '\(name)'.")
-        } catch {
-            print("Error saving MCP config: \(error)")
-        }
-    }
-
-    static func addMCPHTTPServer(name: String, url: String, headers: [String: String]) {
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
-        var servers = config.mcpServers.filter { $0.name != name }
-        servers.append(MCPServerConfig(name: name, transport: .streamableHTTP, url: url, headers: headers))
-        config = config.with(mcpEnabled: true, mcpServers: servers)
-        do {
-            try config.save()
-            print("Added MCP HTTP server '\(name)'.")
-        } catch {
-            print("Error saving MCP config: \(error)")
-        }
-    }
-
-    static func removeMCPServer(name: String) {
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
-        let oldCount = config.mcpServers.count
-        config = config.with(mcpServers: config.mcpServers.filter { $0.name != name })
-        if config.mcpServers.count == oldCount {
-            print("MCP server '\(name)' not found.")
-            return
-        }
-        if config.mcpServers.isEmpty {
-            config = config.with(mcpEnabled: false)
-        }
-        do {
-            try config.save()
-            print("Removed MCP server '\(name)'.")
-        } catch {
-            print("Error saving MCP config: \(error)")
-        }
-    }
 }

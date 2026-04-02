@@ -45,7 +45,7 @@ public enum DetachedServerController {
 
         try process.run()
 
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        let host = config.localHost
         let deadline = Date().addingTimeInterval(15)
         while Date() < deadline {
             guard process.isRunning else { break }

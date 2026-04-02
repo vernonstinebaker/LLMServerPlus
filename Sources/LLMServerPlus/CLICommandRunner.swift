@@ -301,7 +301,7 @@ enum CLICommandRunner {
 
     static func showStatus() async {
         let config = loadConfig(port: nil, modelsDir: nil)
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        let host = config.localHost
         let running = await getEndpoint(host: host, port: config.port, path: "/health")
         if running {
             print("Status: running")
@@ -314,7 +314,7 @@ enum CLICommandRunner {
 
     static func stopServer() async {
         let config = loadConfig(port: nil, modelsDir: nil)
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        let host = config.localHost
         if await postManagementEndpoint(host: host, port: config.port, path: "/v1/shutdown") {
             print("Server stopped.")
         } else {
@@ -324,7 +324,7 @@ enum CLICommandRunner {
 
     static func reloadServer() async {
         let config = loadConfig(port: nil, modelsDir: nil)
-        let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
+        let host = config.localHost
         if await postManagementEndpoint(host: host, port: config.port, path: "/v1/reload") {
             print("Config reloaded.")
         } else {

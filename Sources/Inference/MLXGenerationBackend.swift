@@ -1,5 +1,4 @@
 import CoreImage
-import CryptoKit
 import Foundation
 import MLX
 import MLXLLM
@@ -99,7 +98,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         let entry = try await loadContainer(modelPath: modelPath, name: modelName)
         let runtimeConfig = await getConfig()
         let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
-        let prefixHash = parameters.cacheHint ?? ModelRuntime.computePrefixHash(
+        let prefixHash = parameters.cacheHint ?? computePrefixHash(
             systemContent: systemContent,
             toolNames: tools.map { $0.function.name }
         )
@@ -133,7 +132,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
 
         // Pre-compute actor-isolated values before forming @Sendable closures
-        let mlxMessages = ModelRuntime.mapOpenAIChatToMLX(messages)
+        let mlxMessages = mapOpenAIChatToMLX(messages)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
         let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
 
@@ -215,36 +214,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
     }
 
-    // MARK: - Duplicated private helpers (private in ModelRuntime, cannot call externally)
-
-    private func makeTokenizerTools(
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) -> [[String: any Sendable]]? {
-        guard !tools.isEmpty else { return nil }
-        let filtered: [OpenAIModels.ToolDefinition]
-        switch toolChoice {
-        case .some(.none):
-            return nil
-        case .some(.function(let name)):
-            filtered = tools.filter { $0.function.name == name }
-        case .some(.auto):
-            filtered = tools
-        case nil:
-            filtered = tools
-        }
-        guard !filtered.isEmpty else { return nil }
-        return filtered.map { $0.tokenizerToolSpec() }
-    }
-
-    private func effectiveStopSequences(_ stopSequences: [String], tools: [OpenAIModels.ToolDefinition]) -> [String] {
-        guard !tools.isEmpty else { return stopSequences }
-        var sequences = stopSequences
-        if !sequences.contains("</tool_call>") { sequences.append("</tool_call>") }
-        if !sequences.contains("</function>") { sequences.append("</function>") }
-        return sequences
-    }
-
     // MARK: - Model loading
 
     private func loadContainer(modelPath: String, name: String) async throws -> ModelEntry {
@@ -263,7 +232,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         let task = Task<ModelEntry, Error> {
             let url = URL(fileURLWithPath: modelPath)
             let configuration = ModelConfiguration(directory: url)
-            let isVLM = ModelRuntime.isVisionModel(at: url)
+            let isVLM = isVisionModel(at: url)
             let container: ModelContainer
             if isVLM {
                 container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
@@ -273,7 +242,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             return ModelEntry(
                 name: name,
                 container: container,
-                weightsSizeBytes: Self.computeWeightsSizeBytes(at: url),
+                weightsSizeBytes: computeWeightsSizeBytes(at: url),
                 isVLM: isVLM
             )
         }
@@ -288,7 +257,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             lastUsedAt[name] = Date()
             scheduleIdleEviction(for: name)
             if let systemMax = GPU.maxRecommendedWorkingSetBytes() {
-                Memory.cacheLimit = ModelRuntime.cacheLimitForLoad(weightsSizeBytes: entry.weightsSizeBytes, systemMax: systemMax)
+                Memory.cacheLimit = cacheLimitForLoad(weightsSizeBytes: entry.weightsSizeBytes, systemMax: systemMax)
             }
             return entry
         } catch {
@@ -346,22 +315,6 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     private func totalWeightsBytes() -> Int64 {
         modelCache.values.reduce(Int64(0)) { $0 + $1.weightsSizeBytes }
-    }
-
-    private static func computeWeightsSizeBytes(at url: URL) -> Int64 {
-        let fileManager = FileManager.default
-        guard let enumerator = fileManager.enumerator(
-            at: url,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
-        ) else { return 0 }
-        var total: Int64 = 0
-        for case let fileURL as URL in enumerator where fileURL.pathExtension.lowercased() == "safetensors" {
-            if let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path),
-               let size = attributes[.size] as? NSNumber {
-                total += size.int64Value
-            }
-        }
-        return total
     }
 
     // MARK: - Config

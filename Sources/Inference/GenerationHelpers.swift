@@ -1,0 +1,173 @@
+import CoreImage
+import CryptoKit
+import Foundation
+import MLX
+import MLXLLM
+@preconcurrency import MLXLMCommon
+import MLXVLM
+import LLMServerModels
+
+func computeWeightsSizeBytes(at url: URL) -> Int64 {
+    let fileManager = FileManager.default
+    guard let enumerator = fileManager.enumerator(
+        at: url,
+        includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
+    ) else { return 0 }
+    var total: Int64 = 0
+    for case let fileURL as URL in enumerator where fileURL.pathExtension.lowercased() == "safetensors" {
+        if let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path),
+           let size = attributes[.size] as? NSNumber {
+            total += size.int64Value
+        }
+    }
+    return total
+}
+
+func isVisionModel(at modelURL: URL) -> Bool {
+    let configURL = modelURL.appendingPathComponent("config.json")
+    guard let data = try? Data(contentsOf: configURL),
+          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        return false
+    }
+    if object["vision_config"] != nil || object["image_token_id"] != nil || object["video_token_id"] != nil {
+        return true
+    }
+    if let architectures = object["architectures"] as? [String] {
+        return architectures.contains { architecture in
+            architecture.localizedCaseInsensitiveContains("conditionalgeneration")
+                || architecture.localizedCaseInsensitiveContains("vision")
+                || architecture.localizedCaseInsensitiveContains("vlm")
+        }
+    }
+    return false
+}
+
+func computePrefixHash(systemContent: String, toolNames: [String]) -> String {
+    let tools = toolNames.sorted().joined(separator: "\0")
+    let combined = systemContent + "\0" + tools
+    let digest = SHA256.hash(data: Data(combined.utf8))
+    return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+}
+
+func cacheLimitForLoad(weightsSizeBytes: Int64, systemMax: Int) -> Int {
+    min(Int(weightsSizeBytes), systemMax)
+}
+
+func makeTokenizerTools(
+    tools: [OpenAIModels.ToolDefinition],
+    toolChoice: ToolChoiceOption?
+) -> [[String: any Sendable]]? {
+    guard !tools.isEmpty else { return nil }
+    let filtered: [OpenAIModels.ToolDefinition]
+    switch toolChoice {
+    case .some(.none):
+        return nil
+    case .some(.function(let name)):
+        filtered = tools.filter { $0.function.name == name }
+    case .some(.auto):
+        filtered = tools
+    case nil:
+        filtered = tools
+    }
+    guard !filtered.isEmpty else { return nil }
+    return filtered.map { $0.tokenizerToolSpec() }
+}
+
+func effectiveStopSequences(_ stopSequences: [String], tools: [OpenAIModels.ToolDefinition]) -> [String] {
+    guard !tools.isEmpty else { return stopSequences }
+    var sequences = stopSequences
+    if !sequences.contains("</tool_call>") { sequences.append("</tool_call>") }
+    if !sequences.contains("</function>") { sequences.append("</function>") }
+    return sequences
+}
+
+func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLMCommon.Chat.Message] {
+    messages.map { message in
+        let content = serializedPromptContent(for: message)
+        switch message.role {
+        case "system":
+            return MLXLMCommon.Chat.Message(
+                role: .system,
+                content: content,
+                images: extractImageSources(from: message),
+                videos: []
+            )
+        case "assistant":
+            return MLXLMCommon.Chat.Message(
+                role: .assistant,
+                content: content,
+                images: extractImageSources(from: message),
+                videos: []
+            )
+        case "tool":
+            return MLXLMCommon.Chat.Message(
+                role: .tool,
+                content: content,
+                images: extractImageSources(from: message),
+                videos: []
+            )
+        default:
+            return MLXLMCommon.Chat.Message(
+                role: .user,
+                content: content,
+                images: extractImageSources(from: message),
+                videos: []
+            )
+        }
+    }
+}
+
+private func serializedPromptContent(for message: OpenAIModels.ChatMessage) -> String {
+    var segments: [String] = []
+
+    if let name = message.name, !name.isEmpty {
+        segments.append("<name>\(name)</name>")
+    }
+
+    let text = message.textContent
+    if !text.isEmpty {
+        segments.append(text)
+    }
+
+    if let toolCalls = message.toolCalls, !toolCalls.isEmpty {
+        let payload = toolCalls.map { call in
+            [
+                "id": call.id,
+                "type": call.type,
+                "name": call.function.name,
+                "arguments": call.function.arguments,
+            ]
+        }
+        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+           let json = String(data: data, encoding: .utf8)
+        {
+            segments.append("<tool_calls>\(json)</tool_calls>")
+        }
+    }
+
+    if let toolCallId = message.toolCallId, !toolCallId.isEmpty {
+        segments.append("<tool_call_id>\(toolCallId)</tool_call_id>")
+    }
+
+    return segments.joined(separator: "\n")
+}
+
+private func extractImageSources(from message: OpenAIModels.ChatMessage) -> [MLXLMCommon.UserInput.Image] {
+    guard !message.imageURLs.isEmpty else { return [] }
+
+    var sources: [MLXLMCommon.UserInput.Image] = []
+    for urlString in message.imageURLs {
+        if urlString.hasPrefix("data:image/"),
+           let comma = urlString.firstIndex(of: ",")
+        {
+            let base64String = String(urlString[urlString.index(after: comma)...])
+            if let imageData = Data(base64Encoded: base64String),
+               let image = CIImage(data: imageData) {
+                sources.append(.ciImage(image))
+            }
+        } else if let url = URL(string: urlString) {
+            sources.append(.url(url))
+        }
+    }
+    return sources
+}

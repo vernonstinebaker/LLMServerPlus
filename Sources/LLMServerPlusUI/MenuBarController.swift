@@ -24,8 +24,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                 await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
             },
             configMutator: { (config: ServerConfig) in
-                let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
-                guard let url = URL(string: "http://\(host):\(config.port)/settings") else {
+                guard let url = config.localURL(path: "/settings") else {
                     throw URLError(.badURL)
                 }
                 var request = URLRequest(url: url, timeoutInterval: 3)

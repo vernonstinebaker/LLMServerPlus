@@ -29,20 +29,9 @@ public actor ModelRuntime {
         var priority: RequestPriority { parameters.priority }
     }
 
-    private struct PendingWarmup: Sendable {
-        let holder: SessionHolder
-        let modelName: String
-        let systemContent: String
-        let tools: [OpenAIModels.ToolDefinition]
-        let toolChoice: ToolChoiceOption?
-        let hash: String
-        let runtimeConfig: RuntimeConfig
-    }
-
     private var modelCache: [String: SessionHolder] = [:]
     private var loadingTasks: [String: Task<SessionHolder, Error>] = [:]
     private var kvCacheStore: KVCacheStore
-    private var cachedConfig: RuntimeConfig?
     private let progressTracker: any InferenceProgress
     private var activeModelName: String?
     private var lastUsedAt: [String: Date] = [:]
@@ -50,32 +39,12 @@ public actor ModelRuntime {
     private let idleTimeoutSeconds: Int
     private let maxCachedModels: Int
 
-    // Simple (non-scheduler) path
-    private var activeGenerationTask: Task<Void, Never>?
-    private var pendingWarmup: PendingWarmup?
-
-    // Scheduler path
-    private let generationBackend: (any GenerationBackend)?
+    private let generationBackend: any GenerationBackend
     private let maxConcurrentSlots: Int
     private let maxQueueDepth: Int
     private var activeSlots: [String: GenerationSlot] = [:]
     private var pendingRequests: [PendingRequest] = []
     private var ephemeralSessionIds: [String: String] = [:]
-
-    public init(
-        cacheDirectory: URL? = nil,
-        progressTracker: any InferenceProgress = InferenceProgressManager.shared,
-        idleTimeoutSeconds: Int = 0,
-        maxCachedModels: Int = 1
-    ) {
-        self.kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory)
-        self.progressTracker = progressTracker
-        self.generationBackend = nil
-        self.maxConcurrentSlots = 1
-        self.maxQueueDepth = 10
-        self.idleTimeoutSeconds = idleTimeoutSeconds
-        self.maxCachedModels = maxCachedModels
-    }
 
     public init(
         generationBackend: some GenerationBackend,
@@ -97,11 +66,7 @@ public actor ModelRuntime {
         idleEvictionTasks[name]?.cancel()
         idleEvictionTasks.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)
-        if generationBackend != nil {
-            await cancelAllGenerations()
-        } else {
-            await cancelActiveGeneration()
-        }
+        await cancelAllGenerations()
         kvCacheStore.invalidateModel(name)
         modelCache.removeValue(forKey: name)
         loadingTasks[name]?.cancel()
@@ -109,7 +74,6 @@ public actor ModelRuntime {
         if activeModelName == name {
             activeModelName = nil
         }
-        cachedConfig = nil
         Stream.gpu.synchronize()
         Memory.clearCache()
     }
@@ -120,11 +84,7 @@ public actor ModelRuntime {
             idleEvictionTasks.removeValue(forKey: modelName)
             lastUsedAt.removeValue(forKey: modelName)
         }
-        if generationBackend != nil {
-            await cancelAllGenerations()
-        } else {
-            await cancelActiveGeneration()
-        }
+        await cancelAllGenerations()
 
         for modelName in modelCache.keys where modelName != name {
             kvCacheStore.invalidateModel(modelName)
@@ -140,7 +100,6 @@ public actor ModelRuntime {
             activeModelName = name
         }
 
-        cachedConfig = nil
         Stream.gpu.synchronize()
         Memory.clearCache()
     }
@@ -155,7 +114,7 @@ public actor ModelRuntime {
         toolChoice: ToolChoiceOption? = nil
     ) async throws -> String {
         var accumulated = ""
-        let events = try await scheduleOrGenerate(
+        let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
             messages: messages,
@@ -186,7 +145,7 @@ public actor ModelRuntime {
         tools: [OpenAIModels.ToolDefinition] = [],
         toolChoice: ToolChoiceOption? = nil
     ) async throws -> AsyncThrowingStream<String, Error> {
-        let events = try await scheduleOrGenerate(
+        let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
             messages: messages,
@@ -276,43 +235,9 @@ public actor ModelRuntime {
                 idleEvictionTasks.removeValue(forKey: modelName)
                 lastUsedAt.removeValue(forKey: modelName)
             }
-            cachedConfig = nil
             Stream.gpu.synchronize()
             Memory.clearCache()
         }
-    }
-
-    // MARK: - Routing
-
-    private func scheduleOrGenerate(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        if generationBackend != nil {
-            return try await scheduleGeneration(
-                modelPath: modelPath,
-                modelName: modelName,
-                messages: messages,
-                parameters: parameters,
-                stopSequences: stopSequences,
-                tools: tools,
-                toolChoice: toolChoice
-            )
-        }
-        return try await generateEventStream(
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: messages,
-            parameters: parameters,
-            stopSequences: stopSequences,
-            tools: tools,
-            toolChoice: toolChoice
-        )
     }
 
     // MARK: - Scheduler path (GenerationBackend)
@@ -430,29 +355,16 @@ public actor ModelRuntime {
 
         let slotTask = Task {
             do {
-                let source: AsyncThrowingStream<ModelRuntimeEvent, Error>
-                if let backend = generationBackend {
-                    source = backend.generate(
-                        requestId: requestId,
-                        modelPath: pending.modelPath,
-                        modelName: pending.modelName,
-                        messages: pending.messages,
-                        parameters: effectiveParameters,
-                        stopSequences: pending.stopSequences,
-                        tools: pending.tools,
-                        toolChoice: pending.toolChoice
-                    )
-                } else {
-                    source = try await generateEventStream(
-                        modelPath: pending.modelPath,
-                        modelName: pending.modelName,
-                        messages: pending.messages,
-                        parameters: effectiveParameters,
-                        stopSequences: pending.stopSequences,
-                        tools: pending.tools,
-                        toolChoice: pending.toolChoice
-                    )
-                }
+                let source = generationBackend.generate(
+                    requestId: requestId,
+                    modelPath: pending.modelPath,
+                    modelName: pending.modelName,
+                    messages: pending.messages,
+                    parameters: effectiveParameters,
+                    stopSequences: pending.stopSequences,
+                    tools: pending.tools,
+                    toolChoice: pending.toolChoice
+                )
                 for try await event in source {
                     forwardContinuation.yield(event)
                 }
@@ -467,262 +379,6 @@ public actor ModelRuntime {
         forwardContinuation.onTermination = { @Sendable _ in slotTask.cancel() }
         activeSlots[requestId] = GenerationSlot(id: requestId, task: slotTask)
         pending.continuation.resume(returning: forwardedStream)
-    }
-
-    // MARK: - Simple path (direct MLX generation)
-
-    private func cancelActiveGeneration() async {
-        activeGenerationTask?.cancel()
-        _ = await activeGenerationTask?.value
-        activeGenerationTask = nil
-        pendingWarmup = nil
-    }
-
-    private func generateEventStream(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        _ = await activeGenerationTask?.value
-        if let warmup = pendingWarmup {
-            pendingWarmup = nil
-            await buildPrefixCache(
-                holder: warmup.holder,
-                modelName: warmup.modelName,
-                systemContent: warmup.systemContent,
-                tools: warmup.tools,
-                toolChoice: warmup.toolChoice,
-                hash: warmup.hash,
-                runtimeConfig: warmup.runtimeConfig,
-                background: false
-            )
-        }
-        if Task.isCancelled {
-            throw CancellationError()
-        }
-
-        let holder = try await loadContainer(modelPath: modelPath, name: modelName)
-        let runtimeConfig = await getConfig()
-        let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
-        let prefixHash = parameters.cacheHint ?? Self.computePrefixHash(
-            systemContent: systemContent,
-            toolNames: tools.map { $0.function.name }
-        )
-
-        let existingCacheInfo: ([any KVCache]?, [Int]?) = {
-            if let sessionId = parameters.sessionId {
-                let cache = kvCacheStore.getCache(sessionId: sessionId, modelName: modelName)
-                if cache.0 != nil {
-                    oslog.debug("kvcache hit session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public) cachedTokens=\(cache.1?.count ?? 0)")
-                    return cache
-                } else {
-                    oslog.debug("kvcache miss session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)")
-                }
-            }
-            return kvCacheStore.getPrefixCache(modelName: modelName, hash: prefixHash)
-        }()
-
-        if existingCacheInfo.0 == nil,
-           !holder.isVLM,
-           !kvCacheStore.hasPrefixCache(modelName: modelName, hash: prefixHash)
-        {
-            let warmup = PendingWarmup(
-                holder: holder,
-                modelName: modelName,
-                systemContent: systemContent,
-                tools: tools,
-                toolChoice: toolChoice,
-                hash: prefixHash,
-                runtimeConfig: runtimeConfig
-            )
-            if pendingWarmup == nil {
-                pendingWarmup = warmup
-            }
-        }
-
-        let buildChat: @Sendable () -> [MLXLMCommon.Chat.Message] = {
-            Self.mapOpenAIChatToMLX(messages)
-        }
-        let buildTools: @Sendable () -> [[String: any Sendable]]? = {
-            Self.makeTokenizerTools(tools: tools, toolChoice: toolChoice)
-        }
-        nonisolated(unsafe) let existingCache = existingCacheInfo.0
-        let cachedTokens = existingCacheInfo.1
-
-        do {
-            await progressTracker.prefillWillStart(tokenCount: 0)
-            let (rawStream, tokenizer, cache, promptTokens, generationTask, snapshotCache, snapshotTokens) = try await MLXGenerationEngine.prepareAndGenerate(
-                container: holder.container,
-                buildChat: buildChat,
-                buildToolsSpec: buildTools,
-                generation: parameters,
-                runtime: runtimeConfig,
-                existingCache: existingCache,
-                cachedTokens: cachedTokens
-            )
-            await progressTracker.prefillWillStart(tokenCount: promptTokens.count)
-            activeGenerationTask = generationTask
-
-            if let sessionId = parameters.sessionId {
-                let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
-                let tokensToStore = snapshotTokens ?? promptTokens
-                let arraysToEval = cacheToStore.flatMap(\.state)
-                if !arraysToEval.isEmpty {
-                    await Task.yield()
-                    eval(arraysToEval)
-                }
-                let cacheOffset = effectiveCacheOffset(cacheToStore)
-                oslog.debug("kvcache put session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public) tokens=\(tokensToStore.count) offset=\(cacheOffset)")
-                kvCacheStore.putCache(sessionId: sessionId, cache: cacheToStore, tokens: tokensToStore, modelName: modelName)
-                kvCacheStore.ensureBudget(KVCacheStore.computeBudget(modelWeightsBytes: totalWeightsBytes()))
-            }
-
-            let events = StreamAccumulator.accumulate(
-                events: rawStream,
-                tokenizer: tokenizer,
-                stopSequences: effectiveStopSequences(stopSequences, tools: tools),
-                tools: tools,
-                generationTask: generationTask,
-                progressTracker: progressTracker
-            ).asAsyncThrowingStream()
-
-            if existingCacheInfo.0 != nil {
-                return wrapWithCacheInvalidation(
-                    events,
-                    sessionId: parameters.sessionId,
-                    modelName: modelName,
-                    prefixHash: prefixHash
-                )
-            }
-
-            return events
-        } catch {
-            await progressTracker.prefillDidFinish()
-            if existingCacheInfo.0 != nil {
-                invalidateCaches(sessionId: parameters.sessionId, modelName: modelName, prefixHash: prefixHash)
-                return try await generateEventStream(
-                    modelPath: modelPath,
-                    modelName: modelName,
-                    messages: messages,
-                    parameters: GenerationParameters(
-                        temperature: parameters.temperature,
-                        maxTokens: parameters.maxTokens,
-                        topPOverride: parameters.topPOverride,
-                        repetitionPenalty: parameters.repetitionPenalty,
-                        sessionId: parameters.sessionId,
-                        cacheHint: parameters.cacheHint,
-                        priority: parameters.priority
-                    ),
-                    stopSequences: stopSequences,
-                    tools: tools,
-                    toolChoice: toolChoice
-                )
-            }
-            throw error
-        }
-    }
-
-    private func wrapWithCacheInvalidation(
-        _ stream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
-        sessionId: String?,
-        modelName: String,
-        prefixHash: String
-    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        let (wrapped, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
-        let task = Task {
-            do {
-                for try await event in stream {
-                    continuation.yield(event)
-                }
-                continuation.finish()
-            } catch {
-                invalidateCaches(sessionId: sessionId, modelName: modelName, prefixHash: prefixHash)
-                continuation.finish(throwing: error)
-            }
-        }
-
-        continuation.onTermination = { @Sendable _ in
-            task.cancel()
-        }
-        return wrapped
-    }
-
-    private func invalidateCaches(sessionId: String?, modelName: String, prefixHash: String) {
-        if let sessionId {
-            kvCacheStore.invalidate(sessionId: sessionId)
-        }
-        kvCacheStore.invalidatePrefixCache(modelName: modelName, hash: prefixHash)
-    }
-
-    private func buildPrefixCache(
-        holder: SessionHolder,
-        modelName: String,
-        systemContent: String,
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?,
-        hash: String,
-        runtimeConfig: RuntimeConfig,
-        background: Bool = false
-    ) async {
-        let messages: [MLXLMCommon.Chat.Message] = [
-            .init(role: .system, content: systemContent, images: [], videos: []),
-            .init(role: .user, content: "Hi", images: [], videos: []),
-        ]
-
-        let generation = GenerationParameters(temperature: 0, maxTokens: 1)
-
-        do {
-            let (stream, _, cache, promptTokens, generationTask, snapshotCache, snapshotTokens) = try await MLXGenerationEngine.prepareAndGenerate(
-                container: holder.container,
-                buildChat: { messages },
-                buildToolsSpec: { Self.makeTokenizerTools(tools: tools, toolChoice: toolChoice) },
-                generation: generation,
-                runtime: runtimeConfig,
-                existingCache: nil,
-                cachedTokens: nil
-            )
-
-            if !background {
-                activeGenerationTask = generationTask
-            }
-            for await _ in stream {}
-            _ = await generationTask.value
-
-            let cacheToStore = snapshotCache ?? cache
-            let tokensToStore = snapshotTokens ?? promptTokens
-
-            guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
-                return
-            }
-
-            let arraysToEval = cacheToStore.flatMap(\.state)
-            if !arraysToEval.isEmpty {
-                await Task.yield()
-                eval(arraysToEval)
-            }
-
-            kvCacheStore.putPrefixCache(cacheToStore, tokens: tokensToStore, modelName: modelName, hash: hash)
-        } catch {
-        }
-    }
-
-    private func effectiveStopSequences(_ stopSequences: [String], tools: [OpenAIModels.ToolDefinition]) -> [String] {
-        guard !tools.isEmpty else {
-            return stopSequences
-        }
-
-        var sequences = stopSequences
-        if !sequences.contains("</tool_call>") {
-            sequences.append("</tool_call>")
-        }
-        if !sequences.contains("</function>") {
-            sequences.append("</function>")
-        }
-        return sequences
     }
 
     // MARK: - Model loading
@@ -766,7 +422,6 @@ public actor ModelRuntime {
             modelCache[name] = holder
             loadingTasks[name] = nil
             activeModelName = name
-            cachedConfig = nil
             lastUsedAt[name] = Date()
             scheduleIdleEviction(for: name)
             if let systemMax = GPU.maxRecommendedWorkingSetBytes() {
@@ -803,23 +458,8 @@ public actor ModelRuntime {
         if activeModelName == name {
             activeModelName = nil
         }
-        cachedConfig = nil
         Stream.gpu.synchronize()
         Memory.clearCache()
-    }
-
-    private func getConfig() async -> RuntimeConfig {
-        if let cachedConfig {
-            return cachedConfig
-        }
-
-        let config = await RuntimeConfig.snapshot(modelWeightsBytes: totalWeightsBytes())
-        cachedConfig = config
-        return config
-    }
-
-    private func totalWeightsBytes() -> Int64 {
-        modelCache.values.reduce(Int64(0)) { $0 + $1.weightsSizeBytes }
     }
 
     private static func computeWeightsSizeBytes(at url: URL) -> Int64 {
@@ -839,33 +479,6 @@ public actor ModelRuntime {
             }
         }
         return total
-    }
-
-    private static func makeTokenizerTools(
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) -> [[String: any Sendable]]? {
-        guard !tools.isEmpty else {
-            return nil
-        }
-
-        let filtered: [OpenAIModels.ToolDefinition]
-        switch toolChoice {
-        case .some(.none):
-            return nil
-        case .some(.function(let name)):
-            filtered = tools.filter { $0.function.name == name }
-        case .some(.auto):
-            filtered = tools
-        case nil:
-            filtered = tools
-        }
-
-        guard !filtered.isEmpty else {
-            return nil
-        }
-
-        return filtered.map { $0.tokenizerToolSpec() }
     }
 
     static func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLMCommon.Chat.Message] {

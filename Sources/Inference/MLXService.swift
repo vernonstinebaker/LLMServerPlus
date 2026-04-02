@@ -18,7 +18,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         self.discovery = discovery
         if let runtime {
             self.runtime = runtime
-        } else if maxConcurrentInferenceSlots > 1 {
+        } else {
             let backend = MLXGenerationBackend(
                 idleTimeoutSeconds: idleTimeoutSeconds,
                 maxCachedModels: maxCachedModels
@@ -30,8 +30,6 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 idleTimeoutSeconds: idleTimeoutSeconds,
                 maxCachedModels: maxCachedModels
             )
-        } else {
-            self.runtime = ModelRuntime(idleTimeoutSeconds: idleTimeoutSeconds, maxCachedModels: maxCachedModels)
         }
         self.modelsDirectory = modelsDirectory
     }

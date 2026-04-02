@@ -170,10 +170,6 @@ public final class MenuBarViewModel: ObservableObject {
         syncEditableFields()
     }
 
-    public var isRunning: Bool {
-        endpointReachable
-    }
-
     public var isServerAvailable: Bool {
         endpointReachable
     }
@@ -209,10 +205,6 @@ public final class MenuBarViewModel: ObservableObject {
 
     public var configFilePath: String {
         store.configFilePath
-    }
-
-    public var discoveredModels: [LocalModelInfo] {
-        discoveredLocalModels
     }
 
     public func refreshDiagnostics() async {
@@ -732,7 +724,6 @@ public enum MenuBarViewModelError: LocalizedError {
     case invalidProvider
     case invalidProviderKey
     case invalidMCPServer
-    case launchTimedOut
 
     public var errorDescription: String? {
         switch self {
@@ -744,8 +735,6 @@ public enum MenuBarViewModelError: LocalizedError {
             return "Provider API key is required."
         case .invalidMCPServer:
             return "Complete the MCP server fields before saving."
-        case .launchTimedOut:
-            return "Server launch timed out before status became available."
         }
     }
 }

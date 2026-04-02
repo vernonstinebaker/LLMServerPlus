@@ -99,7 +99,6 @@ struct StatusPanelTests {
         )
         await viewModel.refreshDiagnostics()
         #expect(!viewModel.isServerAvailable)
-        #expect(!viewModel.isRunning)
         #expect(viewModel.serverStatusText == "Stopped")
     }
 

@@ -19,7 +19,6 @@ struct ServerConfigTests {
         #expect(config.trustLoopback == true)
         #expect(config.mcpEnabled == false)
         #expect(config.mcpServers.isEmpty)
-        #expect(config.relayEnabled == false)
         #expect(config.maxConcurrentInferenceSlots == 1)
         #expect(config.maxInferenceQueueDepth == 10)
     }
@@ -33,8 +32,7 @@ struct ServerConfigTests {
             allowedOrigins: ["https://example.com"],
             trustLoopback: false,
             mcpEnabled: true,
-            mcpServers: [.init(name: "playwright", transport: .streamableHTTP, url: "http://vdsmini:8931/mcp")],
-            relayEnabled: true
+            mcpServers: [.init(name: "playwright", transport: .streamableHTTP, url: "http://vdsmini:8931/mcp")]
         )
         #expect(config.port == 8080)
         #expect(config.modelsDirectory == "/custom/path")
@@ -43,7 +41,6 @@ struct ServerConfigTests {
         #expect(config.trustLoopback == false)
         #expect(config.mcpEnabled == true)
         #expect(config.mcpServers.count == 1)
-        #expect(config.relayEnabled == true)
     }
 
     @Test("Config Codable round-trip")
@@ -56,7 +53,6 @@ struct ServerConfigTests {
             trustLoopback: true,
             mcpEnabled: true,
             mcpServers: [.init(name: "webdav", transport: .stdio, command: "/Users/vds/bin/webdav-mcp")],
-            relayEnabled: false,
             maxConcurrentInferenceSlots: 4,
             maxInferenceQueueDepth: 20
         )

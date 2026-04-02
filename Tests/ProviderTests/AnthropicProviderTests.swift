@@ -128,6 +128,67 @@ struct AnthropicProviderTests {
         }
     }
 
+    @Test("streamChat thinking_delta events are present in Anthropic extended thinking wire format but currently ignored")
+    func streamChatThinkingDeltaEventsIgnoredByCurrentModel() async throws {
+        let lines = [
+            "data: {\"type\":\"message_start\",\"message\":{\"id\":\"msg_1\",\"role\":\"assistant\"}}",
+            "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"thinking\",\"thinking\":\"\"}}",
+            "data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"Let me reason through this.\"}}",
+            "data: {\"type\":\"content_block_stop\",\"index\":0}",
+            "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"text\",\"text\":\"\"}}",
+            "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"The answer is 42.\"}}",
+            "data: {\"type\":\"content_block_stop\",\"index\":1}",
+            "data: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"end_turn\",\"stop_sequence\":null}}",
+            "data: {\"type\":\"message_stop\"}",
+        ]
+
+        let httpResponse = HTTPURLResponse(url: URL(string: "https://api.anthropic.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    continuation.finish()
+                }
+                return (stream, httpResponse)
+            }
+        )
+
+        let provider = AnthropicProvider(baseURL: "https://api.anthropic.com/v1", apiKey: "key", transport: transport)
+        let stream = try await provider.streamChat(request: .init(
+            model: "claude-sonnet-4-5",
+            messages: [.init(role: "user", content: .text("What is 6*7?"))]
+        ))
+
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream { chunks.append(chunk) }
+
+        let contentChunks = chunks.filter { $0.choices.first?.delta.content != nil }
+        let text = contentChunks.compactMap { $0.choices.first?.delta.content }.joined()
+        #expect(text == "The answer is 42.")
+    }
+
+    @Test("streamChat content_block_start with thinking type is documented in wire format")
+    func streamChatThinkingBlockStartWireShape() throws {
+        let rawJSON = """
+        {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":""}}
+        """.data(using: .utf8)!
+        let json = try #require(try JSONSerialization.jsonObject(with: rawJSON) as? [String: Any])
+        let contentBlock = try #require(json["content_block"] as? [String: Any])
+        #expect(contentBlock["type"] as? String == "thinking")
+    }
+
+    @Test("streamChat thinking_delta wire shape carries thinking field not text field")
+    func streamChatThinkingDeltaWireShape() throws {
+        let rawDeltaJSON = """
+        {"type":"thinking_delta","thinking":"Let me reason through this carefully."}
+        """.data(using: .utf8)!
+        let json = try #require(try JSONSerialization.jsonObject(with: rawDeltaJSON) as? [String: Any])
+        #expect(json["type"] as? String == "thinking_delta")
+        #expect(json["thinking"] as? String == "Let me reason through this carefully.")
+        #expect(json["text"] == nil)
+    }
+
     // MARK: - streamChat
 
     @Test("streamChat decodes content_block_delta and message_stop events")

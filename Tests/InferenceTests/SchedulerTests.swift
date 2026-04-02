@@ -193,7 +193,7 @@ struct SchedulerConcurrencyTests {
         }
 
         // Give the third a moment to try (and fail) to start
-        try await Task.sleep(nanoseconds: 50_000_000) // 50 ms
+        try await Task.sleep(nanoseconds: 10_000_000) // 10 ms
         #expect(await backend.activeCalls.count == 2, "third request must not start while slots are full")
 
         // Release one slot
@@ -238,7 +238,7 @@ struct SchedulerConcurrencyTests {
             return true
         }
 
-        try await Task.sleep(nanoseconds: 30_000_000)
+        try await Task.sleep(nanoseconds: 10_000_000)
         #expect(await backend.activeCalls.count == 1, "second must still be queued")
 
         // Complete first
@@ -287,7 +287,7 @@ struct SchedulerCancellationTests {
 
         // Cancel first task (simulates client disconnect)
         t1.cancel()
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await Task.sleep(nanoseconds: 10_000_000)
 
         // Second should now be running
         _ = await backend.waitForCall()

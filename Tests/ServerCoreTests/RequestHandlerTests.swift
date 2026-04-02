@@ -93,7 +93,7 @@ private func sendRequest(channel: NIOAsyncTestingChannel, method: HTTPMethod, ur
 private func pollStatus(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) async throws -> HTTPResponseStatus? {
     let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
     while ContinuousClock.now < deadline {
-        try await Task.sleep(nanoseconds: 20_000_000)
+        try await Task.sleep(nanoseconds: 5_000_000)
         if let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
             if case .head(let head) = part { return head.status }
         }
@@ -104,7 +104,7 @@ private func pollStatus(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) 
 private func pollBody(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) async throws -> String {
     let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
     while ContinuousClock.now < deadline {
-        try await Task.sleep(nanoseconds: 20_000_000)
+        try await Task.sleep(nanoseconds: 5_000_000)
         while let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
             if case .body(let body) = part {
                 if case .byteBuffer(var buf) = body {

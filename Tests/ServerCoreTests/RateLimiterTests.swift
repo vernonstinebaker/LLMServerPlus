@@ -21,11 +21,11 @@ struct RateLimiterTests {
 
     @Test("expired timestamps slide out of window")
     func expiredTimestampsSlideOut() async {
-        let limiter = RateLimiter(maxRequests: 2, windowSeconds: 0.05)
+        let limiter = RateLimiter(maxRequests: 2, windowSeconds: 0.01)
         _ = await limiter.allow()
         _ = await limiter.allow()
         #expect(await limiter.allow() == false)
-        try? await Task.sleep(nanoseconds: 100_000_000)
+        try? await Task.sleep(nanoseconds: 25_000_000)
         #expect(await limiter.allow() == true)
     }
 

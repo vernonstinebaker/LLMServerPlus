@@ -87,7 +87,7 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in
                 let index = await callCount.increment()
                 if index == 1 {
-                    try? await Task.sleep(for: .milliseconds(80))
+                    try? await Task.sleep(for: .milliseconds(20))
                     return RuntimeDiagnostics(endpointReachable: false, providerState: .unhealthy, mcpState: .unhealthy)
                 }
                 return RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy)

@@ -35,7 +35,7 @@ struct ModelScanIntegrationTests {
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(50))
 
         let ids = viewModel.discoveredModels.map(\.name).sorted()
         #expect(ids == ["model-a", "model-b"])
@@ -55,7 +55,7 @@ struct ModelScanIntegrationTests {
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(50))
 
         #expect(viewModel.discoveredModels.isEmpty)
     }
@@ -118,7 +118,7 @@ struct ModelScanIntegrationTests {
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(50))
 
         #expect(viewModel.discoveredModels.count == 1)
         #expect(viewModel.discoveredModels.first?.name == "my-model")

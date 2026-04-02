@@ -272,7 +272,7 @@ struct MenuBarViewModelMutationTests {
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(50))
 
         #expect(viewModel.discoveredLocalModels.map(\.name) == ["local-model"])
         #expect(viewModel.discoveredRemoteModels.isEmpty)

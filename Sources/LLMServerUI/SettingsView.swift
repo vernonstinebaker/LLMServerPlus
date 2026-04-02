@@ -353,38 +353,31 @@ public struct SettingsView: View {
     // MARK: - Server Tab
 
     private var serverContent: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            SettingsSubsection(label: "Network") {
+        VStack(alignment: .leading, spacing: 16) {
+            SettingsSection(title: "Network", icon: "network") {
                 VStack(alignment: .leading, spacing: 12) {
                     SettingsField(label: "Port", hint: "Default is 5801") {
                         StyledSettingsTextField(text: $viewModel.editablePort, placeholder: "5801")
                     }
-
                     SettingsField(label: "Listen Host", hint: "Use 127.0.0.1 for local only or 0.0.0.0 for LAN") {
                         StyledSettingsTextField(text: $viewModel.editableListenHost, placeholder: "127.0.0.1")
                     }
                 }
             }
 
-            SettingsDivider()
-
-            SettingsSubsection(label: "Storage") {
+            SettingsSection(title: "Storage", icon: "internaldrive.fill") {
                 SettingsField(label: "Models Directory", hint: "Folder that contains local MLX model directories") {
                     DirectoryPickerField(path: $viewModel.editableModelsDirectory)
                 }
             }
 
-            SettingsDivider()
-
-            SettingsSubsection(label: "Security") {
+            SettingsSection(title: "Security", icon: "lock.fill") {
                 SettingsField(label: "Auth Token", hint: "Require Bearer token on all requests. Leave empty to disable.") {
                     StyledSecureSettingsTextField(text: $viewModel.editableAuthToken, placeholder: "Optional secret token")
                 }
             }
 
-            SettingsDivider()
-
-            SettingsSubsection(label: "Logging") {
+            SettingsSection(title: "Logging", icon: "doc.text.fill") {
                 SettingsField(label: "Log Level") {
                     Picker("Log Level", selection: $viewModel.editableLogLevel) {
                         ForEach(LogLevel.allCases, id: \.self) { level in
@@ -396,9 +389,7 @@ public struct SettingsView: View {
                 }
             }
 
-            SettingsDivider()
-
-            SettingsSubsection(label: "Features") {
+            SettingsSection(title: "Features", icon: "puzzlepiece.fill") {
                 SettingsToggle(
                     title: "Enable MCP bridge",
                     description: "Expose configured MCP tools through the server endpoints.",
@@ -406,21 +397,29 @@ public struct SettingsView: View {
                 )
             }
 
-            SettingsDivider()
-
-            SettingsSubsection(label: "Inference") {
-                SettingsField(label: "Concurrent inference slots", hint: "Number of requests that can run in parallel (1–8). Requires restart.") {
-                    Stepper(
-                        value: $viewModel.editableMaxConcurrentInferenceSlots,
-                        in: 1...8
-                    ) {
-                        Text("\(viewModel.editableMaxConcurrentInferenceSlots)")
-                            .monospacedDigit()
+            SettingsSection(title: "Inference", icon: "cpu.fill") {
+                VStack(alignment: .leading, spacing: 12) {
+                    SettingsField(label: "Concurrent inference slots", hint: "Number of requests that can run in parallel (1–8).") {
+                        Stepper(
+                            value: $viewModel.editableMaxConcurrentInferenceSlots,
+                            in: 1...8
+                        ) {
+                            Text("\(viewModel.editableMaxConcurrentInferenceSlots)")
+                                .monospacedDigit()
+                        }
                     }
+                    SettingsField(label: "Inference queue depth", hint: "Maximum requests queued while all slots are busy (0 = unlimited).") {
+                        Stepper(
+                            value: $viewModel.editableMaxInferenceQueueDepth,
+                            in: 0...256
+                        ) {
+                            Text("\(viewModel.editableMaxInferenceQueueDepth)")
+                                .monospacedDigit()
+                        }
+                    }
+                    TagBadge(text: "Requires restart")
                 }
             }
-
-            SettingsDivider()
 
             HStack(spacing: 10) {
                 Button("Save Settings") {

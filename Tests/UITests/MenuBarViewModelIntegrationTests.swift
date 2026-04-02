@@ -25,7 +25,7 @@ struct ModelScanIntegrationTests {
         try Data().write(to: modelB.appendingPathComponent("config.json"))
 
         let store = InMemoryAppStateStore(
-            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: tmp.path),
+            config: ServerConfig(port: 19999, modelsDirectory: tmp.path),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let viewModel = MenuBarViewModel(
@@ -45,7 +45,7 @@ struct ModelScanIntegrationTests {
     @Test("scanModels returns empty for non-existent directory")
     func scanModelsEmptyForMissingDir() async throws {
         let store = InMemoryAppStateStore(
-            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/tmp/does-not-exist-\(UUID().uuidString)"),
+            config: ServerConfig(port: 19999, modelsDirectory: "/tmp/does-not-exist-\(UUID().uuidString)"),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let viewModel = MenuBarViewModel(
@@ -108,7 +108,7 @@ struct ModelScanIntegrationTests {
         try Data().write(to: modelDir.appendingPathComponent("config.json"))
 
         let store = InMemoryAppStateStore(
-            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: tmp.path),
+            config: ServerConfig(port: 19999, modelsDirectory: tmp.path),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let viewModel = MenuBarViewModel(

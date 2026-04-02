@@ -129,6 +129,7 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public var editableAuthToken: String
     @Published public var editableLogLevel: LogLevel
     @Published public var editableMaxConcurrentInferenceSlots: Int
+    @Published public var editableMaxInferenceQueueDepth: Int
     private let store: any AppStateStore
     private let quitAction: () -> Void
     public var stopServerAction: (() -> Void)?
@@ -138,6 +139,7 @@ public final class MenuBarViewModel: ObservableObject {
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private var diagnosticsTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
+    private var scanTask: Task<Void, Never>?
 
     public var isPolling: Bool { pollingTask != nil }
 
@@ -163,6 +165,7 @@ public final class MenuBarViewModel: ObservableObject {
         self.editableAuthToken = initialConfig.authToken ?? ""
         self.editableLogLevel = initialConfig.logLevel
         self.editableMaxConcurrentInferenceSlots = initialConfig.maxConcurrentInferenceSlots
+        self.editableMaxInferenceQueueDepth = initialConfig.maxInferenceQueueDepth
         syncEditableFields()
     }
 
@@ -295,21 +298,21 @@ public final class MenuBarViewModel: ObservableObject {
         let directory = config.modelsDirectory
         let host = config.listenHost == "0.0.0.0" ? "127.0.0.1" : config.listenHost
         let port = config.port
-        let serverUp = endpointReachable
-        Task {
-            if serverUp {
-                async let localFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/models/local", isRemote: false)
-                async let remoteFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/models/remote", isRemote: true)
-                let (local, remote) = await (localFetch, remoteFetch)
-                if !local.isEmpty || !remote.isEmpty {
-                    discoveredLocalModels = local
-                    discoveredRemoteModels = remote
-                    return
-                }
+        scanTask?.cancel()
+        scanTask = Task { [weak self] in
+            guard let self else { return }
+            async let localFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/models/local", isRemote: false)
+            async let remoteFetch = Self.fetchModelsFromServer(host: host, port: port, path: "/models/remote", isRemote: true)
+            let (serverLocal, serverRemote) = await (localFetch, remoteFetch)
+            guard !Task.isCancelled else { return }
+            if let local = serverLocal, let remote = serverRemote {
+                discoveredLocalModels = local
+                discoveredRemoteModels = remote
+                return
             }
             let local = await Task.detached { Self.discoverModels(in: directory) }.value
+            guard !Task.isCancelled else { return }
             discoveredLocalModels = local
-            discoveredRemoteModels = []
         }
     }
 
@@ -378,7 +381,8 @@ public final class MenuBarViewModel: ObservableObject {
             listenHost: listenHost,
             mcpEnabled: editableMCPEnabled,
             logLevel: editableLogLevel,
-            maxConcurrentInferenceSlots: editableMaxConcurrentInferenceSlots
+            maxConcurrentInferenceSlots: editableMaxConcurrentInferenceSlots,
+            maxInferenceQueueDepth: editableMaxInferenceQueueDepth
         )
         let result = try await applyMutation(updated)
         config = result
@@ -512,6 +516,7 @@ public final class MenuBarViewModel: ObservableObject {
         editableAuthToken = config.authToken ?? ""
         editableLogLevel = config.logLevel
         editableMaxConcurrentInferenceSlots = config.maxConcurrentInferenceSlots
+        editableMaxInferenceQueueDepth = config.maxInferenceQueueDepth
     }
 
     public func startDiagnosticsPolling(interval: Duration = .seconds(10)) {
@@ -551,21 +556,22 @@ public final class MenuBarViewModel: ObservableObject {
     deinit {
         diagnosticsTask?.cancel()
         pollingTask?.cancel()
+        scanTask?.cancel()
     }
 
-    private nonisolated static func fetchModelsFromServer(host: String, port: Int, path: String, isRemote: Bool) async -> [LocalModelInfo] {
-        guard let url = URL(string: "http://\(host):\(port)\(path)") else { return [] }
+    private nonisolated static func fetchModelsFromServer(host: String, port: Int, path: String, isRemote: Bool) async -> [LocalModelInfo]? {
+        guard let url = URL(string: "http://\(host):\(port)\(path)") else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 3
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return [] }
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
             return models.data.map { model in
                 LocalModelInfo(id: model.id, name: model.id, path: "", sizeBytes: 0, isRemote: isRemote)
             }
         } catch {
-            return []
+            return nil
         }
     }
 

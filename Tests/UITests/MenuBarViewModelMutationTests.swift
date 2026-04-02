@@ -262,7 +262,7 @@ struct MenuBarViewModelMutationTests {
         try Data().write(to: modelDir.appendingPathComponent("config.json"))
 
         let store = InMemoryAppStateStore(
-            config: ServerConfig(port: 5801, modelsDirectory: tmp.path),
+            config: ServerConfig(port: 19999, modelsDirectory: tmp.path),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let viewModel = MenuBarViewModel(

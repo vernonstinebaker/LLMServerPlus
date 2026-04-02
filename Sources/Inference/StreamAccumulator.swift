@@ -85,6 +85,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private var finished = false
         private var isMaskingToolBlock = false
         private var pendingEvents: [ModelRuntimeEvent] = []
+        private var reasoningDetector = ReasoningDetection()
 
         private let maxStopLength: Int
         private let checksStops: Bool
@@ -223,13 +224,19 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 if checksStops {
                     if let (event, needsFinish) = processWithStopCheck(token: token) {
                         if needsFinish { await progressTracker.prefillDidFinish() }
-                        return event
+                        if case .tokens(let text) = event {
+                            pendingEvents += reasoningDetector.feed(text).compactMap(\.runtimeEvent)
+                        } else {
+                            pendingEvents.append(event)
+                        }
+                        if !pendingEvents.isEmpty { return pendingEvents.removeFirst() }
                     }
                     continue
                 }
 
                 emittedCount += token.count
-                return .tokens(token)
+                pendingEvents += reasoningDetector.feed(token).compactMap(\.runtimeEvent)
+                if !pendingEvents.isEmpty { return pendingEvents.removeFirst() }
             }
         }
 
@@ -330,10 +337,12 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                             pendingEvents.append(.toolInvocation(name: "unknown", argsJSON: "{\"error\":\"Unrecoverable parser collapse.\"}"))
                         }
                     } else {
-                        pendingEvents.append(.tokens(content))
+                        pendingEvents += reasoningDetector.feed(content).compactMap(\.runtimeEvent)
                     }
                 }
             }
+
+            pendingEvents += reasoningDetector.flush().compactMap(\.runtimeEvent)
 
             if let generationTask {
                 await generationTask.value

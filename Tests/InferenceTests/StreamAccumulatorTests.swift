@@ -262,6 +262,93 @@ struct StreamAccumulatorTests {
         #expect(invocations.count >= 1)
         #expect(invocations.first?.0 == "search")
     }
+
+    @Test("think tag emits reasoning event not tokens")
+    func thinkTagEmitsReasoning() async throws {
+        let input = "<think>some reasoning</think>"
+        let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        var reasoning = ""
+        var tokens = ""
+        for await event in events {
+            switch event {
+            case .tokens(let t): tokens += t
+            case .reasoning(let r): reasoning += r
+            case .toolInvocation: break
+            }
+        }
+        #expect(reasoning == "some reasoning")
+        #expect(tokens.isEmpty)
+    }
+
+    @Test("thinking tag emits reasoning event not tokens")
+    func thinkingTagEmitsReasoning() async throws {
+        let input = "<thinking>deep thought</thinking>"
+        let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        var reasoning = ""
+        for await event in events {
+            if case .reasoning(let r) = event { reasoning += r }
+        }
+        #expect(reasoning == "deep thought")
+    }
+
+    @Test("content before and after reasoning block stays as tokens")
+    func contentAroundReasoningBlock() async throws {
+        let input = "Before<think>reason</think>After"
+        let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        var order: [ModelRuntimeEvent] = []
+        for await event in events { order.append(event) }
+        #expect(order == [.tokens("Before"), .reasoning("reason"), .tokens("After")])
+    }
+
+    @Test("multiple reasoning blocks preserve order in stream")
+    func multipleReasoningBlocksPreserveOrder() async throws {
+        let input = "<think>first</think>mid<think>second</think>"
+        let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        var order: [ModelRuntimeEvent] = []
+        for await event in events { order.append(event) }
+        #expect(order == [.reasoning("first"), .tokens("mid"), .reasoning("second")])
+    }
+
+    @Test("malformed reasoning block does not lose surrounding answer text")
+    func malformedReasoningBlockPreservesText() async throws {
+        let input = "A<think>B"
+        let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        var tokens = ""
+        var reasoning = ""
+        for await event in events {
+            switch event {
+            case .tokens(let t): tokens += t
+            case .reasoning(let r): reasoning += r
+            case .toolInvocation: break
+            }
+        }
+        #expect(tokens == "A")
+        #expect(reasoning == "B")
+    }
+
+    @Test("reasoning tags inside tool-call JSON do not emit reasoning events")
+    func reasoningTagsInsideToolCallJSON() async {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "get_weather", parameters: .object([:])))
+        let json = #"{"function":{"name":"get_weather","arguments":{"q":"<think>hi</think>"}}}"#
+        let stream = makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: [tool])
+        var reasoningEmitted = false
+        var toolInvoked = false
+        for await event in events {
+            switch event {
+            case .reasoning: reasoningEmitted = true
+            case .toolInvocation: toolInvoked = true
+            case .tokens: break
+            }
+        }
+        #expect(toolInvoked)
+        #expect(!reasoningEmitted)
+    }
 }
 
 private final class LockedCounter: @unchecked Sendable {

@@ -104,6 +104,7 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
     case tokens(String)
     case reasoning(String)
     case toolInvocation(name: String, argsJSON: String)
+    case usage(promptTokens: Int, completionTokens: Int)
 
     public var normalized: NormalizedStreamEvent? {
         switch self {
@@ -113,6 +114,8 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
             return .reasoning(text)
         case .toolInvocation(let name, let argsJSON):
             return .toolInvocation(name: name, argsJSON: argsJSON)
+        case .usage:
+            return nil
         }
     }
 }

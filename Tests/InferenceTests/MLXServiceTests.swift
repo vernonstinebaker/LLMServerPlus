@@ -344,6 +344,57 @@ struct MLXServiceTests {
         #expect(reasoningIdx < contentIdx)
     }
 
+    @Test("completeChat returns non-zero usage when runtime emits usage event")
+    func completeChatReturnsNonZeroUsage() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("hi"))
+                continuation.yield(.usage(promptTokens: 12, completionTokens: 3))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let response = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hello"))]
+        ))
+
+        #expect(response.usage?.promptTokens == 12)
+        #expect(response.usage?.completionTokens == 3)
+    }
+
+    @Test("streamChat emits a chunk with usage field when runtime emits usage event")
+    func streamChatEmitsChunkWithUsage() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("hi"))
+                continuation.yield(.usage(promptTokens: 8, completionTokens: 2))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hello"))]
+        ))
+
+        var usageChunk: OpenAIModels.ChatCompletionChunk?
+        for try await chunk in stream {
+            if chunk.usage != nil { usageChunk = chunk }
+        }
+
+        #expect(usageChunk?.usage?.promptTokens == 8)
+        #expect(usageChunk?.usage?.completionTokens == 2)
+    }
+
     @Test("streamNormalizedEvents Qwen-style: content-only output has no reasoning events")
     func streamNormalizedEventsQwenStyleContentOnly() async throws {
         let root = try makeModelRoot()

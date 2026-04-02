@@ -165,6 +165,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 tokenizer: tokenizer,
                 stopSequences: stopSeqs,
                 tools: tools,
+                promptTokenCount: promptTokens.count,
                 generationTask: generationTask,
                 progressTracker: progressTracker
             ).asAsyncThrowingStream()

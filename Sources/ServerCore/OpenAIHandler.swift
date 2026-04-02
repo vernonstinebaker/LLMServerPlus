@@ -5,6 +5,11 @@ import NIOCore
 import NIOHTTP1
 
 public struct OpenAIHandler {
+    public struct StreamUsage: Sendable {
+        public let promptTokens: Int?
+        public let completionTokens: Int?
+    }
+
     private let modelService: any ModelService
 
     public init(modelService: any ModelService) {
@@ -49,13 +54,13 @@ public struct OpenAIHandler {
         }
     }
 
-    public func handleChatCompletionStream(body: Data?, priority: RequestPriority = .normal, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) async {
+    public func handleChatCompletionStream(body: Data?, priority: RequestPriority = .normal, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) async -> StreamUsage {
         guard let body,
               let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return
+            return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
 
         let queueDepth = await modelService.queueDepth()
@@ -81,12 +86,13 @@ public struct OpenAIHandler {
 
         if request.includeReasoning == true {
             await streamNormalized(request: request, priority: priority, writer: writer, context: context, eventLoop: eventLoop, keepAliveTask: keepAliveTask, isChannelActive: isChannelActive)
+            return StreamUsage(promptTokens: nil, completionTokens: nil)
         } else {
-            await streamDefault(request: request, priority: priority, writer: writer, context: context, eventLoop: eventLoop, keepAliveTask: keepAliveTask, isChannelActive: isChannelActive, queueDepth: queueDepth, activeSlots: activeSlots)
+            return await streamDefault(request: request, priority: priority, writer: writer, context: context, eventLoop: eventLoop, keepAliveTask: keepAliveTask, isChannelActive: isChannelActive, queueDepth: queueDepth, activeSlots: activeSlots)
         }
     }
 
-    private func streamDefault(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority, writer: SSEStream.BufferedWriter, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, keepAliveTask: Task<Void, Never>, isChannelActive: @Sendable () async -> Bool, queueDepth: Int, activeSlots: Int) async {
+    private func streamDefault(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority, writer: SSEStream.BufferedWriter, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, keepAliveTask: Task<Void, Never>, isChannelActive: @Sendable () async -> Bool, queueDepth: Int, activeSlots: Int) async -> StreamUsage {
         let stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
         do {
             stream = try await modelService.streamChat(request: request, priority: priority)
@@ -95,18 +101,24 @@ public struct OpenAIHandler {
             let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
             SSEStream.writeError("Server queue is full. Retry after \(retryAfterSeconds) seconds.", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return
+            return StreamUsage(promptTokens: nil, completionTokens: nil)
         } catch {
             keepAliveTask.cancel()
             SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return
+            return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
 
+        var promptTokens: Int? = nil
+        var completionTokens: Int? = nil
         do {
             for try await chunk in stream {
                 keepAliveTask.cancel()
                 guard await isChannelActive() else { break }
+                if let u = chunk.usage {
+                    promptTokens = u.promptTokens
+                    completionTokens = u.completionTokens
+                }
                 if let json = try? JSONCoding.encodeString(chunk) {
                     writer.writeChunk(json)
                 }
@@ -119,6 +131,7 @@ public struct OpenAIHandler {
             SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         }
+        return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
     }
 
     private func streamNormalized(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority, writer: SSEStream.BufferedWriter, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, keepAliveTask: Task<Void, Never>, isChannelActive: @Sendable () async -> Bool) async {

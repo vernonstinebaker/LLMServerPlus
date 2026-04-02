@@ -14,6 +14,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     private let tokenizer: any Tokenizer
     private let stopSequences: [String]
     private let tools: [OpenAIModels.ToolDefinition]?
+    private let promptTokenCount: Int
     private let generationTask: Task<Void, Never>?
     private let progressTracker: any InferenceProgress
     private let clearCache: @Sendable () -> Void
@@ -23,6 +24,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         tokenizer: any Tokenizer,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
+        promptTokenCount: Int = 0,
         generationTask: Task<Void, Never>? = nil,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
         clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
@@ -32,6 +34,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             tokenizer: tokenizer,
             stopSequences: stopSequences,
             tools: tools,
+            promptTokenCount: promptTokenCount,
             generationTask: generationTask,
             progressTracker: progressTracker,
             clearCache: clearCache
@@ -56,6 +59,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             tokenizer: tokenizer,
             stopSequences: stopSequences,
             tools: tools,
+            promptTokenCount: promptTokenCount,
             generationTask: generationTask,
             progressTracker: progressTracker,
             clearCache: clearCache
@@ -69,6 +73,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private let tokenizer: any Tokenizer
         private let stopSequences: [String]
         private let tools: [OpenAIModels.ToolDefinition]?
+        private let promptTokenCount: Int
         private let generationTask: Task<Void, Never>?
         private let progressTracker: any InferenceProgress
         private let clearCache: @Sendable () -> Void
@@ -96,6 +101,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             tokenizer: any Tokenizer,
             stopSequences: [String],
             tools: [OpenAIModels.ToolDefinition]?,
+            promptTokenCount: Int = 0,
             generationTask: Task<Void, Never>?,
             progressTracker: any InferenceProgress = NullInferenceProgress(),
             clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
@@ -104,6 +110,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             self.tokenizer = tokenizer
             self.stopSequences = stopSequences
             self.tools = tools
+            self.promptTokenCount = promptTokenCount
             self.generationTask = generationTask
             self.progressTracker = progressTracker
             self.clearCache = clearCache
@@ -344,6 +351,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
             pendingEvents += reasoningDetector.flush().compactMap(\.runtimeEvent)
 
+            pendingEvents.append(.usage(promptTokens: promptTokenCount, completionTokens: generatedTokenIds.count))
+
             if let generationTask {
                 await generationTask.value
             }
@@ -396,6 +405,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         tokenizer: any Tokenizer,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
+        promptTokenCount: Int = 0,
         generationTask: Task<Void, Never>?,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
         clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
@@ -404,6 +414,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         self.tokenizer = tokenizer
         self.stopSequences = stopSequences
         self.tools = tools
+        self.promptTokenCount = promptTokenCount
         self.generationTask = generationTask
         self.progressTracker = progressTracker
         self.clearCache = clearCache

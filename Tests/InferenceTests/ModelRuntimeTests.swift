@@ -3,6 +3,17 @@ import LLMServerModels
 import Testing
 @testable import Inference
 
+private actor StubBackend: GenerationBackend {
+    nonisolated func generate(
+        requestId: String, modelPath: String, modelName: String,
+        messages: [OpenAIModels.ChatMessage], parameters: GenerationParameters,
+        stopSequences: [String], tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        AsyncThrowingStream { $0.finish() }
+    }
+}
+
 @Suite("ModelRuntime Tests")
 struct ModelRuntimeTests {
     @Test("vision model detection checks config hints")
@@ -74,7 +85,7 @@ struct ModelRuntimeTests {
 
     @Test("prepareForModelSwitch is safe across sequential model names")
     func prepareForModelSwitchIsSafe() async {
-        let runtime = ModelRuntime()
+        let runtime = ModelRuntime(generationBackend: StubBackend())
         await runtime.prepareForModelSwitch(to: "model-a")
         await runtime.prepareForModelSwitch(to: "model-b")
         await runtime.prepareForModelSwitch(to: "model-b")
@@ -83,7 +94,7 @@ struct ModelRuntimeTests {
 
     @Test("init stores injected idleTimeoutSeconds and maxCachedModels")
     func initStoresConfigValues() async {
-        let runtime = ModelRuntime(idleTimeoutSeconds: 300, maxCachedModels: 4)
+        let runtime = ModelRuntime(generationBackend: StubBackend(), idleTimeoutSeconds: 300, maxCachedModels: 4)
         let timeout = await runtime._testIdleTimeoutSeconds()
         let maxCached = await runtime._testMaxCachedModels()
         #expect(timeout == 300)
@@ -92,7 +103,7 @@ struct ModelRuntimeTests {
 
     @Test("default init uses zero idle timeout and one max cached model")
     func defaultInitValues() async {
-        let runtime = ModelRuntime()
+        let runtime = ModelRuntime(generationBackend: StubBackend())
         let timeout = await runtime._testIdleTimeoutSeconds()
         let maxCached = await runtime._testMaxCachedModels()
         #expect(timeout == 0)
@@ -101,7 +112,7 @@ struct ModelRuntimeTests {
 
     @Test("prepareForModelSwitch evicts LRU models to stay within maxCachedModels")
     func lruEvictionOnModelSwitch() async {
-        let runtime = ModelRuntime(maxCachedModels: 2)
+        let runtime = ModelRuntime(generationBackend: StubBackend(), maxCachedModels: 2)
         await runtime.unloadModel(name: "a")
         await runtime.unloadModel(name: "b")
         await runtime.unloadModel(name: "c")
@@ -116,7 +127,7 @@ struct ModelRuntimeTests {
 
     @Test("unloadModel removes lastUsedAt entry")
     func unloadModelClearsLastUsedAt() async {
-        let runtime = ModelRuntime(idleTimeoutSeconds: 10)
+        let runtime = ModelRuntime(generationBackend: StubBackend(), idleTimeoutSeconds: 10)
         let before = await runtime._testLastUsedAt(for: "model-x")
         #expect(before == nil)
         await runtime.unloadModel(name: "model-x")
@@ -126,7 +137,7 @@ struct ModelRuntimeTests {
 
     @Test("no idle eviction task is created when idleTimeoutSeconds is zero")
     func noIdleEvictionTaskWhenTimeoutDisabled() async {
-        let runtime = ModelRuntime(idleTimeoutSeconds: 0)
+        let runtime = ModelRuntime(generationBackend: StubBackend(), idleTimeoutSeconds: 0)
         let hasTask = await runtime._testHasIdleEvictionTask(for: "model-y")
         #expect(!hasTask)
     }

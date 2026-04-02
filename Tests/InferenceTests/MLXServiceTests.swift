@@ -225,6 +225,29 @@ private actor StubRuntime: ModelRuntimeServing {
         }
     }
 
+    func streamEventsWithTools(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        generation: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        lastGeneration = generation
+        let flat = streamFactory()
+        return AsyncThrowingStream { continuation in
+            Task {
+                do {
+                    for try await chunk in flat { continuation.yield(.tokens(chunk)) }
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
+                }
+            }
+        }
+    }
+
     func streamWithTools(
         modelPath: String,
         modelName: String,

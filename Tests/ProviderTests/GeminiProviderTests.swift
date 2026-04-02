@@ -42,6 +42,59 @@ struct GeminiProviderTests {
         #expect(stopSequences == ["DONE"])
     }
 
+    @Test("streamChat thought:true parts are present in Gemini thinking wire format but currently ignored")
+    func streamChatThoughtPartsIgnoredByCurrentModel() async throws {
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"Let me think about this.\",\"thought\":true}]}}]}",
+                    "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"The answer is 42.\"}]},\"finishReason\":\"STOP\"}]}"
+                ]
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = GeminiProvider(baseURL: "https://example.com/v1beta", apiKey: "secret", transport: transport)
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: "gemini-2.0-flash-thinking-exp",
+            messages: [OpenAIModels.ChatMessage(role: "user", content: .text("What is 6*7?"))]
+        )
+        let stream = try await provider.streamChat(request: request)
+        var contents: [String] = []
+        for try await chunk in stream {
+            if let content = chunk.choices.first?.delta.content {
+                contents.append(content)
+            }
+        }
+
+        #expect(contents == ["Let me think about this.", "The answer is 42."])
+    }
+
+    @Test("thought:true part wire shape carries thought boolean field")
+    func thoughtPartWireShape() throws {
+        let rawPartJSON = """
+        {"text":"Let me reason through this.","thought":true}
+        """.data(using: .utf8)!
+        let json = try #require(try JSONSerialization.jsonObject(with: rawPartJSON) as? [String: Any])
+        #expect(json["text"] as? String == "Let me reason through this.")
+        #expect(json["thought"] as? Bool == true)
+    }
+
+    @Test("GeminiModels.Part does not yet decode thought field - documents current model gap")
+    func geminiPartDoesNotDecodeThoughtField() throws {
+        let rawPartJSON = """
+        {"text":"Let me reason through this.","thought":true}
+        """.data(using: .utf8)!
+        let part = try JSONCoding.decode(GeminiModels.Part.self, from: rawPartJSON)
+        #expect(part.text == "Let me reason through this.")
+    }
+
     @Test("streamChat emits converted OpenAI chunks")
     func streamChatEmitsOpenAIChunks() async throws {
         let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!

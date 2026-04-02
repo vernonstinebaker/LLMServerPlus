@@ -81,6 +81,45 @@ struct OpenAIProviderTests {
         #expect(header == "gzip")
     }
 
+    @Test("streamChat reasoning_content field is present in raw delta JSON but ignored by current Delta model")
+    func streamChatReasoningContentFieldIgnoredByCurrentModel() throws {
+        let rawDeltaJSON = """
+        {"role":"assistant","content":null,"reasoning_content":"Let me think step by step."}
+        """.data(using: .utf8)!
+        let delta = try JSONCoding.decode(OpenAIModels.Delta.self, from: rawDeltaJSON)
+        #expect(delta.content == nil)
+        #expect(delta.role == "assistant")
+    }
+
+    @Test("streamChat reasoning_content alongside content delta - content is preserved")
+    func streamChatReasoningContentAlongsideContentDelta() async throws {
+        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-r1\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"Let me think.\"},\"finish_reason\":null}]}",
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"deepseek-r1\",\"choices\":[{\"index\":0,\"delta\":{\"content\":\"The answer is 42.\",\"reasoning_content\":null},\"finish_reason\":null}]}",
+                    "data: [DONE]"
+                ]
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamChat(request: .init(model: "deepseek-r1", messages: [.init(role: "user", content: .text("What is 6*7?"))]))
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream { chunks.append(chunk) }
+
+        let contentChunks = chunks.filter { $0.choices.first?.delta.content != nil }
+        #expect(contentChunks.count == 1)
+        #expect(contentChunks.first?.choices.first?.delta.content == "The answer is 42.")
+    }
+
     @Test("streamChat decodes SSE chunks")
     func streamChatDecodesSSEChunks() async throws {
         let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!

@@ -117,6 +117,16 @@ public protocol ModelRuntimeServing: Sendable {
         toolChoice: ToolChoiceOption?
     ) async throws -> String
 
+    func streamEventsWithTools(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        generation: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>
+
     func streamWithTools(
         modelPath: String,
         modelName: String,

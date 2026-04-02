@@ -139,6 +139,26 @@ public actor ModelRuntime {
         return accumulated
     }
 
+    public func streamEventsWithTools(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        generation: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition] = [],
+        toolChoice: ToolChoiceOption? = nil
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        try await scheduleGeneration(
+            modelPath: modelPath,
+            modelName: modelName,
+            messages: messages,
+            parameters: generation,
+            stopSequences: stopSequences,
+            tools: tools,
+            toolChoice: toolChoice
+        )
+    }
+
     public func streamWithTools(
         modelPath: String,
         modelName: String,
@@ -148,11 +168,11 @@ public actor ModelRuntime {
         tools: [OpenAIModels.ToolDefinition] = [],
         toolChoice: ToolChoiceOption? = nil
     ) async throws -> AsyncThrowingStream<String, Error> {
-        let events = try await scheduleGeneration(
+        let events = try await streamEventsWithTools(
             modelPath: modelPath,
             modelName: modelName,
             messages: messages,
-            parameters: generation,
+            generation: generation,
             stopSequences: stopSequences,
             tools: tools,
             toolChoice: toolChoice

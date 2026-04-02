@@ -180,4 +180,66 @@ struct ModelRuntimeTests {
         let t = ModelRuntimeEvent.tokens("x")
         #expect(r != t)
     }
+
+    @Test("streamEventsWithTools preserves reasoning and tokens events")
+    func streamEventsPreservesReasoningAndTokens() async throws {
+        let backend = EventStubBackend(events: [
+            .reasoning("because"),
+            .tokens("answer"),
+        ])
+        let runtime = ModelRuntime(generationBackend: backend)
+        let stream = try await runtime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 100),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        var events: [ModelRuntimeEvent] = []
+        for try await event in stream { events.append(event) }
+        #expect(events == [.reasoning("because"), .tokens("answer")])
+    }
+
+    @Test("streamWithTools flattens only tokens and drops reasoning")
+    func streamWithToolsFlattensTokensDropsReasoning() async throws {
+        let backend = EventStubBackend(events: [
+            .reasoning("because"),
+            .tokens("answer"),
+        ])
+        let runtime = ModelRuntime(generationBackend: backend)
+        let stream = try await runtime.streamWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 100),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        var text = ""
+        for try await chunk in stream { text += chunk }
+        #expect(text == "answer")
+    }
+
+    @Test("streamEventsWithTools preserves toolInvocation event")
+    func streamEventsPreservesToolInvocation() async throws {
+        let backend = EventStubBackend(events: [
+            .toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#),
+        ])
+        let runtime = ModelRuntime(generationBackend: backend)
+        let stream = try await runtime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 100),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        var events: [ModelRuntimeEvent] = []
+        for try await event in stream { events.append(event) }
+        #expect(events == [.toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)])
+    }
 }

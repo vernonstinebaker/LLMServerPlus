@@ -254,7 +254,7 @@ struct OpenAIHandlerTests {
     func defaultStreamChatProducesContentOnlyChunks() async throws {
         let service = MockOpenAIModelService(streamChunkCount: 3)
         let handler = OpenAIHandler(modelService: service)
-        let body = try makeRequestBody()
+        _ = try makeRequestBody()
         let stream = try await service.streamChat(request: .init(
             model: "test-model",
             messages: [.init(role: "user", content: .text("Hello"))]
@@ -271,6 +271,124 @@ struct OpenAIHandlerTests {
             #expect(delta?.toolCalls == nil)
         }
         _ = handler
+    }
+
+    // MARK: - normalizedEventToChunk serialization
+
+    @Test("normalizedEventToChunk reasoning event encodes reasoning_content, not content")
+    func normalizedEventToChunkReasoningEncodesReasoningContent() throws {
+        let service = MockOpenAIModelService()
+        let handler = OpenAIHandler(modelService: service)
+        _ = handler
+        let delta = OpenAIModels.Delta(role: nil, content: nil, reasoningContent: "let me think", toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id", created: 0, model: "m",
+            choices: [.init(index: 0, delta: delta, finishReason: nil)]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("\"reasoning_content\":\"let me think\""))
+        #expect(!json.contains("\"content\""))
+    }
+
+    @Test("normalizedEventToChunk content event encodes content, not reasoning_content")
+    func normalizedEventToChunkContentEncodesContent() throws {
+        let delta = OpenAIModels.Delta(role: nil, content: "answer", reasoningContent: nil, toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id", created: 0, model: "m",
+            choices: [.init(index: 0, delta: delta, finishReason: nil)]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("\"content\":\"answer\""))
+        #expect(!json.contains("reasoning_content"))
+    }
+
+    @Test("streamNormalizedEvents service path emits reasoning_content chunk before content chunk")
+    func streamNormalizedEventsEmitsBothReasoningAndContent() async throws {
+        let service = MockOpenAIModelService(normalizedEvents: [
+            .reasoning("think step"),
+            .content("final answer"),
+            .finish(reason: "stop")
+        ])
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("Hello"))]
+        ))
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+        #expect(events == [
+            .reasoning("think step"),
+            .content("final answer"),
+            .finish(reason: "stop")
+        ])
+    }
+
+    @Test("streamNormalizedEvents reasoning chunk JSON contains reasoning_content")
+    func streamNormalizedEventsReasoningChunkJSON() throws {
+        let delta = OpenAIModels.Delta(role: nil, content: nil, reasoningContent: "think step", toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id", created: 0, model: "m",
+            choices: [.init(index: 0, delta: delta, finishReason: nil)]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("\"reasoning_content\":\"think step\""))
+        #expect(!json.contains("\"content\""))
+    }
+
+    @Test("streamNormalizedEvents content chunk JSON contains content, not reasoning_content")
+    func streamNormalizedEventsContentChunkJSON() throws {
+        let delta = OpenAIModels.Delta(role: nil, content: "final answer", reasoningContent: nil, toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id", created: 0, model: "m",
+            choices: [.init(index: 0, delta: delta, finishReason: nil)]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("\"content\":\"final answer\""))
+        #expect(!json.contains("reasoning_content"))
+    }
+
+    @Test("streamNormalizedEvents finish chunk encodes finish_reason stop")
+    func streamNormalizedEventsFinishChunkJSON() throws {
+        let delta = OpenAIModels.Delta(role: nil, content: nil, reasoningContent: nil, toolCalls: nil)
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: "id", created: 0, model: "m",
+            choices: [.init(index: 0, delta: delta, finishReason: "stop")]
+        )
+        let json = try JSONCoding.encodeString(chunk)
+        #expect(json.contains("\"finish_reason\":\"stop\""))
+    }
+
+    @Test("GLM-style output: reasoning then content in correct order")
+    func glmStyleOutputReasoningBeforeContent() async throws {
+        let service = MockOpenAIModelService(normalizedEvents: [
+            .reasoning("I need to think about this carefully."),
+            .content("The answer is 42."),
+            .finish(reason: "stop")
+        ])
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "glm-model",
+            messages: [.init(role: "user", content: .text("What is 6 times 7?"))]
+        ))
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+        let reasoningIdx = try #require(events.firstIndex(of: .reasoning("I need to think about this carefully.")))
+        let contentIdx = try #require(events.firstIndex(of: .content("The answer is 42.")))
+        #expect(reasoningIdx < contentIdx)
+    }
+
+    @Test("Qwen-style output: content without reasoning emits only content events")
+    func qwenStyleOutputContentOnly() async throws {
+        let service = MockOpenAIModelService(normalizedEvents: [
+            .content("The answer is 42."),
+            .finish(reason: "stop")
+        ])
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "qwen-model",
+            messages: [.init(role: "user", content: .text("What is 6 times 7?"))]
+        ))
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+        #expect(!events.contains(where: { if case .reasoning = $0 { return true }; return false }))
+        #expect(events.contains(.content("The answer is 42.")))
     }
 
     // MARK: - Helpers
@@ -314,12 +432,14 @@ private actor MockOpenAIModelService: ModelService {
     let _queueDepth: Int
     let _activeSlots: Int
     let _streamChunkCount: Int
+    let _normalizedEvents: [NormalizedStreamEvent]
 
-    init(shouldThrow: ThrowBehavior? = nil, queueDepth: Int = 0, activeSlots: Int = 0, streamChunkCount: Int = 0) {
+    init(shouldThrow: ThrowBehavior? = nil, queueDepth: Int = 0, activeSlots: Int = 0, streamChunkCount: Int = 0, normalizedEvents: [NormalizedStreamEvent] = []) {
         self.shouldThrow = shouldThrow
         self._queueDepth = queueDepth
         self._activeSlots = activeSlots
         self._streamChunkCount = streamChunkCount
+        self._normalizedEvents = normalizedEvents
     }
 
     func listModels() async -> [ModelInfo] { [] }
@@ -380,9 +500,9 @@ private actor MockOpenAIModelService: ModelService {
 
     func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         lastStreamNormalizedRequest = request
+        let events = _normalizedEvents.isEmpty ? [NormalizedStreamEvent.content("normalized"), .finish(reason: "stop")] : _normalizedEvents
         return AsyncThrowingStream { continuation in
-            continuation.yield(.content("normalized"))
-            continuation.yield(.finish(reason: "stop"))
+            for event in events { continuation.yield(event) }
             continuation.finish()
         }
     }

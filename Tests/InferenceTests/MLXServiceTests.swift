@@ -252,6 +252,123 @@ struct MLXServiceTests {
         #expect(events.contains(.toolInvocation(name: "get_weather", argsJSON: #"{"city":"SF"}"#)))
     }
 
+    @Test("streamChat default path strips reasoning events and passes through content tokens")
+    func streamChatDefaultPathStripsReasoning() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.reasoning("internal thought"))
+                continuation.yield(.tokens("Hello"))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var contentTokens: [String] = []
+        var hasReasoningContent = false
+        for try await chunk in stream {
+            if let rc = chunk.choices.first?.delta.reasoningContent, !rc.isEmpty {
+                hasReasoningContent = true
+            }
+            if let c = chunk.choices.first?.delta.content {
+                contentTokens.append(c)
+            }
+        }
+
+        #expect(!hasReasoningContent)
+        #expect(contentTokens.contains("Hello"))
+    }
+
+    @Test("streamChat GLM-style: reasoning before content — content token is not dropped")
+    func streamChatGLMStyleReasoningBeforeContentNotDropped() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.reasoning("thinking..."))
+                continuation.yield(.tokens("The answer is 42."))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var contentTokens: [String] = []
+        for try await chunk in stream {
+            if let c = chunk.choices.first?.delta.content {
+                contentTokens.append(c)
+            }
+        }
+
+        #expect(contentTokens.contains("The answer is 42."))
+    }
+
+    @Test("streamNormalizedEvents GLM-style: both reasoning and content events are present")
+    func streamNormalizedEventsGLMStyleBothPresent() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.reasoning("thinking..."))
+                continuation.yield(.tokens("The answer is 42."))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+
+        #expect(events.contains(.reasoning("thinking...")))
+        #expect(events.contains(.content("The answer is 42.")))
+        let reasoningIdx = try #require(events.firstIndex(of: .reasoning("thinking...")))
+        let contentIdx = try #require(events.firstIndex(of: .content("The answer is 42.")))
+        #expect(reasoningIdx < contentIdx)
+    }
+
+    @Test("streamNormalizedEvents Qwen-style: content-only output has no reasoning events")
+    func streamNormalizedEventsQwenStyleContentOnly() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("The answer is 42."))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream { events.append(event) }
+
+        #expect(!events.contains(where: { if case .reasoning = $0 { return true }; return false }))
+        #expect(events.contains(.content("The answer is 42.")))
+    }
+
     private func makeModelRoot(configJSON: String = "{}") throws -> String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)

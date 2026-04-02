@@ -104,6 +104,17 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
     case tokens(String)
     case reasoning(String)
     case toolInvocation(name: String, argsJSON: String)
+
+    public var normalized: NormalizedStreamEvent? {
+        switch self {
+        case .tokens(let text):
+            return text.isEmpty ? nil : .content(text)
+        case .reasoning(let text):
+            return .reasoning(text)
+        case .toolInvocation(let name, let argsJSON):
+            return .toolInvocation(name: name, argsJSON: argsJSON)
+        }
+    }
 }
 
 public protocol ModelRuntimeServing: Sendable {

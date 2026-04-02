@@ -1,0 +1,37 @@
+import Foundation
+import Testing
+import LLMServerModels
+@testable import Inference
+
+@Suite("ModelRuntimeEvent Normalization Tests")
+struct ModelRuntimeEventNormalizationTests {
+    @Test("tokens maps to content when non-empty")
+    func tokensToContent() {
+        let event = ModelRuntimeEvent.tokens("hello")
+        #expect(event.normalized == .content("hello"))
+    }
+
+    @Test("empty tokens maps to nil")
+    func emptyTokensToNil() {
+        let event = ModelRuntimeEvent.tokens("")
+        #expect(event.normalized == nil)
+    }
+
+    @Test("reasoning maps to reasoning")
+    func reasoningToReasoning() {
+        let event = ModelRuntimeEvent.reasoning("because")
+        #expect(event.normalized == .reasoning("because"))
+    }
+
+    @Test("empty reasoning maps to reasoning with empty string")
+    func emptyReasoningMapsToReasoning() {
+        let event = ModelRuntimeEvent.reasoning("")
+        #expect(event.normalized == .reasoning(""))
+    }
+
+    @Test("toolInvocation maps to toolInvocation")
+    func toolInvocationMapping() {
+        let event = ModelRuntimeEvent.toolInvocation(name: "lookup", argsJSON: #"{"q":"x"}"#)
+        #expect(event.normalized == .toolInvocation(name: "lookup", argsJSON: #"{"q":"x"}"#))
+    }
+}

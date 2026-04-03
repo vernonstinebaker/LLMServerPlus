@@ -114,8 +114,8 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
             return .reasoning(text)
         case .toolInvocation(let name, let argsJSON):
             return .toolInvocation(name: name, argsJSON: argsJSON)
-        case .usage:
-            return nil
+        case .usage(let p, let c):
+            return .usage(promptTokens: p, completionTokens: c)
         }
     }
 }

@@ -4,7 +4,6 @@ import Foundation
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
-import MLXHuggingFace
 import MLXVLM
 import OSLog
 import LLMServerModels
@@ -446,9 +445,9 @@ public actor ModelRuntime {
             let isVLM = Self.isVisionModel(at: url)
             let container: ModelContainer
             if isVLM {
-                container = try await VLMModelFactory.shared.loadContainer(from: url, using: #huggingFaceTokenizerLoader())
+                container = try await VLMModelFactory.shared.loadContainer(from: url, using: HuggingFaceTokenizerLoader())
             } else {
-                container = try await loadModelContainer(from: url, using: #huggingFaceTokenizerLoader())
+                container = try await loadModelContainer(from: url, using: HuggingFaceTokenizerLoader())
             }
             return SessionHolder(
                 name: name,

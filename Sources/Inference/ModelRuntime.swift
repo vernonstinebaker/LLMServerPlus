@@ -4,9 +4,11 @@ import Foundation
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
+import MLXHuggingFace
 import MLXVLM
 import OSLog
 import LLMServerModels
+import Tokenizers
 
 public actor ModelRuntime {
     private struct SessionHolder: Sendable {
@@ -441,13 +443,12 @@ public actor ModelRuntime {
 
         let task = Task<SessionHolder, Error> {
             let url = URL(fileURLWithPath: modelPath)
-            let configuration = ModelConfiguration(directory: url)
             let isVLM = Self.isVisionModel(at: url)
             let container: ModelContainer
             if isVLM {
-                container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
+                container = try await VLMModelFactory.shared.loadContainer(from: url, using: #huggingFaceTokenizerLoader())
             } else {
-                container = try await loadModelContainer(configuration: configuration)
+                container = try await loadModelContainer(from: url, using: #huggingFaceTokenizerLoader())
             }
             return SessionHolder(
                 name: name,

@@ -1,51 +1,38 @@
 import Foundation
 import MLXLMCommon
 import Testing
-import Tokenizers
 import Inference
 import LLMServerModels
 
-private final class StubTokenizer: Tokenizer, @unchecked Sendable {
+private final class StubTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
     private let decodeMap: [String: String]
 
     init(decodeMap: [String: String] = [:]) {
         self.decodeMap = decodeMap
     }
 
-    func tokenize(text: String) -> [String] { text.map(String.init) }
-    func encode(text: String) -> [Int] { text.unicodeScalars.map { Int($0.value) } }
-    func encode(text: String, addSpecialTokens: Bool) -> [Int] { encode(text: text) }
-    func callAsFunction(_ text: String, addSpecialTokens: Bool) -> [Int] { encode(text: text) }
-    func decode(tokens: [Int]) -> String {
-        let key = tokens.map(String.init).joined(separator: ",")
+    func encode(text: String, addSpecialTokens: Bool) -> [Int] {
+        text.unicodeScalars.map { Int($0.value) }
+    }
+
+    func decode(tokenIds: [Int], skipSpecialTokens: Bool) -> String {
+        let key = tokenIds.map(String.init).joined(separator: ",")
         if let mapped = decodeMap[key] { return mapped }
-        return tokens.map { id in
+        return tokenIds.map { id in
             guard id >= 32, id <= 126, let scalar = Unicode.Scalar(id) else { return " " }
             return String(scalar)
         }.joined()
     }
-    func decode(tokens: [Int], skipSpecialTokens: Bool) -> String { decode(tokens: tokens) }
+
     func convertTokenToId(_ token: String) -> Int? { token.unicodeScalars.first.map { Int($0.value) } }
-    func convertTokensToIds(_ tokens: [String]) -> [Int?] { tokens.map(convertTokenToId) }
     func convertIdToToken(_ id: Int) -> String? {
         guard id >= 32, id <= 126, let scalar = Unicode.Scalar(id) else { return nil }
         return String(scalar)
     }
-    func convertIdsToTokens(_ ids: [Int]) -> [String?] { ids.map(convertIdToToken) }
     var bosToken: String? { nil }
-    var bosTokenId: Int? { nil }
     var eosToken: String? { nil }
-    var eosTokenId: Int? { nil }
     var unknownToken: String? { nil }
-    var unknownTokenId: Int? { nil }
-    var hasChatTemplate: Bool { false }
-    func applyChatTemplate(messages: [Tokenizers.Message]) throws -> [Int] { [] }
-    func applyChatTemplate(messages: [Tokenizers.Message], tools: [Tokenizers.ToolSpec]?) throws -> [Int] { [] }
-    func applyChatTemplate(messages: [Tokenizers.Message], tools: [Tokenizers.ToolSpec]?, additionalContext: [String: any Sendable]?) throws -> [Int] { [] }
-    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument) throws -> [Int] { [] }
-    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: String) throws -> [Int] { [] }
-    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument?, addGenerationPrompt: Bool, truncation: Bool, maxLength: Int?, tools: [Tokenizers.ToolSpec]?) throws -> [Int] { [] }
-    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument?, addGenerationPrompt: Bool, truncation: Bool, maxLength: Int?, tools: [Tokenizers.ToolSpec]?, additionalContext: [String: any Sendable]?) throws -> [Int] { [] }
+    func applyChatTemplate(messages: [[String: any Sendable]], tools: [[String: any Sendable]]?, additionalContext: [String: any Sendable]?) throws -> [Int] { [] }
 }
 
 private final class SpyInferenceProgress: InferenceProgress, @unchecked Sendable {

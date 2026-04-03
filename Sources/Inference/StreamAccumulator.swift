@@ -2,7 +2,6 @@ import Foundation
 import LLMServerModels
 import MLX
 import MLXLMCommon
-import Tokenizers
 
 public struct StreamAccumulator: AsyncSequence, Sendable {
     public typealias Element = ModelRuntimeEvent
@@ -11,7 +10,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     static let cacheClearInterval = 32
 
     private let events: AsyncStream<TokenGeneration>
-    private let tokenizer: any Tokenizer
+    private let tokenizer: any MLXLMCommon.Tokenizer
     private let stopSequences: [String]
     private let tools: [OpenAIModels.ToolDefinition]?
     private let promptTokenCount: Int
@@ -21,7 +20,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
     public static func accumulate(
         events: AsyncStream<TokenGeneration>,
-        tokenizer: any Tokenizer,
+        tokenizer: any MLXLMCommon.Tokenizer,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
         promptTokenCount: Int = 0,
@@ -71,7 +70,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private static let decodeContextSize = 8
 
         private var eventIterator: AsyncStream<TokenGeneration>.AsyncIterator
-        private let tokenizer: any Tokenizer
+    private let tokenizer: any MLXLMCommon.Tokenizer
         private let stopSequences: [String]
         private let tools: [OpenAIModels.ToolDefinition]?
         private let promptTokenCount: Int
@@ -99,7 +98,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
         init(
             eventIterator: AsyncStream<TokenGeneration>.AsyncIterator,
-            tokenizer: any Tokenizer,
+            tokenizer: any MLXLMCommon.Tokenizer,
             stopSequences: [String],
             tools: [OpenAIModels.ToolDefinition]?,
             promptTokenCount: Int = 0,
@@ -159,8 +158,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 generatedTokenIds.append(tokenId)
 
                 let contextWithNew = decodeContextIds + [tokenId]
-                let decodedWithNew = tokenizer.decode(tokens: contextWithNew)
-                let contextDecoded = decodeContextIds.isEmpty ? "" : tokenizer.decode(tokens: decodeContextIds)
+                let decodedWithNew = tokenizer.decode(tokenIds: contextWithNew)
+                let contextDecoded = decodeContextIds.isEmpty ? "" : tokenizer.decode(tokenIds: decodeContextIds)
                 let stableContext = trimReplacementTail(contextDecoded)
                 let stableDecoded = trimReplacementTail(decodedWithNew)
                 let token = delta(from: stableContext, to: stableDecoded)
@@ -403,7 +402,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
     private init(
         events: AsyncStream<TokenGeneration>,
-        tokenizer: any Tokenizer,
+        tokenizer: any MLXLMCommon.Tokenizer,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
         promptTokenCount: Int = 0,

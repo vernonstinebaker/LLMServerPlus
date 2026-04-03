@@ -236,7 +236,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
             Task {
                 do {
                     for try await event in eventStream {
-                        if let normalized = event.normalized {
+                        if case .usage(let p, let c) = event {
+                            continuation.yield(.usage(promptTokens: p, completionTokens: c))
+                        } else if let normalized = event.normalized {
                             continuation.yield(normalized)
                         }
                     }

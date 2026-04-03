@@ -35,9 +35,9 @@ struct ModelRuntimeEventNormalizationTests {
         #expect(event.normalized == .toolInvocation(name: "lookup", argsJSON: #"{"q":"x"}"#))
     }
 
-    @Test("usage case normalized returns nil")
-    func usageNormalizesToNil() {
+    @Test("usage case normalized returns .usage")
+    func usageNormalizesToUsage() {
         let event = ModelRuntimeEvent.usage(promptTokens: 10, completionTokens: 5)
-        #expect(event.normalized == nil)
+        #expect(event.normalized == .usage(promptTokens: 10, completionTokens: 5))
     }
 }

@@ -425,6 +425,8 @@ struct MLXServiceTests {
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)
         try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
         try configJSON.write(to: modelDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        try Data().write(to: modelDir.appendingPathComponent("tokenizer.json"))
+        try Data().write(to: modelDir.appendingPathComponent("model.safetensors"))
         return root.path
     }
 }
@@ -453,6 +455,41 @@ private actor StubRuntime: ModelRuntimeServing {
         self.response = response
         self.streamFactory = streamFactory
         self.eventStreamFactory = eventStreamFactory
+    }
+
+    func respondWithToolsAndUsage(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        generation: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) async throws -> UsageResult {
+        lastGeneration = generation
+        if let factory = eventStreamFactory {
+            var text = ""
+            var promptTokens = 0
+            var completionTokens = 0
+            for try await event in factory() {
+                switch event {
+                case .tokens(let t): text += t
+                case .reasoning: break
+                case .usage(let p, let c):
+                    promptTokens = p
+                    completionTokens = c
+                case .toolInvocation(let name, let argsJSON):
+                    throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
+                }
+            }
+            return UsageResult(text: text, promptTokens: promptTokens, completionTokens: completionTokens)
+        }
+        switch response {
+        case .success(let text):
+            return UsageResult(text: text, promptTokens: 0, completionTokens: 0)
+        case .failure(let invocation):
+            throw invocation
+        }
     }
 
     func respondWithTools(

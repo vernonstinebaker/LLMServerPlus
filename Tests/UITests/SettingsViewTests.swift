@@ -175,7 +175,7 @@ struct MenuBarActionProtocolTests {
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
-        #expect(viewModel.editableMaxConcurrentInferenceSlots == 3)
+        #expect(viewModel.editableConfig.maxConcurrentInferenceSlots == 3)
         let _ = SettingsView(viewModel: viewModel)
     }
 
@@ -190,8 +190,8 @@ struct MenuBarActionProtocolTests {
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
-        viewModel.editableMaxConcurrentInferenceSlots = 4
-        #expect(viewModel.editableMaxConcurrentInferenceSlots == 4)
+        viewModel.editableConfig.maxConcurrentInferenceSlots = 4
+        #expect(viewModel.editableConfig.maxConcurrentInferenceSlots == 4)
     }
 }
 

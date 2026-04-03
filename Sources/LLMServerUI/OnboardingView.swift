@@ -8,7 +8,7 @@ public struct OnboardingView: View {
 
     public init(viewModel: MenuBarViewModel) {
         self.viewModel = viewModel
-        _port = State(initialValue: viewModel.editablePort)
+        _port = State(initialValue: String(viewModel.editableConfig.port))
     }
 
     public var body: some View {
@@ -29,7 +29,7 @@ public struct OnboardingView: View {
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
                             SettingsField(label: "Models Directory", hint: "Folder that contains your local MLX model directories") {
-                                DirectoryPickerField(path: $viewModel.editableModelsDirectory)
+                                DirectoryPickerField(path: $viewModel.editableConfig.modelsDirectory)
                             }
 
                             SettingsField(label: "Port", hint: "Default OpenAI-compatible port is 5801") {
@@ -54,7 +54,7 @@ public struct OnboardingView: View {
                             Task {
                                 do {
                                     try await viewModel.completeOnboarding(
-                                        modelsDirectory: viewModel.editableModelsDirectory,
+                                        modelsDirectory: viewModel.editableConfig.modelsDirectory,
                                         port: port,
                                         expose: expose
                                     )

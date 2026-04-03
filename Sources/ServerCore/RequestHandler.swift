@@ -110,13 +110,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
             Task {
                 if let limiter = rateLimiter, await !limiter.allow() {
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: .tooManyRequests,
-                                          headers: corsHeaders + [("Content-Type", "application/json")],
-                                          body: #"{"error":{"message":"Rate limit exceeded","type":"rate_limit_error"}}"#)
-                    }
+                    self.sendJSON(status: .tooManyRequests,
+                                 body: #"{"error":{"message":"Rate limit exceeded","type":"rate_limit_error"}}"#,
+                                 corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
                     return
                 }
 
@@ -136,23 +132,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     }
 
                 case .health:
-                    let body = #"{"status":"healthy","name":"llmserverplus"}"#
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: .ok,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: .ok,
+                                 body: #"{"status":"healthy","name":"llmserverplus"}"#,
+                                 corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .models:
                     let handler = OpenAIHandler(modelService: modelService)
                     let json = await handler.handleModels()
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: .ok,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: json)
-                    }
+                    self.sendJSON(status: .ok, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .chatCompletions:
                     let handler = OpenAIHandler(modelService: modelService)
@@ -220,24 +207,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                                 }
                             }
                         }
-                        loop.execute {
-                            let ctx = ctxBound.value
-                            guard ctx.channel.isActive else { return }
-                            self.writeResponse(context: ctx, status: status,
-                                              headers: corsHeaders + [("Content-Type", "application/json")], body: json)
-                        }
+                        self.sendJSON(status: status, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
                     }
 
                 case .geminiGenerateContent(let model):
                     let handler = GeminiHandler(modelService: modelService)
                     let (status, json) = await handler.handleGenerateContent(model: model, body: bodyData)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: json)
-                    }
+                    self.sendJSON(status: status, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .geminiStreamGenerateContent(let model):
                     let handler = GeminiHandler(modelService: modelService)
@@ -247,12 +224,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 case .mcpHealth:
                     let handler = MCPHandler(mcpService: mcpService ?? NullMCPService())
                     let (status, body) = handler.handleHealth()
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .mcpStatus, .mcpTools, .mcpCall:
                     await handleEnabledMCPRoute(route, config: config, mcpService: mcpService, bodyData: bodyData, ctxBound: ctxBound, loop: loop, corsHeaders: corsHeaders)
@@ -261,22 +233,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     let entries = await logStore?.allEntries() ?? []
                     let response = RequestLogResponse(entries: entries)
                     let json = (try? String(data: JSONCoding.encode(response), encoding: .utf8)) ?? #"{"entries":[]}"#
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: .ok,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: json)
-                    }
+                    self.sendJSON(status: .ok, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .logClear:
                     await logStore?.clear()
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: .ok,
-                                          headers: corsHeaders + [("Content-Type", "application/json")],
-                                          body: #"{"cleared":true}"#)
-                    }
+                    self.sendJSON(status: .ok, body: #"{"cleared":true}"#, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1Shutdown:
                     let lifecycleHandler = LifecycleHandler(
@@ -285,12 +246,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await lifecycleHandler.handleShutdown()
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1Reload:
                     let mutator = self.configMutator
@@ -303,12 +259,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await lifecycleHandler.handleReload(currentConfig: config)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1SettingsGet:
                     let settingsHandler = SettingsHandler(
@@ -317,12 +268,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await settingsHandler.handleGet()
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1SettingsPut:
                     let settingsHandler = SettingsHandler(
@@ -331,12 +277,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await settingsHandler.handlePut(body: bodyData)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1SettingsPatch:
                     let settingsHandler = SettingsHandler(
@@ -345,12 +286,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await settingsHandler.handlePatch(body: bodyData)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1ProvidersGet:
                     let providersHandler = ProvidersHandler(
@@ -359,12 +295,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await providersHandler.handleGet()
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1ProvidersUpsert:
                     let providersHandler = ProvidersHandler(
@@ -373,12 +304,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await providersHandler.handleUpsert(body: bodyData)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1ProvidersDelete(let name):
                     let providersHandler = ProvidersHandler(
@@ -387,12 +313,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await providersHandler.handleDelete(name: name)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1ProvidersHealth:
                     let providersHandler = ProvidersHandler(
@@ -401,12 +322,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await providersHandler.handleAllHealth()
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1ProviderHealth(let name):
                     let providersHandler = ProvidersHandler(
@@ -415,12 +331,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await providersHandler.handleHealth(name: name)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1ModelsHealth, .v1ModelsLocalGet, .v1ModelsLocalHealth, .v1ModelsRemoteGet, .v1ModelsRemoteHealth:
                     let localLister: @Sendable () async -> [ModelInfo] = self.localModelLister ?? { await modelService.listModels() }
@@ -439,12 +350,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     default:                   (status, body) = await modelsHandler.handleRemoteHealth()
                     }
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1MCPServersGet:
                     let mcpServersHandler = MCPServersHandler(
@@ -454,12 +360,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await mcpServersHandler.handleGet()
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1MCPServersUpsert:
                     let mcpServersHandler = MCPServersHandler(
@@ -469,12 +370,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await mcpServersHandler.handleUpsert(body: bodyData)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1MCPServersDelete(let name):
                     let mcpServersHandler = MCPServersHandler(
@@ -484,23 +380,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await mcpServersHandler.handleDelete(name: name)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
-
-                case .v1MCPHealthGet:
-                    let handler = MCPHandler(mcpService: mcpService ?? NullMCPService())
-                    let (status, body) = handler.handleHealth()
-                    responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .v1MCPServerHealth(let name):
                     let mcpServersHandler = MCPServersHandler(
@@ -510,12 +390,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     )
                     let (status, body) = await mcpServersHandler.handleServerHealth(name: name)
                     responseStatus = status
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        self.writeResponse(context: ctx, status: status,
-                                          headers: corsHeaders + [("Content-Type", "application/json")], body: body)
-                    }
+                    self.sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
                 case .notFound:
                     responseStatus = .notFound
@@ -551,6 +426,21 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             }
 
             resetState()
+        }
+    }
+
+    private func sendJSON(
+        status: HTTPResponseStatus,
+        body: String,
+        corsHeaders: [(String, String)],
+        loop: EventLoop,
+        ctxBound: NIOLoopBound<ChannelHandlerContext>
+    ) {
+        loop.execute {
+            let ctx = ctxBound.value
+            guard ctx.channel.isActive else { return }
+            self.writeResponse(context: ctx, status: status,
+                               headers: corsHeaders + [("Content-Type", "application/json")], body: body)
         }
     }
 
@@ -619,12 +509,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case .mcpCall:   (code, json) = await handler.handleCallTool(body: bodyData)
         default: return
         }
-        loop.execute {
-            let ctx = ctxBound.value
-            guard ctx.channel.isActive else { return }
-            self.writeResponse(context: ctx, status: code,
-                               headers: corsHeaders + [("Content-Type", "application/json")], body: json)
-        }
+        self.sendJSON(status: code, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
     }
 
     func errorCaught(context: ChannelHandlerContext, error: Error) {

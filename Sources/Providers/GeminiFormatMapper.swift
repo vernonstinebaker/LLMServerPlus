@@ -20,7 +20,7 @@ public enum GeminiFormatMapper {
     }
 
     public static func geminiResponseToOpenAI(_ response: GeminiModels.GenerateContentResponse, model: String) -> OpenAIModels.ChatCompletionResponse {
-        let text = response.candidates?.first?.content?.parts.first?.text ?? ""
+        let text = response.candidates?.first?.content?.parts.compactMap(\.text).joined() ?? ""
         let finishReason = response.candidates?.first?.finishReason ?? "STOP"
         let openAIFinish = finishReason == "STOP" ? "stop" : "length"
 

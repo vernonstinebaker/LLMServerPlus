@@ -265,10 +265,11 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "trustLoopback": true,
   "listenHost": "127.0.0.1",
   "mcpEnabled": true,
-  "relayEnabled": true,
   "logLevel": "info",
   "modelIdleTimeoutSeconds": 0,
-  "maxCachedModels": 1
+  "maxCachedModels": 1,
+  "maxConcurrentInferenceSlots": 1,
+  "maxInferenceQueueDepth": 10
 }
 ```
 

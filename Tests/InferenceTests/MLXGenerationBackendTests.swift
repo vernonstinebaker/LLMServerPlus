@@ -121,6 +121,31 @@ struct MLXGenerationBackendTests {
 
     @Test("model is evicted from cache after idle timeout expires", .timeLimit(.minutes(1)))
     func modelEvictedAfterIdleTimeout() async throws {
-        // TODO: requires a real model on disk; skipped in CI
+        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1",
+              let modelPath = ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MODEL_PATH"]
+        else { return }
+
+        let backend = MLXGenerationBackend(idleTimeoutSeconds: 1)
+        let stream = backend.generate(
+            requestId: "idle-evict-test",
+            modelPath: modelPath,
+            modelName: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            parameters: GenerationParameters(temperature: nil, maxTokens: 1),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        for try await _ in stream {}
+
+        let cachedBefore = await backend._testCachedModelNames()
+        #expect(cachedBefore.contains("test-model"), "Model should be in cache after generation")
+        #expect(await backend._testHasIdleEvictionTask(for: "test-model"), "Idle eviction task should be scheduled")
+
+        try await Task.sleep(for: .seconds(2))
+
+        let cachedAfter = await backend._testCachedModelNames()
+        #expect(!cachedAfter.contains("test-model"), "Model should have been evicted after idle timeout")
+        #expect(!(await backend._testHasIdleEvictionTask(for: "test-model")), "Idle eviction task should be gone after eviction")
     }
 }

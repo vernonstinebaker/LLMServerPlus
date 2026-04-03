@@ -23,7 +23,7 @@ struct MenuBarViewModelMutationTests {
             }
         )
 
-        viewModel.editablePort = "5901"
+        viewModel.editableConfig.port = 5901
         try await viewModel.saveSettings()
 
         #expect(await counter.value == 0)
@@ -48,7 +48,7 @@ struct MenuBarViewModelMutationTests {
         )
         await viewModel.refreshDiagnostics()
 
-        viewModel.editablePort = "5901"
+        viewModel.editableConfig.port = 5901
         try await viewModel.saveSettings()
 
         #expect(await counter.value == 1)
@@ -71,7 +71,7 @@ struct MenuBarViewModelMutationTests {
         )
         await viewModel.refreshDiagnostics()
 
-        viewModel.editablePort = "5901"
+        viewModel.editableConfig.port = 5901
         do {
             try await viewModel.saveSettings()
             Issue.record("Expected saveSettings to throw")
@@ -92,7 +92,7 @@ struct MenuBarViewModelMutationTests {
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
-        viewModel.editablePort = "abc"
+        viewModel.editableConfig.port = 0
         do {
             try await viewModel.saveSettings()
             Issue.record("Expected an error")
@@ -114,7 +114,7 @@ struct MenuBarViewModelMutationTests {
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
-        viewModel.editablePort = "99999"
+        viewModel.editableConfig.port = 99999
         do {
             try await viewModel.saveSettings()
             Issue.record("Expected an error")
@@ -221,7 +221,7 @@ struct MenuBarViewModelMutationTests {
         )
         await viewModel.refreshDiagnostics()
 
-        viewModel.editablePort = "5901"
+        viewModel.editableConfig.port = 5901
         do {
             try await viewModel.saveSettings()
             Issue.record("Expected saveSettings to throw")

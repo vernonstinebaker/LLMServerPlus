@@ -69,26 +69,29 @@ struct KVCacheStoreTests {
         #expect(firstSimple !== secondSimple)
     }
 
-    @Test("concurrent IO saves map sequentially without data races")
+    @Test("concurrent IO saves via shared CacheDiskCoordinator produce artifacts on disk")
     func concurrentIOSaves() async throws {
-        // TDD Test: Ensure concurrent evictions to SSD are serialized and do not thrash disk
-        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory())
-        
+        let dir = tempCacheDirectory()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let coordinator = CacheDiskCoordinator()
+
         await withTaskGroup(of: Void.self) { group in
-            for i in 0..<10 {
+            for i in 0..<5 {
                 group.addTask {
-                    var localStore = KVCacheStore(ssdCacheDir: tempCacheDirectory())
-                    localStore._testPutSized(sessionId: "session-\(i)", modelName: "m", sizeBytes: 1024)
-                    localStore.saveToDisk(sessionId: "session-\(i)", cache: [KVCacheSimple()], tokens: [1, 2, 3], modelName: "m")
+                    var store = KVCacheStore(ssdCacheDir: dir, diskCoordinator: coordinator)
+                    store._testPutSized(sessionId: "session-\(i)", modelName: "m", sizeBytes: 0)
+                    store.saveToDisk(sessionId: "session-\(i)", cache: [KVCacheSimple()], tokens: [i], modelName: "m")
+                    if let task = store.lastSaveTask {
+                        await task.value
+                    }
                 }
             }
         }
-        
-        // Wait for tasks inside KVCacheStore to finish (if any are detached)
-        if let lastTask = store.lastSaveTask {
-            _ = await lastTask.value
+
+        for i in 0..<5 {
+            let artifact = dir.appendingPathComponent("session-\(i).safetensors")
+            #expect(FileManager.default.fileExists(atPath: artifact.path),
+                    "Expected artifact at \(artifact.path)")
         }
-        
-        #expect(true, "Concurrent IO test completed without failing")
     }
 }

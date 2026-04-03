@@ -243,6 +243,10 @@ public struct KVCacheStore {
             return (nil, nil)
         }
 
+        guard FileManager.default.fileExists(atPath: ssdPath.path) else {
+            return (nil, nil)
+        }
+
         do {
             let (cache, metadata) = try loadPromptCache(url: ssdPath)
             guard Self.isValidCache(cache) else {

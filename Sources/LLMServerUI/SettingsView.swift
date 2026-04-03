@@ -348,18 +348,32 @@ public struct SettingsView: View {
         .onAppear { viewModel.scanModels() }
     }
 
+    private var portStringBinding: Binding<String> {
+        Binding(
+            get: { String(viewModel.editableConfig.port) },
+            set: { viewModel.editableConfig.port = Int($0) ?? viewModel.editableConfig.port }
+        )
+    }
+
+    private var authTokenBinding: Binding<String> {
+        Binding(
+            get: { viewModel.editableConfig.authToken ?? "" },
+            set: { viewModel.editableConfig.authToken = $0.isEmpty ? nil : $0 }
+        )
+    }
+
     private var serverContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsSection(title: "Network", icon: "network") {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 10) {
                         SettingsField(label: "Listen Host", hint: "127.0.0.1 for local only, 0.0.0.0 for LAN") {
-                            StyledSettingsTextField(text: $viewModel.editableListenHost, placeholder: "127.0.0.1")
-                        }
-                        .frame(maxWidth: .infinity)
-                        SettingsField(label: "Port") {
-                            StyledSettingsTextField(text: $viewModel.editablePort, placeholder: "5801")
-                        }
+                                StyledSettingsTextField(text: $viewModel.editableConfig.listenHost, placeholder: "127.0.0.1")
+                            }
+                            .frame(maxWidth: .infinity)
+                            SettingsField(label: "Port") {
+                                StyledSettingsTextField(text: portStringBinding, placeholder: "5801")
+                            }
                         .frame(width: 80)
                     }
                 }
@@ -367,20 +381,20 @@ public struct SettingsView: View {
 
             SettingsSection(title: "Storage", icon: "internaldrive.fill") {
                 SettingsField(label: "Models Directory", hint: "Folder that contains local MLX model directories") {
-                    DirectoryPickerField(path: $viewModel.editableModelsDirectory)
+                    DirectoryPickerField(path: $viewModel.editableConfig.modelsDirectory)
                 }
             }
 
             SettingsSection(title: "Security", icon: "lock.fill") {
                 SettingsField(label: "Auth Token", hint: "Require Bearer token on all requests. Leave empty to disable.") {
-                    StyledSecureSettingsTextField(text: $viewModel.editableAuthToken, placeholder: "Optional secret token")
+                    StyledSecureSettingsTextField(text: authTokenBinding, placeholder: "Optional secret token")
                 }
             }
 
             HStack(alignment: .top, spacing: 16) {
                 SettingsSection(title: "Logging", icon: "doc.text.fill") {
                     SettingsField(label: "Log Level") {
-                        Picker("Log Level", selection: $viewModel.editableLogLevel) {
+                        Picker("Log Level", selection: $viewModel.editableConfig.logLevel) {
                             ForEach(LogLevel.allCases, id: \.self) { level in
                                 Text(level.rawValue.capitalized).tag(level)
                             }
@@ -395,7 +409,7 @@ public struct SettingsView: View {
                     SettingsToggle(
                         title: "Enable MCP bridge",
                         description: "Expose configured MCP tools through the server endpoints.",
-                        isOn: $viewModel.editableMCPEnabled
+                        isOn: $viewModel.editableConfig.mcpEnabled
                     )
                 }
                 .frame(maxWidth: .infinity)
@@ -405,19 +419,19 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     SettingsField(label: "Concurrent inference slots", hint: "Number of requests that can run in parallel (1–8).") {
                         Stepper(
-                            value: $viewModel.editableMaxConcurrentInferenceSlots,
+                            value: $viewModel.editableConfig.maxConcurrentInferenceSlots,
                             in: 1...8
                         ) {
-                            Text("\(viewModel.editableMaxConcurrentInferenceSlots)")
+                            Text("\(viewModel.editableConfig.maxConcurrentInferenceSlots)")
                                 .monospacedDigit()
                         }
                     }
                     SettingsField(label: "Inference queue depth", hint: "Maximum requests queued while all slots are busy (0 = unlimited).") {
                         Stepper(
-                            value: $viewModel.editableMaxInferenceQueueDepth,
+                            value: $viewModel.editableConfig.maxInferenceQueueDepth,
                             in: 0...256
                         ) {
-                            Text("\(viewModel.editableMaxInferenceQueueDepth)")
+                            Text("\(viewModel.editableConfig.maxInferenceQueueDepth)")
                                 .monospacedDigit()
                         }
                     }

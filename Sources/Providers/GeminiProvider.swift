@@ -94,9 +94,13 @@ public struct GeminiProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
+                    var lastFinishReason: String? = nil
                     for try await line in lineStream {
                         guard let payload = SSELineParser.payload(from: line) else { continue }
                         if let chunk = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: payload) {
+                            if let geminiReason = chunk.candidates?.first?.finishReason {
+                                lastFinishReason = geminiReason
+                            }
                             let text = chunk.candidates?.first?.content?.parts
                                 .filter { $0.thought != true }
                                 .compactMap(\.text)
@@ -113,12 +117,19 @@ public struct GeminiProvider: ProviderService {
                             }
                         }
                     }
+                    let mappedReason: String
+                    switch lastFinishReason {
+                    case "STOP": mappedReason = "stop"
+                    case "MAX_TOKENS": mappedReason = "length"
+                    case let r?: mappedReason = r.lowercased()
+                    case nil: mappedReason = "stop"
+                    }
                     continuation.yield(OpenAIModels.ChatCompletionChunk(
                         id: id, created: created, model: request.model,
                         choices: [OpenAIModels.ChunkChoice(
                             index: 0,
                             delta: OpenAIModels.Delta(),
-                            finishReason: "stop"
+                            finishReason: mappedReason
                         )]
                     ))
                     continuation.finish()
@@ -150,9 +161,13 @@ public struct GeminiProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
+                    var lastFinishReason: String? = nil
                     for try await line in lineStream {
                         guard let payload = SSELineParser.payload(from: line) else { continue }
                         if let chunk = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: payload) {
+                            if let geminiReason = chunk.candidates?.first?.finishReason {
+                                lastFinishReason = geminiReason
+                            }
                             if let parts = chunk.candidates?.first?.content?.parts {
                                 for part in parts {
                                     guard let text = part.text, !text.isEmpty else { continue }
@@ -165,7 +180,14 @@ public struct GeminiProvider: ProviderService {
                             }
                         }
                     }
-                    continuation.yield(.finish(reason: "stop"))
+                    let mappedReason: String?
+                    switch lastFinishReason {
+                    case "STOP": mappedReason = "stop"
+                    case "MAX_TOKENS": mappedReason = "length"
+                    case let r?: mappedReason = r.lowercased()
+                    case nil: mappedReason = nil
+                    }
+                    continuation.yield(.finish(reason: mappedReason))
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

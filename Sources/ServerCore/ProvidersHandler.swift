@@ -21,7 +21,8 @@ struct ProvidersHandler {
         guard let baseURL = URL(string: provider.baseURL) else {
             return ProviderHealthEntry(name: provider.name, reachable: false, latencyMs: nil)
         }
-        let modelsURL = baseURL.appendingPathComponent("v1/models")
+        let modelsPath = baseURL.path.hasSuffix("/v1") ? "models" : "v1/models"
+        let modelsURL = baseURL.appendingPathComponent(modelsPath)
         var request = URLRequest(url: modelsURL, timeoutInterval: 3)
         request.httpMethod = "GET"
         if let key = provider.resolvedAPIKey() {

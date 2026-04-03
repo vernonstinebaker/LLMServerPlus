@@ -96,7 +96,8 @@ public enum CLI {
                     let key = arguments.count >= 8 && arguments[6] == "--key" ? arguments[7] : ""
                     return .providerAdd(name: name, url: url, key: key)
                 }
-                return .providerAdd(name: name, url: arguments[4], key: arguments.count > 5 ? arguments[5] : "")
+                let positionalKey = arguments.count > 5 && !arguments[5].hasPrefix("--") ? arguments[5] : ""
+                return .providerAdd(name: name, url: arguments[4], key: positionalKey)
 
             case "remove":
                 guard arguments.count >= 4 else { return .help }
@@ -213,7 +214,7 @@ public enum CLI {
       --cooldown <seconds>   Delay between model runs (default: 2.0)
 
     Provider Examples:
-      llmserverplus provider add openai https://api.openai/v1 sk-...
+      llmserverplus provider add openai https://api.openai.com/v1 sk-...
       llmserverplus provider add gemini https://generativelanguage.googleapis.com/v1beta AIza...
       llmserverplus provider add custom-name https://my-proxy.com/v1 my-key
       llmserverplus providers

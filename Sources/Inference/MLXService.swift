@@ -57,7 +57,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         )
 
         do {
-            let events = try await runtime.streamEventsWithTools(
+            let result = try await runtime.respondWithToolsAndUsage(
                 modelPath: modelPath,
                 modelName: request.model,
                 messages: request.messages,
@@ -67,36 +67,19 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 toolChoice: request.toolChoice?.runtimeChoice
             )
 
-            var text = ""
-            var promptTokens = 0
-            var completionTokens = 0
-            for try await event in events {
-                switch event {
-                case .tokens(let t):
-                    text += t
-                case .reasoning:
-                    break
-                case .usage(let p, let c):
-                    promptTokens = p
-                    completionTokens = c
-                case .toolInvocation(let name, let argsJSON):
-                    throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
-                }
-            }
-
             return OpenAIModels.ChatCompletionResponse(
                 id: "chatcmpl-\(UUID().uuidString.prefix(8))",
                 created: Int64(Date().timeIntervalSince1970),
                 model: request.model,
                 choices: [OpenAIModels.Choice(
                     index: 0,
-                    message: OpenAIModels.ChatMessage(role: "assistant", content: .text(text)),
+                    message: OpenAIModels.ChatMessage(role: "assistant", content: .text(result.text)),
                     finishReason: "stop"
                 )],
                 usage: OpenAIModels.Usage(
-                    promptTokens: promptTokens,
-                    completionTokens: completionTokens,
-                    totalTokens: promptTokens + completionTokens
+                    promptTokens: result.promptTokens,
+                    completionTokens: result.completionTokens,
+                    totalTokens: result.promptTokens + result.completionTokens
                 )
             )
         } catch let invocation as ServiceToolInvocation {
@@ -283,11 +266,17 @@ public final class MLXService: ModelService, @unchecked Sendable {
             partial.appendingPathComponent(component)
         }
 
-        guard FileManager.default.fileExists(atPath: url.appendingPathComponent("config.json").path) else {
+        let rootPath = URL(fileURLWithPath: modelsDirectory).standardized.path
+        let candidatePath = url.standardized.path
+        guard candidatePath.hasPrefix(rootPath + "/") || candidatePath == rootPath else {
             return nil
         }
 
-        return url.path
+        guard discovery.isValidModel(at: url) else {
+            return nil
+        }
+
+        return candidatePath
     }
 
     private func validateModelConfig(at path: String) throws {

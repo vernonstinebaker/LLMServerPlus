@@ -8,7 +8,16 @@ public actor CacheDiskCoordinator {
     public init() {}
 
     public func save(url: URL, cache: [any KVCache], metadata: [String: String]) throws {
-        try savePromptCache(url: url, cache: cache, metadata: metadata)
+        let tempURL = url.deletingPathExtension().appendingPathExtension("tmp")
+        if FileManager.default.fileExists(atPath: tempURL.path) {
+            try? FileManager.default.removeItem(at: tempURL)
+        }
+        try savePromptCache(url: tempURL, cache: cache, metadata: metadata)
+        
+        if FileManager.default.fileExists(atPath: url.path) {
+            try? FileManager.default.removeItem(at: url)
+        }
+        try FileManager.default.moveItem(at: tempURL, to: url)
     }
 }
 

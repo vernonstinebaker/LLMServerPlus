@@ -7,6 +7,17 @@ SCHEME="LLMServerPlusUI"
 DESTINATION="platform=macOS"
 CONFIGURATION="Debug"
 
+# Parse --release flag from any position
+ARGS=()
+for arg in "$@"; do
+  if [[ "$arg" == "--release" ]]; then
+    CONFIGURATION="Release"
+  else
+    ARGS+=("$arg")
+  fi
+done
+set -- "${ARGS[@]+"${ARGS[@]}"}"
+
 build() {
   xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" build
 }
@@ -31,10 +42,11 @@ require_build_outputs() {
 usage() {
   cat <<'EOF'
 Usage:
-  Scripts/xcode-mlx.sh build
-  Scripts/xcode-mlx.sh env
-  Scripts/xcode-mlx.sh run <llmserverplus args...>
-  Scripts/xcode-mlx.sh test-live [swift test args...]
+  Scripts/xcode-mlx.sh build [--release]
+  Scripts/xcode-mlx.sh env [--release]
+  Scripts/xcode-mlx.sh run [--release] <llmserverplus args...>
+  Scripts/xcode-mlx.sh test-live [--release] [swift test args...]
+  Scripts/xcode-mlx.sh test-xcui [--release]
 EOF
 }
 
@@ -61,6 +73,9 @@ case "${1:-}" in
     build
     require_build_outputs
     LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test "$@"
+    ;;
+  test-xcui)
+    xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" test
     ;;
   *)
     usage >&2

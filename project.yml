@@ -8,6 +8,10 @@ options:
   generateEmptyDirectories: true
   groupSortPosition: top
 
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+
 packages:
   LLMServerPlusPackage:
     path: .
@@ -51,6 +55,7 @@ targets:
       - package: LLMServerPlusPackage
         product: Providers
       - target: llmserverplus
+        embed: false
     settings:
       base:
         SWIFT_VERSION: "6.0"
@@ -58,10 +63,16 @@ targets:
         INFOPLIST_FILE: Xcode/Info.plist
         CODE_SIGN_ENTITLEMENTS: Xcode/LLMServerPlus.entitlements
         CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
         CODE_SIGNING_REQUIRED: YES
         ENABLE_HARDENED_RUNTIME: YES
         PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlusUI
         SWIFT_STRICT_CONCURRENCY: complete
+      configs:
+        Debug:
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
+        Release:
+          DEBUG_INFORMATION_FORMAT: dwarf-with-dsym
     postBuildScripts:
       - name: Inject Git Version
         script: |
@@ -80,6 +91,7 @@ targets:
           if [ -f "$SRC" ]; then
               cp "$SRC" "$DEST"
               chmod +x "$DEST"
+              codesign --force --sign "${CODE_SIGN_IDENTITY}" "${DEST}"
           fi
         basedOnDependencyAnalysis: false
       - name: Embed MLX Metal Bundle
@@ -105,12 +117,36 @@ targets:
         SWIFT_VERSION: "6.0"
         MACOSX_DEPLOYMENT_TARGET: "15.0"
         CODE_SIGN_IDENTITY: "-"
+        CODE_SIGN_STYLE: Manual
         CODE_SIGNING_REQUIRED: YES
+        BUNDLE_LOADER: ""
         PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlusUITests
         TEST_TARGET_NAME: LLMServerPlusUI
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
+  llmserverplus:
+    build:
+      targets:
+        llmserverplus: all
+    run:
+      config: Debug
+      commandLineArguments:
+        serve: true
+      environmentVariables:
+        - variable: DYLD_FRAMEWORK_PATH
+          value: $(BUILT_PRODUCTS_DIR)/PackageFrameworks
+          isEnabled: true
+        - variable: DYLD_LIBRARY_PATH
+          value: $(BUILT_PRODUCTS_DIR)/PackageFrameworks
+          isEnabled: true
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release
+
   LLMServerPlusUI:
     build:
       targets:
@@ -118,6 +154,7 @@ schemes:
         LLMServerPlusUI: all
         LLMServerPlusUITests: testing
     test:
+      gatherCoverageData: true
       targets:
         - name: LLMServerPlusUITests
           parallelizable: false

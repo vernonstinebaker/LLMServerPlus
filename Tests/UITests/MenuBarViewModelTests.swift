@@ -36,10 +36,10 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        viewModel.editablePort = "18090"
-        viewModel.editableModelsDirectory = "/b"
-        viewModel.editableListenHost = "0.0.0.0"
-        viewModel.editableMCPEnabled = true
+        viewModel.editableConfig.port = 18090
+        viewModel.editableConfig.modelsDirectory = "/b"
+        viewModel.editableConfig.listenHost = "0.0.0.0"
+        viewModel.editableConfig.mcpEnabled = true
         try await viewModel.saveSettings()
 
         let config = try store.loadConfig()
@@ -61,7 +61,7 @@ struct MenuBarViewModelTests {
         )
 
         viewModel.lastError = "stale"
-        viewModel.editablePort = "18090"
+        viewModel.editableConfig.port = 18090
         try await viewModel.saveSettings()
         await Task.yield()
         #expect(viewModel.lastError == nil)
@@ -194,7 +194,7 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        #expect(viewModel.editableModelsDirectory == "/Users/user/MLXModels")
+        #expect(viewModel.editableConfig.modelsDirectory == "/Users/user/MLXModels")
     }
 
     @Test("configured MCP servers report as unknown until diagnostics run")
@@ -239,7 +239,7 @@ struct MenuBarViewModelTests {
     func authTokenSaved() async throws {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
-        viewModel.editableAuthToken = "my-secret"
+        viewModel.editableConfig.authToken = "my-secret"
         try await viewModel.saveSettings()
         #expect(try store.loadConfig().authToken == "my-secret")
     }
@@ -248,7 +248,7 @@ struct MenuBarViewModelTests {
     func authTokenClearedWhenEmpty() async throws {
         let store = InMemoryAppStateStore(config: ServerConfig(authToken: "existing"), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
-        viewModel.editableAuthToken = ""
+        viewModel.editableConfig.authToken = nil
         try await viewModel.saveSettings()
         #expect(try store.loadConfig().authToken == nil)
     }
@@ -257,7 +257,7 @@ struct MenuBarViewModelTests {
     func logLevelPersisted() async throws {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
-        viewModel.editableLogLevel = .debug
+        viewModel.editableConfig.logLevel = .debug
         try await viewModel.saveSettings()
         #expect(try store.loadConfig().logLevel == .debug)
     }

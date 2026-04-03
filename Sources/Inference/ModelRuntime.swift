@@ -114,7 +114,30 @@ public actor ModelRuntime {
         tools: [OpenAIModels.ToolDefinition] = [],
         toolChoice: ToolChoiceOption? = nil
     ) async throws -> String {
+        let result = try await respondWithToolsAndUsage(
+            modelPath: modelPath,
+            modelName: modelName,
+            messages: messages,
+            generation: generation,
+            stopSequences: stopSequences,
+            tools: tools,
+            toolChoice: toolChoice
+        )
+        return result.text
+    }
+
+    public func respondWithToolsAndUsage(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        generation: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition] = [],
+        toolChoice: ToolChoiceOption? = nil
+    ) async throws -> UsageResult {
         var accumulated = ""
+        var promptTokens = 0
+        var completionTokens = 0
         let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
@@ -131,14 +154,15 @@ public actor ModelRuntime {
                 accumulated += text
             case .reasoning:
                 break
-            case .usage:
-                break
+            case .usage(let p, let c):
+                promptTokens = p
+                completionTokens = c
             case .toolInvocation(let name, let argsJSON):
                 throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
             }
         }
 
-        return accumulated
+        return UsageResult(text: accumulated, promptTokens: promptTokens, completionTokens: completionTokens)
     }
 
     public func streamEventsWithTools(
@@ -285,22 +309,32 @@ public actor ModelRuntime {
             throw SchedulerError.queueFull
         }
 
-        return try await withCheckedThrowingContinuation { continuation in
-            let requestId = UUID().uuidString
-            let newRequest = PendingRequest(
-                id: requestId,
-                modelPath: modelPath,
-                modelName: modelName,
-                messages: messages,
-                parameters: parameters,
-                stopSequences: stopSequences,
-                tools: tools,
-                toolChoice: toolChoice,
-                continuation: continuation
-            )
-            let insertIndex = pendingRequests.lastIndex(where: { $0.priority >= newRequest.priority }) .map { $0 + 1 } ?? 0
-            pendingRequests.insert(newRequest, at: insertIndex)
+        let requestId = UUID().uuidString
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                let newRequest = PendingRequest(
+                    id: requestId,
+                    modelPath: modelPath,
+                    modelName: modelName,
+                    messages: messages,
+                    parameters: parameters,
+                    stopSequences: stopSequences,
+                    tools: tools,
+                    toolChoice: toolChoice,
+                    continuation: continuation
+                )
+                let insertIndex = pendingRequests.lastIndex(where: { $0.priority >= newRequest.priority }) .map { $0 + 1 } ?? 0
+                pendingRequests.insert(newRequest, at: insertIndex)
+            }
+        } onCancel: { [weak self] in
+            Task { [weak self] in await self?.cancelPendingRequest(id: requestId) }
         }
+    }
+
+    private func cancelPendingRequest(id: String) {
+        guard let index = pendingRequests.firstIndex(where: { $0.id == id }) else { return }
+        let pending = pendingRequests.remove(at: index)
+        pending.continuation.resume(throwing: CancellationError())
     }
 
     public func cancelAllGenerations() async {

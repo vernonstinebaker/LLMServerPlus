@@ -43,14 +43,15 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
     public func asAsyncThrowingStream() -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let accumulator = self
-        return AsyncThrowingStream { continuation in
-            Task {
-                for await event in accumulator {
-                    continuation.yield(event)
-                }
-                continuation.finish()
+        let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        let task = Task {
+            for await event in accumulator {
+                continuation.yield(event)
             }
+            continuation.finish()
         }
+        continuation.onTermination = { @Sendable _ in task.cancel() }
+        return stream
     }
 
     public func makeAsyncIterator() -> Iterator {

@@ -73,7 +73,7 @@ struct ModelScanIntegrationTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        viewModel.editableModelsDirectory = "~/MLXModels"
+        viewModel.editableConfig.modelsDirectory = "~/MLXModels"
         try await viewModel.saveSettings()
 
         let saved = try store.loadConfig()

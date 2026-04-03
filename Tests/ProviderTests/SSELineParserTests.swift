@@ -31,10 +31,11 @@ struct SSELineParserTests {
         #expect(SSELineParser.payload(from: Data()) == nil)
     }
 
-    @Test("payload returns nil for 'data:' without trailing space")
-    func payloadNilDataNoSpace() {
+    @Test("payload returns data for 'data:' without trailing space")
+    func payloadFromDataNoSpace() {
         let line = "data:{\"key\":1}".data(using: .utf8)!
-        #expect(SSELineParser.payload(from: line) == nil)
+        let expected = "{\"key\":1}".data(using: .utf8)!
+        #expect(SSELineParser.payload(from: line) == expected)
     }
 
     @Test("payload returns empty data for 'data: ' with nothing after it")

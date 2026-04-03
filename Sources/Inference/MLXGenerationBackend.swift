@@ -53,7 +53,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         toolChoice: ToolChoiceOption?
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
-        Task {
+        let task = Task {
             do {
                 let source = try await runGeneration(
                     requestId: requestId,
@@ -73,6 +73,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 continuation.finish(throwing: error)
             }
         }
+        continuation.onTermination = { @Sendable _ in task.cancel() }
         return stream
     }
 
@@ -324,8 +325,8 @@ public actor MLXGenerationBackend: GenerationBackend {
         hash: String,
         runtimeConfig: RuntimeConfig
     ) {
-        guard !warmedPrefixHashes.contains(hash) else { return }
-        warmedPrefixHashes.insert(hash)
+        guard !warmedPrefixHashes.contains("\(modelName):\(hash)") else { return }
+        warmedPrefixHashes.insert("\(modelName):\(hash)")
         Task(priority: .background) {
             await buildPrefixCache(
                 entry: entry,
@@ -389,6 +390,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private func invalidateCaches(sessionId: String?, modelName: String, prefixHash: String) {
         if let sessionId { kvCacheStore.invalidate(sessionId: sessionId) }
         kvCacheStore.invalidatePrefixCache(modelName: modelName, hash: prefixHash)
+        warmedPrefixHashes.remove("\(modelName):\(prefixHash)")
     }
 
     private func wrapWithCacheInvalidation(

@@ -1,20 +1,20 @@
 import Foundation
 
 public struct ServerConfig: Codable, Sendable {
-    public let port: Int
-    public let modelsDirectory: String
-    public let authToken: String?
-    public let allowedOrigins: [String]
-    public let trustLoopback: Bool
-    public let listenHost: String
-    public let mcpEnabled: Bool
-    public let mcpServers: [MCPServerConfig]
-    public let providers: [RemoteProviderConfig]
-    public let logLevel: LogLevel
-    public let modelIdleTimeoutSeconds: Int
-    public let maxCachedModels: Int
-    public let maxConcurrentInferenceSlots: Int
-    public let maxInferenceQueueDepth: Int
+    public var port: Int
+    public var modelsDirectory: String
+    public var authToken: String?
+    public var allowedOrigins: [String]
+    public var trustLoopback: Bool
+    public var listenHost: String
+    public var mcpEnabled: Bool
+    public var mcpServers: [MCPServerConfig]
+    public var providers: [RemoteProviderConfig]
+    public var logLevel: LogLevel
+    public var modelIdleTimeoutSeconds: Int
+    public var maxCachedModels: Int
+    public var maxConcurrentInferenceSlots: Int
+    public var maxInferenceQueueDepth: Int
 
     public static let defaultPort = 5801
 

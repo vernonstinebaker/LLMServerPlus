@@ -20,14 +20,7 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var lastDiagnosticsRefreshDate: Date?
     @Published public var lastError: String?
     @Published public var showingAbout = false
-    @Published public var editablePort: String
-    @Published public var editableModelsDirectory: String
-    @Published public var editableListenHost: String
-    @Published public var editableMCPEnabled: Bool
-    @Published public var editableAuthToken: String
-    @Published public var editableLogLevel: LogLevel
-    @Published public var editableMaxConcurrentInferenceSlots: Int
-    @Published public var editableMaxInferenceQueueDepth: Int
+    @Published public var editableConfig: ServerConfig
     private let store: any AppStateStore
     private let quitAction: () -> Void
     private var stopServerAction: (() -> Void)?
@@ -69,15 +62,7 @@ public final class MenuBarViewModel: ObservableObject {
         let initialLaunchState = (try? store.loadLaunchState()) ?? AppLaunchState()
         self.config = initialConfig
         self.launchState = initialLaunchState
-        self.editablePort = String(initialConfig.port)
-        self.editableModelsDirectory = initialConfig.modelsDirectory
-        self.editableListenHost = initialConfig.listenHost
-        self.editableMCPEnabled = initialConfig.mcpEnabled
-        self.editableAuthToken = initialConfig.authToken ?? ""
-        self.editableLogLevel = initialConfig.logLevel
-        self.editableMaxConcurrentInferenceSlots = initialConfig.maxConcurrentInferenceSlots
-        self.editableMaxInferenceQueueDepth = initialConfig.maxInferenceQueueDepth
-        syncEditableFields()
+        self.editableConfig = initialConfig
     }
 
     public var isServerAvailable: Bool {
@@ -127,18 +112,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func refreshProviderDiagnostics() async {
-        guard let url = config.localURL(path: "/health") else {
-            endpointReachable = false
-            return
-        }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 1.5
-        do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            endpointReachable = (response as? HTTPURLResponse)?.statusCode == 200
-        } catch {
-            endpointReachable = false
-        }
+        await refreshEndpointReachability()
         guard endpointReachable else {
             providerState = config.providers.isEmpty ? .unavailable : .unhealthy
             providerDiagnostics = config.providers.map {
@@ -195,6 +169,7 @@ public final class MenuBarViewModel: ObservableObject {
             let local = await Task.detached { Self.discoverModels(in: directory) }.value
             guard !Task.isCancelled else { return }
             discoveredLocalModels = local
+            discoveredRemoteModels = []
         }
     }
 
@@ -226,7 +201,7 @@ public final class MenuBarViewModel: ObservableObject {
         let defaults = ServerConfig(modelsDirectory: config.modelsDirectory)
         try store.saveConfig(defaults)
         config = defaults
-        syncEditableFields()
+        editableConfig = defaults
         lastError = nil
     }
 
@@ -240,34 +215,30 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func completeOnboarding(modelsDirectory: String, port: String, expose: Bool) async throws {
-        editableModelsDirectory = (modelsDirectory as NSString).expandingTildeInPath
-        editablePort = port
-        editableListenHost = expose ? "0.0.0.0" : "127.0.0.1"
+        editableConfig = editableConfig.with(
+            port: Int(port),
+            modelsDirectory: (modelsDirectory as NSString).expandingTildeInPath,
+            listenHost: expose ? "0.0.0.0" : "127.0.0.1"
+        )
         try await saveSettings()
         launchState.hasCompletedOnboarding = true
         try store.saveLaunchState(launchState)
     }
 
     public func saveSettings() async throws {
-        guard let port = Int(editablePort), (1...65535).contains(port) else {
+        guard (1...65535).contains(editableConfig.port) else {
             throw MenuBarViewModelError.invalidPort
         }
 
-        let listenHost = editableListenHost.isEmpty ? "127.0.0.1" : editableListenHost
-        let expandedModelsDir = (editableModelsDirectory as NSString).expandingTildeInPath
-        let authToken: String?? = editableAuthToken.isEmpty ? .some(nil) : .some(editableAuthToken)
-        let updated = config.with(
-            port: port,
+        let listenHost = editableConfig.listenHost.isEmpty ? "127.0.0.1" : editableConfig.listenHost
+        let expandedModelsDir = (editableConfig.modelsDirectory as NSString).expandingTildeInPath
+        let updated = editableConfig.with(
             modelsDirectory: expandedModelsDir,
-            authToken: authToken,
-            listenHost: listenHost,
-            mcpEnabled: editableMCPEnabled,
-            logLevel: editableLogLevel,
-            maxConcurrentInferenceSlots: editableMaxConcurrentInferenceSlots,
-            maxInferenceQueueDepth: editableMaxInferenceQueueDepth
+            listenHost: listenHost
         )
         let result = try await applyMutation(updated)
         config = result
+        editableConfig = result
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
@@ -359,7 +330,7 @@ public final class MenuBarViewModel: ObservableObject {
         let updated = config.with(mcpEnabled: true, mcpServers: servers)
         let result = try await applyMutation(updated)
         config = result
-        editableMCPEnabled = result.mcpEnabled
+        editableConfig = editableConfig.with(mcpEnabled: result.mcpEnabled, mcpServers: result.mcpServers)
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
@@ -369,7 +340,7 @@ public final class MenuBarViewModel: ObservableObject {
         let updated = config.with(mcpEnabled: !servers.isEmpty && config.mcpEnabled, mcpServers: servers)
         let result = try await applyMutation(updated)
         config = result
-        editableMCPEnabled = result.mcpEnabled
+        editableConfig = editableConfig.with(mcpEnabled: result.mcpEnabled, mcpServers: result.mcpServers)
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
@@ -400,23 +371,13 @@ public final class MenuBarViewModel: ObservableObject {
         stopServerAction?()
     }
 
-    private func syncEditableFields() {
-        editablePort = String(config.port)
-        editableModelsDirectory = config.modelsDirectory
-        editableListenHost = config.listenHost
-        editableMCPEnabled = config.mcpEnabled
-        editableAuthToken = config.authToken ?? ""
-        editableLogLevel = config.logLevel
-        editableMaxConcurrentInferenceSlots = config.maxConcurrentInferenceSlots
-        editableMaxInferenceQueueDepth = config.maxInferenceQueueDepth
-    }
-
     public func startDiagnosticsPolling(interval: Duration = .seconds(10)) {
         pollingTask?.cancel()
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
                 await self.refreshProviderDiagnostics()
+                await self.refreshMCPDiagnostics()
                 try? await Task.sleep(for: interval)
             }
         }
@@ -469,18 +430,36 @@ public final class MenuBarViewModel: ObservableObject {
 
     private nonisolated static func discoverModels(in directory: String) -> [LocalModelInfo] {
         let fm = FileManager.default
-        guard let contents = try? fm.contentsOfDirectory(atPath: directory) else { return [] }
+        let rootURL = URL(fileURLWithPath: directory)
+        guard let orgDirs = try? fm.contentsOfDirectory(
+            at: rootURL,
+            includingPropertiesForKeys: [.isDirectoryKey],
+            options: [.skipsHiddenFiles]
+        ) else { return [] }
+
         var result: [LocalModelInfo] = []
-        for name in contents.sorted() {
-            let fullPath = (directory as NSString).appendingPathComponent(name)
-            var isDir: ObjCBool = false
-            guard fm.fileExists(atPath: fullPath, isDirectory: &isDir), isDir.boolValue else { continue }
-            let configPath = (fullPath as NSString).appendingPathComponent("config.json")
-            guard fm.fileExists(atPath: configPath) else { continue }
-            let size = directorySize(at: fullPath, fm: fm)
-            result.append(LocalModelInfo(id: fullPath, name: name, path: fullPath, sizeBytes: size, isRemote: false))
+        for orgDir in orgDirs {
+            guard let repoDirs = try? fm.contentsOfDirectory(
+                at: orgDir,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            for repoDir in repoDirs {
+                guard isValidModelDirectory(at: repoDir, fm: fm) else { continue }
+                let id = "\(orgDir.lastPathComponent)/\(repoDir.lastPathComponent)"
+                let size = directorySize(at: repoDir.path, fm: fm)
+                result.append(LocalModelInfo(id: id, name: repoDir.lastPathComponent, path: repoDir.path, sizeBytes: size, isRemote: false))
+            }
         }
-        return result
+        return result.sorted { $0.id < $1.id }
+    }
+
+    private nonisolated static func isValidModelDirectory(at url: URL, fm: FileManager) -> Bool {
+        guard fm.fileExists(atPath: url.appendingPathComponent("config.json").path) else { return false }
+        let tokenizerNames = ["tokenizer.json", "tokenizer.model", "spiece.model"]
+        guard tokenizerNames.contains(where: { fm.fileExists(atPath: url.appendingPathComponent($0).path) }) else { return false }
+        guard let contents = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return false }
+        return contents.contains { $0.pathExtension == "safetensors" }
     }
 
     private nonisolated static func directorySize(at path: String, fm: FileManager) -> Int64 {

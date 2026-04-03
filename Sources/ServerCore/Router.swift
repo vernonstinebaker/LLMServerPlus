@@ -34,7 +34,6 @@ public struct Router {
         case v1MCPServersGet
         case v1MCPServersUpsert
         case v1MCPServersDelete(name: String)
-        case v1MCPHealthGet
         case v1MCPServerHealth(name: String)
         case notFound
     }

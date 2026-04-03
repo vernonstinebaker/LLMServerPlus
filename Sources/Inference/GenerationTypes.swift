@@ -120,6 +120,18 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
     }
 }
 
+public struct UsageResult: Sendable {
+    public let text: String
+    public let promptTokens: Int
+    public let completionTokens: Int
+
+    public init(text: String, promptTokens: Int, completionTokens: Int) {
+        self.text = text
+        self.promptTokens = promptTokens
+        self.completionTokens = completionTokens
+    }
+}
+
 public protocol ModelRuntimeServing: Sendable {
     func respondWithTools(
         modelPath: String,
@@ -130,6 +142,16 @@ public protocol ModelRuntimeServing: Sendable {
         tools: [OpenAIModels.ToolDefinition],
         toolChoice: ToolChoiceOption?
     ) async throws -> String
+
+    func respondWithToolsAndUsage(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        generation: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) async throws -> UsageResult
 
     func streamEventsWithTools(
         modelPath: String,
@@ -158,6 +180,27 @@ public protocol ModelRuntimeServing: Sendable {
 extension ModelRuntimeServing {
     public func pendingQueueDepth() async -> Int { 0 }
     public func activeSlotCount() async -> Int { 0 }
+
+    public func respondWithToolsAndUsage(
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        generation: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) async throws -> UsageResult {
+        let text = try await respondWithTools(
+            modelPath: modelPath,
+            modelName: modelName,
+            messages: messages,
+            generation: generation,
+            stopSequences: stopSequences,
+            tools: tools,
+            toolChoice: toolChoice
+        )
+        return UsageResult(text: text, promptTokens: 0, completionTokens: 0)
+    }
 }
 
 extension OpenAIModels.ToolChoice {

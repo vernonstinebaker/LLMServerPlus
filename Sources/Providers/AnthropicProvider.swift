@@ -146,17 +146,37 @@ public struct AnthropicProvider: ProviderService {
             Task {
                 do {
                     var finishReason: String? = nil
+                    var toolNameByIndex: [Int: String] = [:]
+                    var toolArgsByIndex: [Int: String] = [:]
                     for try await line in lineStream {
                         guard let payload = SSELineParser.payload(from: line) else { continue }
                         guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
                         switch event.type {
+                        case "content_block_start":
+                            if let index = event.index, event.contentBlock?.type == "tool_use",
+                               let toolName = event.contentBlock?.name
+                            {
+                                toolNameByIndex[index] = toolName
+                                toolArgsByIndex[index] = ""
+                            }
                         case "content_block_delta":
                             if let deltaType = event.delta?.type {
                                 if deltaType == "thinking_delta", let thinking = event.delta?.thinking, !thinking.isEmpty {
                                     continuation.yield(.reasoning(thinking))
                                 } else if deltaType == "text_delta", let text = event.delta?.text, !text.isEmpty {
                                     continuation.yield(.content(text))
+                                } else if deltaType == "input_json_delta", let index = event.index,
+                                          let partial = event.delta?.partialJson
+                                {
+                                    toolArgsByIndex[index, default: ""] += partial
                                 }
+                            }
+                        case "content_block_stop":
+                            if let index = event.index, let toolName = toolNameByIndex[index] {
+                                let argsJSON = toolArgsByIndex[index] ?? "{}"
+                                continuation.yield(.toolInvocation(name: toolName, argsJSON: argsJSON))
+                                toolNameByIndex.removeValue(forKey: index)
+                                toolArgsByIndex.removeValue(forKey: index)
                             }
                         case "message_delta":
                             finishReason = event.delta?.stopReason.map {
@@ -187,9 +207,21 @@ private struct AnthropicModelEntry: Decodable {
     let id: String
 }
 
+private struct AnthropicContentBlock: Decodable {
+    let type: String
+    let name: String?
+}
+
 private struct AnthropicStreamEvent: Decodable {
     let type: String
+    let index: Int?
     let delta: AnthropicStreamDelta?
+    let contentBlock: AnthropicContentBlock?
+
+    enum CodingKeys: String, CodingKey {
+        case type, index, delta
+        case contentBlock = "content_block"
+    }
 }
 
 private struct AnthropicStreamDelta: Decodable {
@@ -197,9 +229,11 @@ private struct AnthropicStreamDelta: Decodable {
     let text: String?
     let thinking: String?
     let stopReason: String?
+    let partialJson: String?
 
     enum CodingKeys: String, CodingKey {
         case type, text, thinking
         case stopReason = "stop_reason"
+        case partialJson = "partial_json"
     }
 }

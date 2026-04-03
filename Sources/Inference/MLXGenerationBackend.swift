@@ -3,9 +3,11 @@ import Foundation
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
+import MLXHuggingFace
 import MLXVLM
 import OSLog
 import LLMServerModels
+import Tokenizers
 
 private let backendLog = Logger(subsystem: "LLMServerPlus", category: "MLXGenerationBackend")
 
@@ -150,7 +152,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             if let sessionId = parameters.sessionId {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
-                let arraysToEval = cacheToStore.flatMap(\.state)
+                let arraysToEval = cacheToStore.flatMap { $0.state }
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)
@@ -223,13 +225,12 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         let task = Task<ModelEntry, Error> {
             let url = URL(fileURLWithPath: modelPath)
-            let configuration = ModelConfiguration(directory: url)
             let isVLM = isVisionModel(at: url)
             let container: ModelContainer
             if isVLM {
-                container = try await VLMModelFactory.shared.loadContainer(configuration: configuration)
+                container = try await VLMModelFactory.shared.loadContainer(from: url, using: #huggingFaceTokenizerLoader())
             } else {
-                container = try await loadModelContainer(configuration: configuration)
+                container = try await loadModelContainer(from: url, using: #huggingFaceTokenizerLoader())
             }
             return ModelEntry(
                 name: name,
@@ -376,11 +377,12 @@ public actor MLXGenerationBackend: GenerationBackend {
                 return
             }
 
-            let arraysToEval = cacheToStore.flatMap(\.state)
-            if !arraysToEval.isEmpty {
-                await Task.yield()
-                eval(arraysToEval)
-            }
+                let arraysToEval = cacheToStore.flatMap { $0.state }
+                if !arraysToEval.isEmpty {
+                    await Task.yield()
+                    eval(arraysToEval)
+                }
+
 
             kvCacheStore.putPrefixCache(cacheToStore, tokens: tokensToStore, modelName: modelName, hash: hash)
         } catch {

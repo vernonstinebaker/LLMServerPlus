@@ -1,9 +1,8 @@
-import Testing
 import NIOHTTP1
 import NIOPosix
 @testable import ServerCore
+import Testing
 
-@Suite("Router Tests")
 struct RouterTests {
     @Test("normalize strips API prefixes and query")
     func normalizePrefixes() {
@@ -12,7 +11,8 @@ struct RouterTests {
         #expect(Router.normalize("/v1/api/messages") == "/messages")
         #expect(Router.normalize("/v1") == "/")
         #expect(Router.normalize("/v1beta/models/gemini-pro:generateContent") == "/models/gemini-pro:generateContent")
-        #expect(Router.normalize("/v1beta/models/gemini-pro:streamGenerateContent") == "/models/gemini-pro:streamGenerateContent")
+        #expect(Router
+            .normalize("/v1beta/models/gemini-pro:streamGenerateContent") == "/models/gemini-pro:streamGenerateContent")
     }
 
     @Test("route matches supported endpoints")
@@ -38,14 +38,22 @@ struct RouterTests {
 
     @Test("route matches Gemini generateContent with model name")
     func routeGeminiGenerateContent() {
-        #expect(Router.route(method: .POST, path: "/models/gemini-pro:generateContent") == .geminiGenerateContent(model: "gemini-pro"))
-        #expect(Router.route(method: .POST, path: "/models/gemini-1.5-flash:generateContent") == .geminiGenerateContent(model: "gemini-1.5-flash"))
+        #expect(Router
+            .route(method: .POST, path: "/models/gemini-pro:generateContent") ==
+            .geminiGenerateContent(model: "gemini-pro"))
+        #expect(Router
+            .route(method: .POST, path: "/models/gemini-1.5-flash:generateContent") ==
+            .geminiGenerateContent(model: "gemini-1.5-flash"))
     }
 
     @Test("route matches Gemini streamGenerateContent with model name")
     func routeGeminiStreamGenerateContent() {
-        #expect(Router.route(method: .POST, path: "/models/gemini-pro:streamGenerateContent") == .geminiStreamGenerateContent(model: "gemini-pro"))
-        #expect(Router.route(method: .POST, path: "/models/gemini-2.0-flash:streamGenerateContent") == .geminiStreamGenerateContent(model: "gemini-2.0-flash"))
+        #expect(Router
+            .route(method: .POST, path: "/models/gemini-pro:streamGenerateContent") ==
+            .geminiStreamGenerateContent(model: "gemini-pro"))
+        #expect(Router
+            .route(method: .POST, path: "/models/gemini-2.0-flash:streamGenerateContent") ==
+            .geminiStreamGenerateContent(model: "gemini-2.0-flash"))
     }
 
     @Test("Gemini routes return notFound for GET method")
@@ -56,8 +64,11 @@ struct RouterTests {
 
     @Test("extractGeminiModel parses model from path")
     func extractGeminiModelParsing() {
-        #expect(Router.extractGeminiModel("/models/gemini-pro:generateContent", suffix: ":generateContent") == "gemini-pro")
-        #expect(Router.extractGeminiModel("/models/gemini-1.5-flash-001:generateContent", suffix: ":generateContent") == "gemini-1.5-flash-001")
+        #expect(Router
+            .extractGeminiModel("/models/gemini-pro:generateContent", suffix: ":generateContent") == "gemini-pro")
+        #expect(Router
+            .extractGeminiModel("/models/gemini-1.5-flash-001:generateContent", suffix: ":generateContent") ==
+            "gemini-1.5-flash-001")
         #expect(Router.extractGeminiModel("/models/:generateContent", suffix: ":generateContent") == nil)
         #expect(Router.extractGeminiModel("/other/gemini-pro:generateContent", suffix: ":generateContent") == nil)
     }

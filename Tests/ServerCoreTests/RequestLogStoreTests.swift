@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import LLMServerModels
 @testable import ServerCore
+import Testing
 
-@Suite("RequestLogStore Tests")
 struct RequestLogStoreTests {
     @Test("append and retrieve entries")
     func appendAndRetrieve() async {
@@ -21,7 +20,12 @@ struct RequestLogStoreTests {
     @Test("clear removes all entries")
     func clearRemovesEntries() async {
         let store = RequestLogStore()
-        await store.append(RequestLogEntry(method: "POST", path: "/v1/chat/completions", statusCode: 200, durationMs: 100))
+        await store.append(RequestLogEntry(
+            method: "POST",
+            path: "/v1/chat/completions",
+            statusCode: 200,
+            durationMs: 100
+        ))
         await store.clear()
         let entries = await store.allEntries()
         #expect(entries.isEmpty)
@@ -30,7 +34,7 @@ struct RequestLogStoreTests {
     @Test("maxEntries cap is enforced")
     func maxEntriesCap() async {
         let store = RequestLogStore(maxEntries: 5)
-        for i in 0..<10 {
+        for i in 0 ..< 10 {
             await store.append(RequestLogEntry(method: "GET", path: "/\(i)", statusCode: 200, durationMs: 1))
         }
         let entries = await store.allEntries()
@@ -115,7 +119,7 @@ struct RequestLogStoreTests {
     }
 
     @Test("init loads entries from existing file")
-    func initLoadsEntriesFromFile() async throws {
+    func initLoadsEntriesFromFile() async {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -132,13 +136,13 @@ struct RequestLogStoreTests {
     }
 
     @Test("init loads only last maxEntries lines from large file")
-    func initLoadsOnlyLastMaxEntriesLines() async throws {
+    func initLoadsOnlyLastMaxEntriesLines() async {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: url) }
 
         let writer = RequestLogStore(maxEntries: 100, logFileURL: url)
-        for i in 0..<10 {
+        for i in 0 ..< 10 {
             await writer.append(RequestLogEntry(method: "GET", path: "/\(i)", statusCode: 200, durationMs: 1.0))
         }
 
@@ -150,7 +154,7 @@ struct RequestLogStoreTests {
     }
 
     @Test("clear removes the log file")
-    func clearRemovesLogFile() async throws {
+    func clearRemovesLogFile() async {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: url) }
@@ -189,7 +193,7 @@ struct RequestLogStoreTests {
         defer { try? FileManager.default.removeItem(at: url) }
 
         let store = RequestLogStore(maxEntries: 3, logFileURL: url)
-        for i in 0..<7 {
+        for i in 0 ..< 7 {
             await store.append(RequestLogEntry(method: "GET", path: "/\(i)", statusCode: 200, durationMs: 1.0))
         }
 
@@ -199,7 +203,7 @@ struct RequestLogStoreTests {
     }
 
     @Test("file is created on first append when it does not exist")
-    func fileCreatedOnFirstAppend() async throws {
+    func fileCreatedOnFirstAppend() async {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
         defer { try? FileManager.default.removeItem(at: url) }

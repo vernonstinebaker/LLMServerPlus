@@ -1,10 +1,9 @@
 import Foundation
-import Testing
+import Inference
 import LLMServerModels
 import ServerCore
-import Inference
+import Testing
 
-@Suite("MCP Integration Tests")
 struct MCPIntegrationTests {
     private var realMCPTestsEnabled: Bool {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_REAL_MCP_TESTS"] == "1"
@@ -40,10 +39,13 @@ struct MCPIntegrationTests {
         let tools = try JSONCoding.decode(MCPToolsResponse.self, from: toolsData)
         #expect(tools.tools.contains { $0.name == "demo_echo" })
 
-        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(port)/mcp/call")))
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/mcp/call")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONCoding.encode(MCPCallRequest(name: "demo_echo", arguments: .object(["text": .string("hello")])))
+        request.httpBody = try JSONCoding.encode(MCPCallRequest(
+            name: "demo_echo",
+            arguments: .object(["text": .string("hello")])
+        ))
         let (callData, callResponse) = try await URLSession.shared.data(for: request)
         let callHTTP = try #require(callResponse as? HTTPURLResponse)
         #expect(callHTTP.statusCode == 200)
@@ -89,7 +91,7 @@ struct MCPIntegrationTests {
                 command: vikunjaCommand,
                 environment: [
                     "VIKUNJA_URL": url,
-                    "VIKUNJA_TOKEN": token,
+                    "VIKUNJA_TOKEN": token
                 ],
                 autoConnect: true
             )
@@ -102,7 +104,8 @@ struct MCPIntegrationTests {
         let response = try await manager.callTool(name: "vikunja_get_current_user", arguments: .object([:]))
         let combinedText = response.content.compactMap(\.text).joined(separator: "\n")
         #expect(!combinedText.isEmpty)
-        #expect(combinedText.localizedCaseInsensitiveContains("username") || combinedText.localizedCaseInsensitiveContains("name"))
+        #expect(combinedText.localizedCaseInsensitiveContains("username") || combinedText
+            .localizedCaseInsensitiveContains("name"))
     }
 
     @Test("real stdio webdav mcp lists tools when enabled")
@@ -124,7 +127,7 @@ struct MCPIntegrationTests {
                 environment: [
                     "WEBDAV_URL": url,
                     "WEBDAV_USERNAME": username,
-                    "WEBDAV_PASSWORD": password,
+                    "WEBDAV_PASSWORD": password
                 ],
                 autoConnect: true
             )
@@ -149,14 +152,16 @@ private enum RealMCPEnvironmentError: Error, LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .missing(let key):
-            return "Missing environment variable: \(key)"
+        case let .missing(key):
+            "Missing environment variable: \(key)"
         }
     }
 }
 
 private struct MCPIntegrationModelService: ModelService {
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         OpenAIModels.ChatCompletionResponse(
@@ -167,7 +172,9 @@ private struct MCPIntegrationModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }
@@ -198,11 +205,10 @@ private actor StubHTTPMCPService: MCPService {
     }
 
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
-        let text: String
-        if case .object(let object) = arguments, case .string(let value)? = object["text"] {
-            text = value
+        let text: String = if case let .object(object) = arguments, case let .string(value)? = object["text"] {
+            value
         } else {
-            text = ""
+            ""
         }
         return MCPCallResponse(content: [.init(type: "text", text: text)], isError: false)
     }

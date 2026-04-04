@@ -1,8 +1,8 @@
 import Foundation
 import LLMServerModels
 import MLX
-import os.log
 @preconcurrency import MLXLMCommon
+import os.log
 
 public actor CacheDiskCoordinator {
     public init() {}
@@ -13,7 +13,7 @@ public actor CacheDiskCoordinator {
             try? FileManager.default.removeItem(at: tempURL)
         }
         try savePromptCache(url: tempURL, cache: cache, metadata: metadata)
-        
+
         if FileManager.default.fileExists(atPath: url.path) {
             try? FileManager.default.removeItem(at: url)
         }
@@ -43,7 +43,7 @@ public struct KVCacheStore {
             self.tokens = tokens
             self.ssdPath = ssdPath
             self.modelName = modelName
-            self.lastAccess = Date()
+            lastAccess = Date()
             self.sizeBytes = sizeBytes
             self.contentHash = contentHash
         }
@@ -58,12 +58,16 @@ public struct KVCacheStore {
     private let diskCoordinator: CacheDiskCoordinator
 
     #if DEBUG
-    public var lastSaveTask: Task<Void, Never>?
+        public var lastSaveTask: Task<Void, Never>?
     #else
-    var lastSaveTask: Task<Void, Never>?
+        var lastSaveTask: Task<Void, Never>?
     #endif
 
-    public init(ssdCacheDir: URL? = nil, maxSSDBytes: Int = 4 * 1024 * 1024 * 1024, diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator()) {
+    public init(
+        ssdCacheDir: URL? = nil,
+        maxSSDBytes: Int = 4 * 1024 * 1024 * 1024,
+        diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator()
+    ) {
         let cacheRoot = ssdCacheDir ?? Self.defaultCacheDirectory()
         try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
         self.ssdCacheDir = cacheRoot
@@ -206,10 +210,12 @@ public struct KVCacheStore {
 
     public mutating func pruneSSDIfNeeded() {
         let fileManager = FileManager.default
-        guard let items = try? fileManager.contentsOfDirectory(
-            at: ssdCacheDir,
-            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
-        ) else {
+        guard
+            let items = try? fileManager.contentsOfDirectory(
+                at: ssdCacheDir,
+                includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey]
+            ) else
+        {
             return
         }
 
@@ -263,9 +269,10 @@ public struct KVCacheStore {
                 return (nil, nil)
             }
 
-            if entry.tokens == nil,
-               let tokensString = metadata["tokens"],
-               let data = tokensString.data(using: .utf8)
+            if
+                entry.tokens == nil,
+                let tokensString = metadata["tokens"],
+                let data = tokensString.data(using: .utf8)
             {
                 entry.tokens = try? JSONCoding.decode([Int].self, from: data)
             }

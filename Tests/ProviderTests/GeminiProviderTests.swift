@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import LLMServerModels
 import Providers
+import Testing
 
-@Suite("GeminiProvider Tests")
 struct GeminiProviderTests {
     @Test("completeChat forwards generation config")
     func completeChatForwardsGenerationConfig() async throws {
@@ -11,8 +10,16 @@ struct GeminiProviderTests {
         let transport = TestHTTPTransport(
             dataHandler: { request in
                 await payloadBox.set(request.httpBody)
-                let response = HTTPURLResponse(url: try #require(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!
-                let body = #"{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":2,"totalTokenCount":3}}"#.data(using: .utf8)!
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                let body = Data(
+                    #"{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP"}],"usageMetadata":{"promptTokenCount":1,"candidatesTokenCount":2,"totalTokenCount":3}}"#
+                        .utf8
+                )
                 return (body, response)
             },
             streamHandler: { _ in throw ProviderError.notImplemented }
@@ -44,7 +51,13 @@ struct GeminiProviderTests {
 
     @Test("streamNormalizedEvents emits reasoning for thought:true parts and content for regular parts")
     func streamNormalizedEventsEmitsReasoningForThoughtParts() async throws {
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
@@ -53,7 +66,9 @@ struct GeminiProviderTests {
                     "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"The answer is 42.\"}]},\"finishReason\":\"STOP\"}]}"
                 ]
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
                     continuation.finish()
                 }
                 return (stream, response)
@@ -67,7 +82,9 @@ struct GeminiProviderTests {
         ))
 
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
 
         #expect(events.contains(.reasoning("Let me think.")))
         #expect(events.contains(.content("The answer is 42.")))
@@ -76,7 +93,13 @@ struct GeminiProviderTests {
 
     @Test("default streamChat suppresses thought:true parts from forwarded chunks")
     func streamChatSuppressesThoughtParts() async throws {
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
@@ -85,7 +108,9 @@ struct GeminiProviderTests {
                     "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"The answer is 42.\"}]},\"finishReason\":\"STOP\"}]}"
                 ]
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
                     continuation.finish()
                 }
                 return (stream, response)
@@ -110,9 +135,9 @@ struct GeminiProviderTests {
 
     @Test("thought:true part wire shape carries thought boolean field")
     func thoughtPartWireShape() throws {
-        let rawPartJSON = """
+        let rawPartJSON = Data("""
         {"text":"Let me reason through this.","thought":true}
-        """.data(using: .utf8)!
+        """.utf8)
         let json = try #require(try JSONSerialization.jsonObject(with: rawPartJSON) as? [String: Any])
         #expect(json["text"] as? String == "Let me reason through this.")
         #expect(json["thought"] as? Bool == true)
@@ -120,9 +145,9 @@ struct GeminiProviderTests {
 
     @Test("GeminiModels.Part decodes thought field")
     func geminiPartDecodesThoughtField() throws {
-        let rawPartJSON = """
+        let rawPartJSON = Data("""
         {"text":"Let me reason through this.","thought":true}
-        """.data(using: .utf8)!
+        """.utf8)
         let part = try JSONCoding.decode(GeminiModels.Part.self, from: rawPartJSON)
         #expect(part.text == "Let me reason through this.")
         #expect(part.thought == true)
@@ -130,7 +155,13 @@ struct GeminiProviderTests {
 
     @Test("streamChat emits converted OpenAI chunks")
     func streamChatEmitsOpenAIChunks() async throws {
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
@@ -139,7 +170,9 @@ struct GeminiProviderTests {
                     "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\" world\"}]}}]}"
                 ]
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
                     continuation.finish()
                 }
                 return (stream, response)
@@ -162,4 +195,3 @@ struct GeminiProviderTests {
         #expect(contents == ["Hello", " world"])
     }
 }
-

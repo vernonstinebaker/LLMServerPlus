@@ -1,7 +1,7 @@
 import Foundation
 import Inference
-import NIOHTTP1
 import LLMServerModels
+import NIOHTTP1
 
 struct MCPServersHandler {
     private let currentConfig: @Sendable () -> ServerConfig
@@ -20,8 +20,10 @@ struct MCPServersHandler {
 
     func handleGet() async -> (HTTPResponseStatus, String) {
         let servers = currentConfig().mcpServers
-        guard let data = try? JSONCoding.encode(servers),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONCoding.encode(servers),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
@@ -41,9 +43,11 @@ struct MCPServersHandler {
         guard let result = try? await mutate(updated) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }
-        guard let saved = result.mcpServers.first(where: { $0.name == server.name }),
-              let data = try? JSONCoding.encode(saved),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let saved = result.mcpServers.first(where: { $0.name == server.name }),
+            let data = try? JSONCoding.encode(saved),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
@@ -74,8 +78,10 @@ struct MCPServersHandler {
         guard let summary = try? await service.listToolsForServer(name) else {
             return (.internalServerError, #"{"error":"status unavailable"}"#)
         }
-        guard let data = try? JSONCoding.encode(summary),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONCoding.encode(summary),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)

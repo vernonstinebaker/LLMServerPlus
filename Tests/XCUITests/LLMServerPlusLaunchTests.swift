@@ -7,7 +7,7 @@ final class LLMServerPlusLaunchTests: XCTestCase {
     }
 
     @MainActor
-    func testAppLaunchesWithoutCrashing() throws {
+    func testAppLaunchesWithoutCrashing() {
         let app = XCUIApplication()
         app.launch()
         defer { app.terminate() }
@@ -17,7 +17,7 @@ final class LLMServerPlusLaunchTests: XCTestCase {
     }
 
     @MainActor
-    func testAppLaunchPerformance() throws {
+    func testAppLaunchPerformance() {
         measure(metrics: [XCTApplicationLaunchMetric()]) {
             XCUIApplication().launch()
         }

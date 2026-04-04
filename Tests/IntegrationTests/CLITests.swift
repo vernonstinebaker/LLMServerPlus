@@ -1,20 +1,25 @@
-import Testing
 import Foundation
 import LLMServerCLI
 import LLMServerModels
+import Testing
 
-@Suite("CLI Parsing Tests")
 struct CLITests {
     @Test("parse serve options")
     func parseServeOptions() {
         let command = CLI.parse(["llmserverplus", "serve", "--port", "8080", "--models-dir", "/tmp/models", "--expose"])
-        #expect(command == .serve(port: 8080, modelsDir: "/tmp/models", expose: true, maxConcurrentSlots: nil, maxQueueDepth: nil))
+        #expect(command == .serve(
+            port: 8080,
+            modelsDir: "/tmp/models",
+            expose: true,
+            maxConcurrentSlots: nil,
+            maxQueueDepth: nil
+        ))
     }
 
     @Test("serve --max-concurrent-slots sets associated value")
     func serveFlagMaxConcurrentSlots() {
         let cmd = CLI.parse(["llmserverplus", "serve", "--max-concurrent-slots", "4"])
-        guard case .serve(_, _, _, let slots, _) = cmd else {
+        guard case let .serve(_, _, _, slots, _) = cmd else {
             Issue.record("Expected .serve command")
             return
         }
@@ -24,7 +29,7 @@ struct CLITests {
     @Test("serve --max-queue-depth sets associated value")
     func serveFlagMaxQueueDepth() {
         let cmd = CLI.parse(["llmserverplus", "serve", "--max-queue-depth", "20"])
-        guard case .serve(_, _, _, _, let depth) = cmd else {
+        guard case let .serve(_, _, _, _, depth) = cmd else {
             Issue.record("Expected .serve command")
             return
         }
@@ -33,7 +38,7 @@ struct CLITests {
 
     @Test("serve without concurrency flags defaults to nil")
     func serveFlagConcurrencyDefaults() {
-        guard case .serve(_, _, _, let slots, let depth) = CLI.parse(["llmserverplus", "serve"]) else {
+        guard case let .serve(_, _, _, slots, depth) = CLI.parse(["llmserverplus", "serve"]) else {
             Issue.record("Expected .serve command")
             return
         }
@@ -42,7 +47,16 @@ struct CLITests {
 
     @Test("parse provider add long form")
     func parseProviderAddLongForm() {
-        let command = CLI.parse(["llmserverplus", "provider", "add", "openai", "--url", "https://api.openai.com/v1", "--key", "sk-test"])
+        let command = CLI.parse([
+            "llmserverplus",
+            "provider",
+            "add",
+            "openai",
+            "--url",
+            "https://api.openai.com/v1",
+            "--key",
+            "sk-test"
+        ])
         #expect(command == .providerAdd(name: "openai", url: "https://api.openai.com/v1", key: "sk-test"))
     }
 
@@ -95,7 +109,14 @@ struct CLITests {
     @Test("server launch command builder reflects config")
     func serverLaunchCommandBuilderReflectsConfig() {
         let config = ServerConfig(port: 18080, modelsDirectory: "/tmp/models", listenHost: "0.0.0.0")
-        #expect(ServerLaunchCommandBuilder.arguments(for: config) == ["serve", "--port", "18080", "--models-dir", "/tmp/models", "--expose"])
+        #expect(ServerLaunchCommandBuilder.arguments(for: config) == [
+            "serve",
+            "--port",
+            "18080",
+            "--models-dir",
+            "/tmp/models",
+            "--expose"
+        ])
     }
 
     @Test("server launch command builder omits --expose for localhost")
@@ -144,7 +165,12 @@ struct CLITests {
     @Test("server process state running check reflects saved pid")
     func serverProcessStateRunningCheckReflectsSavedPid() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        let state = ServerProcessState(pid: getpid(), host: "127.0.0.1", port: ServerConfig.defaultPort, modelsDirectory: "/tmp/models")
+        let state = ServerProcessState(
+            pid: getpid(),
+            host: "127.0.0.1",
+            port: ServerConfig.defaultPort,
+            modelsDirectory: "/tmp/models"
+        )
         try state.save(to: path)
         defer { try? ServerProcessState.remove(at: path) }
 
@@ -156,7 +182,12 @@ struct CLITests {
     @Test("detached server controller reports running state from current pid")
     func detachedControllerReportsRunningState() throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        let state = ServerProcessState(pid: getpid(), host: "127.0.0.1", port: ServerConfig.defaultPort, modelsDirectory: "/tmp/models")
+        let state = ServerProcessState(
+            pid: getpid(),
+            host: "127.0.0.1",
+            port: ServerConfig.defaultPort,
+            modelsDirectory: "/tmp/models"
+        )
         try state.save(to: path)
         defer { try? ServerProcessState.remove(at: path) }
 

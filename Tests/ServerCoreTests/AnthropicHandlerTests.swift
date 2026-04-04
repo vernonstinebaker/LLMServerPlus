@@ -1,13 +1,11 @@
 import Foundation
-import Testing
 import LLMServerModels
 import NIOCore
 import NIOHTTP1
 @testable import ServerCore
+import Testing
 
-@Suite("AnthropicHandler Tests")
 struct AnthropicHandlerTests {
-
     // MARK: - handleMessages (non-streaming)
 
     @Test("handleMessages maps system string to OpenAI system message")
@@ -27,7 +25,7 @@ struct AnthropicHandlerTests {
 
         let received = await service.lastRequest
         #expect(received?.messages.first?.role == "system")
-        if case .text(let t) = received?.messages.first?.content {
+        if case let .text(t) = received?.messages.first?.content {
             #expect(t == "You are helpful.")
         } else {
             Issue.record("Expected .text system content")
@@ -50,7 +48,7 @@ struct AnthropicHandlerTests {
         #expect(status.code == 200)
 
         let received = await service.lastRequest
-        if case .text(let t) = received?.messages.first?.content {
+        if case let .text(t) = received?.messages.first?.content {
             #expect(t == "Be concise.")
         } else {
             Issue.record("Expected .text system content from blocks")
@@ -142,7 +140,11 @@ struct AnthropicHandlerTests {
             model: "claude-3",
             maxTokens: 100,
             messages: [.init(role: "user", content: .text("What's the weather?"))],
-            tools: [AnthropicModels.ToolDefinition(name: "get_weather", description: "Get weather", inputSchema: inputSchema)]
+            tools: [AnthropicModels.ToolDefinition(
+                name: "get_weather",
+                description: "Get weather",
+                inputSchema: inputSchema
+            )]
         )
         let body = try JSONCoding.encode(request)
         _ = await handler.handleMessages(body: body)
@@ -208,7 +210,7 @@ struct AnthropicHandlerTests {
         _ = await handler.handleMessages(body: body)
 
         let received = await service.lastRequest
-        if case .specific(let s) = received?.toolChoice {
+        if case let .specific(s) = received?.toolChoice {
             #expect(s.function.name == "my_tool")
         } else {
             Issue.record("Expected toolChoice .specific")
@@ -218,7 +220,10 @@ struct AnthropicHandlerTests {
     @Test("handleMessages translates tool_calls response to Anthropic tool_use blocks")
     func handleMessagesToolCallsResponse() async throws {
         let service = MockHandlerModelService(toolCallsResponse: [
-            OpenAIModels.ToolCall(id: "call_abc", function: OpenAIModels.FunctionCall(name: "get_weather", arguments: #"{"location":"London"}"#))
+            OpenAIModels.ToolCall(
+                id: "call_abc",
+                function: OpenAIModels.FunctionCall(name: "get_weather", arguments: #"{"location":"London"}"#)
+            )
         ])
         let handler = AnthropicHandler(modelService: service)
 
@@ -239,14 +244,14 @@ struct AnthropicHandlerTests {
             if case .toolUse = block { return true }
             return false
         }
-        guard case .toolUse(let tu) = toolUseBlock else {
+        guard case let .toolUse(tu) = toolUseBlock else {
             Issue.record("Expected tool_use content block")
             return
         }
         #expect(tu.id == "call_abc")
         #expect(tu.name == "get_weather")
-        if case .object(let obj) = tu.input {
-            if case .string(let loc) = obj["location"] {
+        if case let .object(obj) = tu.input {
+            if case let .string(loc) = obj["location"] {
                 #expect(loc == "London")
             } else {
                 Issue.record("Expected location string in tool input")
@@ -264,7 +269,11 @@ struct AnthropicHandlerTests {
         let messages: [AnthropicModels.Message] = [
             .init(role: "user", content: .text("What's the weather?")),
             .init(role: "assistant", content: .blocks([
-                .toolUse(AnthropicModels.ContentBlock.ToolUseBlock(id: "call_1", name: "get_weather", input: .object(["location": .string("Paris")])))
+                .toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
+                    id: "call_1",
+                    name: "get_weather",
+                    input: .object(["location": .string("Paris")])
+                ))
             ])),
             .init(role: "user", content: .blocks([
                 .toolResult(AnthropicModels.ContentBlock.ToolResultBlock(toolUseId: "call_1", content: "Sunny, 22°C"))
@@ -288,7 +297,7 @@ struct AnthropicHandlerTests {
 
         let toolResultMsg = msgs.first(where: { $0.role == "tool" })
         #expect(toolResultMsg?.toolCallId == "call_1")
-        if case .text(let content) = toolResultMsg?.content {
+        if case let .text(content) = toolResultMsg?.content {
             #expect(content == "Sunny, 22°C")
         } else {
             Issue.record("Expected text content for tool result")
@@ -310,7 +319,9 @@ private actor MockHandlerModelService: ModelService {
         self.toolCallsResponse = toolCallsResponse
     }
 
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
@@ -329,10 +340,11 @@ private actor MockHandlerModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         AsyncThrowingStream { $0.finish() }
     }
 }
 
 private enum MockError: Error { case intentional }
-

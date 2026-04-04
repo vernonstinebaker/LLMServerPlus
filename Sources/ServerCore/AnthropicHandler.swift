@@ -1,8 +1,8 @@
 import Foundation
 import LLMServerModels
-import Providers
 import NIOCore
 import NIOHTTP1
+import Providers
 
 public struct AnthropicHandler {
     private let modelService: any ModelService
@@ -25,15 +25,22 @@ public struct AnthropicHandler {
         do {
             let response = try await modelService.completeChat(request: openAIRequest)
             let anthropicResponse = AnthropicFormatMapper.openAIResponseToAnthropic(response, request: request)
-            return (.ok, try JSONCoding.encodeString(anthropicResponse))
+            return try (.ok, JSONCoding.encodeString(anthropicResponse))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
         }
     }
 
-    public func handleMessagesStream(body: Data?, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) async {
-        guard let body,
-              let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else {
+    public func handleMessagesStream(
+        body: Data?,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        corsHeaders: [(String, String)]
+    ) async {
+        guard
+            let body,
+            let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else
+        {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
@@ -81,7 +88,10 @@ public struct AnthropicHandler {
                         SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
                             type: "content_block_delta",
                             index: 0,
-                            delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(type: "text_delta", text: content)
+                            delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(
+                                type: "text_delta",
+                                text: content
+                            )
                         ), context: context, eventLoop: eventLoop)
                         outputTokens += 1
                     }
@@ -99,13 +109,15 @@ public struct AnthropicHandler {
                                 type: "content_block_start",
                                 index: blockIndex,
                                 contentBlock: .toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
-                                    id: tc.id, name: tc.function.name, input: .object([:])))
+                                    id: tc.id, name: tc.function.name, input: .object([:])
+                                ))
                             ), context: context, eventLoop: eventLoop)
                             SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
                                 type: "content_block_delta",
                                 index: blockIndex,
                                 delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(
-                                    type: "input_json_delta", partialJson: tc.function.arguments)
+                                    type: "input_json_delta", partialJson: tc.function.arguments
+                                )
                             ), context: context, eventLoop: eventLoop)
                             SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
                                 type: "content_block_stop", index: blockIndex

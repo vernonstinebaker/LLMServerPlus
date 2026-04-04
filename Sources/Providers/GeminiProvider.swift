@@ -7,8 +7,13 @@ public struct GeminiProvider: ProviderService {
     private let apiKey: String
     private let transport: any HTTPTransport
 
-    public init(baseURL: String, apiKey: String, name: String = "gemini", transport: any HTTPTransport = URLSession.shared) {
-        self.providerName = name
+    public init(
+        baseURL: String,
+        apiKey: String,
+        name: String = "gemini",
+        transport: any HTTPTransport = URLSession.shared
+    ) {
+        providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
         self.transport = transport
@@ -33,7 +38,8 @@ public struct GeminiProvider: ProviderService {
                 path: "",
                 sizeBytes: 0,
                 format: .safetensors
-            )}
+            )
+            }
     }
 
     private func makeGenerateRequest(model: String, stream: Bool) -> URLRequest {
@@ -45,7 +51,9 @@ public struct GeminiProvider: ProviderService {
         return request
     }
 
-    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
+        .ChatCompletionResponse
+    {
         var httpRequest = makeGenerateRequest(model: request.model, stream: false)
         httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
             contents: GeminiFormatMapper.openAIToGeminiContents(request),
@@ -70,7 +78,9 @@ public struct GeminiProvider: ProviderService {
         return GeminiFormatMapper.geminiResponseToOpenAI(geminiResponse, model: request.model)
     }
 
-    public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    public func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         var httpRequest = makeGenerateRequest(model: request.model, stream: true)
         httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
             contents: GeminiFormatMapper.openAIToGeminiContents(request),
@@ -94,10 +104,13 @@ public struct GeminiProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    var lastFinishReason: String? = nil
+                    var lastFinishReason: String?
                     for try await line in lineStream {
                         guard let payload = SSELineParser.payload(from: line) else { continue }
-                        if let chunk = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: payload) {
+                        if
+                            let chunk = try? JSONCoding
+                                .decode(GeminiModels.GenerateContentResponse.self, from: payload)
+                        {
                             if let geminiReason = chunk.candidates?.first?.finishReason {
                                 lastFinishReason = geminiReason
                             }
@@ -117,12 +130,11 @@ public struct GeminiProvider: ProviderService {
                             }
                         }
                     }
-                    let mappedReason: String
-                    switch lastFinishReason {
-                    case "STOP": mappedReason = "stop"
-                    case "MAX_TOKENS": mappedReason = "length"
-                    case let r?: mappedReason = r.lowercased()
-                    case nil: mappedReason = "stop"
+                    let mappedReason: String = switch lastFinishReason {
+                    case "STOP": "stop"
+                    case "MAX_TOKENS": "length"
+                    case let r?: r.lowercased()
+                    case nil: "stop"
                     }
                     continuation.yield(OpenAIModels.ChatCompletionChunk(
                         id: id, created: created, model: request.model,
@@ -140,7 +152,9 @@ public struct GeminiProvider: ProviderService {
         }
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+    public func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
         var httpRequest = makeGenerateRequest(model: request.model, stream: true)
         httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
             contents: GeminiFormatMapper.openAIToGeminiContents(request),
@@ -161,10 +175,13 @@ public struct GeminiProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    var lastFinishReason: String? = nil
+                    var lastFinishReason: String?
                     for try await line in lineStream {
                         guard let payload = SSELineParser.payload(from: line) else { continue }
-                        if let chunk = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: payload) {
+                        if
+                            let chunk = try? JSONCoding
+                                .decode(GeminiModels.GenerateContentResponse.self, from: payload)
+                        {
                             if let geminiReason = chunk.candidates?.first?.finishReason {
                                 lastFinishReason = geminiReason
                             }
@@ -180,12 +197,11 @@ public struct GeminiProvider: ProviderService {
                             }
                         }
                     }
-                    let mappedReason: String?
-                    switch lastFinishReason {
-                    case "STOP": mappedReason = "stop"
-                    case "MAX_TOKENS": mappedReason = "length"
-                    case let r?: mappedReason = r.lowercased()
-                    case nil: mappedReason = nil
+                    let mappedReason: String? = switch lastFinishReason {
+                    case "STOP": "stop"
+                    case "MAX_TOKENS": "length"
+                    case let r?: r.lowercased()
+                    case nil: nil
                     }
                     continuation.yield(.finish(reason: mappedReason))
                     continuation.finish()

@@ -70,7 +70,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private static let decodeContextSize = 8
 
         private var eventIterator: AsyncStream<TokenGeneration>.AsyncIterator
-    private let tokenizer: any MLXLMCommon.Tokenizer
+        private let tokenizer: any MLXLMCommon.Tokenizer
         private let stopSequences: [String]
         private let tools: [OpenAIModels.ToolDefinition]?
         private let promptTokenCount: Int
@@ -114,9 +114,9 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             self.generationTask = generationTask
             self.progressTracker = progressTracker
             self.clearCache = clearCache
-            self.maxStopLength = stopSequences.map(\.count).max() ?? 0
-            self.checksStops = !stopSequences.isEmpty
-            self.hasTools = !(tools?.isEmpty ?? true)
+            maxStopLength = stopSequences.map(\.count).max() ?? 0
+            checksStops = !stopSequences.isEmpty
+            hasTools = !(tools?.isEmpty ?? true)
         }
 
         public mutating func next() async -> ModelRuntimeEvent? {
@@ -183,8 +183,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
                 rollingBuffer += token
 
-                if rollingBuffer.count > 10_000 {
-                    let removeCount = rollingBuffer.count - 5_000
+                if rollingBuffer.count > 10000 {
+                    let removeCount = rollingBuffer.count - 5000
                     rollingBuffer.removeFirst(removeCount)
                     bufferStartOffset += removeCount
                 }
@@ -203,9 +203,10 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                         isMaskingToolBlock = true
                     }
 
-                    if seenOpenBrace, braceDepth == 0,
-                       let tools,
-                       let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
+                    if
+                        seenOpenBrace, braceDepth == 0,
+                        let tools,
+                        let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
                     {
                         await progressTracker.prefillDidFinish()
                         generationTask?.cancel()
@@ -213,9 +214,10 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                         return .toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1)
                     }
 
-                    if rollingBuffer.contains("</tool_call>"),
-                       let tools,
-                       let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
+                    if
+                        rollingBuffer.contains("</tool_call>"),
+                        let tools,
+                        let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
                     {
                         await progressTracker.prefillDidFinish()
                         generationTask?.cancel()
@@ -231,7 +233,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 if checksStops {
                     if let (event, needsFinish) = processWithStopCheck(token: token) {
                         if needsFinish { await progressTracker.prefillDidFinish() }
-                        if case .tokens(let text) = event {
+                        if case let .tokens(text) = event {
                             pendingEvents += reasoningDetector.feed(text).compactMap(\.runtimeEvent)
                         } else {
                             pendingEvents.append(event)
@@ -256,10 +258,12 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             ) ?? rollingBuffer.startIndex
             let searchRange = searchStart ..< rollingBuffer.endIndex
 
-            if let match = stopSequences.compactMap({ sequence -> (String, Range<String.Index>)? in
-                guard let range = rollingBuffer.range(of: sequence, range: searchRange) else { return nil }
-                return (sequence, range)
-            }).min(by: { $0.1.lowerBound < $1.1.lowerBound }) {
+            if
+                let match = stopSequences.compactMap({ sequence -> (String, Range<String.Index>)? in
+                    guard let range = rollingBuffer.range(of: sequence, range: searchRange) else { return nil }
+                    return (sequence, range)
+                }).min(by: { $0.1.lowerBound < $1.1.lowerBound })
+            {
                 let stopRange = match.1
                 let stopLocalIndex = rollingBuffer.distance(from: rollingBuffer.startIndex, to: stopRange.lowerBound)
                 let stopGlobalIndex = bufferStartOffset + stopLocalIndex
@@ -288,22 +292,27 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
             var safeEnd = rollingBuffer.count - (maxStopLength - 1)
             if hasTools {
-                if rollingBuffer.range(of: "<tool_call>") != nil {
+                if rollingBuffer.contains("<tool_call>") {
                     isMaskingToolBlock = true
                 }
 
-                if isMaskingToolBlock,
-                   let toolCallRange = rollingBuffer.range(of: "<tool_call>")
+                if
+                    isMaskingToolBlock,
+                    let toolCallRange = rollingBuffer.range(of: "<tool_call>")
                 {
-                    safeEnd = Swift.min(safeEnd, rollingBuffer.distance(from: rollingBuffer.startIndex, to: toolCallRange.lowerBound))
+                    safeEnd = Swift.min(
+                        safeEnd,
+                        rollingBuffer.distance(from: rollingBuffer.startIndex, to: toolCallRange.lowerBound)
+                    )
                 }
             }
 
             let safeGlobalEnd = bufferStartOffset + safeEnd
-            if safeGlobalEnd > emittedCount,
-               safeEnd > 0,
-               let content = slice(globalStart: Swift.max(emittedCount, bufferStartOffset), globalEnd: safeGlobalEnd),
-               !content.isEmpty
+            if
+                safeGlobalEnd > emittedCount,
+                safeEnd > 0,
+                let content = slice(globalStart: Swift.max(emittedCount, bufferStartOffset), globalEnd: safeGlobalEnd),
+                !content.isEmpty
             {
                 emittedCount += content.count
                 return (.tokens(content), false)
@@ -327,21 +336,31 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
             await progressTracker.prefillDidFinish()
 
-            if checksStops && emittedCount < bufferStartOffset + rollingBuffer.count {
+            if checksStops, emittedCount < bufferStartOffset + rollingBuffer.count {
                 let yieldStart = Swift.max(emittedCount, bufferStartOffset)
                 let yieldEnd = bufferStartOffset + rollingBuffer.count
                 if let content = slice(globalStart: yieldStart, globalEnd: yieldEnd), !content.isEmpty {
                     if isMaskingToolBlock, let tools {
                         if let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools) {
                             pendingEvents.append(.toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1))
-                        } else if let regex = try? NSRegularExpression(pattern: "(?s)<function=([^>]+)>") ,
-                           let match = regex.firstMatch(in: content, range: NSRange(content.startIndex..., in: content)),
-                           let nameRange = Range(match.range(at: 1), in: content)
+                        } else if
+                            let regex = try? NSRegularExpression(pattern: "(?s)<function=([^>]+)>"),
+                            let match = regex.firstMatch(
+                                in: content,
+                                range: NSRange(content.startIndex..., in: content)
+                            ),
+                            let nameRange = Range(match.range(at: 1), in: content)
                         {
                             let name = String(content[nameRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            pendingEvents.append(.toolInvocation(name: name, argsJSON: "{\"error\":\"Incomplete tool call.\"}"))
+                            pendingEvents.append(.toolInvocation(
+                                name: name,
+                                argsJSON: "{\"error\":\"Incomplete tool call.\"}"
+                            ))
                         } else {
-                            pendingEvents.append(.toolInvocation(name: "unknown", argsJSON: "{\"error\":\"Unrecoverable parser collapse.\"}"))
+                            pendingEvents.append(.toolInvocation(
+                                name: "unknown",
+                                argsJSON: "{\"error\":\"Unrecoverable parser collapse.\"}"
+                            ))
                         }
                     } else {
                         pendingEvents += reasoningDetector.feed(content).compactMap(\.runtimeEvent)

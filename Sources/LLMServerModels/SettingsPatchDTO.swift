@@ -15,7 +15,8 @@ public struct SettingsPatchDTO: Codable {
     public var maxInferenceQueueDepth: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel,
+             modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
     }
 
     public init(from decoder: Decoder) throws {

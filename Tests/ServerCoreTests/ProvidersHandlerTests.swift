@@ -1,11 +1,9 @@
-import Testing
 import Foundation
 import LLMServerModels
 @testable import ServerCore
+import Testing
 
-@Suite("ProvidersHandler Tests")
 struct ProvidersHandlerTests {
-
     private static let stubbedUnreachable: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { p in
         ProviderHealthEntry(name: p.name, reachable: false, latencyMs: nil)
     }
@@ -124,7 +122,11 @@ struct ProvidersHandlerTests {
     @Test("GET providers/ghost/health returns 404 for unknown provider")
     func getSingleProviderHealthNotFound() async {
         let config = ServerConfig(providers: [])
-        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config }, probe: Self.stubbedUnreachable)
+        let handler = ProvidersHandler(
+            currentConfig: { config },
+            mutate: { _ in config },
+            probe: Self.stubbedUnreachable
+        )
         let (status, _) = await handler.handleHealth(name: "ghost")
         #expect(status.code == 404)
     }
@@ -134,7 +136,11 @@ struct ProvidersHandlerTests {
         let p1 = RemoteProviderConfig(name: "alpha", baseURL: "https://alpha.example.com")
         let p2 = RemoteProviderConfig(name: "beta", baseURL: "https://beta.example.com")
         let config = ServerConfig(providers: [p1, p2])
-        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config }, probe: Self.stubbedUnreachable)
+        let handler = ProvidersHandler(
+            currentConfig: { config },
+            mutate: { _ in config },
+            probe: Self.stubbedUnreachable
+        )
         let (status, body) = await handler.handleAllHealth()
         #expect(status.code == 200)
         #expect(body.contains("alpha"))
@@ -144,5 +150,7 @@ struct ProvidersHandlerTests {
 
 private actor ConfigSpy {
     private(set) var received: ServerConfig?
-    func record(_ config: ServerConfig) { received = config }
+    func record(_ config: ServerConfig) {
+        received = config
+    }
 }

@@ -3,7 +3,7 @@ import Foundation
 public enum JSONCoding {
     private static let decoderKey = "com.llmserverplus.jsondecoder"
     private static let encoderKey = "com.llmserverplus.jsonencoder"
-    
+
     private static var threadLocalDecoder: JSONDecoder {
         let threadDict = Thread.current.threadDictionary
         if let decoder = threadDict[decoderKey] as? JSONDecoder {
@@ -13,7 +13,7 @@ public enum JSONCoding {
         threadDict[decoderKey] = newDecoder
         return newDecoder
     }
-    
+
     private static var threadLocalEncoder: JSONEncoder {
         let threadDict = Thread.current.threadDictionary
         if let encoder = threadDict[encoderKey] as? JSONEncoder {
@@ -24,16 +24,16 @@ public enum JSONCoding {
         threadDict[encoderKey] = newEncoder
         return newEncoder
     }
-    
+
     public static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
         try threadLocalDecoder.decode(type, from: data)
     }
 
-    public static func encode<T: Encodable>(_ value: T) throws -> Data {
+    public static func encode(_ value: some Encodable) throws -> Data {
         try threadLocalEncoder.encode(value)
     }
 
-    public static func encodeString<T: Encodable>(_ value: T) throws -> String {
+    public static func encodeString(_ value: some Encodable) throws -> String {
         let data = try encode(value)
         guard let string = String(data: data, encoding: .utf8) else {
             throw JSONCodingError.invalidUTF8

@@ -8,7 +8,7 @@ public struct AnthropicProvider: ProviderService {
     private let transport: any HTTPTransport
 
     public init(baseURL: String, apiKey: String, name: String = "anthropic", transport: (any HTTPTransport)? = nil) {
-        self.providerName = name
+        providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
         self.transport = transport ?? URLSession.makePooledSession()
@@ -35,10 +35,13 @@ public struct AnthropicProvider: ProviderService {
             path: "",
             sizeBytes: 0,
             format: .safetensors
-        )}
+        )
+        }
     }
 
-    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
+        .ChatCompletionResponse
+    {
         var httpRequest = URLRequest(url: URL(string: "\(baseURL)/messages")!)
         httpRequest.httpMethod = "POST"
         httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
@@ -46,7 +49,10 @@ public struct AnthropicProvider: ProviderService {
         httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         httpRequest.timeoutInterval = 120
-        httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: false))
+        httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
+            request,
+            stream: false
+        ))
 
         let (data, response) = try await transport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
@@ -61,7 +67,9 @@ public struct AnthropicProvider: ProviderService {
         return AnthropicFormatMapper.anthropicResponseToOpenAI(anthropicResponse, model: request.model)
     }
 
-    public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    public func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         var httpRequest = URLRequest(url: URL(string: "\(baseURL)/messages")!)
         httpRequest.httpMethod = "POST"
         httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
@@ -69,7 +77,10 @@ public struct AnthropicProvider: ProviderService {
         httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         httpRequest.timeoutInterval = 120
-        httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: true))
+        httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
+            request,
+            stream: true
+        ))
 
         let (lineStream, response) = try await transport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -84,11 +95,10 @@ public struct AnthropicProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    var finishReason: String? = nil
+                    var finishReason: String?
                     for try await line in lineStream {
                         guard let payload = SSELineParser.payload(from: line) else { continue }
-                        guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload)
-                        else { continue }
+                        guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
 
                         switch event.type {
                         case "content_block_delta":
@@ -102,7 +112,8 @@ public struct AnthropicProvider: ProviderService {
                                 ))
                             }
                         case "message_delta":
-                            finishReason = event.delta?.stopReason.map { $0 == "end_turn" ? "stop" : $0 == "max_tokens" ? "length" : $0 }
+                            finishReason = event.delta?.stopReason
+                                .map { $0 == "end_turn" ? "stop" : $0 == "max_tokens" ? "length" : $0 }
                         case "message_stop":
                             continuation.yield(OpenAIModels.ChatCompletionChunk(
                                 id: id, created: created, model: model,
@@ -126,7 +137,9 @@ public struct AnthropicProvider: ProviderService {
         }
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+    public func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
         var httpRequest = URLRequest(url: URL(string: "\(baseURL)/messages")!)
         httpRequest.httpMethod = "POST"
         httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
@@ -134,7 +147,10 @@ public struct AnthropicProvider: ProviderService {
         httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         httpRequest.timeoutInterval = 120
-        httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: true))
+        httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
+            request,
+            stream: true
+        ))
 
         let (lineStream, response) = try await transport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -145,7 +161,7 @@ public struct AnthropicProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    var finishReason: String? = nil
+                    var finishReason: String?
                     var toolNameByIndex: [Int: String] = [:]
                     var toolArgsByIndex: [Int: String] = [:]
                     for try await line in lineStream {
@@ -153,20 +169,25 @@ public struct AnthropicProvider: ProviderService {
                         guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
                         switch event.type {
                         case "content_block_start":
-                            if let index = event.index, event.contentBlock?.type == "tool_use",
-                               let toolName = event.contentBlock?.name
+                            if
+                                let index = event.index, event.contentBlock?.type == "tool_use",
+                                let toolName = event.contentBlock?.name
                             {
                                 toolNameByIndex[index] = toolName
                                 toolArgsByIndex[index] = ""
                             }
                         case "content_block_delta":
                             if let deltaType = event.delta?.type {
-                                if deltaType == "thinking_delta", let thinking = event.delta?.thinking, !thinking.isEmpty {
+                                if
+                                    deltaType == "thinking_delta", let thinking = event.delta?.thinking,
+                                    !thinking.isEmpty
+                                {
                                     continuation.yield(.reasoning(thinking))
                                 } else if deltaType == "text_delta", let text = event.delta?.text, !text.isEmpty {
                                     continuation.yield(.content(text))
-                                } else if deltaType == "input_json_delta", let index = event.index,
-                                          let partial = event.delta?.partialJson
+                                } else if
+                                    deltaType == "input_json_delta", let index = event.index,
+                                    let partial = event.delta?.partialJson
                                 {
                                     toolArgsByIndex[index, default: ""] += partial
                                 }

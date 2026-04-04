@@ -1,5 +1,5 @@
-import SwiftUI
 import LLMServerModels
+import SwiftUI
 
 public struct OnboardingView: View {
     @ObservedObject var viewModel: MenuBarViewModel
@@ -28,7 +28,10 @@ public struct OnboardingView: View {
                         description: "Configure the essentials first. You can refine these later in Settings."
                     ) {
                         VStack(alignment: .leading, spacing: 16) {
-                            SettingsField(label: "Models Directory", hint: "Folder that contains your local MLX model directories") {
+                            SettingsField(
+                                label: "Models Directory",
+                                hint: "Folder that contains your local MLX model directories"
+                            ) {
                                 DirectoryPickerField(path: $viewModel.editableConfig.modelsDirectory)
                             }
 

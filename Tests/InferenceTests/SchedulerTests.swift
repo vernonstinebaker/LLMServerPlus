@@ -1,8 +1,7 @@
 import Foundation
-import Testing
-import LLMServerModels
-
 @testable import Inference
+import LLMServerModels
+import Testing
 
 private actor ControllableBackend: GenerationBackend {
     struct Call {
@@ -96,15 +95,13 @@ private func collectAll(
 }
 
 private func waitForQueueDepth(_ runtime: ModelRuntime, depth: Int) async {
-    for _ in 0..<200 {
+    for _ in 0 ..< 200 {
         if await runtime.pendingQueueDepth() >= depth { return }
         try? await Task.sleep(nanoseconds: 5_000_000)
     }
 }
 
-@Suite("Scheduler – concurrent slot execution")
 struct SchedulerConcurrencyTests {
-
     @Test("two requests run concurrently when slots allow")
     func twoRequestsRunConcurrently() async throws {
         let backend = ControllableBackend()
@@ -181,7 +178,7 @@ struct SchedulerConcurrencyTests {
         #expect(await backend.activeCalls.count == 2, "third request must not start while slots are full")
 
         let ids = await backend.activeCalls.keys
-        await backend.release(id: ids.first!)
+        try await backend.release(id: #require(ids.first))
 
         _ = await backend.waitForCall()
         await backend.releaseAll()
@@ -230,9 +227,7 @@ struct SchedulerConcurrencyTests {
     }
 }
 
-@Suite("Scheduler – cancellation")
 struct SchedulerCancellationTests {
-
     @Test("cancelling a slot frees it for the next queued request")
     func cancelledSlotPromotesQueued() async throws {
         let backend = ControllableBackend()
@@ -306,14 +301,11 @@ struct SchedulerCancellationTests {
         do {
             try await t2.value
             Issue.record("queued request must not complete normally")
-        } catch {
-        }
+        } catch {}
     }
 }
 
-@Suite("Scheduler – queue depth limit")
 struct SchedulerQueueDepthTests {
-
     @Test("request beyond maxQueueDepth is rejected with SchedulerError.queueFull")
     func requestBeyondQueueDepthIsRejected() async throws {
         let backend = ControllableBackend()
@@ -378,7 +370,9 @@ private actor SessionSpyBackend: GenerationBackend {
     }
 
     func releaseAll() {
-        for (_, c) in blockers { c.resume() }
+        for (_, c) in blockers {
+            c.resume()
+        }
         blockers.removeAll()
     }
 
@@ -420,9 +414,7 @@ private actor SessionSpyBackend: GenerationBackend {
     }
 }
 
-@Suite("Scheduler – ephemeral session IDs (Phase B)")
 struct SchedulerEphemeralSessionTests {
-
     @Test("stateless request receives a non-nil ephemeral session ID at the backend")
     func statelessRequestGetsEphemeralSessionId() async throws {
         let spy = SessionSpyBackend()
@@ -442,7 +434,8 @@ struct SchedulerEphemeralSessionTests {
 
         let sessionId = await spy.recordedSessions[id]
         #expect(sessionId != nil, "ephemeral sessionId must be assigned for a stateless request")
-        #expect(sessionId!! != "", "ephemeral sessionId must be non-empty")
+        // swiftlint:disable:next empty_string
+        #expect(try #require(sessionId!) != "", "ephemeral sessionId must be non-empty")
     }
 
     @Test("two concurrent stateless requests receive distinct ephemeral session IDs")
@@ -467,14 +460,14 @@ struct SchedulerEphemeralSessionTests {
         let id2 = await spy.waitForCall()
         await spy.releaseAll()
 
-        _ = try await collectAll(try await s1)
-        _ = try await collectAll(try await s2)
+        _ = try await collectAll(s1)
+        _ = try await collectAll(s2)
 
         let session1 = await spy.recordedSessions[id1]
         let session2 = await spy.recordedSessions[id2]
 
         #expect(session1 != nil && session2 != nil, "both requests must have ephemeral session IDs")
-        #expect(session1!! != session2!!, "concurrent requests must have distinct ephemeral session IDs")
+        #expect(try #require(session1) != session2!!, "concurrent requests must have distinct ephemeral session IDs")
     }
 
     @Test("explicit caller session ID is passed through unchanged")
@@ -497,7 +490,7 @@ struct SchedulerEphemeralSessionTests {
 
         let received = await spy.recordedSessions[id]
         #expect(received != nil)
-        #expect(received!! == callerSession, "caller-provided sessionId must pass through unchanged")
+        #expect(received == callerSession, "caller-provided sessionId must pass through unchanged")
     }
 
     @Test("ephemeralSessionIds dict is empty after slot completes normally")
@@ -518,12 +511,15 @@ struct SchedulerEphemeralSessionTests {
         _ = try await collectAll(stream)
 
         let remaining = await runtime._testEphemeralSessionIds()
-        #expect(remaining.isEmpty, "ephemeralSessionIds must be empty after slot finishes normally; found: \(remaining)")
+        #expect(
+            remaining.isEmpty,
+            "ephemeralSessionIds must be empty after slot finishes normally; found: \(remaining)"
+        )
         _ = id
     }
 
     @Test("ephemeralSessionIds dict is empty after cancelAllGenerations")
-    func ephemeralSessionIdCleanedUpAfterCancel() async throws {
+    func ephemeralSessionIdCleanedUpAfterCancel() async {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy, maxConcurrentSlots: 1)
 
@@ -583,7 +579,10 @@ struct SchedulerEphemeralSessionTests {
         _ = try? await t2.value
 
         #expect(session1 != nil && session2 != nil)
-        #expect(session1!! != session2!!, "promoted request must receive a fresh distinct ephemeral session ID")
+        #expect(
+            try #require(session1) != session2!!,
+            "promoted request must receive a fresh distinct ephemeral session ID"
+        )
     }
 
     @Test("ephemeral KV cache entry is invalidated after slot completes")
@@ -600,7 +599,7 @@ struct SchedulerEphemeralSessionTests {
         )
 
         let id = await spy.waitForCall()
-        let ephemeralId = await spy.recordedSessions[id]!!
+        let ephemeralId = try await #require(spy.recordedSessions[id]!)
 
         await runtime._testKVCachePutSized(sessionId: ephemeralId, modelName: "test/model", sizeBytes: 1024)
         #expect(await runtime._testKVCacheHasSession(id: ephemeralId), "precondition: session must be seeded")
@@ -608,14 +607,15 @@ struct SchedulerEphemeralSessionTests {
         await spy.releaseAll()
         _ = try await collectAll(stream)
 
-        #expect(!(await runtime._testKVCacheHasSession(id: ephemeralId)), "ephemeral KV cache entry must be invalidated after slot finishes")
+        #expect(
+            await !(runtime._testKVCacheHasSession(id: ephemeralId)),
+            "ephemeral KV cache entry must be invalidated after slot finishes"
+        )
         _ = id
     }
 }
 
-@Suite("Scheduler – slot count derivation")
 struct SchedulerSlotCountTests {
-
     @Test("maxConcurrentSlots from memory headroom is at least 1")
     func slotCountAtLeastOne() {
         let count = GenerationScheduler.maxSlots(headroomBytes: 0)
@@ -658,7 +658,9 @@ private actor PriorityTrackingBackend: GenerationBackend {
     }
 
     func releaseAll() {
-        for call in activeCalls.values { call.continuation.resume() }
+        for call in activeCalls.values {
+            call.continuation.resume()
+        }
         activeCalls.removeAll()
     }
 
@@ -696,9 +698,7 @@ private actor PriorityTrackingBackend: GenerationBackend {
     }
 }
 
-@Suite("Scheduler – priority queue ordering")
 struct SchedulerPriorityTests {
-
     @Test("RequestPriority.high has higher sort order than normal and low")
     func priorityOrdering() {
         #expect(RequestPriority.high > RequestPriority.normal)
@@ -748,16 +748,16 @@ struct SchedulerPriorityTests {
         await waitForQueueDepth(runtime, depth: 2)
 
         await backend.release(id: first.id)
-        _ = try await collectAll(try await s1)
+        _ = try await collectAll(s1)
 
         let second = await backend.waitForCall()
         #expect(second.priority == .high, "high-priority request should be dispatched before normal")
         await backend.release(id: second.id)
-        _ = try await collectAll(try await sHigh)
+        _ = try await collectAll(sHigh)
 
         let third = await backend.waitForCall()
         await backend.release(id: third.id)
-        _ = try await collectAll(try await sNormal)
+        _ = try await collectAll(sNormal)
     }
 
     @Test("low-priority request stays behind normal-priority requests in queue")
@@ -789,16 +789,16 @@ struct SchedulerPriorityTests {
         await waitForQueueDepth(runtime, depth: 2)
 
         await backend.release(id: first.id)
-        _ = try await collectAll(try await s1)
+        _ = try await collectAll(s1)
 
         let second = await backend.waitForCall()
         #expect(second.priority == .normal, "normal-priority request should be dispatched before low")
         await backend.release(id: second.id)
-        _ = try await collectAll(try await sNormal)
+        _ = try await collectAll(sNormal)
 
         let third = await backend.waitForCall()
         await backend.release(id: third.id)
-        _ = try await collectAll(try await sLow)
+        _ = try await collectAll(sLow)
     }
 
     @Test("mixed priority queue: high then normal then low dispatch order")
@@ -836,22 +836,22 @@ struct SchedulerPriorityTests {
         await waitForQueueDepth(runtime, depth: 3)
 
         await backend.release(id: first.id)
-        _ = try await collectAll(try await s1)
+        _ = try await collectAll(s1)
 
         let second = await backend.waitForCall()
         #expect(second.priority == .high)
         await backend.release(id: second.id)
-        _ = try await collectAll(try await sHigh)
+        _ = try await collectAll(sHigh)
 
         let third = await backend.waitForCall()
         #expect(third.priority == .normal)
         await backend.release(id: third.id)
-        _ = try await collectAll(try await sNormal)
+        _ = try await collectAll(sNormal)
 
         let fourth = await backend.waitForCall()
         #expect(fourth.priority == .low)
         await backend.release(id: fourth.id)
-        _ = try await collectAll(try await sLow)
+        _ = try await collectAll(sLow)
     }
 
     @Test("activeSlotCount returns number of running slots")
@@ -880,8 +880,8 @@ struct SchedulerPriorityTests {
 
         await backend.release(id: id1)
         await backend.release(id: id2)
-        _ = try await collectAll(try await s1)
-        _ = try await collectAll(try await s2)
+        _ = try await collectAll(s1)
+        _ = try await collectAll(s2)
     }
 
     @Test("pendingQueueDepth returns count of queued requests")
@@ -916,14 +916,14 @@ struct SchedulerPriorityTests {
         #expect(depth == 2)
 
         await backend.release(id: id1)
-        _ = try await collectAll(try await s1)
+        _ = try await collectAll(s1)
 
         let id2 = await backend.waitForCall()
         await backend.release(id: id2)
-        _ = try await collectAll(try await s2)
+        _ = try await collectAll(s2)
 
         let id3 = await backend.waitForCall()
         await backend.release(id: id3)
-        _ = try await collectAll(try await s3)
+        _ = try await collectAll(s3)
     }
 }

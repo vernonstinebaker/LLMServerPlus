@@ -9,11 +9,12 @@ public enum ToolDetection {
         guard !tools.isEmpty, !text.isEmpty else { return nil }
 
         let window = String(text.suffix(5000))
-        let toolNames = Set(tools.map { $0.function.name })
+        let toolNames = Set(tools.map(\.function.name))
 
-        if let openRange = window.range(of: "<tool_call>"),
-           let closeRange = window.range(of: "</tool_call>"),
-           openRange.upperBound <= closeRange.lowerBound
+        if
+            let openRange = window.range(of: "<tool_call>"),
+            let closeRange = window.range(of: "</tool_call>"),
+            openRange.upperBound <= closeRange.lowerBound
         {
             let inner = String(window[openRange.upperBound ..< closeRange.lowerBound])
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -36,9 +37,10 @@ public enum ToolDetection {
         }
 
         for name in toolNames {
-            if let range = window.range(of: #"\"name\"\s*:\s*\"\#(name)\""#, options: [.regularExpression])
+            if
+                let range = window.range(of: #"\"name\"\s*:\s*\"\#(name)\""#, options: [.regularExpression])
                 ?? window.range(of: #"\"tool_name\"\s*:\s*\"\#(name)\""#, options: [.regularExpression]),
-               let jsonRange = findEnclosingJSONObject(around: range.lowerBound, in: window)
+                let jsonRange = findEnclosingJSONObject(around: range.lowerBound, in: window)
             {
                 let candidate = String(window[jsonRange])
                 if let toolCall = extractToolCall(fromJSON: candidate), toolNames.contains(toolCall.0) {
@@ -114,13 +116,12 @@ public enum ToolDetection {
     }
 
     private static func extractGLMToolCall(from inner: String) -> (String, String)? {
-        let nameEnd: String.Index
-        if let firstTag = inner.range(of: "<arg_key>") {
-            nameEnd = firstTag.lowerBound
+        let nameEnd: String.Index = if let firstTag = inner.range(of: "<arg_key>") {
+            firstTag.lowerBound
         } else if let firstTag = inner.range(of: "<") {
-            nameEnd = firstTag.lowerBound
+            firstTag.lowerBound
         } else {
-            nameEnd = inner.endIndex
+            inner.endIndex
         }
 
         let name = String(inner[inner.startIndex ..< nameEnd])
@@ -128,8 +129,10 @@ public enum ToolDetection {
 
         guard !name.isEmpty else { return nil }
 
-        guard let keyRegex = try? NSRegularExpression(pattern: "(?s)<arg_key>(.*?)</arg_key>"),
-              let valueRegex = try? NSRegularExpression(pattern: "(?s)<arg_value>(.*?)</arg_value>") else {
+        guard
+            let keyRegex = try? NSRegularExpression(pattern: "(?s)<arg_key>(.*?)</arg_key>"),
+            let valueRegex = try? NSRegularExpression(pattern: "(?s)<arg_value>(.*?)</arg_value>") else
+        {
             return (name, "{}")
         }
 
@@ -143,20 +146,25 @@ public enum ToolDetection {
 
         var arguments: [String: Any] = [:]
         for (keyMatch, valueMatch) in zip(keyMatches, valueMatches) {
-            guard let keyRange = Range(keyMatch.range(at: 1), in: inner),
-                  let valueRange = Range(valueMatch.range(at: 1), in: inner) else { continue }
+            guard
+                let keyRange = Range(keyMatch.range(at: 1), in: inner),
+                let valueRange = Range(valueMatch.range(at: 1), in: inner) else { continue }
             let key = String(inner[keyRange]).trimmingCharacters(in: .whitespacesAndNewlines)
             let rawValue = String(inner[valueRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-            if let data = rawValue.data(using: .utf8),
-               let parsed = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) {
+            if
+                let data = rawValue.data(using: .utf8),
+                let parsed = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+            {
                 arguments[key] = parsed
             } else {
                 arguments[key] = rawValue
             }
         }
 
-        guard let data = try? JSONSerialization.data(withJSONObject: arguments),
-              let argsJSON = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONSerialization.data(withJSONObject: arguments),
+            let argsJSON = String(data: data, encoding: .utf8) else
+        {
             return (name, "{}")
         }
 
@@ -164,8 +172,10 @@ public enum ToolDetection {
     }
 
     private static func extractToolCall(fromJSON jsonText: String) -> (String, String)? {
-        guard let data = jsonText.data(using: .utf8),
-              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard
+            let data = jsonText.data(using: .utf8),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else
+        {
             return nil
         }
 
@@ -173,9 +183,10 @@ public enum ToolDetection {
             if let argsString = function["arguments"] as? String {
                 return (name, argsString)
             }
-            if let arguments = function["arguments"],
-               let argsData = try? JSONSerialization.data(withJSONObject: arguments),
-               let argsJSON = String(data: argsData, encoding: .utf8)
+            if
+                let arguments = function["arguments"],
+                let argsData = try? JSONSerialization.data(withJSONObject: arguments),
+                let argsJSON = String(data: argsData, encoding: .utf8)
             {
                 return (name, argsJSON)
             }
@@ -185,9 +196,10 @@ public enum ToolDetection {
             if let argsString = object["arguments"] as? String {
                 return (name, argsString)
             }
-            if let arguments = object["arguments"],
-               let argsData = try? JSONSerialization.data(withJSONObject: arguments),
-               let argsJSON = String(data: argsData, encoding: .utf8)
+            if
+                let arguments = object["arguments"],
+                let argsData = try? JSONSerialization.data(withJSONObject: arguments),
+                let argsJSON = String(data: argsData, encoding: .utf8)
             {
                 return (name, argsJSON)
             }
@@ -197,9 +209,10 @@ public enum ToolDetection {
             if let argsString = object["arguments"] as? String {
                 return (name, argsString)
             }
-            if let arguments = object["arguments"],
-               let argsData = try? JSONSerialization.data(withJSONObject: arguments),
-               let argsJSON = String(data: argsData, encoding: .utf8)
+            if
+                let arguments = object["arguments"],
+                let argsData = try? JSONSerialization.data(withJSONObject: arguments),
+                let argsJSON = String(data: argsData, encoding: .utf8)
             {
                 return (name, argsJSON)
             }
@@ -209,10 +222,12 @@ public enum ToolDetection {
     }
 
     private static func extractXMLAttributes(fromXML xmlText: String) -> (String, String)? {
-        guard let functionRegex = try? NSRegularExpression(pattern: "(?s)<function=([^>]+)>(.*?)</function>"),
-              let match = functionRegex.firstMatch(in: xmlText, range: NSRange(xmlText.startIndex..., in: xmlText)),
-              let nameRange = Range(match.range(at: 1), in: xmlText),
-              let bodyRange = Range(match.range(at: 2), in: xmlText) else {
+        guard
+            let functionRegex = try? NSRegularExpression(pattern: "(?s)<function=([^>]+)>(.*?)</function>"),
+            let match = functionRegex.firstMatch(in: xmlText, range: NSRange(xmlText.startIndex..., in: xmlText)),
+            let nameRange = Range(match.range(at: 1), in: xmlText),
+            let bodyRange = Range(match.range(at: 2), in: xmlText) else
+        {
             return nil
         }
 
@@ -227,16 +242,19 @@ public enum ToolDetection {
         var arguments: [String: Any] = [:]
 
         for parameterMatch in matches {
-            guard let keyRange = Range(parameterMatch.range(at: 1), in: body),
-                  let valueRange = Range(parameterMatch.range(at: 2), in: body) else {
+            guard
+                let keyRange = Range(parameterMatch.range(at: 1), in: body),
+                let valueRange = Range(parameterMatch.range(at: 2), in: body) else
+            {
                 continue
             }
 
             let key = String(body[keyRange])
             let value = String(body[valueRange]).trimmingCharacters(in: .whitespacesAndNewlines)
 
-            if let data = value.data(using: .utf8),
-               let parsed = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
+            if
+                let data = value.data(using: .utf8),
+                let parsed = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
             {
                 arguments[key] = parsed
             } else {
@@ -244,8 +262,10 @@ public enum ToolDetection {
             }
         }
 
-        guard let data = try? JSONSerialization.data(withJSONObject: arguments),
-              let argsJSON = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONSerialization.data(withJSONObject: arguments),
+            let argsJSON = String(data: data, encoding: .utf8) else
+        {
             return nil
         }
 

@@ -3,7 +3,16 @@ import SwiftUI
 
 public struct MCPServerFormSheet: View {
     let editing: MCPServerConfig?
-    let onSave: (String, MCPServerConfig.Transport, String, String, String, [String: String], [String: String], Bool) async throws -> Void
+    let onSave: (
+        String,
+        MCPServerConfig.Transport,
+        String,
+        String,
+        String,
+        [String: String],
+        [String: String],
+        Bool
+    ) async throws -> Void
 
     @State private var name: String
     @State private var transport: MCPServerConfig.Transport
@@ -15,11 +24,21 @@ public struct MCPServerFormSheet: View {
     @State private var enabled: Bool
     @State private var isSaving = false
     @State private var saveError: String?
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss)
+    private var dismiss
 
     public init(
         editing: MCPServerConfig?,
-        onSave: @escaping (String, MCPServerConfig.Transport, String, String, String, [String: String], [String: String], Bool) async throws -> Void
+        onSave: @escaping (
+            String,
+            MCPServerConfig.Transport,
+            String,
+            String,
+            String,
+            [String: String],
+            [String: String],
+            Bool
+        ) async throws -> Void
     ) {
         self.editing = editing
         self.onSave = onSave
@@ -151,9 +170,11 @@ public struct MCPServerFormSheet: View {
                             .buttonStyle(.plain)
                             .foregroundStyle(Color.accentColor)
 
-                            Text("Tool prefix namespaces tool names. Leave empty to use the server name. Env variables are passed to the MCP process.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                            Text(
+                                "Tool prefix namespaces tool names. Leave empty to use the server name. Env variables are passed to the MCP process."
+                            )
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                         }
                     }
 
@@ -176,7 +197,16 @@ public struct MCPServerFormSheet: View {
                             isSaving = true
                             saveError = nil
                             do {
-                                try await onSave(name, transport, command, url, toolPrefix, envDict, headersDict, enabled)
+                                try await onSave(
+                                    name,
+                                    transport,
+                                    command,
+                                    url,
+                                    toolPrefix,
+                                    envDict,
+                                    headersDict,
+                                    enabled
+                                )
                                 dismiss()
                             } catch {
                                 saveError = error.localizedDescription

@@ -32,9 +32,17 @@ private struct TokenizerBridge: MLXLMCommon.Tokenizer, @unchecked Sendable {
         upstream.convertIdToToken(id)
     }
 
-    var bosToken: String? { upstream.bosToken }
-    var eosToken: String? { upstream.eosToken }
-    var unknownToken: String? { upstream.unknownToken }
+    var bosToken: String? {
+        upstream.bosToken
+    }
+
+    var eosToken: String? {
+        upstream.eosToken
+    }
+
+    var unknownToken: String? {
+        upstream.unknownToken
+    }
 
     func applyChatTemplate(
         messages: [[String: any Sendable]],
@@ -43,7 +51,8 @@ private struct TokenizerBridge: MLXLMCommon.Tokenizer, @unchecked Sendable {
     ) throws -> [Int] {
         do {
             return try upstream.applyChatTemplate(
-                messages: messages, tools: tools, additionalContext: additionalContext)
+                messages: messages, tools: tools, additionalContext: additionalContext
+            )
         } catch Tokenizers.TokenizerError.missingChatTemplate {
             throw MLXLMCommon.TokenizerError.missingChatTemplate
         }

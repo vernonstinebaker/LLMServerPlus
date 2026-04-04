@@ -1,10 +1,9 @@
 import Foundation
+import Inference
 import MLX
 import MLXLMCommon
 import Testing
-import Inference
 
-@Suite("KVCacheStore Tests")
 struct KVCacheStoreTests {
     private var hasMLXRuntime: Bool {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1"
@@ -76,7 +75,7 @@ struct KVCacheStoreTests {
         let coordinator = CacheDiskCoordinator()
 
         await withTaskGroup(of: Void.self) { group in
-            for i in 0..<5 {
+            for i in 0 ..< 5 {
                 group.addTask {
                     var store = KVCacheStore(ssdCacheDir: dir, diskCoordinator: coordinator)
                     store._testPutSized(sessionId: "session-\(i)", modelName: "m", sizeBytes: 0)
@@ -88,10 +87,12 @@ struct KVCacheStoreTests {
             }
         }
 
-        for i in 0..<5 {
+        for i in 0 ..< 5 {
             let artifact = dir.appendingPathComponent("session-\(i).safetensors")
-            #expect(FileManager.default.fileExists(atPath: artifact.path),
-                    "Expected artifact at \(artifact.path)")
+            #expect(
+                FileManager.default.fileExists(atPath: artifact.path),
+                "Expected artifact at \(artifact.path)"
+            )
         }
     }
 }

@@ -19,7 +19,7 @@ public struct InsightsStats: Sendable {
     public init(entries: [RequestLogEntry]) {
         let total = entries.count
         totalRequests = total
-        successCount = entries.filter { (200..<300).contains($0.statusCode) }.count
+        successCount = entries.count(where: { (200 ..< 300).contains($0.statusCode) })
         totalCompletionTokens = entries.compactMap(\.completionTokens).reduce(0, +)
         totalPromptTokens = entries.compactMap(\.promptTokens).reduce(0, +)
         let speeds = entries.compactMap(\.tokensPerSecond)
@@ -35,7 +35,7 @@ public struct InsightsStats: Sendable {
 
     public static func formatTokenCount(_ count: Int) -> String {
         if count >= 1_000_000 { return String(format: "%.1fM", Double(count) / 1_000_000) }
-        if count >= 1_000 { return String(format: "%.1fK", Double(count) / 1_000) }
+        if count >= 1000 { return String(format: "%.1fK", Double(count) / 1000) }
         return "\(count)"
     }
 
@@ -96,4 +96,3 @@ public struct InsightsStats: Sendable {
         Array(Set(entries.compactMap(\.model))).sorted()
     }
 }
-

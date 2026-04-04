@@ -1,7 +1,7 @@
 import Foundation
 
-extension URLSession {
-    public static func makePooledSession() -> URLSession {
+public extension URLSession {
+    static func makePooledSession() -> URLSession {
         let config = URLSessionConfiguration.default
         config.httpMaximumConnectionsPerHost = 20
         config.timeoutIntervalForRequest = 120

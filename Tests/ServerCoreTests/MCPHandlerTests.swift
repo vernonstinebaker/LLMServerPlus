@@ -1,10 +1,9 @@
 import Foundation
-import Testing
 import Inference
 import LLMServerModels
 @testable import ServerCore
+import Testing
 
-@Suite("MCPHandler Tests")
 struct MCPHandlerTests {
     @Test("health returns ok")
     func healthReturnsOK() {
@@ -35,7 +34,10 @@ struct MCPHandlerTests {
     func callToolForwardsArguments() async throws {
         let service = StubMCPService()
         let handler = MCPHandler(mcpService: service)
-        let body = try JSONCoding.encode(MCPCallRequest(name: "webdav_list", arguments: .object(["path": .string("/")])))
+        let body = try JSONCoding.encode(MCPCallRequest(
+            name: "webdav_list",
+            arguments: .object(["path": .string("/")])
+        ))
         let result = await handler.handleCallTool(body: body)
         #expect(result.0.code == 200)
         #expect(result.1.contains("ok"))
@@ -57,7 +59,11 @@ private actor StubMCPService: MCPService {
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(
             servers: [.init(id: UUID(), name: "webdav", connected: true, toolCount: 1)],
-            tools: [.init(name: "webdav_list", description: "List files", inputSchema: .object(["type": .string("object")]))]
+            tools: [.init(
+                name: "webdav_list",
+                description: "List files",
+                inputSchema: .object(["type": .string("object")])
+            )]
         )
     }
 

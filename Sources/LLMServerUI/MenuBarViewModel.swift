@@ -28,12 +28,17 @@ public final class MenuBarViewModel: ObservableObject {
     private var quitAllAction: (() -> Void)?
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
-    private let serverModelsFetcher: @Sendable (String, Int) async -> (local: [LocalModelInfo]?, remote: [LocalModelInfo]?)
+    private let serverModelsFetcher: @Sendable (String, Int) async -> (
+        local: [LocalModelInfo]?,
+        remote: [LocalModelInfo]?
+    )
     private var diagnosticsTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
 
-    public var isPolling: Bool { pollingTask != nil }
+    public var isPolling: Bool {
+        pollingTask != nil
+    }
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
@@ -43,7 +48,8 @@ public final class MenuBarViewModel: ObservableObject {
         quitAllAction: (() -> Void)? = nil,
         diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
-        serverModelsFetcher: (@Sendable (String, Int) async -> (local: [LocalModelInfo]?, remote: [LocalModelInfo]?))? = nil
+        serverModelsFetcher: (@Sendable (String, Int) async -> (local: [LocalModelInfo]?, remote: [LocalModelInfo]?))? =
+            nil
     ) {
         self.store = store
         self.quitAction = quitAction
@@ -53,16 +59,26 @@ public final class MenuBarViewModel: ObservableObject {
         self.diagnosticsProvider = diagnosticsProvider
         self.configMutator = configMutator
         self.serverModelsFetcher = serverModelsFetcher ?? { host, port in
-            async let local = MenuBarViewModel.fetchModelsFromServer(host: host, port: port, path: "/models/local", isRemote: false)
-            async let remote = MenuBarViewModel.fetchModelsFromServer(host: host, port: port, path: "/models/remote", isRemote: true)
+            async let local = MenuBarViewModel.fetchModelsFromServer(
+                host: host,
+                port: port,
+                path: "/models/local",
+                isRemote: false
+            )
+            async let remote = MenuBarViewModel.fetchModelsFromServer(
+                host: host,
+                port: port,
+                path: "/models/remote",
+                isRemote: true
+            )
             return await (local: local, remote: remote)
         }
 
         let initialConfig = (try? store.loadConfig()) ?? ServerConfig()
         let initialLaunchState = (try? store.loadLaunchState()) ?? AppLaunchState()
-        self.config = initialConfig
-        self.launchState = initialLaunchState
-        self.editableConfig = initialConfig
+        config = initialConfig
+        launchState = initialLaunchState
+        editableConfig = initialConfig
     }
 
     public var isServerAvailable: Bool {
@@ -191,9 +207,10 @@ public final class MenuBarViewModel: ObservableObject {
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 3
-        guard let (_, response) = try? await URLSession.shared.data(for: request),
-              let code = (response as? HTTPURLResponse)?.statusCode,
-              (200..<300).contains(code) else { return }
+        guard
+            let (_, response) = try? await URLSession.shared.data(for: request),
+            let code = (response as? HTTPURLResponse)?.statusCode,
+            (200 ..< 300).contains(code) else { return }
         requestLog = []
     }
 
@@ -226,7 +243,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func saveSettings() async throws {
-        guard (1...65535).contains(editableConfig.port) else {
+        guard (1 ... 65535).contains(editableConfig.port) else {
             throw MenuBarViewModelError.invalidPort
         }
 
@@ -376,8 +393,8 @@ public final class MenuBarViewModel: ObservableObject {
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
             while !Task.isCancelled {
-                await self.refreshProviderDiagnostics()
-                await self.refreshMCPDiagnostics()
+                await refreshProviderDiagnostics()
+                await refreshMCPDiagnostics()
                 try? await Task.sleep(for: interval)
             }
         }
@@ -392,7 +409,7 @@ public final class MenuBarViewModel: ObservableObject {
         diagnosticsTask?.cancel()
         diagnosticsTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.refreshDiagnostics()
+            await refreshDiagnostics()
         }
     }
 
@@ -412,7 +429,12 @@ public final class MenuBarViewModel: ObservableObject {
         scanTask?.cancel()
     }
 
-    private nonisolated static func fetchModelsFromServer(host: String, port: Int, path: String, isRemote: Bool) async -> [LocalModelInfo]? {
+    private nonisolated static func fetchModelsFromServer(
+        host: String,
+        port: Int,
+        path: String,
+        isRemote: Bool
+    ) async -> [LocalModelInfo]? {
         guard let url = URL(string: "http://\(host):\(port)\(path)") else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 3
@@ -431,24 +453,32 @@ public final class MenuBarViewModel: ObservableObject {
     private nonisolated static func discoverModels(in directory: String) -> [LocalModelInfo] {
         let fm = FileManager.default
         let rootURL = URL(fileURLWithPath: directory)
-        guard let orgDirs = try? fm.contentsOfDirectory(
-            at: rootURL,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else { return [] }
+        guard
+            let orgDirs = try? fm.contentsOfDirectory(
+                at: rootURL,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { return [] }
 
         var result: [LocalModelInfo] = []
         for orgDir in orgDirs {
-            guard let repoDirs = try? fm.contentsOfDirectory(
-                at: orgDir,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            ) else { continue }
+            guard
+                let repoDirs = try? fm.contentsOfDirectory(
+                    at: orgDir,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
             for repoDir in repoDirs {
                 guard isValidModelDirectory(at: repoDir, fm: fm) else { continue }
                 let id = "\(orgDir.lastPathComponent)/\(repoDir.lastPathComponent)"
                 let size = directorySize(at: repoDir.path, fm: fm)
-                result.append(LocalModelInfo(id: id, name: repoDir.lastPathComponent, path: repoDir.path, sizeBytes: size, isRemote: false))
+                result.append(LocalModelInfo(
+                    id: id,
+                    name: repoDir.lastPathComponent,
+                    path: repoDir.path,
+                    sizeBytes: size,
+                    isRemote: false
+                ))
             }
         }
         return result.sorted { $0.id < $1.id }
@@ -458,7 +488,12 @@ public final class MenuBarViewModel: ObservableObject {
         guard fm.fileExists(atPath: url.appendingPathComponent("config.json").path) else { return false }
         let tokenizerNames = ["tokenizer.json", "tokenizer.model", "spiece.model"]
         guard tokenizerNames.contains(where: { fm.fileExists(atPath: url.appendingPathComponent($0).path) }) else { return false }
-        guard let contents = try? fm.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles]) else { return false }
+        guard
+            let contents = try? fm.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else { return false }
         return contents.contains { $0.pathExtension == "safetensors" }
     }
 
@@ -520,13 +555,18 @@ public final class MenuBarViewModel: ObservableObject {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return config.providers.map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
+                return config.providers
+                    .map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
             }
             let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
             let availableIDs = Set(models.data.map(\.id))
             return config.providers.map { provider in
                 let present = availableIDs.contains { $0.hasPrefix(provider.name + "/") }
-                return ProviderDiagnostic(name: provider.name, baseURL: provider.baseURL, state: present ? .healthy : .unhealthy)
+                return ProviderDiagnostic(
+                    name: provider.name,
+                    baseURL: provider.baseURL,
+                    state: present ? .healthy : .unhealthy
+                )
             }
         } catch {
             return config.providers.map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
@@ -540,14 +580,24 @@ public final class MenuBarViewModel: ObservableObject {
             for server in config.mcpServers {
                 group.addTask {
                     guard let url = config.localURL(path: "/mcp/servers/\(server.name)/health") else {
-                        return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0, lastError: "Endpoint unreachable")
+                        return MCPServerDiagnostic(
+                            name: server.name,
+                            connected: false,
+                            toolCount: 0,
+                            lastError: "Endpoint unreachable"
+                        )
                     }
                     var request = URLRequest(url: url)
                     request.timeoutInterval = 4
                     do {
                         let (data, response) = try await URLSession.shared.data(for: request)
                         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                            return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0, lastError: nil)
+                            return MCPServerDiagnostic(
+                                name: server.name,
+                                connected: false,
+                                toolCount: 0,
+                                lastError: nil
+                            )
                         }
                         let summary = try JSONCoding.decode(MCPServerSummary.self, from: data)
                         return MCPServerDiagnostic(
@@ -566,12 +616,17 @@ public final class MenuBarViewModel: ObservableObject {
             for await result in group {
                 results.append(result)
             }
-            let order = Dictionary(uniqueKeysWithValues: config.mcpServers.enumerated().map { ($0.element.name, $0.offset) })
+            let order = Dictionary(uniqueKeysWithValues: config.mcpServers.enumerated().map { (
+                $0.element.name,
+                $0.offset
+           )})
             return results.sorted { (order[$0.name] ?? 0) < (order[$1.name] ?? 0) }
         }
     }
 
-    private nonisolated static func aggregateProviderState(_ diagnostics: [ProviderDiagnostic]) -> ServiceIndicatorState {
+    private nonisolated static func aggregateProviderState(_ diagnostics: [ProviderDiagnostic])
+        -> ServiceIndicatorState
+    {
         if diagnostics.isEmpty { return .unavailable }
         if diagnostics.allSatisfy({ $0.state == .healthy }) { return .healthy }
         if diagnostics.contains(where: { $0.state == .healthy }) { return .degraded }

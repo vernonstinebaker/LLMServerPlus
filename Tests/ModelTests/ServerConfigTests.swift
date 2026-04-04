@@ -1,8 +1,7 @@
-import Testing
 import Foundation
 import LLMServerModels
+import Testing
 
-@Suite("ServerConfig Tests")
 struct ServerConfigTests {
     private func makeUniqueConfigPath() -> String {
         NSTemporaryDirectory() + "llmserverplus-config-\(UUID().uuidString).json"
@@ -82,9 +81,9 @@ struct ServerConfigTests {
     func loadDefault() {
         let result = ServerConfig.load()
         switch result {
-        case .success(let config):
+        case let .success(config):
             #expect(config.port == ServerConfig.defaultPort)
-        case .failure(let error):
+        case let .failure(error):
             Issue.record("Expected success, got \(error)")
         }
     }
@@ -105,7 +104,7 @@ struct ServerConfigTests {
 
     @Test("logLevel defaults to info when missing from JSON")
     func logLevelDecodesDefault() throws {
-        let json = #"{"port":5801}"#.data(using: .utf8)!
+        let json = Data(#"{"port":5801}"#.utf8)
         let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
         #expect(decoded.logLevel == .info)
     }
@@ -140,7 +139,7 @@ struct ServerConfigTests {
 
     @Test("decoding config without new fields falls back to defaults")
     func backwardCompatNewConcurrencyFields() throws {
-        let json = #"{"port":5801}"#.data(using: .utf8)!
+        let json = Data(#"{"port":5801}"#.utf8)
         let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
         #expect(decoded.maxConcurrentInferenceSlots == 1)
         #expect(decoded.maxInferenceQueueDepth == 10)
@@ -164,14 +163,14 @@ struct ServerConfigTests {
 
     @Test("decoding maxConcurrentInferenceSlots <= 0 clamps to 1")
     func clampsConcurrentSlotsToMinimum() throws {
-        let json = #"{"maxConcurrentInferenceSlots":0}"#.data(using: .utf8)!
+        let json = Data(#"{"maxConcurrentInferenceSlots":0}"#.utf8)
         let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
         #expect(decoded.maxConcurrentInferenceSlots == 1)
     }
 
     @Test("decoding maxInferenceQueueDepth < 0 clamps to 0")
     func clampsQueueDepthToMinimum() throws {
-        let json = #"{"maxInferenceQueueDepth":-5}"#.data(using: .utf8)!
+        let json = Data(#"{"maxInferenceQueueDepth":-5}"#.utf8)
         let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
         #expect(decoded.maxInferenceQueueDepth == 0)
     }

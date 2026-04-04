@@ -1,10 +1,10 @@
-import SwiftUI
 import LLMServerModels
+import SwiftUI
 
 struct MCPServerCard: View {
     let server: MCPServerConfig
     let diagnostic: MCPServerDiagnostic?
-    var onEdit: (() -> Void)? = nil
+    var onEdit: (() -> Void)?
     let onRemove: () -> Void
     @State private var expanded = false
 
@@ -13,7 +13,9 @@ struct MCPServerCard: View {
         return d.connected ? .healthy : .unhealthy
     }
 
-    private var tools: [MCPToolDescriptor] { diagnostic?.tools ?? [] }
+    private var tools: [MCPToolDescriptor] {
+        diagnostic?.tools ?? []
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -85,7 +87,7 @@ struct MCPServerCard: View {
             }
             .padding(.vertical, 9)
 
-            if expanded && !tools.isEmpty {
+            if expanded, !tools.isEmpty {
                 Divider().opacity(0.4).padding(.leading, 30)
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(tools, id: \.name) { tool in

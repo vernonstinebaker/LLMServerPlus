@@ -1,5 +1,5 @@
-import SwiftUI
 import LLMServerModels
+import SwiftUI
 
 struct InsightStatCard: View {
     let label: String
@@ -30,10 +30,10 @@ struct InsightsTableRow: View {
 
     private var statusColor: Color {
         switch entry.statusCode {
-        case 200..<300: return .green
-        case 400..<500: return .orange
-        case 500...: return .red
-        default: return .secondary
+        case 200 ..< 300: .green
+        case 400 ..< 500: .orange
+        case 500...: .red
+        default: .secondary
         }
     }
 
@@ -88,10 +88,10 @@ struct LogEntryRow: View {
 
     private var statusColor: Color {
         switch entry.statusCode {
-        case 200..<300: return .green
-        case 400..<500: return .orange
-        case 500...: return .red
-        default: return .secondary
+        case 200 ..< 300: .green
+        case 400 ..< 500: .orange
+        case 500...: .red
+        default: .secondary
         }
     }
 

@@ -15,22 +15,23 @@ public struct SettingsDTO: Codable {
     public var maxInferenceQueueDepth: Int
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel, modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel,
+             modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
     }
 
     public init(from config: ServerConfig) {
-        self.port = config.port
-        self.modelsDirectory = config.modelsDirectory
-        self.authToken = config.authToken
-        self.allowedOrigins = config.allowedOrigins
-        self.trustLoopback = config.trustLoopback
-        self.listenHost = config.listenHost
-        self.mcpEnabled = config.mcpEnabled
-        self.logLevel = config.logLevel
-        self.modelIdleTimeoutSeconds = config.modelIdleTimeoutSeconds
-        self.maxCachedModels = config.maxCachedModels
-        self.maxConcurrentInferenceSlots = config.maxConcurrentInferenceSlots
-        self.maxInferenceQueueDepth = config.maxInferenceQueueDepth
+        port = config.port
+        modelsDirectory = config.modelsDirectory
+        authToken = config.authToken
+        allowedOrigins = config.allowedOrigins
+        trustLoopback = config.trustLoopback
+        listenHost = config.listenHost
+        mcpEnabled = config.mcpEnabled
+        logLevel = config.logLevel
+        modelIdleTimeoutSeconds = config.modelIdleTimeoutSeconds
+        maxCachedModels = config.maxCachedModels
+        maxConcurrentInferenceSlots = config.maxConcurrentInferenceSlots
+        maxInferenceQueueDepth = config.maxInferenceQueueDepth
     }
 
     public init(from decoder: Decoder) throws {
@@ -44,10 +45,13 @@ public struct SettingsDTO: Codable {
         mcpEnabled = try c.decode(Bool.self, forKey: .mcpEnabled)
         logLevel = try c.decode(LogLevel.self, forKey: .logLevel)
         let defaults = ServerConfig()
-        modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? defaults.modelIdleTimeoutSeconds
+        modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? defaults
+            .modelIdleTimeoutSeconds
         maxCachedModels = try c.decodeIfPresent(Int.self, forKey: .maxCachedModels) ?? defaults.maxCachedModels
-        maxConcurrentInferenceSlots = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? defaults.maxConcurrentInferenceSlots
-        maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? defaults.maxInferenceQueueDepth
+        maxConcurrentInferenceSlots = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? defaults
+            .maxConcurrentInferenceSlots
+        maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? defaults
+            .maxInferenceQueueDepth
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {

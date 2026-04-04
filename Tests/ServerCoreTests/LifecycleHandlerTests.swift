@@ -1,11 +1,9 @@
-import Testing
 import Foundation
 import LLMServerModels
 @testable import ServerCore
+import Testing
 
-@Suite("LifecycleHandler Tests")
 struct LifecycleHandlerTests {
-
     @Test("shutdown returns 200 with shutting_down status")
     func shutdownReturns200() async {
         let spy = CallSpy()
@@ -25,7 +23,9 @@ struct LifecycleHandlerTests {
         let spy = CallSpy()
         let handler = LifecycleHandler(
             shutdown: {},
-            reload: { config in await spy.record(); return config }
+            reload: { config in await spy.record()
+                return config
+            }
         )
         let config = ServerConfig()
         let (status, body) = await handler.handleReload(currentConfig: config)
@@ -39,8 +39,10 @@ struct LifecycleHandlerTests {
     func shutdownBodyIsJSON() async {
         let handler = LifecycleHandler(shutdown: {}, reload: { c in c })
         let (_, body) = await handler.handleShutdown()
-        guard let data = body.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard
+            let data = body.data(using: .utf8),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else
+        {
             Issue.record("body is not valid JSON: \(body)")
             return
         }
@@ -52,8 +54,10 @@ struct LifecycleHandlerTests {
         let handler = LifecycleHandler(shutdown: {}, reload: { c in c })
         let config = ServerConfig()
         let (_, body) = await handler.handleReload(currentConfig: config)
-        guard let data = body.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+        guard
+            let data = body.data(using: .utf8),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else
+        {
             Issue.record("body is not valid JSON: \(body)")
             return
         }
@@ -63,5 +67,7 @@ struct LifecycleHandlerTests {
 
 private actor CallSpy {
     private(set) var called = false
-    func record() { called = true }
+    func record() {
+        called = true
+    }
 }

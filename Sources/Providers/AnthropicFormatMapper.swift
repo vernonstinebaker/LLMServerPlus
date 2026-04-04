@@ -2,26 +2,26 @@ import Foundation
 import LLMServerModels
 
 public enum AnthropicFormatMapper {
-
-    public static func openAIRequestToAnthropic(_ request: OpenAIModels.ChatCompletionRequest, stream: Bool) -> AnthropicModels.MessagesRequest {
-        var system: String? = nil
+    public static func openAIRequestToAnthropic(
+        _ request: OpenAIModels.ChatCompletionRequest,
+        stream: Bool
+    ) -> AnthropicModels.MessagesRequest {
+        var system: String?
         var messages: [AnthropicModels.Message] = []
 
         for msg in request.messages {
             if msg.role == "system" {
-                let text: String
-                switch msg.content {
-                case .text(let t): text = t
-                case .parts(let p): text = p.compactMap(\.text).joined(separator: "\n")
-                case .none: text = ""
+                let text: String = switch msg.content {
+                case let .text(t): t
+                case let .parts(p): p.compactMap(\.text).joined(separator: "\n")
+                case .none: ""
                 }
                 system = (system.map { $0 + "\n" } ?? "") + text
             } else {
-                let content: String
-                switch msg.content {
-                case .text(let t): content = t
-                case .parts(let p): content = p.compactMap(\.text).joined(separator: "\n")
-                case .none: content = ""
+                let content: String = switch msg.content {
+                case let .text(t): t
+                case let .parts(p): p.compactMap(\.text).joined(separator: "\n")
+                case .none: ""
                 }
                 messages.append(AnthropicModels.Message(role: msg.role, content: .text(content)))
             }
@@ -39,16 +39,19 @@ public enum AnthropicFormatMapper {
         )
     }
 
-    public static func anthropicResponseToOpenAI(_ response: AnthropicModels.MessagesResponse, model: String) -> OpenAIModels.ChatCompletionResponse {
+    public static func anthropicResponseToOpenAI(
+        _ response: AnthropicModels.MessagesResponse,
+        model: String
+    ) -> OpenAIModels.ChatCompletionResponse {
         let text = response.content.compactMap { block -> String? in
-            if case .text(let tb) = block { return tb.text }
+            if case let .text(tb) = block { return tb.text }
             return nil
         }.joined(separator: "\n")
 
         let finishReason: String = switch response.stopReason {
         case "end_turn": "stop"
         case "max_tokens": "length"
-        case .some(let r): r
+        case let .some(r): r
         case .none: "stop"
         }
 
@@ -69,14 +72,15 @@ public enum AnthropicFormatMapper {
         )
     }
 
-    public static func anthropicRequestToOpenAI(_ req: AnthropicModels.MessagesRequest) -> OpenAIModels.ChatCompletionRequest {
+    public static func anthropicRequestToOpenAI(_ req: AnthropicModels.MessagesRequest) -> OpenAIModels
+        .ChatCompletionRequest
+    {
         var messages: [OpenAIModels.ChatMessage] = []
 
         if let system = req.system {
-            let systemText: String
-            switch system {
-            case .text(let t): systemText = t
-            case .blocks(let b): systemText = b.map(\.text).joined(separator: "\n")
+            let systemText: String = switch system {
+            case let .text(t): t
+            case let .blocks(b): b.map(\.text).joined(separator: "\n")
             }
             messages.append(OpenAIModels.ChatMessage(role: "system", content: .text(systemText)))
         }
@@ -101,7 +105,7 @@ public enum AnthropicFormatMapper {
             case .auto: return .auto
             case .any: return .required
             case .none: return .none
-            case .specific(let s):
+            case let .specific(s):
                 return .specific(OpenAIModels.ToolChoice.ToolChoiceSpecific(
                     function: OpenAIModels.ToolChoice.FunctionChoice(name: s.name)
                 ))
@@ -120,14 +124,17 @@ public enum AnthropicFormatMapper {
         )
     }
 
-    public static func openAIResponseToAnthropic(_ resp: OpenAIModels.ChatCompletionResponse, request: AnthropicModels.MessagesRequest) -> AnthropicModels.MessagesResponse {
+    public static func openAIResponseToAnthropic(
+        _ resp: OpenAIModels.ChatCompletionResponse,
+        request _: AnthropicModels.MessagesRequest
+    ) -> AnthropicModels.MessagesResponse {
         let content: [AnthropicModels.ContentBlock] = resp.choices.flatMap { choice -> [AnthropicModels.ContentBlock] in
             var blocks: [AnthropicModels.ContentBlock] = []
 
             switch choice.message.content {
-            case .text(let t) where !t.isEmpty:
+            case let .text(t) where !t.isEmpty:
                 blocks.append(.text(AnthropicModels.ContentBlock.TextBlock(text: t)))
-            case .parts(let parts):
+            case let .parts(parts):
                 let text = parts.compactMap(\.text).joined(separator: "\n")
                 if !text.isEmpty {
                     blocks.append(.text(AnthropicModels.ContentBlock.TextBlock(text: text)))
@@ -138,12 +145,13 @@ public enum AnthropicFormatMapper {
 
             if let toolCalls = choice.message.toolCalls {
                 for tc in toolCalls {
-                    let inputJSON: JSONValue
-                    if let data = tc.function.arguments.data(using: .utf8),
-                       let parsed = try? JSONCoding.decode(JSONValue.self, from: data) {
-                        inputJSON = parsed
+                    let inputJSON: JSONValue = if
+                        let data = tc.function.arguments.data(using: .utf8),
+                        let parsed = try? JSONCoding.decode(JSONValue.self, from: data)
+                    {
+                        parsed
                     } else {
-                        inputJSON = .object([:])
+                        .object([:])
                     }
                     blocks.append(.toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
                         id: tc.id,
@@ -161,7 +169,7 @@ public enum AnthropicFormatMapper {
         case "length": "max_tokens"
         case "tool_calls": "tool_use"
         case nil: .none
-        case .some(let other): other
+        case let .some(other): other
         }
 
         return AnthropicModels.MessagesResponse(
@@ -183,14 +191,14 @@ private func convertAnthropicMessage(_ msg: AnthropicModels.Message) -> [OpenAIM
         var textParts: [String] = []
         var toolCalls: [OpenAIModels.ToolCall] = []
         switch msg.content {
-        case .text(let t):
+        case let .text(t):
             textParts.append(t)
-        case .blocks(let blocks):
+        case let .blocks(blocks):
             for block in blocks {
                 switch block {
-                case .text(let tb):
+                case let .text(tb):
                     textParts.append(tb.text)
-                case .toolUse(let tu):
+                case let .toolUse(tu):
                     let argsString = (try? JSONCoding.encodeString(tu.input)) ?? "{}"
                     toolCalls.append(OpenAIModels.ToolCall(
                         id: tu.id,
@@ -210,27 +218,30 @@ private func convertAnthropicMessage(_ msg: AnthropicModels.Message) -> [OpenAIM
 
     default:
         switch msg.content {
-        case .text(let t):
+        case let .text(t):
             return [OpenAIModels.ChatMessage(role: msg.role, content: .text(t))]
-        case .blocks(let blocks):
+        case let .blocks(blocks):
             var result: [OpenAIModels.ChatMessage] = []
             var textParts: [String] = []
             for block in blocks {
                 switch block {
-                case .toolResult(let tr):
+                case let .toolResult(tr):
                     result.append(OpenAIModels.ChatMessage(
                         role: "tool",
                         content: .text(tr.content ?? ""),
                         toolCallId: tr.toolUseId
                     ))
-                case .text(let tb):
+                case let .text(tb):
                     textParts.append(tb.text)
                 case .toolUse, .unknown:
                     break
                 }
             }
             if !textParts.isEmpty {
-                result.append(OpenAIModels.ChatMessage(role: msg.role, content: .text(textParts.joined(separator: "\n"))))
+                result.append(OpenAIModels.ChatMessage(
+                    role: msg.role,
+                    content: .text(textParts.joined(separator: "\n"))
+                ))
             }
             return result
         }

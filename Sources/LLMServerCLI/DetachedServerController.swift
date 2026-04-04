@@ -8,7 +8,7 @@ public struct DetachedServerHandle: Sendable {
 
     public init(config: ServerConfig, stop: @escaping @Sendable () async -> Void) {
         self.config = config
-        self.stopClosure = stop
+        stopClosure = stop
     }
 
     public func stop() async {
@@ -17,7 +17,11 @@ public struct DetachedServerHandle: Sendable {
 }
 
 public enum DetachedServerController {
-    public static func launchDetachedServer(config: ServerConfig, executablePath: String, environment: [String: String]) async throws -> DetachedServerHandle {
+    public static func launchDetachedServer(
+        config: ServerConfig,
+        executablePath: String,
+        environment: [String: String]
+    ) async throws -> DetachedServerHandle {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = ServerLaunchCommandBuilder.arguments(for: config)
@@ -30,7 +34,12 @@ public enum DetachedServerController {
             do {
                 try FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
             } catch {
-                os_log(.error, "DetachedServerController: failed to create log directory at %{public}@: %{public}@", logDir, error.localizedDescription)
+                os_log(
+                    .error,
+                    "DetachedServerController: failed to create log directory at %{public}@: %{public}@",
+                    logDir,
+                    error.localizedDescription
+                )
             }
         }
         FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: nil)
@@ -116,7 +125,7 @@ public enum DetachedServerController {
         request.httpMethod = "POST"
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
-            return (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+            return (response as? HTTPURLResponse).map { (200 ..< 300).contains($0.statusCode) } ?? false
         } catch {
             return false
         }

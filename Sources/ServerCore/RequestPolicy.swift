@@ -1,9 +1,12 @@
+import LLMServerModels
 import NIOCore
 import NIOHTTP1
-import LLMServerModels
 
 enum RequestPolicy {
-    static func corsHeaders(for head: HTTPRequestHead, config: ServerConfig, isPreflight: Bool = false) -> [(String, String)] {
+    static func corsHeaders(for head: HTTPRequestHead, config: ServerConfig, isPreflight: Bool = false) -> [(
+        String,
+        String
+    )] {
         guard !config.allowedOrigins.isEmpty else { return [] }
         let origin = head.headers.first(name: "Origin")
         var headers: [(String, String)] = []
@@ -30,7 +33,7 @@ enum RequestPolicy {
 
     static func authError(for head: HTTPRequestHead, config: ServerConfig, remoteAddress: SocketAddress?) -> String? {
         guard let authToken = config.authToken else { return nil }
-        let publicPaths: Set<String> = ["/", "/health"]
+        let publicPaths: Set = ["/", "/health"]
         let path = Router.normalize(head.uri)
         guard !publicPaths.contains(path) else { return nil }
 

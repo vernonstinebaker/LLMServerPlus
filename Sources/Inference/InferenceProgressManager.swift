@@ -11,14 +11,16 @@ public final class InferenceProgressManager: @unchecked Sendable, InferenceProgr
 
     public init() {}
 
-    @MainActor public func prefillWillStart(tokenCount: Int) {
+    @MainActor
+    public func prefillWillStart(tokenCount: Int) {
         if prefillTokenCount == nil {
             prefillStartedAt = Date()
         }
         prefillTokenCount = tokenCount
     }
 
-    @MainActor public func prefillDidFinish() {
+    @MainActor
+    public func prefillDidFinish() {
         prefillTokenCount = nil
         prefillStartedAt = nil
     }

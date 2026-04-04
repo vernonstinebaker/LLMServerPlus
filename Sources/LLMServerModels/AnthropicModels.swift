@@ -1,7 +1,6 @@
 import Foundation
 
 public enum AnthropicModels {
-
     public struct MessagesRequest: Codable, Sendable {
         public let model: String
         public let maxTokens: Int
@@ -77,9 +76,9 @@ public enum AnthropicModels {
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
-            case .text(let text):
+            case let .text(text):
                 try container.encode(text)
-            case .blocks(let blocks):
+            case let .blocks(blocks):
                 try container.encode(blocks)
             }
         }
@@ -112,9 +111,9 @@ public enum AnthropicModels {
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
-            case .text(let text):
+            case let .text(text):
                 try container.encode(text)
-            case .blocks(let blocks):
+            case let .blocks(blocks):
                 try container.encode(blocks)
             }
         }
@@ -169,23 +168,33 @@ public enum AnthropicModels {
         private struct DynamicCodingKey: CodingKey {
             let stringValue: String
             let intValue: Int? = nil
-            init?(stringValue: String) { self.stringValue = stringValue }
-            init?(intValue: Int) { self.stringValue = "\(intValue)" }
+            init?(stringValue: String) {
+                self.stringValue = stringValue
+            }
+
+            init?(intValue: Int) {
+                stringValue = "\(intValue)"
+            }
         }
 
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: DynamicCodingKey.self)
-            guard let typeKey = DynamicCodingKey(stringValue: "type"),
-                  let type = try container.decodeIfPresent(String.self, forKey: typeKey) else {
-                throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Missing type"))
+            guard
+                let typeKey = DynamicCodingKey(stringValue: "type"),
+                let type = try container.decodeIfPresent(String.self, forKey: typeKey) else
+            {
+                throw DecodingError.dataCorrupted(.init(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "Missing type"
+                ))
             }
             switch type {
             case "text":
-                self = .text(try TextBlock(from: decoder))
+                self = try .text(TextBlock(from: decoder))
             case "tool_use":
-                self = .toolUse(try ToolUseBlock(from: decoder))
+                self = try .toolUse(ToolUseBlock(from: decoder))
             case "tool_result":
-                self = .toolResult(try ToolResultBlock(from: decoder))
+                self = try .toolResult(ToolResultBlock(from: decoder))
             default:
                 self = .unknown(type: type)
             }
@@ -193,9 +202,9 @@ public enum AnthropicModels {
 
         public func encode(to encoder: any Encoder) throws {
             switch self {
-            case .text(let b): try b.encode(to: encoder)
-            case .toolUse(let b): try b.encode(to: encoder)
-            case .toolResult(let b): try b.encode(to: encoder)
+            case let .text(b): try b.encode(to: encoder)
+            case let .toolUse(b): try b.encode(to: encoder)
+            case let .toolResult(b): try b.encode(to: encoder)
             case .unknown: break
             }
         }
@@ -221,6 +230,7 @@ public enum AnthropicModels {
     public enum ToolChoice: Codable, Sendable {
         case auto
         case any
+        // swiftlint:disable:next discouraged_none_name
         case none
         case specific(SpecificToolChoice)
 
@@ -242,7 +252,7 @@ public enum AnthropicModels {
             case "auto": self = .auto
             case "any": self = .any
             case "none": self = .none
-            case "tool": self = .specific(try SpecificToolChoice(from: decoder))
+            case "tool": self = try .specific(SpecificToolChoice(from: decoder))
             default:
                 throw DecodingError.dataCorrupted(
                     .init(codingPath: decoder.codingPath, debugDescription: "Unknown tool_choice type: \(holder.type)")
@@ -261,7 +271,7 @@ public enum AnthropicModels {
             case .none:
                 var c = encoder.container(keyedBy: TypeKey.self)
                 try c.encode("none", forKey: .type)
-            case .specific(let s):
+            case let .specific(s):
                 try s.encode(to: encoder)
             }
         }
@@ -283,7 +293,16 @@ public enum AnthropicModels {
             case stopSequence = "stop_sequence"
         }
 
-        public init(id: String, type: String = "message", role: String = "assistant", content: [ContentBlock], model: String, stopReason: String? = nil, stopSequence: String? = nil, usage: Usage) {
+        public init(
+            id: String,
+            type: String = "message",
+            role: String = "assistant",
+            content: [ContentBlock],
+            model: String,
+            stopReason: String? = nil,
+            stopSequence: String? = nil,
+            usage: Usage
+        ) {
             self.id = id
             self.type = type
             self.role = role
@@ -308,7 +327,12 @@ public enum AnthropicModels {
             case cacheReadInputTokens = "cache_read_input_tokens"
         }
 
-        public init(inputTokens: Int, outputTokens: Int, cacheCreationInputTokens: Int? = nil, cacheReadInputTokens: Int? = nil) {
+        public init(
+            inputTokens: Int,
+            outputTokens: Int,
+            cacheCreationInputTokens: Int? = nil,
+            cacheReadInputTokens: Int? = nil
+        ) {
             self.inputTokens = inputTokens
             self.outputTokens = outputTokens
             self.cacheCreationInputTokens = cacheCreationInputTokens

@@ -1,15 +1,13 @@
-import Testing
 import Foundation
+import Inference
+import LLMServerModels
 import NIOCore
 import NIOEmbedded
 import NIOHTTP1
-import LLMServerModels
-import Inference
 @testable import ServerCore
+import Testing
 
-@Suite("SettingsHandler Tests")
 struct SettingsHandlerTests {
-
     @Test("GET settings returns current config as JSON")
     func getSettingsReturnsConfig() async {
         let config = ServerConfig(
@@ -29,11 +27,11 @@ struct SettingsHandlerTests {
     }
 
     @Test("GET settings body is valid JSON")
-    func getSettingsBodyIsJSON() async {
+    func getSettingsBodyIsJSON() async throws {
         let config = ServerConfig()
         let handler = SettingsHandler(currentConfig: { config }, mutate: { _ in config })
         let (_, body) = await handler.handleGet()
-        let data = body.data(using: .utf8)!
+        let data = try #require(body.data(using: .utf8))
         let obj = try? JSONSerialization.jsonObject(with: data)
         #expect(obj != nil)
     }
@@ -88,7 +86,7 @@ struct SettingsHandlerTests {
     func putSettingsInvalidJSONReturns400() async {
         let config = ServerConfig()
         let handler = SettingsHandler(currentConfig: { config }, mutate: { _ in config })
-        let (status, _) = await handler.handlePut(body: "not json".data(using: .utf8))
+        let (status, _) = await handler.handlePut(body: Data("not json".utf8))
         #expect(status.code == 400)
     }
 
@@ -145,5 +143,7 @@ struct SettingsHandlerTests {
 
 private actor ConfigSpy {
     private(set) var received: ServerConfig?
-    func record(_ config: ServerConfig) { received = config }
+    func record(_ config: ServerConfig) {
+        received = config
+    }
 }

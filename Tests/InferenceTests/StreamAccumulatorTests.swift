@@ -1,8 +1,8 @@
 import Foundation
-import MLXLMCommon
-import Testing
 import Inference
 import LLMServerModels
+import MLXLMCommon
+import Testing
 
 private final class StubTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
     private let decodeMap: [String: String]
@@ -24,15 +24,34 @@ private final class StubTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
         }.joined()
     }
 
-    func convertTokenToId(_ token: String) -> Int? { token.unicodeScalars.first.map { Int($0.value) } }
+    func convertTokenToId(_ token: String) -> Int? {
+        token.unicodeScalars.first.map { Int($0.value) }
+    }
+
     func convertIdToToken(_ id: Int) -> String? {
         guard id >= 32, id <= 126, let scalar = Unicode.Scalar(id) else { return nil }
         return String(scalar)
     }
-    var bosToken: String? { nil }
-    var eosToken: String? { nil }
-    var unknownToken: String? { nil }
-    func applyChatTemplate(messages: [[String: any Sendable]], tools: [[String: any Sendable]]?, additionalContext: [String: any Sendable]?) throws -> [Int] { [] }
+
+    var bosToken: String? {
+        nil
+    }
+
+    var eosToken: String? {
+        nil
+    }
+
+    var unknownToken: String? {
+        nil
+    }
+
+    func applyChatTemplate(
+        messages: [[String: any Sendable]],
+        tools: [[String: any Sendable]]?,
+        additionalContext: [String: any Sendable]?
+    ) throws -> [Int] {
+        []
+    }
 }
 
 private final class SpyInferenceProgress: InferenceProgress, @unchecked Sendable {
@@ -50,21 +69,26 @@ private final class SpyInferenceProgress: InferenceProgress, @unchecked Sendable
     }
 }
 
-@Suite("StreamAccumulator Tests")
 struct StreamAccumulatorTests {
-    private var tokenizer: StubTokenizer { StubTokenizer() }
+    private var tokenizer: StubTokenizer {
+        StubTokenizer()
+    }
 
     private func makeTokenStream(_ events: [TokenGeneration]) -> AsyncStream<TokenGeneration> {
         AsyncStream { continuation in
-            for event in events { continuation.yield(event) }
+            for event in events {
+                continuation.yield(event)
+            }
             continuation.finish()
         }
     }
 
-    private func drainTokens<S: AsyncSequence>(_ stream: S) async throws -> String where S.Element == ModelRuntimeEvent {
+    private func drainTokens<S: AsyncSequence>(_ stream: S) async throws -> String
+        where S.Element == ModelRuntimeEvent
+    {
         var text = ""
         for try await event in stream {
-            if case .tokens(let chunk) = event { text += chunk }
+            if case let .tokens(chunk) = event { text += chunk }
         }
         return text
     }
@@ -72,14 +96,24 @@ struct StreamAccumulatorTests {
     @Test("emits decoded text for tokens")
     func emitsDecodedText() async throws {
         let stream = makeTokenStream([.token(72), .token(73)])
-        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil))
+        let text = try await drainTokens(StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil
+        ))
         #expect(text == "HI")
     }
 
     @Test("stop sequence truncates output")
     func stopSequenceTruncates() async throws {
         let stream = makeTokenStream([65, 66, 67, 68].map(TokenGeneration.token))
-        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: ["BC"], tools: nil))
+        let text = try await drainTokens(StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: ["BC"],
+            tools: nil
+        ))
         #expect(text == "A")
     }
 
@@ -95,7 +129,7 @@ struct StreamAccumulatorTests {
         )
         var invocation: (String, String)?
         for await event in events {
-            if case .toolInvocation(let name, let args) = event { invocation = (name, args) }
+            if case let .toolInvocation(name, args) = event { invocation = (name, args) }
         }
         #expect(invocation?.0 == "get_weather")
         #expect(invocation?.1.contains("SF") == true)
@@ -105,7 +139,13 @@ struct StreamAccumulatorTests {
     func prefillProgressClears() async throws {
         let tracker = InferenceProgressManager()
         await MainActor.run { tracker.prefillWillStart(tokenCount: 5) }
-        _ = try await drainTokens(StreamAccumulator.accumulate(events: makeTokenStream([.token(65)]), tokenizer: tokenizer, stopSequences: [], tools: nil, progressTracker: tracker))
+        _ = try await drainTokens(StreamAccumulator.accumulate(
+            events: makeTokenStream([.token(65)]),
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil,
+            progressTracker: tracker
+        ))
         try await Task.sleep(for: .milliseconds(50))
         let value = await MainActor.run { tracker.prefillTokenCount }
         #expect(value == nil)
@@ -114,7 +154,12 @@ struct StreamAccumulatorTests {
     @Test("buffers overlapping partial stop sequence until resolved")
     func buffersPartialStopSequence() async throws {
         let stream = makeTokenStream([83, 84, 79, 80, 33].map(TokenGeneration.token))
-        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: ["STOP"], tools: nil))
+        let text = try await drainTokens(StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: ["STOP"],
+            tools: nil
+        ))
         #expect(text.isEmpty)
     }
 
@@ -122,10 +167,15 @@ struct StreamAccumulatorTests {
     func buffersReplacementCharacterTail() async throws {
         let tokenizer = StubTokenizer(decodeMap: [
             "1": "A\u{FFFD}",
-            "1,2": "Aé",
+            "1,2": "Aé"
         ])
         let stream = makeTokenStream([.token(1), .token(2)])
-        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil))
+        let text = try await drainTokens(StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil
+        ))
         #expect(text == "Aé")
     }
 
@@ -140,16 +190,21 @@ struct StreamAccumulatorTests {
             "1,2,3,4,5,6": "ABCDEF",
             "1,2,3,4,5,6,7": "ABCDEFG",
             "1,2,3,4,5,6,7,8": "ABCDEFGH",
-            "1,2,3,4,5,6,7,8,9": "ABCDEFGHI",
+            "1,2,3,4,5,6,7,8,9": "ABCDEFGHI"
         ])
-        let stream = makeTokenStream((1...9).map(TokenGeneration.token))
-        let text = try await drainTokens(StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil))
+        let stream = makeTokenStream((1 ... 9).map(TokenGeneration.token))
+        let text = try await drainTokens(StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil
+        ))
         #expect(text == "ABCDEFGHI")
     }
 
     @Test("clears MLX cache periodically during long generation")
     func clearsCachePeriodicallyDuringGeneration() async throws {
-        let stream = makeTokenStream((1...65).map(TokenGeneration.token))
+        let stream = makeTokenStream((1 ... 65).map(TokenGeneration.token))
         let clearCounter = LockedCounter()
 
         _ = try await drainTokens(StreamAccumulator.accumulate(
@@ -207,7 +262,7 @@ struct StreamAccumulatorTests {
         )
         var invocation: (String, String)?
         for await event in events {
-            if case .toolInvocation(let name, let args) = event { invocation = (name, args) }
+            if case let .toolInvocation(name, args) = event { invocation = (name, args) }
         }
         #expect(invocation?.0 == "web_search")
         #expect(invocation?.1.contains("query") == true)
@@ -226,7 +281,7 @@ struct StreamAccumulatorTests {
         )
         var tokenText = ""
         for await event in events {
-            if case .tokens(let chunk) = event { tokenText += chunk }
+            if case let .tokens(chunk) = event { tokenText += chunk }
         }
         #expect(tokenText.isEmpty)
     }
@@ -244,14 +299,14 @@ struct StreamAccumulatorTests {
         )
         var invocations: [(String, String)] = []
         for await event in events {
-            if case .toolInvocation(let name, let args) = event { invocations.append((name, args)) }
+            if case let .toolInvocation(name, args) = event { invocations.append((name, args)) }
         }
         #expect(invocations.count >= 1)
         #expect(invocations.first?.0 == "search")
     }
 
     @Test("think tag emits reasoning event not tokens")
-    func thinkTagEmitsReasoning() async throws {
+    func thinkTagEmitsReasoning() async {
         let input = "<think>some reasoning</think>"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
         let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
@@ -259,8 +314,8 @@ struct StreamAccumulatorTests {
         var tokens = ""
         for await event in events {
             switch event {
-            case .tokens(let t): tokens += t
-            case .reasoning(let r): reasoning += r
+            case let .tokens(t): tokens += t
+            case let .reasoning(r): reasoning += r
             case .toolInvocation: break
             case .usage: break
             }
@@ -270,19 +325,19 @@ struct StreamAccumulatorTests {
     }
 
     @Test("thinking tag emits reasoning event not tokens")
-    func thinkingTagEmitsReasoning() async throws {
+    func thinkingTagEmitsReasoning() async {
         let input = "<thinking>deep thought</thinking>"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
         let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
         var reasoning = ""
         for await event in events {
-            if case .reasoning(let r) = event { reasoning += r }
+            if case let .reasoning(r) = event { reasoning += r }
         }
         #expect(reasoning == "deep thought")
     }
 
     @Test("content before and after reasoning block stays as tokens")
-    func contentAroundReasoningBlock() async throws {
+    func contentAroundReasoningBlock() async {
         let input = "Before<think>reason</think>After"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
         let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
@@ -295,7 +350,7 @@ struct StreamAccumulatorTests {
     }
 
     @Test("multiple reasoning blocks preserve order in stream")
-    func multipleReasoningBlocksPreserveOrder() async throws {
+    func multipleReasoningBlocksPreserveOrder() async {
         let input = "<think>first</think>mid<think>second</think>"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
         let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
@@ -308,7 +363,7 @@ struct StreamAccumulatorTests {
     }
 
     @Test("malformed reasoning block does not lose surrounding answer text")
-    func malformedReasoningBlockPreservesText() async throws {
+    func malformedReasoningBlockPreservesText() async {
         let input = "A<think>B"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
         let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
@@ -316,8 +371,8 @@ struct StreamAccumulatorTests {
         var reasoning = ""
         for await event in events {
             switch event {
-            case .tokens(let t): tokens += t
-            case .reasoning(let r): reasoning += r
+            case let .tokens(t): tokens += t
+            case let .reasoning(r): reasoning += r
             case .toolInvocation: break
             case .usage: break
             }
@@ -331,7 +386,12 @@ struct StreamAccumulatorTests {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "get_weather", parameters: .object([:])))
         let json = #"{"function":{"name":"get_weather","arguments":{"q":"<think>hi</think>"}}}"#
         let stream = makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: [tool])
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: [tool]
+        )
         var reasoningEmitted = false
         var toolInvoked = false
         for await event in events {
@@ -347,7 +407,7 @@ struct StreamAccumulatorTests {
     }
 
     @Test("usage event is emitted with correct token counts")
-    func usageEventEmittedWithCorrectCounts() async throws {
+    func usageEventEmittedWithCorrectCounts() async {
         let input = "Hello"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
         let events = StreamAccumulator.accumulate(
@@ -360,7 +420,7 @@ struct StreamAccumulatorTests {
         var usagePrompt: Int?
         var usageCompletion: Int?
         for await event in events {
-            if case .usage(let p, let c) = event {
+            if case let .usage(p, c) = event {
                 usagePrompt = p
                 usageCompletion = c
             }
@@ -374,7 +434,12 @@ struct StreamAccumulatorTests {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "search", parameters: .object([:])))
         let xml = #"<tool_call>{"function":{"name":"search","arguments":{"q":"<think>test</think>"}}}</tool_call>"#
         let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: ["</tool_call>"], tools: [tool])
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: ["</tool_call>"],
+            tools: [tool]
+        )
         var reasoningEmitted = false
         var toolInvoked = false
         for await event in events {

@@ -52,6 +52,9 @@ Every change must include appropriate tests:
 - Settings: value changes persist across reopens
 
 ### 4. Lint / Typecheck
+- Run `swiftlint --strict` — zero errors required
+- Run `swiftformat --lint .` — zero formatting issues required
+- Run `periphery scan` — review warnings, fix any new unused code
 - Run `swift build` to verify no warnings (treat warnings as errors where possible)
 - No unused imports, no dead code
 
@@ -104,6 +107,12 @@ When porting code from osaurus:
 ```bash
 swift build                                # Build all targets
 swift test                                 # Run all tests
+swiftlint --strict                         # Lint all source files
+swiftformat --lint .                       # Check formatting
+swiftformat .                              # Auto-fix formatting
+periphery scan                             # Find unused code
+make install-hooks                         # Install git pre-commit hook
+
 swift run llmserverplus serve              # Start server on default port 5801
 swift run llmserverplus serve --port 5802  # Start second instance on 5802
 swift run llmserverplus list               # List available local models

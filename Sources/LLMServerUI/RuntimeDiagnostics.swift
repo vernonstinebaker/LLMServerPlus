@@ -10,11 +10,11 @@ public enum ServiceIndicatorState: Equatable, Sendable {
 
     public var label: String {
         switch self {
-        case .unknown: return "Checking"
-        case .healthy: return "Healthy"
-        case .degraded: return "Degraded"
-        case .unhealthy: return "Issue"
-        case .unavailable: return "Not Configured"
+        case .unknown: "Checking"
+        case .healthy: "Healthy"
+        case .degraded: "Degraded"
+        case .unhealthy: "Issue"
+        case .unavailable: "Not Configured"
         }
     }
 }

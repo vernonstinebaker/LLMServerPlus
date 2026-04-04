@@ -1,7 +1,6 @@
-import Testing
 import LLMServerModels
+import Testing
 
-@Suite("ModelInfo Tests")
 struct ModelInfoTests {
     @Test("ModelInfo initialization")
     func initModel() {

@@ -1,5 +1,4 @@
 import SwiftUI
-import LLMServerModels
 
 struct SettingsHeader<Trailing: View>: View {
     let title: String
@@ -93,7 +92,7 @@ struct SettingsSection<Content: View>: View {
 
 struct SettingsField<Content: View>: View {
     let label: String
-    var hint: String? = nil
+    var hint: String?
     @ViewBuilder let content: () -> Content
 
     var body: some View {

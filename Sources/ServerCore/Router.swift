@@ -1,7 +1,7 @@
 import NIOCore
 import NIOHTTP1
 
-public struct Router {
+public enum Router {
     public enum Route: Equatable {
         case health
         case head
@@ -39,11 +39,10 @@ public struct Router {
     }
 
     public static func normalize(_ uri: String) -> String {
-        let pathOnly: String
-        if let queryIdx = uri.firstIndex(of: "?") {
-            pathOnly = String(uri[uri.startIndex..<queryIdx])
+        let pathOnly: String = if let queryIdx = uri.firstIndex(of: "?") {
+            String(uri[uri.startIndex ..< queryIdx])
         } else {
-            pathOnly = uri
+            uri
         }
 
         if let stripped = stripPrefix("/v1beta", from: pathOnly) { return stripped }
@@ -146,7 +145,10 @@ public struct Router {
         let afterPrefix = String(path[path.index(path.startIndex, offsetBy: prefix.count)...])
         if let suf = suffix {
             guard afterPrefix.hasSuffix(suf) else { return nil }
-            let name = String(afterPrefix[afterPrefix.startIndex..<afterPrefix.index(afterPrefix.endIndex, offsetBy: -suf.count)])
+            let name = String(afterPrefix[afterPrefix.startIndex ..< afterPrefix.index(
+                afterPrefix.endIndex,
+                offsetBy: -suf.count
+            )])
             guard !name.isEmpty, !name.contains("/") else { return nil }
             return name
         }
@@ -159,7 +161,7 @@ public struct Router {
         let start = path.index(path.startIndex, offsetBy: "/models/".count)
         let end = path.index(path.endIndex, offsetBy: -suffix.count)
         guard start < end else { return nil }
-        let model = String(path[start..<end])
+        let model = String(path[start ..< end])
         return model.isEmpty ? nil : model
     }
 

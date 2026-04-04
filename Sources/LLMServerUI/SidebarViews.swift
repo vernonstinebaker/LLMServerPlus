@@ -1,5 +1,4 @@
 import SwiftUI
-import LLMServerModels
 
 struct SidebarItemView: View {
     let tab: SettingsTab

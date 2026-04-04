@@ -1,10 +1,9 @@
 import Foundation
-import Testing
 import LLMServerModels
 import LLMServerUI
 import ServerCore
+import Testing
 
-@Suite("MenuBarViewModel Integration Tests")
 struct MenuBarViewModelIntegrationEndToEndTests {
     @Test("loadRuntimeDiagnostics returns reachable when server is running")
     func loadRuntimeDiagnosticsReachableWhenServerUp() async throws {
@@ -20,14 +19,14 @@ struct MenuBarViewModelIntegrationEndToEndTests {
     }
 
     @Test("loadRuntimeDiagnostics returns unreachable when no server running")
-    func loadRuntimeDiagnosticsUnreachableWhenServerDown() async throws {
+    func loadRuntimeDiagnosticsUnreachableWhenServerDown() async {
         let config = ServerConfig(port: 19999, modelsDirectory: "/models", listenHost: "127.0.0.1")
         let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
         #expect(!diagnostics.endpointReachable)
     }
 
     @Test("loadRuntimeDiagnostics marks providers unhealthy when endpoint unreachable")
-    func loadRuntimeDiagnosticsProvidersUnhealthyWhenDown() async throws {
+    func loadRuntimeDiagnosticsProvidersUnhealthyWhenDown() async {
         let config = ServerConfig(
             port: 19998,
             modelsDirectory: "/models",
@@ -42,7 +41,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
     @Test("loadRuntimeDiagnostics marks provider healthy when /v1/models returns model with provider name prefix")
     func loadRuntimeDiagnosticsProviderHealthyWhenModelsPresent() async throws {
         let service = MinimalModelService(models: [
-            ModelInfo(id: "openrouter/llama-3.2-1b", name: "llama-3.2-1b", path: "", sizeBytes: 0),
+            ModelInfo(id: "openrouter/llama-3.2-1b", name: "llama-3.2-1b", path: "", sizeBytes: 0)
         ])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
@@ -62,7 +61,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
     @Test("loadRuntimeDiagnostics marks provider unhealthy when /v1/models returns no model with provider name prefix")
     func loadRuntimeDiagnosticsProviderUnhealthyWhenNoMatchingModels() async throws {
         let service = MinimalModelService(models: [
-            ModelInfo(id: "other-provider/some-model", name: "some-model", path: "", sizeBytes: 0),
+            ModelInfo(id: "other-provider/some-model", name: "some-model", path: "", sizeBytes: 0)
         ])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
@@ -103,7 +102,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
 
     @Test("stopDiagnosticsPolling prevents further provider refreshes")
     @MainActor
-    func pollingStopsUpdatesAfterStop() async throws {
+    func pollingStopsUpdatesAfterStop() {
         let store = InMemoryUITestAppStateStore(
             config: ServerConfig(port: 19990, listenHost: "127.0.0.1"),
             launchState: .init(hasCompletedOnboarding: true)
@@ -118,11 +117,15 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(!viewModel.isPolling)
     }
 
-
     @MainActor
     func scanModelsFetchesFromServer() async throws {
         let service = MinimalModelService(models: [
-            ModelInfo(id: "mlx-community/llama-3.2-1b", name: "llama-3.2-1b", path: "/models/llama-3.2-1b", sizeBytes: 2_000_000_000),
+            ModelInfo(
+                id: "mlx-community/llama-3.2-1b",
+                name: "llama-3.2-1b",
+                path: "/models/llama-3.2-1b",
+                sizeBytes: 2_000_000_000
+            )
         ])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
@@ -153,7 +156,9 @@ private actor MinimalModelService: ModelService {
         self.models = models
     }
 
-    func listModels() async -> [ModelInfo] { models }
+    func listModels() async -> [ModelInfo] {
+        models
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         OpenAIModels.ChatCompletionResponse(
@@ -164,7 +169,9 @@ private actor MinimalModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }
@@ -174,14 +181,29 @@ private final class InMemoryUITestAppStateStore: AppStateStore, @unchecked Senda
     private var launchState: AppLaunchState
     let configFilePath: String
 
-    init(config: ServerConfig, launchState: AppLaunchState, configFilePath: String = NSTemporaryDirectory() + "ui-e2e-config.json") {
+    init(
+        config: ServerConfig,
+        launchState: AppLaunchState,
+        configFilePath: String = NSTemporaryDirectory() + "ui-e2e-config.json"
+    ) {
         self.config = config
         self.launchState = launchState
         self.configFilePath = configFilePath
     }
 
-    func loadConfig() throws -> ServerConfig { config }
-    func saveConfig(_ config: ServerConfig) throws { self.config = config }
-    func loadLaunchState() throws -> AppLaunchState { launchState }
-    func saveLaunchState(_ state: AppLaunchState) throws { self.launchState = state }
+    func loadConfig() throws -> ServerConfig {
+        config
+    }
+
+    func saveConfig(_ config: ServerConfig) throws {
+        self.config = config
+    }
+
+    func loadLaunchState() throws -> AppLaunchState {
+        launchState
+    }
+
+    func saveLaunchState(_ state: AppLaunchState) throws {
+        launchState = state
+    }
 }

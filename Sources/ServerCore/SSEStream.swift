@@ -1,11 +1,15 @@
 import Foundation
+import LLMServerModels
 import NIOCore
 import NIOHTTP1
-import LLMServerModels
 import os.log
 
 public enum SSEStream {
-    public static func writeHeaders(context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) {
+    public static func writeHeaders(
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        corsHeaders: [(String, String)]
+    ) {
         eventLoop.execute {
             let context = context.value
             var head = HTTPResponseHead(version: .http1_1, status: .ok)
@@ -36,7 +40,11 @@ public enum SSEStream {
         }
     }
 
-    public static func writeChunk<T: Encodable>(_ value: T, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
+    public static func writeChunk<T: Encodable>(
+        _ value: T,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop
+    ) {
         guard let json = try? JSONCoding.encodeString(value) else {
             os_log(.error, "SSEStream: failed to encode chunk of type %{public}@", String(describing: T.self))
             return
@@ -54,7 +62,11 @@ public enum SSEStream {
         }
     }
 
-    public static func writeComment(_ comment: String, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
+    public static func writeComment(
+        _ comment: String,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop
+    ) {
         eventLoop.execute {
             let context = context.value
             var buffer = context.channel.allocator.buffer(capacity: comment.utf8.count + 4)
@@ -66,7 +78,11 @@ public enum SSEStream {
         }
     }
 
-    public static func writeError(_ message: String, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
+    public static func writeError(
+        _ message: String,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop
+    ) {
         let escaped = jsonEscape(message)
         let errorJSON = #"{"error":{"message":"\#(escaped)","type":"server_error"}}"#
         writeChunk(errorJSON, context: context, eventLoop: eventLoop)
@@ -98,21 +114,21 @@ public enum SSEStream {
             self.context = context
             self.eventLoop = eventLoop
             self.flushThresholdBytes = flushThresholdBytes
-            self.allocator = ByteBufferAllocator()
+            allocator = ByteBufferAllocator()
             self.emitBody = emitBody
-            self.buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
+            buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
         }
 
         public init(
             flushThresholdBytes: Int = 2048,
             emitBody: (@Sendable (ByteBuffer) -> Void)?
         ) {
-            self.context = nil
-            self.eventLoop = nil
+            context = nil
+            eventLoop = nil
             self.flushThresholdBytes = flushThresholdBytes
-            self.allocator = ByteBufferAllocator()
+            allocator = ByteBufferAllocator()
             self.emitBody = emitBody
-            self.buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
+            buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
         }
 
         public func writeComment(_ comment: String) {

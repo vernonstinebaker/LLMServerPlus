@@ -1,6 +1,6 @@
 import AppKit
-import SwiftUI
 import LLMServerModels
+import SwiftUI
 
 public struct StatusPanelView: View {
     @ObservedObject var viewModel: MenuBarViewModel
@@ -74,7 +74,7 @@ public struct StatusPanelView: View {
                         LinearGradient(
                             stops: [
                                 .init(color: Color.accentColor.opacity(0.15), location: 0),
-                                .init(color: Color.accentColor.opacity(0.05), location: 1),
+                                .init(color: Color.accentColor.opacity(0.05), location: 1)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
@@ -155,8 +155,7 @@ public struct StatusPanelView: View {
         .padding(.bottom, 14)
     }
 
-    @ViewBuilder
-    private var toggleButton: some View {
+    @ViewBuilder private var toggleButton: some View {
         if viewModel.needsOnboarding {
             Button { actions.showOnboarding() } label: {
                 pillLabel("Set Up", icon: "sparkles")
@@ -201,5 +200,3 @@ public struct StatusPanelView: View {
         )
     }
 }
-
-

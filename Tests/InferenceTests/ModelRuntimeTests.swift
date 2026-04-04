@@ -1,7 +1,7 @@
 import Foundation
+@testable import Inference
 import LLMServerModels
 import Testing
-@testable import Inference
 
 private actor StubBackend: GenerationBackend {
     var events: [ModelRuntimeEvent] = []
@@ -20,7 +20,7 @@ private actor EventStubBackend: GenerationBackend {
     let eventsToEmit: [ModelRuntimeEvent]
 
     init(events: [ModelRuntimeEvent]) {
-        self.eventsToEmit = events
+        eventsToEmit = events
     }
 
     nonisolated func generate(
@@ -31,17 +31,21 @@ private actor EventStubBackend: GenerationBackend {
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let events = eventsToEmit
         return AsyncThrowingStream { continuation in
-            for event in events { continuation.yield(event) }
+            for event in events {
+                continuation.yield(event)
+            }
             continuation.finish()
         }
     }
 }
 
-@Suite("ModelRuntime Tests")
 struct ModelRuntimeTests {
     @Test("vision model detection checks config hints")
     func detectsVisionModel() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString,
+            isDirectory: true
+        )
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
@@ -53,7 +57,10 @@ struct ModelRuntimeTests {
 
     @Test("non vision model detection returns false")
     func detectsTextOnlyModel() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString,
+            isDirectory: true
+        )
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
@@ -65,7 +72,10 @@ struct ModelRuntimeTests {
 
     @Test("vision model detection checks image token hint")
     func detectsVisionModelFromImageToken() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString,
+            isDirectory: true
+        )
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
@@ -185,7 +195,7 @@ struct ModelRuntimeTests {
     func streamEventsPreservesReasoningAndTokens() async throws {
         let backend = EventStubBackend(events: [
             .reasoning("because"),
-            .tokens("answer"),
+            .tokens("answer")
         ])
         let runtime = ModelRuntime(generationBackend: backend)
         let stream = try await runtime.streamEventsWithTools(
@@ -198,7 +208,9 @@ struct ModelRuntimeTests {
             toolChoice: nil
         )
         var events: [ModelRuntimeEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
         #expect(events == [.reasoning("because"), .tokens("answer")])
     }
 
@@ -206,7 +218,7 @@ struct ModelRuntimeTests {
     func streamWithToolsFlattensTokensDropsReasoning() async throws {
         let backend = EventStubBackend(events: [
             .reasoning("because"),
-            .tokens("answer"),
+            .tokens("answer")
         ])
         let runtime = ModelRuntime(generationBackend: backend)
         let stream = try await runtime.streamWithTools(
@@ -219,14 +231,16 @@ struct ModelRuntimeTests {
             toolChoice: nil
         )
         var text = ""
-        for try await chunk in stream { text += chunk }
+        for try await chunk in stream {
+            text += chunk
+        }
         #expect(text == "answer")
     }
 
     @Test("streamEventsWithTools preserves toolInvocation event")
     func streamEventsPreservesToolInvocation() async throws {
         let backend = EventStubBackend(events: [
-            .toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#),
+            .toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)
         ])
         let runtime = ModelRuntime(generationBackend: backend)
         let stream = try await runtime.streamEventsWithTools(
@@ -239,7 +253,9 @@ struct ModelRuntimeTests {
             toolChoice: nil
         )
         var events: [ModelRuntimeEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
         #expect(events == [.toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)])
     }
 
@@ -247,7 +263,7 @@ struct ModelRuntimeTests {
     func respondWithToolsExcludesReasoning() async throws {
         let backend = EventStubBackend(events: [
             .reasoning("deep thought"),
-            .tokens("the answer"),
+            .tokens("the answer")
         ])
         let runtime = ModelRuntime(generationBackend: backend)
         let result = try await runtime.respondWithTools(
@@ -265,7 +281,7 @@ struct ModelRuntimeTests {
     @Test("respondWithTools returns empty string for reasoning-only output")
     func respondWithToolsReasoningOnlyIsEmpty() async throws {
         let backend = EventStubBackend(events: [
-            .reasoning("only reasoning here"),
+            .reasoning("only reasoning here")
         ])
         let runtime = ModelRuntime(generationBackend: backend)
         let result = try await runtime.respondWithTools(
@@ -283,7 +299,7 @@ struct ModelRuntimeTests {
     @Test("respondWithTools throws on toolInvocation event")
     func respondWithToolsThrowsOnToolInvocation() async throws {
         let backend = EventStubBackend(events: [
-            .toolInvocation(name: "search", argsJSON: #"{"q":"x"}"#),
+            .toolInvocation(name: "search", argsJSON: #"{"q":"x"}"#)
         ])
         let runtime = ModelRuntime(generationBackend: backend)
         do {

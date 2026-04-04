@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import LLMServerModels
 
 struct DashboardServerStatusCard: View {
     @ObservedObject var viewModel: MenuBarViewModel
@@ -73,8 +72,8 @@ struct DashboardStatCard: View {
     let iconColor: Color
     let count: Int
     let label: String
-    var healthState: ServiceIndicatorState? = nil
-    var onTap: (() -> Void)? = nil
+    var healthState: ServiceIndicatorState?
+    var onTap: (() -> Void)?
     @State private var hovered = false
 
     var body: some View {
@@ -101,7 +100,7 @@ struct DashboardStatCard: View {
         .padding(14)
         .background {
             InputSurface(cornerRadius: 14)
-            if hovered && onTap != nil {
+            if hovered, onTap != nil {
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .fill(Color.primary.opacity(0.04))
             }

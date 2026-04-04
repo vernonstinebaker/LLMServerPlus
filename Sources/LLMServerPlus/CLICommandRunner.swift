@@ -1,16 +1,16 @@
 import Foundation
+import Inference
 import LLMServerCLI
 import LLMServerModels
-import Inference
+import os.log
 import Providers
 import ServerCore
-import os.log
 
 enum CLICommandRunner {
-    struct EmbeddedServerHandle: Sendable {
+    struct EmbeddedServerHandle {
         let config: ServerConfig
         let server: LLMServer
-        let mcpService: MCPServiceManager?
+        let _mcpService: MCPServiceManager?
         let progressTracker: any InferenceProgress
         let diskCoordinator: CacheDiskCoordinator
     }
@@ -22,14 +22,25 @@ enum CLICommandRunner {
         case .help:
             print(CLI.helpText)
 
-        case .serve(let port, let modelsDir, let expose, let maxConcurrentSlots, let maxQueueDepth):
-            let config = loadConfig(port: port, modelsDir: modelsDir, expose: expose,
-                                    maxConcurrentSlots: maxConcurrentSlots, maxQueueDepth: maxQueueDepth)
+        case let .serve(port, modelsDir, expose, maxConcurrentSlots, maxQueueDepth):
+            let config = loadConfig(
+                port: port,
+                modelsDir: modelsDir,
+                expose: expose,
+                maxConcurrentSlots: maxConcurrentSlots,
+                maxQueueDepth: maxQueueDepth
+            )
             do {
                 let handle = try await startEmbeddedServer(config: config)
                 print("LLMServerPlus running on http://localhost:\(handle.config.port)")
                 print("Models directory: \(handle.config.modelsDirectory)")
-                installSIGHUPHandler(server: handle.server, initialPort: handle.config.port, initialHost: handle.config.listenHost, progressTracker: handle.progressTracker, diskCoordinator: handle.diskCoordinator)
+                installSIGHUPHandler(
+                    server: handle.server,
+                    initialPort: handle.config.port,
+                    initialHost: handle.config.listenHost,
+                    progressTracker: handle.progressTracker,
+                    diskCoordinator: handle.diskCoordinator
+                )
                 while true {
                     try? await Task.sleep(for: .seconds(3600))
                 }
@@ -37,7 +48,7 @@ enum CLICommandRunner {
                 print("Server error: \(error)")
             }
 
-        case .list(let modelsDir):
+        case let .list(modelsDir):
             let config = loadConfig(port: nil, modelsDir: modelsDir)
             let discovery = ModelDiscovery()
             let models = discovery.scanModels(at: config.modelsDirectory)
@@ -51,32 +62,32 @@ enum CLICommandRunner {
                 }
             }
 
-        case .stress(let modelsDir, let models, let cooldownSeconds):
+        case let .stress(modelsDir, models, cooldownSeconds):
             let config = loadConfig(port: nil, modelsDir: modelsDir)
             await runStress(models: models, config: config, cooldownSeconds: cooldownSeconds)
 
         case .providers:
             listProviders()
 
-        case .providerAdd(let name, let url, let key):
+        case let .providerAdd(name, url, key):
             addProvider(name: name, url: url, key: key)
 
-        case .providerRemove(let name):
+        case let .providerRemove(name):
             removeProvider(name: name)
 
-        case .providerTest(let name):
+        case let .providerTest(name):
             await testProvider(name: name)
 
         case .mcpServers:
             listMCPServers()
 
-        case .mcpAddStdio(let name, let command, let args, let env):
+        case let .mcpAddStdio(name, command, args, env):
             addMCPStdioServer(name: name, command: command, args: args, env: env)
 
-        case .mcpAddHTTP(let name, let url, let headers):
+        case let .mcpAddHTTP(name, url, headers):
             addMCPHTTPServer(name: name, url: url, headers: headers)
 
-        case .mcpRemove(let name):
+        case let .mcpRemove(name):
             removeMCPServer(name: name)
 
         case .status:
@@ -90,7 +101,13 @@ enum CLICommandRunner {
         }
     }
 
-    static func installSIGHUPHandler(server: LLMServer, initialPort: Int, initialHost: String, progressTracker: any InferenceProgress, diskCoordinator: CacheDiskCoordinator) {
+    static func installSIGHUPHandler(
+        server: LLMServer,
+        initialPort: Int,
+        initialHost: String,
+        progressTracker: any InferenceProgress,
+        diskCoordinator: CacheDiskCoordinator
+    ) {
         signal(SIGHUP, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .global())
         source.setEventHandler {
@@ -128,12 +145,17 @@ enum CLICommandRunner {
         source.resume()
     }
 
-    static func loadConfig(port: Int?, modelsDir: String?, expose: Bool = false,
-                           maxConcurrentSlots: Int? = nil, maxQueueDepth: Int? = nil) -> ServerConfig {
+    static func loadConfig(
+        port: Int?,
+        modelsDir: String?,
+        expose: Bool = false,
+        maxConcurrentSlots: Int? = nil,
+        maxQueueDepth: Int? = nil
+    ) -> ServerConfig {
         var config: ServerConfig
         switch ServerConfig.load() {
-        case .success(let c): config = c
-        case .failure(let error):
+        case let .success(c): config = c
+        case let .failure(error):
             print("Warning: Could not load config: \(error)")
             config = ServerConfig()
         }
@@ -197,23 +219,25 @@ enum CLICommandRunner {
                 : ModelServiceRouter(localService: newLocalService, providers: newProviders)
         }
 
-        let localModelListerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { newConfig in
-            let newLocalService = MLXService(
-                modelsDirectory: newConfig.modelsDirectory,
-                progressTracker: progressTracker,
-                diskCoordinator: diskCoordinator,
-                maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
-                maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
-                idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
-                maxCachedModels: newConfig.maxCachedModels
-            )
-            return { await newLocalService.listModels() }
-        }
+        let localModelListerFactory: @Sendable (ServerConfig) async
+            -> (@Sendable () async -> [ModelInfo]) = { newConfig in
+                let newLocalService = MLXService(
+                    modelsDirectory: newConfig.modelsDirectory,
+                    progressTracker: progressTracker,
+                    diskCoordinator: diskCoordinator,
+                    maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
+                    maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
+                    idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
+                    maxCachedModels: newConfig.maxCachedModels
+                )
+                return { await newLocalService.listModels() }
+            }
 
-        let remoteModelListerFactory: @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) = { newConfig in
-            let newProviders = buildProviders(from: newConfig)
-            return buildRemoteLister(from: newProviders)
-        }
+        let remoteModelListerFactory: @Sendable (ServerConfig) async
+            -> (@Sendable () async -> [ModelInfo]) = { newConfig in
+                let newProviders = buildProviders(from: newConfig)
+                return buildRemoteLister(from: newProviders)
+            }
 
         let server = LLMServer(
             config: config,
@@ -228,17 +252,25 @@ enum CLICommandRunner {
                 .appendingPathComponent("request-log.jsonl")
         )
         let actualPort = try await server.start()
-        return EmbeddedServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService, progressTracker: progressTracker, diskCoordinator: diskCoordinator)
+        return EmbeddedServerHandle(
+            config: config.with(port: actualPort),
+            server: server,
+            _mcpService: mcpService,
+            progressTracker: progressTracker,
+            diskCoordinator: diskCoordinator
+        )
     }
 
     static func buildRemoteLister(from providers: [String: any ProviderService]) -> @Sendable () async -> [ModelInfo] {
-        return {
+        {
             await withTaskGroup(of: [ModelInfo].self) { group in
                 for provider in providers.values {
-                    group.addTask { (try? await provider.listModels()) ?? [] }
+                    group.addTask { await (try? provider.listModels()) ?? [] }
                 }
                 var all: [ModelInfo] = []
-                for await models in group { all.append(contentsOf: models) }
+                for await models in group {
+                    all.append(contentsOf: models)
+                }
                 return all.sorted { $0.id < $1.id }
             }
         }
@@ -295,7 +327,7 @@ enum CLICommandRunner {
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.httpMethod = "GET"
         guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-        if let code = (response as? HTTPURLResponse)?.statusCode { return (200..<300).contains(code) }
+        if let code = (response as? HTTPURLResponse)?.statusCode { return (200 ..< 300).contains(code) }
         return false
     }
 
@@ -305,8 +337,7 @@ enum CLICommandRunner {
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.httpMethod = "POST"
         guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-        if let code = (response as? HTTPURLResponse)?.statusCode { return (200..<300).contains(code) }
+        if let code = (response as? HTTPURLResponse)?.statusCode { return (200 ..< 300).contains(code) }
         return false
     }
-
 }

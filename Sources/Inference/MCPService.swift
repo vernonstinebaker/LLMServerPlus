@@ -13,7 +13,7 @@ public protocol MCPService: Sendable {
 }
 
 public final actor MCPServiceManager: MCPService {
-    private struct RegisteredTool: Sendable {
+    private struct RegisteredTool {
         let serverID: UUID
         let serverName: String
         let prefixedName: String
@@ -28,26 +28,26 @@ public final actor MCPServiceManager: MCPService {
 
         var client: Client {
             switch self {
-            case .stdio(_, _, let client), .http(_, let client):
-                return client
+            case let .stdio(_, _, client), let .http(_, client):
+                client
             }
         }
 
         func disconnect() async {
             switch self {
-            case .stdio(let process, _, let client):
+            case let .stdio(process, _, client):
                 await client.disconnect()
                 if process.isRunning {
                     process.terminate()
                     process.waitUntilExit()
                 }
-            case .http(_, let client):
+            case let .http(_, client):
                 await client.disconnect()
             }
         }
     }
 
-    private let modelService: any ModelService
+    private let _modelService: any ModelService
     private let connectTimeout: Duration
     private var configuredServers: [MCPServerConfig] = []
     private var states: [UUID: MCPServerState] = [:]
@@ -57,11 +57,15 @@ public final actor MCPServiceManager: MCPService {
     private var stdioServer: Server?
     private var stdioServerTask: Task<Void, Never>?
 
-    public init(modelService: any ModelService, configuredServers: [MCPServerConfig] = [], connectTimeout: Duration = .seconds(10)) {
-        self.modelService = modelService
+    public init(
+        modelService: any ModelService,
+        configuredServers: [MCPServerConfig] = [],
+        connectTimeout: Duration = .seconds(10)
+    ) {
+        _modelService = modelService
         self.connectTimeout = connectTimeout
         self.configuredServers = configuredServers
-        self.states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
+        states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
     }
 
     public func startStdioServer() async throws {
@@ -86,7 +90,10 @@ public final actor MCPServiceManager: MCPService {
                 let response = try await self.callTool(name: params.name, arguments: arguments)
                 return .init(content: response.content.map(Self.toMCPContent), isError: response.isError)
             } catch {
-                return .init(content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)], isError: true)
+                return .init(
+                    content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)],
+                    isError: true
+                )
             }
         }
 
@@ -94,8 +101,7 @@ public final actor MCPServiceManager: MCPService {
             do {
                 try await server.start(transport: StdioTransport())
                 await server.waitUntilCompleted()
-            } catch {
-            }
+            } catch {}
         }
         stdioServer = server
     }
@@ -180,8 +186,10 @@ public final actor MCPServiceManager: MCPService {
             throw MCPServiceError.toolNotFound(name)
         }
 
-        if connections[tool.serverID] == nil,
-           let server = configuredServers.first(where: { $0.id == tool.serverID }) {
+        if
+            connections[tool.serverID] == nil,
+            let server = configuredServers.first(where: { $0.id == tool.serverID })
+        {
             try await connectIfNeeded(server)
         }
 
@@ -192,7 +200,7 @@ public final actor MCPServiceManager: MCPService {
         let argsObject: [String: Value]?
         if let arguments {
             switch arguments {
-            case .object(let object):
+            case let .object(object):
                 argsObject = object.mapValues(Self.jsonValueToMCPValue)
             case .null:
                 argsObject = nil
@@ -208,7 +216,14 @@ public final actor MCPServiceManager: MCPService {
     }
 
     private func connect(_ server: MCPServerConfig) async throws {
-        states[server.id] = MCPServerState(id: server.id, isConnected: false, isConnecting: true, toolCount: 0, toolNames: [], lastError: nil)
+        states[server.id] = MCPServerState(
+            id: server.id,
+            isConnected: false,
+            isConnecting: true,
+            toolCount: 0,
+            toolNames: [],
+            lastError: nil
+        )
 
         let connection = try await makeConnection(server)
         connections[server.id] = connection
@@ -330,7 +345,11 @@ public final actor MCPServiceManager: MCPService {
 
     private func currentToolsForMCP() async -> [Tool] {
         toolsByName.values.sorted { $0.prefixedName < $1.prefixedName }.map { tool in
-            Tool(name: tool.prefixedName, description: tool.description, inputSchema: Self.jsonValueToMCPValue(tool.inputSchema))
+            Tool(
+                name: tool.prefixedName,
+                description: tool.description,
+                inputSchema: Self.jsonValueToMCPValue(tool.inputSchema)
+            )
         }
     }
 
@@ -350,32 +369,48 @@ public final actor MCPServiceManager: MCPService {
     private static func toMCPContent(_ content: MCPCallResponse.Content) -> Tool.Content {
         switch content.type {
         case "resource":
-            return .resource(
+            .resource(
                 resource: .text(content.text ?? "", uri: content.uri ?? "", mimeType: content.mimeType),
                 annotations: nil,
                 _meta: nil
             )
         case "image":
-            return .image(data: content.data ?? "", mimeType: content.mimeType ?? "application/octet-stream", annotations: nil, _meta: nil)
+            .image(
+                data: content.data ?? "",
+                mimeType: content.mimeType ?? "application/octet-stream",
+                annotations: nil,
+                _meta: nil
+            )
         case "audio":
-            return .audio(data: content.data ?? "", mimeType: content.mimeType ?? "application/octet-stream", annotations: nil, _meta: nil)
+            .audio(
+                data: content.data ?? "",
+                mimeType: content.mimeType ?? "application/octet-stream",
+                annotations: nil,
+                _meta: nil
+            )
         default:
-            return .text(text: content.text ?? "", annotations: nil, _meta: nil)
+            .text(text: content.text ?? "", annotations: nil, _meta: nil)
         }
     }
 
     private static func fromMCPContent(_ content: Tool.Content) -> MCPCallResponse.Content {
         switch content {
-        case .text(let text, _, _):
+        case let .text(text, _, _):
             return .init(type: "text", text: text)
-        case .image(let data, let mimeType, _, _):
+        case let .image(data, mimeType, _, _):
             return .init(type: "image", mimeType: mimeType, data: data)
-        case .audio(let data, let mimeType, _, _):
+        case let .audio(data, mimeType, _, _):
             return .init(type: "audio", mimeType: mimeType, data: data)
-        case .resource(let resource, _, _):
-            return .init(type: "resource", text: resource.text, mimeType: resource.mimeType, data: resource.blob, uri: resource.uri)
-        case .resourceLink(let uri, let name, let title, let description, let mimeType, _):
-            let text = [title, description, name].compactMap { $0 }.joined(separator: " - ")
+        case let .resource(resource, _, _):
+            return .init(
+                type: "resource",
+                text: resource.text,
+                mimeType: resource.mimeType,
+                data: resource.blob,
+                uri: resource.uri
+            )
+        case let .resourceLink(uri, name, title, description, mimeType, _):
+            let text = [title, description, name].compactMap(\.self).joined(separator: " - ")
             return .init(type: "resource", text: text.isEmpty ? nil : text, mimeType: mimeType, uri: uri)
         }
     }
@@ -384,18 +419,18 @@ public final actor MCPServiceManager: MCPService {
         switch value {
         case .null:
             return .null
-        case .bool(let bool):
+        case let .bool(bool):
             return .bool(bool)
-        case .number(let number):
+        case let .number(number):
             if number.rounded() == number {
                 return .int(Int(number))
             }
             return .double(number)
-        case .string(let string):
+        case let .string(string):
             return .string(string)
-        case .array(let array):
+        case let .array(array):
             return .array(array.map(jsonValueToMCPValue))
-        case .object(let object):
+        case let .object(object):
             return .object(object.mapValues(jsonValueToMCPValue))
         }
     }
@@ -403,21 +438,21 @@ public final actor MCPServiceManager: MCPService {
     private static func valueObjectToJSONValue(_ value: Value) -> JSONValue {
         switch value {
         case .null:
-            return .null
-        case .bool(let bool):
-            return .bool(bool)
-        case .int(let int):
-            return .number(Double(int))
-        case .double(let double):
-            return .number(double)
-        case .string(let string):
-            return .string(string)
-        case .data(_, let data):
-            return .string(data.base64EncodedString())
-        case .array(let array):
-            return .array(array.map(valueObjectToJSONValue))
-        case .object(let object):
-            return .object(object.mapValues(valueObjectToJSONValue))
+            .null
+        case let .bool(bool):
+            .bool(bool)
+        case let .int(int):
+            .number(Double(int))
+        case let .double(double):
+            .number(double)
+        case let .string(string):
+            .string(string)
+        case let .data(_, data):
+            .string(data.base64EncodedString())
+        case let .array(array):
+            .array(array.map(valueObjectToJSONValue))
+        case let .object(object):
+            .object(object.mapValues(valueObjectToJSONValue))
         }
     }
 }
@@ -431,16 +466,16 @@ public enum MCPServiceError: Error, Sendable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .invalidConfiguration(let detail):
-            return detail
-        case .toolNotFound(let name):
-            return "MCP tool not found: \(name)"
-        case .serverNotConnected(let name):
-            return "MCP server not connected: \(name)"
+        case let .invalidConfiguration(detail):
+            detail
+        case let .toolNotFound(name):
+            "MCP tool not found: \(name)"
+        case let .serverNotConnected(name):
+            "MCP server not connected: \(name)"
         case .invalidArguments:
-            return "MCP tool arguments must be a JSON object"
-        case .connectionTimeout(let name):
-            return "MCP server \(name) did not respond within 10 seconds — check command and environment variables"
+            "MCP tool arguments must be a JSON object"
+        case let .connectionTimeout(name):
+            "MCP server \(name) did not respond within 10 seconds — check command and environment variables"
         }
     }
 }

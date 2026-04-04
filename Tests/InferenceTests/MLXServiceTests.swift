@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import Inference
 import LLMServerModels
+import Testing
 
-@Suite("MLXService Tests")
 struct MLXServiceTests {
     @Test("completeChat converts tool invocation into OpenAI tool call response")
     func completeChatToolInvocation() async throws {
@@ -18,7 +17,7 @@ struct MLXServiceTests {
         let response = try await service.completeChat(request: .init(
             model: "org/model",
             messages: [.init(role: "user", content: .text("hi"))],
-            tools: [.init(function: .init(name: "lookup_weather", parameters: .object([:]))) ]
+            tools: [.init(function: .init(name: "lookup_weather", parameters: .object([:])))]
         ))
 
         #expect(response.choices.first?.finishReason == "tool_calls")
@@ -35,7 +34,10 @@ struct MLXServiceTests {
                 AsyncThrowingStream { continuation in
                     continuation.yield(StreamingToolHint.encode("lookup_weather"))
                     continuation.yield(StreamingToolHint.encodeArgs(#"{"city":"SF"}"#))
-                    continuation.finish(throwing: ServiceToolInvocation(toolName: "lookup_weather", jsonArguments: #"{"city":"SF"}"#))
+                    continuation.finish(throwing: ServiceToolInvocation(
+                        toolName: "lookup_weather",
+                        jsonArguments: #"{"city":"SF"}"#
+                    ))
                 }
             }
         )
@@ -44,7 +46,7 @@ struct MLXServiceTests {
         let stream = try await service.streamChat(request: .init(
             model: "org/model",
             messages: [.init(role: "user", content: .text("hi"))],
-            tools: [.init(function: .init(name: "lookup_weather", parameters: .object([:]))) ]
+            tools: [.init(function: .init(name: "lookup_weather", parameters: .object([:])))]
         ))
 
         var chunks: [OpenAIModels.ChatCompletionChunk] = []
@@ -195,7 +197,9 @@ struct MLXServiceTests {
         ))
 
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
 
         #expect(events.contains(.content("Hello")))
         #expect(events.contains(.content(" world")))
@@ -222,7 +226,9 @@ struct MLXServiceTests {
         ))
 
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
 
         #expect(events.contains(.reasoning("let me think")))
         #expect(events.contains(.content("answer")))
@@ -247,7 +253,9 @@ struct MLXServiceTests {
         ))
 
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
 
         #expect(events.contains(.toolInvocation(name: "get_weather", argsJSON: #"{"city":"SF"}"#)))
     }
@@ -335,7 +343,9 @@ struct MLXServiceTests {
         ))
 
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
 
         #expect(events.contains(.reasoning("thinking...")))
         #expect(events.contains(.content("The answer is 42.")))
@@ -387,8 +397,8 @@ struct MLXServiceTests {
         ))
 
         var usageChunk: OpenAIModels.ChatCompletionChunk?
-        for try await chunk in stream {
-            if chunk.usage != nil { usageChunk = chunk }
+        for try await chunk in stream where chunk.usage != nil {
+            usageChunk = chunk
         }
 
         #expect(usageChunk?.usage?.promptTokens == 8)
@@ -414,9 +424,13 @@ struct MLXServiceTests {
         ))
 
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
 
-        #expect(!events.contains(where: { if case .reasoning = $0 { return true }; return false }))
+        #expect(!events.contains(where: { if case .reasoning = $0 { return true }
+            return false
+        }))
         #expect(events.contains(.content("The answer is 42.")))
     }
 
@@ -473,21 +487,21 @@ private actor StubRuntime: ModelRuntimeServing {
             var completionTokens = 0
             for try await event in factory() {
                 switch event {
-                case .tokens(let t): text += t
+                case let .tokens(t): text += t
                 case .reasoning: break
-                case .usage(let p, let c):
+                case let .usage(p, c):
                     promptTokens = p
                     completionTokens = c
-                case .toolInvocation(let name, let argsJSON):
+                case let .toolInvocation(name, argsJSON):
                     throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
                 }
             }
             return UsageResult(text: text, promptTokens: promptTokens, completionTokens: completionTokens)
         }
         switch response {
-        case .success(let text):
+        case let .success(text):
             return UsageResult(text: text, promptTokens: 0, completionTokens: 0)
-        case .failure(let invocation):
+        case let .failure(invocation):
             throw invocation
         }
     }
@@ -503,9 +517,9 @@ private actor StubRuntime: ModelRuntimeServing {
     ) async throws -> String {
         lastGeneration = generation
         switch response {
-        case .success(let text):
+        case let .success(text):
             return text
-        case .failure(let invocation):
+        case let .failure(invocation):
             throw invocation
         }
     }
@@ -527,7 +541,9 @@ private actor StubRuntime: ModelRuntimeServing {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    for try await chunk in flat { continuation.yield(.tokens(chunk)) }
+                    for try await chunk in flat {
+                        continuation.yield(.tokens(chunk))
+                    }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

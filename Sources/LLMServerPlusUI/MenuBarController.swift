@@ -41,14 +41,14 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                 return config
             }
         )
-        self.viewModel = vm
+        viewModel = vm
         super.init()
 
         vm.configureActions(
             stopServer: { [weak self] in self?.stopServerFromUI() },
             quitMenuBar: { [weak self] in
                 guard let self else { return }
-                self.quitWithoutDialog = true
+                quitWithoutDialog = true
                 NSApplication.shared.terminate(nil)
             },
             quitAll: { [weak self] in self?.quitAndStopServerFromUI() }
@@ -60,16 +60,16 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
 
         refreshTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            await self.viewModel.refreshEndpointReachability()
-            await self.viewModel.refreshDiagnostics()
+            await viewModel.refreshEndpointReachability()
+            await viewModel.refreshDiagnostics()
 
             var tickCount = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))
-                await self.viewModel.refreshEndpointReachability()
+                await viewModel.refreshEndpointReachability()
                 tickCount += 1
                 if tickCount % 10 == 0 {
-                    await self.viewModel.refreshProviderDiagnostics()
+                    await viewModel.refreshProviderDiagnostics()
                 }
             }
         }
@@ -77,10 +77,11 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         Task { @MainActor [weak self] in
             guard let self else { return }
             try? await Task.sleep(for: .seconds(1))
-            guard !self.viewModel.endpointReachable,
-                  !self.viewModel.isBusy,
-                  !self.viewModel.needsOnboarding else { return }
-            self.startServerFromUI()
+            guard
+                !viewModel.endpointReachable,
+                !viewModel.isBusy,
+                !viewModel.needsOnboarding else { return }
+            startServerFromUI()
         }
     }
 
@@ -96,7 +97,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
 
         startTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            let config = self.viewModel.config
+            let config = viewModel.config
             do {
                 let executablePath = Bundle.main.bundleURL
                     .appendingPathComponent("Contents/MacOS/llmserverplus")
@@ -108,20 +109,20 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                     environment: env
                 )
                 try Task.checkCancellation()
-                await self.runtime.install(handle)
-                await self.viewModel.refreshDiagnostics()
-                if self.viewModel.endpointReachable {
-                    try? await self.viewModel.saveSettings()
+                await runtime.install(handle)
+                await viewModel.refreshDiagnostics()
+                if viewModel.endpointReachable {
+                    try? await viewModel.saveSettings()
                 }
-                self.startTask = nil
-                self.viewModel.setBusy(false)
+                startTask = nil
+                viewModel.setBusy(false)
             } catch is CancellationError {
-                self.startTask = nil
-                self.viewModel.setBusy(false)
+                startTask = nil
+                viewModel.setBusy(false)
             } catch {
-                self.viewModel.lastError = error.localizedDescription
-                self.startTask = nil
-                self.viewModel.setBusy(false)
+                viewModel.lastError = error.localizedDescription
+                startTask = nil
+                viewModel.setBusy(false)
             }
         }
     }
@@ -129,19 +130,19 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
     func stopServerFromUI() {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.viewModel.setBusy(true)
-            await self.runtime.stop()
-            await self.viewModel.refreshDiagnostics()
-            self.viewModel.setBusy(false)
+            viewModel.setBusy(true)
+            await runtime.stop()
+            await viewModel.refreshDiagnostics()
+            viewModel.setBusy(false)
         }
     }
 
     func quitAndStopServerFromUI() {
         Task { @MainActor [weak self] in
             guard let self else { return }
-            self.viewModel.setBusy(true)
-            await self.runtime.stop()
-            self.quitWithoutDialog = true
+            viewModel.setBusy(true)
+            await runtime.stop()
+            quitWithoutDialog = true
             NSApplication.shared.terminate(nil)
         }
     }

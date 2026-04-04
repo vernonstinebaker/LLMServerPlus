@@ -1,11 +1,9 @@
-import Testing
 import Foundation
 import Inference
 import LLMServerModels
+import Testing
 
-@Suite("Integration: Model Discovery with Real Models")
 struct ModelDiscoveryIntegrationTests {
-
     private static var modelsPath: String {
         ProcessInfo.processInfo.environment["LLM_MODELS_DIR"]
             ?? "/Volumes/EnvoyUltra/models"
@@ -85,7 +83,7 @@ struct ModelDiscoveryIntegrationTests {
     func expectedModelCount() {
         withModels { path, discovery in
             let models = discovery.scanModels(at: path)
-            #expect(models.count > 0, "Expected at least 1 model, found \(models.count)")
+            #expect(!models.isEmpty, "Expected at least 1 model, found \(models.count)")
         }
     }
 

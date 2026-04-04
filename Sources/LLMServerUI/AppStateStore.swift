@@ -12,7 +12,9 @@ public protocol AppStateStore: Sendable {
 public struct FileAppStateStore: AppStateStore {
     public init() {}
 
-    public var configFilePath: String { ServerConfig.configPath }
+    public var configFilePath: String {
+        ServerConfig.configPath
+    }
 
     public func loadConfig() throws -> ServerConfig {
         try ServerConfig.load().get()
@@ -24,8 +26,10 @@ public struct FileAppStateStore: AppStateStore {
 
     public func loadLaunchState() throws -> AppLaunchState {
         let path = Self.launchStatePath
-        guard FileManager.default.fileExists(atPath: path),
-              let data = FileManager.default.contents(atPath: path) else {
+        guard
+            FileManager.default.fileExists(atPath: path),
+            let data = FileManager.default.contents(atPath: path) else
+        {
             return AppLaunchState()
         }
         return try JSONCoding.decode(AppLaunchState.self, from: data)

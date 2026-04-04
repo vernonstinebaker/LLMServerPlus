@@ -43,7 +43,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
         discovery.scanModels(at: modelsDirectory)
     }
 
-    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
+        .ChatCompletionResponse
+    {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
@@ -107,7 +109,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
     }
 
-    public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    public func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
@@ -150,7 +154,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 do {
                     for try await event in eventStream {
                         switch event {
-                        case .tokens(let token):
+                        case let .tokens(token):
                             continuation.yield(OpenAIModels.ChatCompletionChunk(
                                 id: id,
                                 created: created,
@@ -163,11 +167,11 @@ public final class MLXService: ModelService, @unchecked Sendable {
                             ))
                         case .reasoning:
                             break
-                        case .toolInvocation(let name, let argsJSON):
+                        case let .toolInvocation(name, argsJSON):
                             toolName = name
                             toolArgs = argsJSON
                             throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
-                        case .usage(let promptTokens, let completionTokens):
+                        case let .usage(promptTokens, completionTokens):
                             continuation.yield(OpenAIModels.ChatCompletionChunk(
                                 id: id,
                                 created: created,
@@ -211,7 +215,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+    public func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
@@ -236,7 +242,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             Task {
                 do {
                     for try await event in eventStream {
-                        if case .usage(let p, let c) = event {
+                        if case let .usage(p, c) = event {
                             continuation.yield(.usage(promptTokens: p, completionTokens: c))
                         } else if let normalized = event.normalized {
                             continuation.yield(normalized)
@@ -283,10 +289,12 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
     private func validateModelConfig(at path: String) throws {
         let configURL = URL(fileURLWithPath: path).appendingPathComponent("config.json")
-        guard let data = try? Data(contentsOf: configURL),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let quantization = json["quantization"] as? [String: Any],
-              let bits = quantization["bits"] as? Int else {
+        guard
+            let data = try? Data(contentsOf: configURL),
+            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let quantization = json["quantization"] as? [String: Any],
+            let bits = quantization["bits"] as? Int else
+        {
             return
         }
         let supported = [2, 3, 4, 5, 6, 8]
@@ -302,9 +310,9 @@ public enum MLXServiceError: Error, Sendable, Equatable, CustomStringConvertible
 
     public var description: String {
         switch self {
-        case .modelNotFound(let name):
+        case let .modelNotFound(name):
             "Model not found: \(name)"
-        case .unsupportedQuantization(let bits):
+        case let .unsupportedQuantization(bits):
             "Model uses \(bits)-bit quantization which is not supported by MLX (supported: 2, 3, 4, 5, 6, 8)"
         }
     }

@@ -1,9 +1,8 @@
 import Foundation
-import Testing
-import LLMServerModels
 @testable import Inference
+import LLMServerModels
+import Testing
 
-@Suite("ModelRuntimeEvent Normalization Tests")
 struct ModelRuntimeEventNormalizationTests {
     @Test("tokens maps to content when non-empty")
     func tokensToContent() {

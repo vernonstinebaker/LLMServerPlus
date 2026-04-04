@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import LLMServerModels
 import ServerCore
+import Testing
 
-@Suite("Server Lifecycle Tests")
 struct ServerLifecycleTests {
     @Test("server starts and stops on ephemeral port")
     func serverStartsAndStops() async throws {
@@ -15,12 +14,14 @@ struct ServerLifecycleTests {
         #expect(await server.isRunning)
 
         try await server.stop()
-        #expect(!(await server.isRunning))
+        #expect(await !(server.isRunning))
     }
 }
 
 private struct IntegrationModelService: ModelService {
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         OpenAIModels.ChatCompletionResponse(
@@ -31,7 +32,9 @@ private struct IntegrationModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }

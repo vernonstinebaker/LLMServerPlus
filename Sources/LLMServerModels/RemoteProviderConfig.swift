@@ -46,8 +46,8 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         baseURL = try c.decode(String.self, forKey: .baseURL)
         apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey)
         apiKeyEnvironmentVariable = try c.decodeIfPresent(String.self, forKey: .apiKeyEnvironmentVariable)
-        env = (try c.decodeIfPresent([String: String].self, forKey: .env)) ?? [:]
-        enabled = (try c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        env = try (c.decodeIfPresent([String: String].self, forKey: .env)) ?? [:]
+        enabled = try (c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
     }
 
     public func resolvedAPIKey(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
@@ -59,9 +59,11 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
             if !inline.isEmpty { return inline }
             if let value = environment[key], !value.isEmpty { return value }
         }
-        if let apiKeyEnvironmentVariable,
-           let value = environment[apiKeyEnvironmentVariable],
-           !value.isEmpty {
+        if
+            let apiKeyEnvironmentVariable,
+            let value = environment[apiKeyEnvironmentVariable],
+            !value.isEmpty
+        {
             return value
         }
         return nil

@@ -25,7 +25,13 @@ public struct OpenAIHandler {
         return (try? JSONCoding.encodeString(response)) ?? "{}"
     }
 
-    public func handleChatCompletionWithHeaders(body: Data?, priority: RequestPriority = .normal) async -> (status: HTTPResponseStatus, json: String, headers: [(String, String)]) {
+    public func handleChatCompletionWithHeaders(
+        body: Data?,
+        priority: RequestPriority = .normal
+    ) async -> (status: HTTPResponseStatus, json: String, headers: [(
+        String,
+        String
+    )]) {
         guard let body else {
             return (.badRequest, errorJSON("Missing request body"), [])
         }
@@ -48,15 +54,27 @@ public struct OpenAIHandler {
         } catch SchedulerError.queueFull {
             let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
             let headers = backpressureHeaders + [("Retry-After", "\(retryAfterSeconds)")]
-            return (.tooManyRequests, errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."), headers)
+            return (
+                .tooManyRequests,
+                errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."),
+                headers
+            )
         } catch {
             return (.internalServerError, errorJSON(String(describing: error)), backpressureHeaders)
         }
     }
 
-    public func handleChatCompletionStream(body: Data?, priority: RequestPriority = .normal, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) async -> StreamUsage {
-        guard let body,
-              let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
+    public func handleChatCompletionStream(
+        body: Data?,
+        priority: RequestPriority = .normal,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        corsHeaders: [(String, String)]
+    ) async -> StreamUsage {
+        guard
+            let body,
+            let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else
+        {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
@@ -73,7 +91,7 @@ public struct OpenAIHandler {
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + backpressureHeaders)
         let writer = SSEStream.BufferedWriter(context: context, eventLoop: eventLoop)
         let isChannelActive: @Sendable () async -> Bool = {
-            (try? await eventLoop.submit { context.value.channel.isActive }.get()) ?? false
+            await (try? eventLoop.submit { context.value.channel.isActive }.get()) ?? false
         }
 
         let keepAliveTask = Task {
@@ -85,20 +103,52 @@ public struct OpenAIHandler {
         }
 
         if request.includeReasoning == true {
-            return await streamNormalized(request: request, priority: priority, writer: writer, context: context, eventLoop: eventLoop, keepAliveTask: keepAliveTask, isChannelActive: isChannelActive)
+            return await streamNormalized(
+                request: request,
+                priority: priority,
+                writer: writer,
+                context: context,
+                eventLoop: eventLoop,
+                keepAliveTask: keepAliveTask,
+                isChannelActive: isChannelActive
+            )
         } else {
-            return await streamDefault(request: request, priority: priority, writer: writer, context: context, eventLoop: eventLoop, keepAliveTask: keepAliveTask, isChannelActive: isChannelActive, queueDepth: queueDepth, activeSlots: activeSlots)
+            return await streamDefault(
+                request: request,
+                priority: priority,
+                writer: writer,
+                context: context,
+                eventLoop: eventLoop,
+                keepAliveTask: keepAliveTask,
+                isChannelActive: isChannelActive,
+                queueDepth: queueDepth,
+                activeSlots: activeSlots
+            )
         }
     }
 
-    private func streamDefault(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority, writer: SSEStream.BufferedWriter, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, keepAliveTask: Task<Void, Never>, isChannelActive: @Sendable () async -> Bool, queueDepth: Int, activeSlots: Int) async -> StreamUsage {
+    private func streamDefault(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority,
+        writer: SSEStream.BufferedWriter,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        keepAliveTask: Task<Void, Never>,
+        isChannelActive: @Sendable () async -> Bool,
+        queueDepth: Int,
+        activeSlots: Int
+    ) async -> StreamUsage {
         let stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
         do {
             stream = try await modelService.streamChat(request: request, priority: priority)
         } catch SchedulerError.queueFull {
             keepAliveTask.cancel()
             let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
-            SSEStream.writeError("Server queue is full. Retry after \(retryAfterSeconds) seconds.", context: context, eventLoop: eventLoop)
+            SSEStream.writeError(
+                "Server queue is full. Retry after \(retryAfterSeconds) seconds.",
+                context: context,
+                eventLoop: eventLoop
+            )
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
             return StreamUsage(promptTokens: nil, completionTokens: nil)
         } catch {
@@ -108,8 +158,8 @@ public struct OpenAIHandler {
             return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
 
-        var promptTokens: Int? = nil
-        var completionTokens: Int? = nil
+        var promptTokens: Int?
+        var completionTokens: Int?
         do {
             for try await chunk in stream {
                 keepAliveTask.cancel()
@@ -133,7 +183,15 @@ public struct OpenAIHandler {
         return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
     }
 
-    private func streamNormalized(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority, writer: SSEStream.BufferedWriter, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, keepAliveTask: Task<Void, Never>, isChannelActive: @Sendable () async -> Bool) async -> StreamUsage {
+    private func streamNormalized(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority,
+        writer: SSEStream.BufferedWriter,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        keepAliveTask: Task<Void, Never>,
+        isChannelActive: @Sendable () async -> Bool
+    ) async -> StreamUsage {
         let eventStream: AsyncThrowingStream<NormalizedStreamEvent, Error>
         do {
             eventStream = try await modelService.streamNormalizedEvents(request: request, priority: priority)
@@ -148,12 +206,12 @@ public struct OpenAIHandler {
         let created = Int64(Date().timeIntervalSince1970)
         let model = request.model
 
-        var promptTokens: Int? = nil
-        var completionTokens: Int? = nil
+        var promptTokens: Int?
+        var completionTokens: Int?
         do {
             for try await event in eventStream {
                 keepAliveTask.cancel()
-                if case .usage(let p, let c) = event {
+                if case let .usage(p, c) = event {
                     promptTokens = p
                     completionTokens = c
                     continue
@@ -175,30 +233,42 @@ public struct OpenAIHandler {
         return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
     }
 
-    private func normalizedEventToChunk(_ event: NormalizedStreamEvent, id: String, created: Int64, model: String) -> OpenAIModels.ChatCompletionChunk {
+    private func normalizedEventToChunk(
+        _ event: NormalizedStreamEvent,
+        id: String,
+        created: Int64,
+        model: String
+    ) -> OpenAIModels.ChatCompletionChunk {
         switch event {
-        case .content(let text):
-            return OpenAIModels.ChatCompletionChunk(
+        case let .content(text):
+            OpenAIModels.ChatCompletionChunk(
                 id: id, created: created, model: model,
                 choices: [.init(index: 0, delta: .init(content: text), finishReason: nil)]
             )
-        case .reasoning(let text):
-            return OpenAIModels.ChatCompletionChunk(
+        case let .reasoning(text):
+            OpenAIModels.ChatCompletionChunk(
                 id: id, created: created, model: model,
                 choices: [.init(index: 0, delta: .init(reasoningContent: text), finishReason: nil)]
             )
-        case .toolInvocation(let name, let argsJSON):
-            return OpenAIModels.ChatCompletionChunk(
+        case let .toolInvocation(name, argsJSON):
+            OpenAIModels.ChatCompletionChunk(
                 id: id, created: created, model: model,
-                choices: [.init(index: 0, delta: .init(toolCalls: [.init(id: "call_\(id)", function: .init(name: name, arguments: argsJSON))]), finishReason: "tool_calls")]
+                choices: [.init(
+                    index: 0,
+                    delta: .init(toolCalls: [.init(
+                        id: "call_\(id)",
+                        function: .init(name: name, arguments: argsJSON)
+                    )]),
+                    finishReason: "tool_calls"
+                )]
             )
-        case .finish(let reason):
-            return OpenAIModels.ChatCompletionChunk(
+        case let .finish(reason):
+            OpenAIModels.ChatCompletionChunk(
                 id: id, created: created, model: model,
                 choices: [.init(index: 0, delta: .init(), finishReason: reason ?? "stop")]
             )
         case .usage:
-            return OpenAIModels.ChatCompletionChunk(
+            OpenAIModels.ChatCompletionChunk(
                 id: id, created: created, model: model,
                 choices: []
             )

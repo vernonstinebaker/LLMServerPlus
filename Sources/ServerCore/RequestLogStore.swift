@@ -15,10 +15,10 @@ public actor RequestLogStore {
                 .components(separatedBy: "\n")
                 .filter { !$0.isEmpty } ?? []
             let trimmed = lines.suffix(maxEntries)
-            self.entries = trimmed.compactMap { line in
+            entries = trimmed.compactMap { line in
                 try? JSONCoding.decode(RequestLogEntry.self, from: Data(line.utf8))
             }
-            self.fileLineCount = lines.count
+            fileLineCount = lines.count
         }
     }
 

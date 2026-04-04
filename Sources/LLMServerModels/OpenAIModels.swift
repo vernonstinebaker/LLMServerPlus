@@ -1,7 +1,6 @@
 import Foundation
 
 public enum OpenAIModels {
-
     public struct ChatCompletionRequest: Codable, Sendable {
         public let model: String
         public let messages: [ChatMessage]
@@ -123,9 +122,9 @@ public enum OpenAIModels {
         public func encode(to encoder: any Encoder) throws {
             var container = encoder.singleValueContainer()
             switch self {
-            case .text(let text):
+            case let .text(text):
                 try container.encode(text)
-            case .parts(let parts):
+            case let .parts(parts):
                 try container.encode(parts)
             }
         }
@@ -150,7 +149,9 @@ public enum OpenAIModels {
 
     public struct ImageURL: Codable, Sendable {
         public let url: String
-        public init(url: String) { self.url = url }
+        public init(url: String) {
+            self.url = url
+        }
     }
 
     public struct ToolDefinition: Codable, Sendable {
@@ -196,6 +197,7 @@ public enum OpenAIModels {
 
     public enum ToolChoice: Codable, Sendable {
         case auto
+        // swiftlint:disable:next discouraged_none_name
         case none
         case required
         case specific(ToolChoiceSpecific)
@@ -211,7 +213,9 @@ public enum OpenAIModels {
 
         public struct FunctionChoice: Codable, Sendable {
             public let name: String
-            public init(name: String) { self.name = name }
+            public init(name: String) {
+                self.name = name
+            }
         }
 
         public init(from decoder: any Decoder) throws {
@@ -238,14 +242,16 @@ public enum OpenAIModels {
             case .auto: try container.encode("auto")
             case .none: try container.encode("none")
             case .required: try container.encode("required")
-            case .specific(let s): try container.encode(s)
+            case let .specific(s): try container.encode(s)
             }
         }
     }
 
     public struct ResponseFormat: Codable, Sendable {
         public let type: String
-        public init(type: String) { self.type = type }
+        public init(type: String) {
+            self.type = type
+        }
     }
 
     public struct ChatCompletionResponse: Codable, Sendable {
@@ -256,7 +262,14 @@ public enum OpenAIModels {
         public let choices: [Choice]
         public let usage: Usage?
 
-        public init(id: String, object: String = "chat.completion", created: Int64, model: String, choices: [Choice], usage: Usage? = nil) {
+        public init(
+            id: String,
+            object: String = "chat.completion",
+            created: Int64,
+            model: String,
+            choices: [Choice],
+            usage: Usage? = nil
+        ) {
             self.id = id
             self.object = object
             self.created = created
@@ -313,7 +326,14 @@ public enum OpenAIModels {
             case id, object, created, model, choices, usage
         }
 
-        public init(id: String, object: String = "chat.completion.chunk", created: Int64, model: String, choices: [ChunkChoice], usage: Usage? = nil) {
+        public init(
+            id: String,
+            object: String = "chat.completion.chunk",
+            created: Int64,
+            model: String,
+            choices: [ChunkChoice],
+            usage: Usage? = nil
+        ) {
             self.id = id
             self.object = object
             self.created = created
@@ -352,7 +372,12 @@ public enum OpenAIModels {
             case toolCalls = "tool_calls"
         }
 
-        public init(role: String? = nil, content: String? = nil, reasoningContent: String? = nil, toolCalls: [ToolCall]? = nil) {
+        public init(
+            role: String? = nil,
+            content: String? = nil,
+            reasoningContent: String? = nil,
+            toolCalls: [ToolCall]? = nil
+        ) {
             self.role = role
             self.content = content
             self.reasoningContent = reasoningContent
@@ -367,9 +392,10 @@ public enum OpenAIModels {
             self.object = object
             self.data = data
         }
+
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
-            object = (try c.decodeIfPresent(String.self, forKey: .object)) ?? "list"
+            object = try (c.decodeIfPresent(String.self, forKey: .object)) ?? "list"
             data = try c.decode([ModelEntry].self, forKey: .data)
         }
     }
@@ -395,9 +421,9 @@ public enum OpenAIModels {
         public init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(String.self, forKey: .id)
-            object = (try c.decodeIfPresent(String.self, forKey: .object)) ?? "model"
-            created = (try c.decodeIfPresent(Int64.self, forKey: .created)) ?? 0
-            ownedBy = (try c.decodeIfPresent(String.self, forKey: .ownedBy)) ?? "unknown"
+            object = try (c.decodeIfPresent(String.self, forKey: .object)) ?? "model"
+            created = try (c.decodeIfPresent(Int64.self, forKey: .created)) ?? 0
+            ownedBy = try (c.decodeIfPresent(String.self, forKey: .ownedBy)) ?? "unknown"
         }
     }
 }

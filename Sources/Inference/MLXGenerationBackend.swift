@@ -1,19 +1,17 @@
 import CoreImage
 import Foundation
+import LLMServerModels
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
 import OSLog
-import LLMServerModels
 import Tokenizers
 
 private let backendLog = Logger(subsystem: "LLMServerPlus", category: "MLXGenerationBackend")
 
 public actor MLXGenerationBackend: GenerationBackend {
-
-    private struct ModelEntry: Sendable {
-        let name: String
+    private struct ModelEntry {
         let container: ModelContainer
         let weightsSizeBytes: Int64
         let isVLM: Bool
@@ -37,13 +35,13 @@ public actor MLXGenerationBackend: GenerationBackend {
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1
     ) {
-        self.kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory, diskCoordinator: diskCoordinator)
+        kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory, diskCoordinator: diskCoordinator)
         self.progressTracker = progressTracker
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
     }
 
-    nonisolated public func generate(
+    public nonisolated func generate(
         requestId: String,
         modelPath: String,
         modelName: String,
@@ -95,25 +93,32 @@ public actor MLXGenerationBackend: GenerationBackend {
         let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
         let prefixHash = parameters.cacheHint ?? computePrefixHash(
             systemContent: systemContent,
-            toolNames: tools.map { $0.function.name }
+            toolNames: tools.map(\.function.name)
         )
 
         let existingCacheInfo: ([any KVCache]?, [Int]?) = {
             if let sessionId = parameters.sessionId {
                 let cache = kvCacheStore.getCache(sessionId: sessionId, modelName: modelName)
                 if cache.0 != nil {
-                    backendLog.debug("kvcache hit session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)")
+                    backendLog
+                        .debug(
+                            "kvcache hit session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)"
+                        )
                     return cache
                 } else {
-                    backendLog.debug("kvcache miss session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)")
+                    backendLog
+                        .debug(
+                            "kvcache miss session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)"
+                        )
                 }
             }
             return kvCacheStore.getPrefixCache(modelName: modelName, hash: prefixHash)
         }()
 
-        if existingCacheInfo.0 == nil,
-           !entry.isVLM,
-           !kvCacheStore.hasPrefixCache(modelName: modelName, hash: prefixHash)
+        if
+            existingCacheInfo.0 == nil,
+            !entry.isVLM,
+            !kvCacheStore.hasPrefixCache(modelName: modelName, hash: prefixHash)
         {
             scheduleWarmupIfNeeded(
                 entry: entry,
@@ -137,7 +142,15 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         do {
             await progressTracker.prefillWillStart(tokenCount: 0)
-            let (rawStream, tokenizer, cache, promptTokens, generationTask, snapshotCache, snapshotTokens) = try await MLXGenerationEngine.prepareAndGenerate(
+            let (
+                rawStream,
+                tokenizer,
+                cache,
+                promptTokens,
+                generationTask,
+                snapshotCache,
+                snapshotTokens
+            ) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: entry.container,
                 buildChat: buildChat,
                 buildToolsSpec: buildTools,
@@ -151,14 +164,22 @@ public actor MLXGenerationBackend: GenerationBackend {
             if let sessionId = parameters.sessionId {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
-                let arraysToEval = cacheToStore.flatMap { $0.state }
+                let arraysToEval = cacheToStore.flatMap(\.state)
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)
                 }
                 let cacheOffset = effectiveCacheOffset(cacheToStore)
-                backendLog.debug("kvcache put session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public) tokens=\(tokensToStore.count) offset=\(cacheOffset)")
-                kvCacheStore.putCache(sessionId: sessionId, cache: cacheToStore, tokens: tokensToStore, modelName: modelName)
+                backendLog
+                    .debug(
+                        "kvcache put session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public) tokens=\(tokensToStore.count) offset=\(cacheOffset)"
+                    )
+                kvCacheStore.putCache(
+                    sessionId: sessionId,
+                    cache: cacheToStore,
+                    tokens: tokensToStore,
+                    modelName: modelName
+                )
                 kvCacheStore.ensureBudget(KVCacheStore.computeBudget(modelWeightsBytes: totalWeightsBytes()))
             }
 
@@ -225,14 +246,12 @@ public actor MLXGenerationBackend: GenerationBackend {
         let task = Task<ModelEntry, Error> {
             let url = URL(fileURLWithPath: modelPath)
             let isVLM = isVisionModel(at: url)
-            let container: ModelContainer
-            if isVLM {
-                container = try await VLMModelFactory.shared.loadContainer(from: url, using: HuggingFaceTokenizerLoader())
+            let container: ModelContainer = if isVLM {
+                try await VLMModelFactory.shared.loadContainer(from: url, using: HuggingFaceTokenizerLoader())
             } else {
-                container = try await loadModelContainer(from: url, using: HuggingFaceTokenizerLoader())
+                try await loadModelContainer(from: url, using: HuggingFaceTokenizerLoader())
             }
             return ModelEntry(
-                name: name,
                 container: container,
                 weightsSizeBytes: computeWeightsSizeBytes(at: url),
                 isVLM: isVLM
@@ -265,7 +284,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             let lruNames = cached
                 .sorted { (lastUsedAt[$0] ?? .distantPast) < (lastUsedAt[$1] ?? .distantPast) }
                 .prefix(overflow)
-                .map { $0 }
+                .map(\.self)
             for modelName in lruNames {
                 kvCacheStore.invalidateModel(modelName)
                 modelCache.removeValue(forKey: modelName)
@@ -287,7 +306,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         let evictionTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeout) * 1_000_000_000)
             guard !Task.isCancelled, let self else { return }
-            await self.evictIfIdle(name: name, timeoutSeconds: timeout)
+            await evictIfIdle(name: name, timeoutSeconds: timeout)
         }
         idleEvictionTasks[name] = evictionTask
     }
@@ -351,13 +370,21 @@ public actor MLXGenerationBackend: GenerationBackend {
     ) async {
         let warmupMessages: [MLXLMCommon.Chat.Message] = [
             .init(role: .system, content: systemContent, images: [], videos: []),
-            .init(role: .user, content: "Hi", images: [], videos: []),
+            .init(role: .user, content: "Hi", images: [], videos: [])
         ]
         let generation = GenerationParameters(temperature: 0, maxTokens: 1)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
 
         do {
-            let (stream, _, cache, promptTokens, generationTask, snapshotCache, snapshotTokens) = try await MLXGenerationEngine.prepareAndGenerate(
+            let (
+                stream,
+                _,
+                cache,
+                promptTokens,
+                generationTask,
+                snapshotCache,
+                snapshotTokens
+            ) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: entry.container,
                 buildChat: { warmupMessages },
                 buildToolsSpec: { toolsSpec },
@@ -376,16 +403,14 @@ public actor MLXGenerationBackend: GenerationBackend {
                 return
             }
 
-                let arraysToEval = cacheToStore.flatMap { $0.state }
-                if !arraysToEval.isEmpty {
-                    await Task.yield()
-                    eval(arraysToEval)
-                }
-
+            let arraysToEval = cacheToStore.flatMap(\.state)
+            if !arraysToEval.isEmpty {
+                await Task.yield()
+                eval(arraysToEval)
+            }
 
             kvCacheStore.putPrefixCache(cacheToStore, tokens: tokensToStore, modelName: modelName, hash: hash)
-        } catch {
-        }
+        } catch {}
     }
 
     private func invalidateCaches(sessionId: String?, modelName: String, prefixHash: String) {
@@ -419,9 +444,24 @@ public actor MLXGenerationBackend: GenerationBackend {
 
 #if DEBUG
     extension MLXGenerationBackend {
-        func _testCachedModelNames() -> Set<String> { Set(modelCache.keys) }
-        func _testActiveModelCount() -> Int { modelCache.count }
-        func _testHasIdleEvictionTask(for name: String) -> Bool { idleEvictionTasks[name] != nil }
-        func _testIdleTimeoutSeconds() -> Int { idleTimeoutSeconds }
+        // periphery:ignore
+        func _testCachedModelNames() -> Set<String> {
+            Set(modelCache.keys)
+        }
+
+        // periphery:ignore
+        func _testActiveModelCount() -> Int {
+            modelCache.count
+        }
+
+        // periphery:ignore
+        func _testHasIdleEvictionTask(for name: String) -> Bool {
+            idleEvictionTasks[name] != nil
+        }
+
+        // periphery:ignore
+        func _testIdleTimeoutSeconds() -> Int {
+            idleTimeoutSeconds
+        }
     }
 #endif

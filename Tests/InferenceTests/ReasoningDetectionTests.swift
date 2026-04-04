@@ -1,9 +1,7 @@
-import Testing
 @testable import Inference
+import Testing
 
-@Suite("ReasoningDetection Tests")
 struct ReasoningDetectionTests {
-
     private func segments(_ fragments: [String]) -> [ReasoningSegment] {
         var parser = ReasoningDetection()
         var result: [ReasoningSegment] = []
@@ -130,9 +128,11 @@ struct ReasoningDetectionTests {
     func longPlainTextNoFalseReasoning() {
         let longText = String(repeating: "The quick brown fox jumps over the lazy dog. ", count: 200)
         let result = segments(longText)
-        let hasReasoning = result.contains { if case .reasoning = $0 { return true }; return false }
+        let hasReasoning = result.contains { if case .reasoning = $0 { return true }
+            return false
+        }
         #expect(!hasReasoning)
-        let joined = result.compactMap { if case .content(let t) = $0 { return t } else { return nil } }.joined()
+        let joined = result.compactMap { if case let .content(t) = $0 { t } else { nil } }.joined()
         #expect(joined == longText)
     }
 
@@ -148,7 +148,7 @@ struct ReasoningDetectionTests {
     func manyAlternatingBlocks() {
         var input = ""
         var expected: [ReasoningSegment] = []
-        for i in 0..<5 {
+        for i in 0 ..< 5 {
             let r = "reason\(i)"
             let c = "content\(i)"
             input += "<think>\(r)</think>\(c)"
@@ -164,8 +164,8 @@ struct ReasoningDetectionTests {
         let input = "<think>abc</think>xyz"
         let fragments = input.map { String($0) }
         let result = segments(fragments)
-        let reasoning = result.compactMap { if case .reasoning(let r) = $0 { return r } else { return nil } }.joined()
-        let content = result.compactMap { if case .content(let c) = $0 { return c } else { return nil } }.joined()
+        let reasoning = result.compactMap { if case let .reasoning(r) = $0 { r } else { nil } }.joined()
+        let content = result.compactMap { if case let .content(c) = $0 { c } else { nil } }.joined()
         #expect(reasoning == "abc")
         #expect(content == "xyz")
     }
@@ -192,4 +192,5 @@ struct ReasoningDetectionTests {
     func partialCloseTagMidStream() {
         let result = segments(["<think>hello</thi", "nk> world"])
         #expect(result == [.reasoning("hello"), .content(" world")])
-    }}
+    }
+}

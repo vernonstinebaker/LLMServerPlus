@@ -1,10 +1,9 @@
-import Testing
+import LLMServerModels
 import NIOCore
 import NIOHTTP1
-import LLMServerModels
 @testable import ServerCore
+import Testing
 
-@Suite("RequestPolicy Tests")
 struct RequestPolicyTests {
     @Test("CORS preflight reflects allowed origin and requested headers")
     func corsPreflightReflectsOrigin() {

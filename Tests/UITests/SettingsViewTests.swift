@@ -1,12 +1,11 @@
 import AppKit
 import Foundation
-import Testing
 import LLMServerCLI
 import LLMServerModels
 import LLMServerUI
 import Providers
+import Testing
 
-@Suite("Settings View Tests")
 @MainActor
 struct SettingsViewTests {
     @Test("SettingsTab has expected cases")
@@ -54,7 +53,6 @@ struct SettingsViewTests {
     }
 }
 
-@Suite("Status Panel Tests")
 @MainActor
 struct StatusPanelTests {
     @Test("StatusPanelView can be created with viewModel and actions")
@@ -69,7 +67,7 @@ struct StatusPanelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
         let actions = MockMenuBarActions()
-        let _ = StatusPanelView(viewModel: viewModel, actions: actions)
+        _ = StatusPanelView(viewModel: viewModel, actions: actions)
     }
 
     @Test("ViewModel endpoint text formats correctly")
@@ -118,7 +116,6 @@ struct StatusPanelTests {
     }
 }
 
-@Suite("Menu Bar Action Protocol Tests")
 @MainActor
 struct MenuBarActionProtocolTests {
     @Test("MockMenuBarActions tracks settings and onboarding calls")
@@ -147,7 +144,7 @@ struct MenuBarActionProtocolTests {
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
-        let _ = OnboardingView(viewModel: viewModel)
+        _ = OnboardingView(viewModel: viewModel)
     }
 
     @Test("SettingsView can be created with viewModel")
@@ -161,7 +158,7 @@ struct MenuBarActionProtocolTests {
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
-        let _ = SettingsView(viewModel: viewModel)
+        _ = SettingsView(viewModel: viewModel)
     }
 
     @Test("SettingsView renders concurrent slots control via viewModel property")
@@ -176,7 +173,7 @@ struct MenuBarActionProtocolTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
         #expect(viewModel.editableConfig.maxConcurrentInferenceSlots == 3)
-        let _ = SettingsView(viewModel: viewModel)
+        _ = SettingsView(viewModel: viewModel)
     }
 
     @Test("Stepper updates editableMaxConcurrentInferenceSlots on viewModel")
@@ -202,6 +199,11 @@ private final class MockMenuBarActions: MenuBarActionPerforming {
     func startServerFromUI() {}
     func stopServerFromUI() {}
     func quitAndStopServerFromUI() {}
-    func showSettings() { settingsCallCount += 1 }
-    func showOnboarding() { onboardingCallCount += 1 }
+    func showSettings() {
+        settingsCallCount += 1
+    }
+
+    func showOnboarding() {
+        onboardingCallCount += 1
+    }
 }

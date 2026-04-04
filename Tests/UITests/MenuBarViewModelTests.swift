@@ -1,11 +1,10 @@
 import Foundation
-import Testing
 import LLMServerCLI
 import LLMServerModels
 import LLMServerUI
 import Providers
+import Testing
 
-@Suite("Menu Bar UI Tests")
 @MainActor
 struct MenuBarViewModelTests {
     @Test("onboarding persists config and launch state")
@@ -29,7 +28,10 @@ struct MenuBarViewModelTests {
 
     @Test("settings save updates persisted config")
     func settingsSave() async throws {
-        let store = InMemoryAppStateStore(config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/a"), launchState: .init(hasCompletedOnboarding: true))
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/a"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
@@ -57,7 +59,11 @@ struct MenuBarViewModelTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy) }
+            diagnosticsProvider: { _ in RuntimeDiagnostics(
+                endpointReachable: true,
+                providerState: .healthy,
+                mcpState: .healthy
+           )}
         )
 
         viewModel.lastError = "stale"
@@ -67,18 +73,32 @@ struct MenuBarViewModelTests {
         #expect(viewModel.lastError == nil)
 
         viewModel.lastError = "stale"
-        try await viewModel.upsertProvider(name: providerName, baseURL: "http://localhost:8080/v1", apiKey: "secret", env: [:], enabled: true)
+        try await viewModel.upsertProvider(
+            name: providerName,
+            baseURL: "http://localhost:8080/v1",
+            apiKey: "secret",
+            env: [:],
+            enabled: true
+        )
         await Task.yield()
         #expect(viewModel.lastError == nil)
 
         viewModel.lastError = "stale"
-        try await viewModel.upsertMCPServer(name: "webdav", transport: .stdio, command: "~/bin/webdav-mcp", url: "", toolPrefix: "", environment: [:], enabled: true)
+        try await viewModel.upsertMCPServer(
+            name: "webdav",
+            transport: .stdio,
+            command: "~/bin/webdav-mcp",
+            url: "",
+            toolPrefix: "",
+            environment: [:],
+            enabled: true
+        )
         await Task.yield()
         #expect(viewModel.lastError == nil)
     }
 
     @Test("latest explicit diagnostics refresh result wins")
-    func latestExplicitDiagnosticsRefreshResultWins() async throws {
+    func latestExplicitDiagnosticsRefreshResultWins() async {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let callCount = LockedCounter()
         let viewModel = MenuBarViewModel(
@@ -113,12 +133,18 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        try await viewModel.upsertProvider(name: providerName, baseURL: "http://localhost:8080/v1", apiKey: "secret", env: [:], enabled: true)
+        try await viewModel.upsertProvider(
+            name: providerName,
+            baseURL: "http://localhost:8080/v1",
+            apiKey: "secret",
+            env: [:],
+            enabled: true
+        )
         #expect(try store.loadConfig().providers.contains { $0.name == providerName })
         #expect(try store.loadConfig().providers.first(where: { $0.name == providerName })?.apiKey == "secret")
 
         try await viewModel.removeProvider(name: providerName)
-        #expect(!(try store.loadConfig().providers.contains { $0.name == providerName }))
+        #expect(try !(store.loadConfig().providers.contains { $0.name == providerName }))
     }
 
     @Test("mcp management updates config")
@@ -130,13 +156,21 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        try await viewModel.upsertMCPServer(name: "webdav", transport: .stdio, command: "~/bin/webdav-mcp", url: "", toolPrefix: "", environment: [:], enabled: true)
+        try await viewModel.upsertMCPServer(
+            name: "webdav",
+            transport: .stdio,
+            command: "~/bin/webdav-mcp",
+            url: "",
+            toolPrefix: "",
+            environment: [:],
+            enabled: true
+        )
         let config = try store.loadConfig()
         #expect(config.mcpEnabled)
         #expect(config.mcpServers.contains { $0.name == "webdav" && $0.command?.hasSuffix("/bin/webdav-mcp") == true })
 
         try await viewModel.removeMCPServer(name: "webdav")
-        #expect((try store.loadConfig().mcpServers).isEmpty)
+        #expect(try (store.loadConfig().mcpServers).isEmpty)
     }
 
     @Test("upsertMCPServer persists headers for HTTP transport")
@@ -165,11 +199,18 @@ struct MenuBarViewModelTests {
 
     @Test("diagnostics can mark server reachable")
     func diagnosticsExposeReachability() async {
-        let store = InMemoryAppStateStore(config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/models"), launchState: .init(hasCompletedOnboarding: true))
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/models"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .unhealthy) }
+            diagnosticsProvider: { _ in RuntimeDiagnostics(
+                endpointReachable: true,
+                providerState: .healthy,
+                mcpState: .unhealthy
+           )}
         )
 
         await viewModel.refreshDiagnostics()
@@ -204,7 +245,11 @@ struct MenuBarViewModelTests {
                 port: ServerConfig.defaultPort,
                 modelsDirectory: "/models",
                 mcpEnabled: true,
-                mcpServers: [MCPServerConfig(name: "playwright", transport: .streamableHTTP, url: "http://example.com/mcp")]
+                mcpServers: [MCPServerConfig(
+                    name: "playwright",
+                    transport: .streamableHTTP,
+                    url: "http://example.com/mcp"
+                )]
             ),
             launchState: .init(hasCompletedOnboarding: true)
         )
@@ -235,10 +280,15 @@ struct MenuBarViewModelTests {
 
         #expect(viewModel.effectiveProviderState == .unknown)
     }
+
     @Test("auth token saved when non-empty")
     func authTokenSaved() async throws {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
-        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
         viewModel.editableConfig.authToken = "my-secret"
         try await viewModel.saveSettings()
         #expect(try store.loadConfig().authToken == "my-secret")
@@ -246,8 +296,15 @@ struct MenuBarViewModelTests {
 
     @Test("auth token cleared when empty")
     func authTokenClearedWhenEmpty() async throws {
-        let store = InMemoryAppStateStore(config: ServerConfig(authToken: "existing"), launchState: .init(hasCompletedOnboarding: true))
-        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(authToken: "existing"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
         viewModel.editableConfig.authToken = nil
         try await viewModel.saveSettings()
         #expect(try store.loadConfig().authToken == nil)
@@ -256,7 +313,11 @@ struct MenuBarViewModelTests {
     @Test("log level persisted via saveSettings")
     func logLevelPersisted() async throws {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
-        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
         viewModel.editableConfig.logLevel = .debug
         try await viewModel.saveSettings()
         #expect(try store.loadConfig().logLevel == .debug)
@@ -268,7 +329,11 @@ struct MenuBarViewModelTests {
             config: ServerConfig(port: 9999, logLevel: .error),
             launchState: .init(hasCompletedOnboarding: true)
         )
-        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
         try viewModel.resetToDefaults()
         let config = try store.loadConfig()
         #expect(config.port == ServerConfig.defaultPort)
@@ -278,15 +343,23 @@ struct MenuBarViewModelTests {
     @Test("configFilePath is exposed from store")
     func configFilePathExposed() {
         let store = InMemoryAppStateStore(configFilePath: "/tmp/test-cfg.json")
-        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
         #expect(viewModel.configFilePath == "/tmp/test-cfg.json")
     }
 
     @Test("stopDiagnosticsPolling halts the polling task")
     @MainActor
-    func pollingStopsAfterStop() async throws {
+    func pollingStopsAfterStop() {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
-        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { _ in RuntimeDiagnostics() })
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
 
         viewModel.startDiagnosticsPolling(interval: .milliseconds(30))
         #expect(viewModel.isPolling)
@@ -296,7 +369,7 @@ struct MenuBarViewModelTests {
 
     @Test("startDiagnosticsPolling replaces previous polling task")
     @MainActor
-    func restartPollingCancelsPrevious() async throws {
+    func restartPollingCancelsPrevious() {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
@@ -355,5 +428,7 @@ private actor LockedCounter {
         return _value
     }
 
-    var count: Int { _value }
+    var count: Int {
+        _value
+    }
 }

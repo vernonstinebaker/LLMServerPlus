@@ -1,23 +1,20 @@
 import CoreImage
 import CryptoKit
 import Foundation
+import LLMServerModels
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
 import OSLog
-import LLMServerModels
 import Tokenizers
 
 public actor ModelRuntime {
-    private struct SessionHolder: Sendable {
-        let name: String
-        let container: ModelContainer
+    private struct SessionHolder {
         let weightsSizeBytes: Int64
-        let isVLM: Bool
     }
 
-    private struct PendingRequest: Sendable {
+    private struct PendingRequest {
         let id: String
         let modelPath: String
         let modelName: String
@@ -27,13 +24,15 @@ public actor ModelRuntime {
         let tools: [OpenAIModels.ToolDefinition]
         let toolChoice: ToolChoiceOption?
         let continuation: CheckedContinuation<AsyncThrowingStream<ModelRuntimeEvent, Error>, Error>
-        var priority: RequestPriority { parameters.priority }
+        var priority: RequestPriority {
+            parameters.priority
+        }
     }
 
     private var modelCache: [String: SessionHolder] = [:]
     private var loadingTasks: [String: Task<SessionHolder, Error>] = [:]
     private var kvCacheStore: KVCacheStore
-    private let progressTracker: any InferenceProgress
+    private let _progressTracker: any InferenceProgress
     private var activeModelName: String?
     private var lastUsedAt: [String: Date] = [:]
     private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
@@ -55,8 +54,8 @@ public actor ModelRuntime {
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1
     ) {
-        self.kvCacheStore = KVCacheStore(ssdCacheDir: nil)
-        self.progressTracker = progressTracker
+        kvCacheStore = KVCacheStore(ssdCacheDir: nil)
+        self._progressTracker = progressTracker
         self.generationBackend = generationBackend
         self.maxConcurrentSlots = maxConcurrentSlots
         self.maxQueueDepth = maxQueueDepth
@@ -151,14 +150,14 @@ public actor ModelRuntime {
 
         for try await event in events {
             switch event {
-            case .tokens(let text):
+            case let .tokens(text):
                 accumulated += text
             case .reasoning:
                 break
-            case .usage(let p, let c):
+            case let .usage(p, c):
                 promptTokens = p
                 completionTokens = c
-            case .toolInvocation(let name, let argsJSON):
+            case let .toolInvocation(name, argsJSON):
                 throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
             }
         }
@@ -210,7 +209,7 @@ public actor ModelRuntime {
                 do {
                     for try await event in events {
                         switch event {
-                        case .tokens(let text):
+                        case let .tokens(text):
                             if !text.isEmpty {
                                 continuation.yield(text)
                             }
@@ -218,10 +217,13 @@ public actor ModelRuntime {
                             break
                         case .usage:
                             break
-                        case .toolInvocation(let name, let argsJSON):
+                        case let .toolInvocation(name, argsJSON):
                             continuation.yield(StreamingToolHint.encode(name))
                             continuation.yield(StreamingToolHint.encodeArgs(argsJSON))
-                            continuation.finish(throwing: ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
+                            continuation.finish(throwing: ServiceToolInvocation(
+                                toolName: name,
+                                jsonArguments: argsJSON
+                            ))
                             return
                         }
                     }
@@ -264,7 +266,7 @@ public actor ModelRuntime {
             let lruNames = cached
                 .sorted { (lastUsedAt[$0] ?? .distantPast) < (lastUsedAt[$1] ?? .distantPast) }
                 .prefix(overflow)
-                .map { $0 }
+                .map(\.self)
             for modelName in lruNames {
                 kvCacheStore.invalidateModel(modelName)
                 modelCache.removeValue(forKey: modelName)
@@ -324,7 +326,8 @@ public actor ModelRuntime {
                     toolChoice: toolChoice,
                     continuation: continuation
                 )
-                let insertIndex = pendingRequests.lastIndex(where: { $0.priority >= newRequest.priority }) .map { $0 + 1 } ?? 0
+                let insertIndex = pendingRequests.lastIndex(where: { $0.priority >= newRequest.priority })
+                    .map { $0 + 1 } ?? 0
                 pendingRequests.insert(newRequest, at: insertIndex)
             }
         } onCancel: { [weak self] in
@@ -422,7 +425,7 @@ public actor ModelRuntime {
         }
 
         forwardContinuation.onTermination = { @Sendable _ in slotTask.cancel() }
-        activeSlots[requestId] = GenerationSlot(id: requestId, task: slotTask)
+        activeSlots[requestId] = GenerationSlot(task: slotTask)
         pending.continuation.resume(returning: forwardedStream)
     }
 
@@ -443,17 +446,13 @@ public actor ModelRuntime {
         let task = Task<SessionHolder, Error> {
             let url = URL(fileURLWithPath: modelPath)
             let isVLM = Self.isVisionModel(at: url)
-            let container: ModelContainer
             if isVLM {
-                container = try await VLMModelFactory.shared.loadContainer(from: url, using: HuggingFaceTokenizerLoader())
+                _ = try await VLMModelFactory.shared.loadContainer(from: url, using: HuggingFaceTokenizerLoader())
             } else {
-                container = try await loadModelContainer(from: url, using: HuggingFaceTokenizerLoader())
+                _ = try await loadModelContainer(from: url, using: HuggingFaceTokenizerLoader())
             }
             return SessionHolder(
-                name: name,
-                container: container,
-                weightsSizeBytes: computeWeightsSizeBytes(at: url),
-                isVLM: isVLM
+                weightsSizeBytes: computeWeightsSizeBytes(at: url)
             )
         }
 
@@ -467,7 +466,10 @@ public actor ModelRuntime {
             lastUsedAt[name] = Date()
             scheduleIdleEviction(for: name)
             if let systemMax = GPU.maxRecommendedWorkingSetBytes() {
-                Memory.cacheLimit = Self.cacheLimitForLoad(weightsSizeBytes: holder.weightsSizeBytes, systemMax: systemMax)
+                Memory.cacheLimit = Self.cacheLimitForLoad(
+                    weightsSizeBytes: holder.weightsSizeBytes,
+                    systemMax: systemMax
+                )
             }
             return holder
         } catch {
@@ -484,7 +486,7 @@ public actor ModelRuntime {
         let evictionTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(timeout) * 1_000_000_000)
             guard !Task.isCancelled, let self else { return }
-            await self.evictIfIdle(name: name, timeoutSeconds: timeout)
+            await evictIfIdle(name: name, timeoutSeconds: timeout)
         }
         idleEvictionTasks[name] = evictionTask
     }
@@ -517,15 +519,36 @@ extension ModelRuntime: ModelRuntimeServing {
 
 #if DEBUG
     extension ModelRuntime {
-        func _testEphemeralSessionIds() -> [String: String] { ephemeralSessionIds }
-        func _testKVCacheHasSession(id: String) -> Bool { kvCacheStore._testHasSession(id: id) }
+        func _testEphemeralSessionIds() -> [String: String] {
+            ephemeralSessionIds
+        }
+
+        func _testKVCacheHasSession(id: String) -> Bool {
+            kvCacheStore._testHasSession(id: id)
+        }
+
         func _testKVCachePutSized(sessionId: String, modelName: String, sizeBytes: Int) {
             kvCacheStore._testPutSized(sessionId: sessionId, modelName: modelName, sizeBytes: sizeBytes)
         }
-        func _testCachedModelNames() -> Set<String> { Set(modelCache.keys) }
-        func _testLastUsedAt(for name: String) -> Date? { lastUsedAt[name] }
-        func _testHasIdleEvictionTask(for name: String) -> Bool { idleEvictionTasks[name] != nil }
-        func _testIdleTimeoutSeconds() -> Int { idleTimeoutSeconds }
-        func _testMaxCachedModels() -> Int { maxCachedModels }
+
+        func _testCachedModelNames() -> Set<String> {
+            Set(modelCache.keys)
+        }
+
+        func _testLastUsedAt(for name: String) -> Date? {
+            lastUsedAt[name]
+        }
+
+        func _testHasIdleEvictionTask(for name: String) -> Bool {
+            idleEvictionTasks[name] != nil
+        }
+
+        func _testIdleTimeoutSeconds() -> Int {
+            idleTimeoutSeconds
+        }
+
+        func _testMaxCachedModels() -> Int {
+            maxCachedModels
+        }
     }
 #endif

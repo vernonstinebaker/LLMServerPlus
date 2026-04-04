@@ -1,8 +1,7 @@
 import Foundation
-import Testing
 import Inference
+import Testing
 
-@Suite("RuntimeConfig Tests")
 struct RuntimeConfigTests {
     @Test("snapshot enables KV quantization under low headroom")
     func lowHeadroomSnapshot() async {

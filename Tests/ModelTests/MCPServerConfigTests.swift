@@ -1,32 +1,31 @@
 import Foundation
-import Testing
 import LLMServerModels
+import Testing
 
-@Suite("MCPServerConfig Tests")
 struct MCPServerConfigTests {
     @Test("minimal JSON with only required fields decodes without crashing")
     func minimalJSONDecodes() throws {
-        let json = """
+        let json = Data("""
         {"name":"webdav","transport":"stdio","command":"/usr/bin/npx"}
-        """.data(using: .utf8)!
+        """.utf8)
 
         let config = try JSONCoding.decode(MCPServerConfig.self, from: json)
         #expect(config.name == "webdav")
         #expect(config.transport == .stdio)
         #expect(config.command == "/usr/bin/npx")
         #expect(config.enabled == true)
-        #expect(config.arguments == [])
-        #expect(config.environment == [:])
-        #expect(config.headers == [:])
+        #expect(config.arguments.isEmpty)
+        #expect(config.environment.isEmpty)
+        #expect(config.headers.isEmpty)
         #expect(config.autoConnect == true)
         #expect(config.toolCallTimeoutSeconds == 45)
     }
 
     @Test("toolPrefix defaults to sanitized name when absent from JSON")
     func toolPrefixDefaultsToSanitizedName() throws {
-        let json = """
+        let json = Data("""
         {"name":"webdav-mcp","transport":"stdio","command":"/usr/bin/npx"}
-        """.data(using: .utf8)!
+        """.utf8)
 
         let config = try JSONCoding.decode(MCPServerConfig.self, from: json)
         #expect(config.toolPrefix == "webdav_mcp")
@@ -34,12 +33,12 @@ struct MCPServerConfigTests {
 
     @Test("array of MCPServerConfig decodes even when individual entries lack optional fields")
     func arrayDecodesWithMissingFields() throws {
-        let json = """
+        let json = Data("""
         [
           {"name":"server-a","transport":"stdio","command":"/bin/a"},
           {"name":"server-b","transport":"streamable_http","url":"http://host/mcp"}
         ]
-        """.data(using: .utf8)!
+        """.utf8)
 
         let configs = try JSONCoding.decode([MCPServerConfig].self, from: json)
         #expect(configs.count == 2)
@@ -49,7 +48,7 @@ struct MCPServerConfigTests {
 
     @Test("explicit values are preserved when present in JSON")
     func explicitValuesPreserved() throws {
-        let json = """
+        let json = Data("""
         {
           "name":"playwright","transport":"streamable_http",
           "url":"http://host:9000/mcp",
@@ -61,7 +60,7 @@ struct MCPServerConfigTests {
           "toolCallTimeoutSeconds":90,
           "arguments":["--flag"]
         }
-        """.data(using: .utf8)!
+        """.utf8)
 
         let config = try JSONCoding.decode(MCPServerConfig.self, from: json)
         #expect(config.enabled == false)

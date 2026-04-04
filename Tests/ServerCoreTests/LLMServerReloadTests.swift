@@ -1,12 +1,10 @@
-import Testing
 import Foundation
-import LLMServerModels
 import Inference
+import LLMServerModels
 @testable import ServerCore
+import Testing
 
-@Suite("LLMServer Hot Reload Tests")
 struct LLMServerReloadTests {
-
     @Test("applyReload updates currentConfig")
     func applyReloadUpdatesCurrentConfig() async throws {
         let initialConfig = ServerConfig(port: 0, listenHost: "127.0.0.1")
@@ -32,7 +30,11 @@ struct LLMServerReloadTests {
 
         let updatedService = StubReloadModelService(tag: "updated")
         let updatedConfig = ServerConfig(port: boundPort, listenHost: "127.0.0.1")
-        await server.applyReload(config: updatedConfig, mcpService: nil as (any MCPService)?, modelService: updatedService)
+        await server.applyReload(
+            config: updatedConfig,
+            mcpService: nil as (any MCPService)?,
+            modelService: updatedService
+        )
 
         let serviceTag = await server.currentModelServiceTag
         #expect(serviceTag == "updated")
@@ -113,6 +115,7 @@ struct LLMServerReloadTests {
 
         try await server.stop()
     }
+
     @Test("applyConfig with changed maxConcurrentInferenceSlots replaces the service instance")
     func applyConfigReplacesConcurrentService() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
@@ -149,21 +152,75 @@ struct LLMServerReloadTests {
 
 private actor StubReloadModelService: ModelService, TaggedModelService {
     let tag: String
-    init(tag: String = "default") { self.tag = tag }
-    func listModels() async -> [ModelInfo] { [] }
-    func queueDepth() async -> Int { 0 }
-    func activeSlotCount() async -> Int { 0 }
-    func completeChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> OpenAIModels.ChatCompletionResponse { throw StubReloadError.notImplemented }
-    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse { throw StubReloadError.notImplemented }
-    func streamChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> { throw StubReloadError.notImplemented }
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> { throw StubReloadError.notImplemented }
-    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> { throw StubReloadError.notImplemented }
-    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> { throw StubReloadError.notImplemented }
+    init(tag: String = "default") {
+        self.tag = tag
+    }
+
+    func listModels() async -> [ModelInfo] {
+        []
+    }
+
+    func queueDepth() async -> Int {
+        0
+    }
+
+    func activeSlotCount() async -> Int {
+        0
+    }
+
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels
+        .ChatCompletionResponse
+    {
+        throw StubReloadError.notImplemented
+    }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
+        .ChatCompletionResponse
+    {
+        throw StubReloadError.notImplemented
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws
+        -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
+        throw StubReloadError.notImplemented
+    }
+
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws
+        -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
+        throw StubReloadError.notImplemented
+    }
+
+    func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws
+        -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
+        throw StubReloadError.notImplemented
+    }
+
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws
+        -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
+        throw StubReloadError.notImplemented
+    }
 }
 
 private enum StubReloadError: Error { case notImplemented }
 
 private actor ActorBool {
     private(set) var value = false
-    func set(_ v: Bool) { value = v }
+    func set(_ v: Bool) {
+        value = v
+    }
 }

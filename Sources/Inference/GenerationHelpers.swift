@@ -1,22 +1,25 @@
 import CoreImage
 import CryptoKit
 import Foundation
+import LLMServerModels
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
-import LLMServerModels
 
 func computeWeightsSizeBytes(at url: URL) -> Int64 {
     let fileManager = FileManager.default
-    guard let enumerator = fileManager.enumerator(
-        at: url,
-        includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
-    ) else { return 0 }
+    guard
+        let enumerator = fileManager.enumerator(
+            at: url,
+            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
+        ) else { return 0 }
     var total: Int64 = 0
     for case let fileURL as URL in enumerator where fileURL.pathExtension.lowercased() == "safetensors" {
-        if let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path),
-           let size = attributes[.size] as? NSNumber {
+        if
+            let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path),
+            let size = attributes[.size] as? NSNumber
+        {
             total += size.int64Value
         }
     }
@@ -25,8 +28,10 @@ func computeWeightsSizeBytes(at url: URL) -> Int64 {
 
 func isVisionModel(at modelURL: URL) -> Bool {
     let configURL = modelURL.appendingPathComponent("config.json")
-    guard let data = try? Data(contentsOf: configURL),
-          let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+    guard
+        let data = try? Data(contentsOf: configURL),
+        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else
+    {
         return false
     }
     if object["vision_config"] != nil || object["image_token_id"] != nil || object["video_token_id"] != nil {
@@ -62,7 +67,7 @@ func makeTokenizerTools(
     switch toolChoice {
     case .some(.none):
         return nil
-    case .some(.function(let name)):
+    case let .some(.function(name)):
         filtered = tools.filter { $0.function.name == name }
     case .some(.auto):
         filtered = tools
@@ -135,11 +140,12 @@ private func serializedPromptContent(for message: OpenAIModels.ChatMessage) -> S
                 "id": call.id,
                 "type": call.type,
                 "name": call.function.name,
-                "arguments": call.function.arguments,
+                "arguments": call.function.arguments
             ]
         }
-        if let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
-           let json = String(data: data, encoding: .utf8)
+        if
+            let data = try? JSONSerialization.data(withJSONObject: payload, options: [.sortedKeys]),
+            let json = String(data: data, encoding: .utf8)
         {
             segments.append("<tool_calls>\(json)</tool_calls>")
         }
@@ -157,12 +163,15 @@ private func extractImageSources(from message: OpenAIModels.ChatMessage) -> [MLX
 
     var sources: [MLXLMCommon.UserInput.Image] = []
     for urlString in message.imageURLs {
-        if urlString.hasPrefix("data:image/"),
-           let comma = urlString.firstIndex(of: ",")
+        if
+            urlString.hasPrefix("data:image/"),
+            let comma = urlString.firstIndex(of: ",")
         {
             let base64String = String(urlString[urlString.index(after: comma)...])
-            if let imageData = Data(base64Encoded: base64String),
-               let image = CIImage(data: imageData) {
+            if
+                let imageData = Data(base64Encoded: base64String),
+                let image = CIImage(data: imageData)
+            {
                 sources.append(.ciImage(image))
             }
         } else if let url = URL(string: urlString) {

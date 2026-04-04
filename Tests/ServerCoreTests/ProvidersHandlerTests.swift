@@ -5,11 +5,11 @@ import Testing
 
 struct ProvidersHandlerTests {
     private static let stubbedUnreachable: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { p in
-        ProviderHealthEntry(name: p.name, reachable: false, latencyMs: nil)
+        ProviderHealthEntry(name: p.name, reachable: false, latencyMs: nil, lastError: "connection refused")
     }
 
     private static let stubbedReachable: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { p in
-        ProviderHealthEntry(name: p.name, reachable: true, latencyMs: 42.0)
+        ProviderHealthEntry(name: p.name, reachable: true, latencyMs: 42.0, lastError: nil)
     }
 
     @Test("GET providers returns empty array when no providers configured")
@@ -145,6 +145,37 @@ struct ProvidersHandlerTests {
         #expect(status.code == 200)
         #expect(body.contains("alpha"))
         #expect(body.contains("beta"))
+    }
+
+    @Test("unreachable provider health includes lastError in response")
+    func unreachableHealthIncludesLastError() async {
+        let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")
+        let config = ServerConfig(providers: [provider])
+        let handler = ProvidersHandler(
+            currentConfig: { config },
+            mutate: { _ in config },
+            probe: Self.stubbedUnreachable
+        )
+        let (status, body) = await handler.handleHealth(name: "openai")
+        #expect(status.code == 200)
+        #expect(body.contains("lastError"))
+        #expect(body.contains("connection refused"))
+    }
+
+    @Test("reachable provider health has null lastError in response")
+    func reachableHealthHasNullLastError() async {
+        let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")
+        let config = ServerConfig(providers: [provider])
+        let handler = ProvidersHandler(
+            currentConfig: { config },
+            mutate: { _ in config },
+            probe: Self.stubbedReachable
+        )
+        let (status, body) = await handler.handleHealth(name: "openai")
+        #expect(status.code == 200)
+        #expect(body.contains("lastError"))
+        let data = try? JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any]
+        #expect(data?["lastError"] is NSNull)
     }
 }
 

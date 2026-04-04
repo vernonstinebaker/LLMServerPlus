@@ -137,6 +137,8 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 {"accessible": true, "directory": "/path/to/models", "modelCount": 4}
 ```
 
+`accessible` is `true` when `directory` exists and is a directory. `modelCount` reflects the number of validated local models (those with a valid `config.json`), not raw subdirectory count. When `accessible` is `false`, `modelCount` is `0`.
+
 **Response** `GET /models/remote/health`:
 ```json
 {"modelCount": 12}
@@ -247,15 +249,17 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 ```json
 {
   "providers": [
-    {"name": "openrouter", "reachable": true, "latencyMs": 142.3}
+    {"name": "openrouter", "reachable": true, "latencyMs": 142.3, "lastError": null}
   ]
 }
 ```
 
 **Response** `GET /providers/<name>/health`:
 ```json
-{"name": "openrouter", "reachable": true, "latencyMs": 142.3}
+{"name": "openrouter", "reachable": true, "latencyMs": 142.3, "lastError": null}
 ```
+
+`reachable` is `true` when the provider's `/v1/models` endpoint responds with HTTP < 500. A 401 (unauthorized) is treated as reachable because the provider's network endpoint is accessible. `latencyMs` is `null` when the probe did not complete (e.g. timeout or DNS failure). `lastError` is `null` on success and a human-readable description of the failure otherwise (e.g. `"The request timed out."`).
 
 ---
 

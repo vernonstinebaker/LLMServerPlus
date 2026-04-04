@@ -4,11 +4,13 @@ public struct ProviderHealthEntry: Codable, Sendable {
     public let name: String
     public let reachable: Bool
     public let latencyMs: Double?
+    public let lastError: String?
 
-    public init(name: String, reachable: Bool, latencyMs: Double?) {
+    public init(name: String, reachable: Bool, latencyMs: Double?, lastError: String? = nil) {
         self.name = name
         self.reachable = reachable
         self.latencyMs = latencyMs
+        self.lastError = lastError
     }
 }
 

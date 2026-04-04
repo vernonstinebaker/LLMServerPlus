@@ -1,5 +1,9 @@
 import Foundation
 
+public enum InsightsSortColumn: String, CaseIterable, Sendable {
+    case date, model, prompt, completion, speed, status
+}
+
 public struct InsightsStats: Sendable {
     public let totalRequests: Int
     public let successCount: Int
@@ -34,4 +38,62 @@ public struct InsightsStats: Sendable {
         if count >= 1_000 { return String(format: "%.1fK", Double(count) / 1_000) }
         return "\(count)"
     }
+
+    public static func sort(
+        _ entries: [RequestLogEntry],
+        by column: InsightsSortColumn,
+        ascending: Bool
+    ) -> [RequestLogEntry] {
+        entries.sorted { a, b in
+            let forward: Bool
+            switch column {
+            case .date:
+                forward = a.timestamp < b.timestamp
+            case .model:
+                switch (a.model, b.model) {
+                case let (lhs?, rhs?): forward = lhs < rhs
+                case (nil, _?): return false
+                case (_?, nil): return true
+                case (nil, nil): forward = false
+                }
+            case .prompt:
+                switch (a.promptTokens, b.promptTokens) {
+                case let (lhs?, rhs?): forward = lhs < rhs
+                case (nil, _?): return false
+                case (_?, nil): return true
+                case (nil, nil): forward = false
+                }
+            case .completion:
+                switch (a.completionTokens, b.completionTokens) {
+                case let (lhs?, rhs?): forward = lhs < rhs
+                case (nil, _?): return false
+                case (_?, nil): return true
+                case (nil, nil): forward = false
+                }
+            case .speed:
+                switch (a.tokensPerSecond, b.tokensPerSecond) {
+                case let (lhs?, rhs?): forward = lhs < rhs
+                case (nil, _?): return false
+                case (_?, nil): return true
+                case (nil, nil): forward = false
+                }
+            case .status:
+                forward = a.statusCode < b.statusCode
+            }
+            return ascending ? forward : !forward
+        }
+    }
+
+    public static func filter(
+        _ entries: [RequestLogEntry],
+        byModel model: String?
+    ) -> [RequestLogEntry] {
+        guard let model else { return entries }
+        return entries.filter { $0.model == model }
+    }
+
+    public static func availableModels(in entries: [RequestLogEntry]) -> [String] {
+        Array(Set(entries.compactMap(\.model))).sorted()
+    }
 }
+

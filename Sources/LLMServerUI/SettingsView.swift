@@ -50,7 +50,8 @@ public struct SettingsView: View {
     @State private var collapsedLocalProviders: Set<String> = []
     @State private var collapsedRemoteProviders: Set<String> = []
     @State private var insightsSubTab: InsightsSubTab = .summary
-    @State private var insightsSearchText: String = ""
+    @State private var insightsSummarySearchText: String = ""
+    @State private var insightsLogsSearchText: String = ""
     @State private var insightsSortColumn: InsightsSortColumn = .date
     @State private var insightsSortAscending: Bool = false
     @State private var showProviderSheet = false
@@ -706,23 +707,23 @@ public struct SettingsView: View {
     }
 
     private var filteredSortedInferenceEntries: [RequestLogEntry] {
-        let searched: [RequestLogEntry] = if insightsSearchText.isEmpty {
+        let searched: [RequestLogEntry] = if insightsSummarySearchText.isEmpty {
             inferenceEntries
         } else {
             inferenceEntries.filter { entry in
-                entry.model?.localizedCaseInsensitiveContains(insightsSearchText) ?? false
+                entry.model?.localizedCaseInsensitiveContains(insightsSummarySearchText) ?? false
             }
         }
         return InsightsStats.sort(searched, by: insightsSortColumn, ascending: insightsSortAscending)
     }
 
     private var filteredLogEntries: [RequestLogEntry] {
-        guard !insightsSearchText.isEmpty else { return viewModel.requestLog }
+        guard !insightsLogsSearchText.isEmpty else { return viewModel.requestLog }
         return viewModel.requestLog.filter { entry in
-            entry.method.localizedCaseInsensitiveContains(insightsSearchText) ||
-                entry.path.localizedCaseInsensitiveContains(insightsSearchText) ||
-                String(entry.statusCode).contains(insightsSearchText) ||
-                (entry.model?.localizedCaseInsensitiveContains(insightsSearchText) ?? false)
+            entry.method.localizedCaseInsensitiveContains(insightsLogsSearchText) ||
+                entry.path.localizedCaseInsensitiveContains(insightsLogsSearchText) ||
+                String(entry.statusCode).contains(insightsLogsSearchText) ||
+                (entry.model?.localizedCaseInsensitiveContains(insightsLogsSearchText) ?? false)
         }
     }
 
@@ -761,8 +762,11 @@ public struct SettingsView: View {
             }
             HStack {
                 Spacer()
-                SearchField(placeholder: "Search...", text: $insightsSearchText)
-                    .frame(width: 180)
+                SearchField(
+                    placeholder: "Search...",
+                    text: insightsSubTab == .summary ? $insightsSummarySearchText : $insightsLogsSearchText
+                )
+                .frame(width: 180)
             }
         }
         .padding(.horizontal, 24)
@@ -929,7 +933,7 @@ public struct SettingsView: View {
         HStack {
             let count = filteredSortedInferenceEntries.count
             let total = inferenceEntries.count
-            if !insightsSearchText.isEmpty, count != total {
+            if !insightsSummarySearchText.isEmpty, count != total {
                 Text("\(count) of \(total) record\(total == 1 ? "" : "s")")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -948,13 +952,13 @@ public struct SettingsView: View {
         List {
             if filteredLogEntries.isEmpty {
                 VStack(spacing: 10) {
-                    Image(systemName: insightsSearchText.isEmpty ? "list.bullet.clock" : "magnifyingglass")
+                    Image(systemName: insightsLogsSearchText.isEmpty ? "list.bullet.clock" : "magnifyingglass")
                         .font(.system(size: 32, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text(insightsSearchText.isEmpty ? "No requests logged" : "No results")
+                    Text(insightsLogsSearchText.isEmpty ? "No requests logged" : "No results")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.secondary)
-                    Text(insightsSearchText
+                    Text(insightsLogsSearchText
                         .isEmpty ? "All server requests appear here after they are handled." :
                         "Try a different search term.")
                         .font(.system(size: 12))

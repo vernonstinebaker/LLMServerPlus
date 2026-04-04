@@ -19,7 +19,7 @@ done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
 build() {
-  xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" build
+  xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation build
 }
 
 binary_path() {

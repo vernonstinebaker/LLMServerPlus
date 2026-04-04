@@ -1,4 +1,5 @@
 import Foundation
+import LLMServerModels
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
@@ -20,11 +21,19 @@ public struct RuntimeConfig: Sendable {
         self.prefillStep = prefillStep
     }
 
-    public static func snapshot(modelWeightsBytes: Int64) async -> RuntimeConfig {
+    public static func snapshot(modelWeightsBytes: Int64, policy: KVCachePolicy = .auto) async -> RuntimeConfig {
         let systemRAM = Int64(ProcessInfo.processInfo.physicalMemory)
         let headroom = systemRAM - modelWeightsBytes
 
-        let kvBits: Int? = headroom < 16 * 1024 * 1024 * 1024 ? 8 : nil
+        let kvBits: Int? = switch policy {
+        case .int8:
+            8
+        case .disabled:
+            nil
+        case .auto:
+            headroom < 16 * 1024 * 1024 * 1024 ? 8 : nil
+        }
+
         let (maxKV, prefillStep): (Int?, Int)
         let ramGB = Double(systemRAM) / (1024 * 1024 * 1024)
 

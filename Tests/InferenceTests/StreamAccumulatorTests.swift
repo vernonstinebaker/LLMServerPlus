@@ -453,6 +453,53 @@ struct StreamAccumulatorTests {
         #expect(toolInvoked)
         #expect(!reasoningEmitted)
     }
+
+    @Test("loop detection terminates generation on exact token repetition")
+    func loopDetectionTerminatesOnRepetition() async {
+        let windowSize = 32
+        var tokens: [TokenGeneration] = []
+        let pattern = (1 ... windowSize).map(\.self)
+        tokens += pattern.map(TokenGeneration.token)
+        tokens += pattern.map(TokenGeneration.token)
+        tokens += pattern.map(TokenGeneration.token)
+
+        let stream = makeTokenStream(tokens)
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil,
+            clearCache: {}
+        )
+        var generatedCount = 0
+        for await event in events {
+            if case let .usage(_, completion) = event {
+                generatedCount = completion
+            }
+        }
+        #expect(generatedCount <= 2 * windowSize)
+    }
+
+    @Test("loop detection does not trigger on non-repeating token sequence")
+    func loopDetectionDoesNotTriggerFalsePositive() async {
+        let windowSize = 32
+        let uniqueTokens = (1 ... 2 * windowSize).map(TokenGeneration.token)
+        let stream = makeTokenStream(uniqueTokens)
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil,
+            clearCache: {}
+        )
+        var generatedCount = 0
+        for await event in events {
+            if case let .usage(_, completion) = event {
+                generatedCount = completion
+            }
+        }
+        #expect(generatedCount == 2 * windowSize)
+    }
 }
 
 private final class LockedCounter: @unchecked Sendable {

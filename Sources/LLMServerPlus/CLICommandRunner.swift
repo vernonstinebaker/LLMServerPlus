@@ -122,7 +122,9 @@ enum CLICommandRunner {
                     maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                     maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
-                    maxCachedModels: newConfig.maxCachedModels
+                    maxCachedModels: newConfig.maxCachedModels,
+                    maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
+                    kvCachePolicy: newConfig.kvCachePolicy
                 )
                 let service: any ModelService = providers.isEmpty
                     ? localService
@@ -180,7 +182,9 @@ enum CLICommandRunner {
             maxConcurrentInferenceSlots: config.maxConcurrentInferenceSlots,
             maxInferenceQueueDepth: config.maxInferenceQueueDepth,
             idleTimeoutSeconds: config.modelIdleTimeoutSeconds,
-            maxCachedModels: config.maxCachedModels
+            maxCachedModels: config.maxCachedModels,
+            maxPrefixCachesPerModel: config.maxPrefixCachesPerModel,
+            kvCachePolicy: config.kvCachePolicy
         )
         let providers = buildProviders(from: config)
         let service: any ModelService = providers.isEmpty
@@ -211,7 +215,9 @@ enum CLICommandRunner {
                 maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                 maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                 idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
-                maxCachedModels: newConfig.maxCachedModels
+                maxCachedModels: newConfig.maxCachedModels,
+                maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
+                kvCachePolicy: newConfig.kvCachePolicy
             )
             let newProviders = buildProviders(from: newConfig)
             return newProviders.isEmpty
@@ -228,7 +234,9 @@ enum CLICommandRunner {
                     maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                     maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
-                    maxCachedModels: newConfig.maxCachedModels
+                    maxCachedModels: newConfig.maxCachedModels,
+                    maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
+                    kvCachePolicy: newConfig.kvCachePolicy
                 )
                 return { await newLocalService.listModels() }
             }

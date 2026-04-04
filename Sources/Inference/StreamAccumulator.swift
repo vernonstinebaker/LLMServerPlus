@@ -68,6 +68,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
     public struct Iterator: AsyncIteratorProtocol {
         private static let decodeContextSize = 8
+        private static let loopWindowSize = 32
 
         private var eventIterator: AsyncStream<TokenGeneration>.AsyncIterator
         private let tokenizer: any MLXLMCommon.Tokenizer
@@ -156,6 +157,16 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 }
 
                 generatedTokenIds.append(tokenId)
+
+                let window = Self.loopWindowSize
+                if generatedTokenIds.count >= 2 * window {
+                    let tail = Array(generatedTokenIds.suffix(window))
+                    let preceding = Array(generatedTokenIds.suffix(2 * window).prefix(window))
+                    if tail == preceding {
+                        await finish(cancelled: false)
+                        return pendingEvents.isEmpty ? nil : pendingEvents.removeFirst()
+                    }
+                }
 
                 let contextWithNew = decodeContextIds + [tokenId]
                 let decodedWithNew = tokenizer.decode(tokenIds: contextWithNew)

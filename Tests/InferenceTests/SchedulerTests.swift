@@ -360,13 +360,20 @@ struct SchedulerQueueDepthTests {
 
 private actor SessionSpyBackend: GenerationBackend {
     private(set) var recordedSessions: [String: String?] = [:]
+    private(set) var invalidatedSessions: [String] = []
     private var arrivals: [String] = []
     private var waiters: [CheckedContinuation<String, Never>] = []
     private var blockers: [String: CheckedContinuation<Void, Never>] = [:]
+    private var invalidationWaiters: [CheckedContinuation<String, Never>] = []
 
     func waitForCall() async -> String {
         if !arrivals.isEmpty { return arrivals.removeFirst() }
         return await withCheckedContinuation { waiters.append($0) }
+    }
+
+    func waitForInvalidation() async -> String {
+        if !invalidatedSessions.isEmpty { return invalidatedSessions.removeFirst() }
+        return await withCheckedContinuation { invalidationWaiters.append($0) }
     }
 
     func releaseAll() {
@@ -379,6 +386,15 @@ private actor SessionSpyBackend: GenerationBackend {
     func release(id: String) {
         blockers[id]?.resume()
         blockers.removeValue(forKey: id)
+    }
+
+    func invalidateSession(id: String) {
+        if let waiter = invalidationWaiters.first {
+            invalidationWaiters.removeFirst()
+            waiter.resume(returning: id)
+        } else {
+            invalidatedSessions.append(id)
+        }
     }
 
     private func register(requestId: String, sessionId: String?) async {
@@ -586,8 +602,8 @@ struct SchedulerEphemeralSessionTests {
         )
     }
 
-    @Test("ephemeral KV cache entry is invalidated after slot completes")
-    func ephemeralKVCacheEntryInvalidatedAfterCompletion() async throws {
+    @Test("invalidateSession is called on the backend after an ephemeral slot completes")
+    func ephemeralSessionInvalidatedOnBackendAfterCompletion() async throws {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy, maxConcurrentSlots: 1)
 
@@ -604,17 +620,14 @@ struct SchedulerEphemeralSessionTests {
         let rawEphemeralId = try #require(rawEntry)
         let ephemeralId = try #require(rawEphemeralId)
 
-        await runtime._testKVCachePutSized(sessionId: ephemeralId, modelName: "test/model", sizeBytes: 1024)
-        #expect(await runtime._testKVCacheHasSession(id: ephemeralId), "precondition: session must be seeded")
-
         await spy.releaseAll()
         _ = try await collectAll(stream)
 
+        let invalidated = await spy.waitForInvalidation()
         #expect(
-            await !(runtime._testKVCacheHasSession(id: ephemeralId)),
-            "ephemeral KV cache entry must be invalidated after slot finishes"
+            invalidated == ephemeralId,
+            "backend.invalidateSession must be called with the ephemeral ID after slot finishes"
         )
-        _ = id
     }
 }
 

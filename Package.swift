@@ -101,8 +101,7 @@ let package = Package(
             dependencies: [
                 "LLMServerUI",
                 "LLMServerCLI",
-                "LLMServerModels",
-                "Providers"
+                "LLMServerModels"
             ],
             path: "Sources/LLMServerPlusUI",
             plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]

@@ -49,6 +49,46 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.kvCachePolicy = kvCachePolicy
     }
 
+    public func unloadModel(name: String) async {
+        idleEvictionTasks[name]?.cancel()
+        idleEvictionTasks.removeValue(forKey: name)
+        lastUsedAt.removeValue(forKey: name)
+        kvCacheStore.invalidateModel(name)
+        modelCache.removeValue(forKey: name)
+        loadingTasks[name]?.cancel()
+        loadingTasks.removeValue(forKey: name)
+        cachedConfig = nil
+        Stream.gpu.synchronize()
+        Memory.clearCache()
+    }
+
+    public func unloadAllModels(except name: String? = nil) async {
+        for modelName in idleEvictionTasks.keys where modelName != name {
+            idleEvictionTasks[modelName]?.cancel()
+            idleEvictionTasks.removeValue(forKey: modelName)
+            lastUsedAt.removeValue(forKey: modelName)
+        }
+        for modelName in modelCache.keys where modelName != name {
+            kvCacheStore.invalidateModel(modelName)
+            modelCache.removeValue(forKey: modelName)
+        }
+        for (modelName, task) in loadingTasks where modelName != name {
+            task.cancel()
+            loadingTasks.removeValue(forKey: modelName)
+        }
+        cachedConfig = nil
+        Stream.gpu.synchronize()
+        Memory.clearCache()
+    }
+
+    public func preloadModel(at path: String, name: String) async throws {
+        _ = try await loadContainer(modelPath: path, name: name)
+    }
+
+    public func invalidateSession(id: String) async {
+        kvCacheStore.invalidate(sessionId: id)
+    }
+
     public nonisolated func generate(
         requestId: String,
         modelPath: String,

@@ -33,11 +33,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             )
             self.runtime = ModelRuntime(
                 generationBackend: backend,
-                progressTracker: progressTracker,
                 maxConcurrentSlots: maxConcurrentInferenceSlots,
-                maxQueueDepth: maxInferenceQueueDepth,
-                idleTimeoutSeconds: idleTimeoutSeconds,
-                maxCachedModels: maxCachedModels
+                maxQueueDepth: maxInferenceQueueDepth
             )
         }
         self.modelsDirectory = modelsDirectory

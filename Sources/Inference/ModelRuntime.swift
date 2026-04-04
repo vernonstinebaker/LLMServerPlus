@@ -1,19 +1,7 @@
-import CoreImage
-import CryptoKit
 import Foundation
 import LLMServerModels
-import MLX
-import MLXLLM
-@preconcurrency import MLXLMCommon
-import MLXVLM
-import OSLog
-import Tokenizers
 
 public actor ModelRuntime {
-    private struct SessionHolder {
-        let weightsSizeBytes: Int64
-    }
-
     private struct PendingRequest {
         let id: String
         let modelPath: String
@@ -29,16 +17,6 @@ public actor ModelRuntime {
         }
     }
 
-    private var modelCache: [String: SessionHolder] = [:]
-    private var loadingTasks: [String: Task<SessionHolder, Error>] = [:]
-    private var kvCacheStore: KVCacheStore
-    private let _progressTracker: any InferenceProgress
-    private var activeModelName: String?
-    private var lastUsedAt: [String: Date] = [:]
-    private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
-    private let idleTimeoutSeconds: Int
-    private let maxCachedModels: Int
-
     private let generationBackend: any GenerationBackend
     private let maxConcurrentSlots: Int
     private let maxQueueDepth: Int
@@ -48,61 +26,26 @@ public actor ModelRuntime {
 
     public init(
         generationBackend: some GenerationBackend,
-        progressTracker: any InferenceProgress = NullInferenceProgress(),
         maxConcurrentSlots: Int = 1,
-        maxQueueDepth: Int = 10,
-        idleTimeoutSeconds: Int = 0,
-        maxCachedModels: Int = 1
+        maxQueueDepth: Int = 10
     ) {
-        kvCacheStore = KVCacheStore(ssdCacheDir: nil)
-        _progressTracker = progressTracker
         self.generationBackend = generationBackend
         self.maxConcurrentSlots = maxConcurrentSlots
         self.maxQueueDepth = maxQueueDepth
-        self.idleTimeoutSeconds = idleTimeoutSeconds
-        self.maxCachedModels = maxCachedModels
     }
 
     public func unloadModel(name: String) async {
-        idleEvictionTasks[name]?.cancel()
-        idleEvictionTasks.removeValue(forKey: name)
-        lastUsedAt.removeValue(forKey: name)
         await cancelAllGenerations()
-        kvCacheStore.invalidateModel(name)
-        modelCache.removeValue(forKey: name)
-        loadingTasks[name]?.cancel()
-        loadingTasks.removeValue(forKey: name)
-        if activeModelName == name {
-            activeModelName = nil
-        }
-        Stream.gpu.synchronize()
-        Memory.clearCache()
+        await generationBackend.unloadModel(name: name)
     }
 
     public func unloadAllModels(except name: String? = nil) async {
-        for modelName in idleEvictionTasks.keys where modelName != name {
-            idleEvictionTasks[modelName]?.cancel()
-            idleEvictionTasks.removeValue(forKey: modelName)
-            lastUsedAt.removeValue(forKey: modelName)
-        }
         await cancelAllGenerations()
+        await generationBackend.unloadAllModels(except: name)
+    }
 
-        for modelName in modelCache.keys where modelName != name {
-            kvCacheStore.invalidateModel(modelName)
-            modelCache.removeValue(forKey: modelName)
-        }
-
-        for (modelName, task) in loadingTasks where modelName != name {
-            task.cancel()
-            loadingTasks.removeValue(forKey: modelName)
-        }
-
-        if activeModelName != name {
-            activeModelName = name
-        }
-
-        Stream.gpu.synchronize()
-        Memory.clearCache()
+    public func loadModel(at path: String, name: String) async throws {
+        try await generationBackend.preloadModel(at: path, name: name)
     }
 
     public func respondWithTools(
@@ -239,44 +182,29 @@ public actor ModelRuntime {
         }
     }
 
-    public func loadModel(at path: String, name: String) async throws {
-        _ = try await loadContainer(modelPath: path, name: name)
-    }
-
-    public static func cacheLimitForLoad(weightsSizeBytes: Int64, systemMax: Int) -> Int {
-        Inference.cacheLimitForLoad(weightsSizeBytes: weightsSizeBytes, systemMax: systemMax)
-    }
-
-    public static func isVisionModel(at modelURL: URL) -> Bool {
-        Inference.isVisionModel(at: modelURL)
-    }
-
-    public static func computePrefixHash(systemContent: String, toolNames: [String]) -> String {
-        Inference.computePrefixHash(systemContent: systemContent, toolNames: toolNames)
-    }
-
-    static func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLMCommon.Chat.Message] {
-        Inference.mapOpenAIChatToMLX(messages)
-    }
-
-    func prepareForModelSwitch(to name: String) async {
-        let cached = modelCache.keys.filter { $0 != name }
-        let overflow = cached.count - (maxCachedModels - 1)
-        if overflow > 0 {
-            let lruNames = cached
-                .sorted { (lastUsedAt[$0] ?? .distantPast) < (lastUsedAt[$1] ?? .distantPast) }
-                .prefix(overflow)
-                .map(\.self)
-            for modelName in lruNames {
-                kvCacheStore.invalidateModel(modelName)
-                modelCache.removeValue(forKey: modelName)
-                idleEvictionTasks[modelName]?.cancel()
-                idleEvictionTasks.removeValue(forKey: modelName)
-                lastUsedAt.removeValue(forKey: modelName)
-            }
-            Stream.gpu.synchronize()
-            Memory.clearCache()
+    public func cancelAllGenerations() async {
+        for slot in activeSlots.values {
+            slot.task.cancel()
         }
+        activeSlots.removeAll()
+
+        for (_, ephemeralId) in ephemeralSessionIds {
+            await generationBackend.invalidateSession(id: ephemeralId)
+        }
+        ephemeralSessionIds.removeAll()
+
+        for pending in pendingRequests {
+            pending.continuation.resume(throwing: CancellationError())
+        }
+        pendingRequests.removeAll()
+    }
+
+    public func activeSlotCount() -> Int {
+        activeSlots.count
+    }
+
+    public func pendingQueueDepth() -> Int {
+        pendingRequests.count
     }
 
     private func scheduleGeneration(
@@ -341,35 +269,10 @@ public actor ModelRuntime {
         pending.continuation.resume(throwing: CancellationError())
     }
 
-    public func cancelAllGenerations() async {
-        for slot in activeSlots.values {
-            slot.task.cancel()
-        }
-        activeSlots.removeAll()
-
-        for (_, ephemeralId) in ephemeralSessionIds {
-            kvCacheStore.invalidate(sessionId: ephemeralId)
-        }
-        ephemeralSessionIds.removeAll()
-
-        for pending in pendingRequests {
-            pending.continuation.resume(throwing: CancellationError())
-        }
-        pendingRequests.removeAll()
-    }
-
-    public func activeSlotCount() -> Int {
-        activeSlots.count
-    }
-
-    public func pendingQueueDepth() -> Int {
-        pendingRequests.count
-    }
-
     private func slotDidFinish(id: String) {
         activeSlots.removeValue(forKey: id)
         if let ephemeralId = ephemeralSessionIds.removeValue(forKey: id) {
-            kvCacheStore.invalidate(sessionId: ephemeralId)
+            Task { await generationBackend.invalidateSession(id: ephemeralId) }
         }
         promoteNextPending()
     }
@@ -428,83 +331,6 @@ public actor ModelRuntime {
         activeSlots[requestId] = GenerationSlot(task: slotTask)
         pending.continuation.resume(returning: forwardedStream)
     }
-
-    private func loadContainer(modelPath: String, name: String) async throws -> SessionHolder {
-        await prepareForModelSwitch(to: name)
-
-        if let existing = modelCache[name] {
-            activeModelName = name
-            lastUsedAt[name] = Date()
-            scheduleIdleEviction(for: name)
-            return existing
-        }
-
-        if let loadingTask = loadingTasks[name] {
-            return try await loadingTask.value
-        }
-
-        let task = Task<SessionHolder, Error> {
-            let url = URL(fileURLWithPath: modelPath)
-            let isVLM = Self.isVisionModel(at: url)
-            if isVLM {
-                _ = try await VLMModelFactory.shared.loadContainer(from: url, using: HuggingFaceTokenizerLoader())
-            } else {
-                _ = try await loadModelContainer(from: url, using: HuggingFaceTokenizerLoader())
-            }
-            return SessionHolder(
-                weightsSizeBytes: computeWeightsSizeBytes(at: url)
-            )
-        }
-
-        loadingTasks[name] = task
-
-        do {
-            let holder = try await task.value
-            modelCache[name] = holder
-            loadingTasks[name] = nil
-            activeModelName = name
-            lastUsedAt[name] = Date()
-            scheduleIdleEviction(for: name)
-            if let systemMax = GPU.maxRecommendedWorkingSetBytes() {
-                Memory.cacheLimit = Self.cacheLimitForLoad(
-                    weightsSizeBytes: holder.weightsSizeBytes,
-                    systemMax: systemMax
-                )
-            }
-            return holder
-        } catch {
-            loadingTasks[name] = nil
-            throw error
-        }
-    }
-
-    private func scheduleIdleEviction(for name: String) {
-        idleEvictionTasks[name]?.cancel()
-        idleEvictionTasks.removeValue(forKey: name)
-        guard idleTimeoutSeconds > 0 else { return }
-        let timeout = idleTimeoutSeconds
-        let evictionTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(timeout) * 1_000_000_000)
-            guard !Task.isCancelled, let self else { return }
-            await evictIfIdle(name: name, timeoutSeconds: timeout)
-        }
-        idleEvictionTasks[name] = evictionTask
-    }
-
-    private func evictIfIdle(name: String, timeoutSeconds: Int) async {
-        guard let lastUsed = lastUsedAt[name] else { return }
-        let elapsed = Date().timeIntervalSince(lastUsed)
-        guard elapsed >= Double(timeoutSeconds) else { return }
-        kvCacheStore.invalidateModel(name)
-        modelCache.removeValue(forKey: name)
-        lastUsedAt.removeValue(forKey: name)
-        idleEvictionTasks.removeValue(forKey: name)
-        if activeModelName == name {
-            activeModelName = nil
-        }
-        Stream.gpu.synchronize()
-        Memory.clearCache()
-    }
 }
 
 extension ModelRuntime: ModelRuntimeServing {
@@ -529,34 +355,6 @@ extension ModelRuntime: ModelRuntimeServing {
     extension ModelRuntime {
         func _testEphemeralSessionIds() -> [String: String] {
             ephemeralSessionIds
-        }
-
-        func _testKVCacheHasSession(id: String) -> Bool {
-            kvCacheStore._testHasSession(id: id)
-        }
-
-        func _testKVCachePutSized(sessionId: String, modelName: String, sizeBytes: Int) {
-            kvCacheStore._testPutSized(sessionId: sessionId, modelName: modelName, sizeBytes: sizeBytes)
-        }
-
-        func _testCachedModelNames() -> Set<String> {
-            Set(modelCache.keys)
-        }
-
-        func _testLastUsedAt(for name: String) -> Date? {
-            lastUsedAt[name]
-        }
-
-        func _testHasIdleEvictionTask(for name: String) -> Bool {
-            idleEvictionTasks[name] != nil
-        }
-
-        func _testIdleTimeoutSeconds() -> Int {
-            idleTimeoutSeconds
-        }
-
-        func _testMaxCachedModels() -> Int {
-            maxCachedModels
         }
     }
 #endif

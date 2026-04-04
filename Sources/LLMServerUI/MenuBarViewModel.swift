@@ -23,9 +23,9 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public var editableConfig: ServerConfig
     private let store: any AppStateStore
     private let quitAction: () -> Void
-    private var stopServerAction: (() -> Void)?
-    private var quitMenuBarAction: (() -> Void)?
-    private var quitAllAction: (() -> Void)?
+    private let stopServerAction: (() -> Void)?
+    private let quitMenuBarAction: (() -> Void)?
+    private let quitAllAction: (() -> Void)?
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private let serverModelsFetcher: @Sendable (String, Int) async -> (
@@ -362,16 +362,6 @@ public final class MenuBarViewModel: ObservableObject {
         scheduleDiagnosticsRefresh()
     }
 
-    public func configureActions(
-        stopServer: @escaping () -> Void,
-        quitMenuBar: @escaping () -> Void,
-        quitAll: @escaping () -> Void
-    ) {
-        stopServerAction = stopServer
-        quitMenuBarAction = quitMenuBar
-        quitAllAction = quitAll
-    }
-
     public func quit() {
         quitAction()
     }
@@ -454,47 +444,25 @@ public final class MenuBarViewModel: ObservableObject {
         let fm = FileManager.default
         let rootURL = URL(fileURLWithPath: directory)
         guard
-            let orgDirs = try? fm.contentsOfDirectory(
+            let entries = try? fm.contentsOfDirectory(
                 at: rootURL,
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
             ) else { return [] }
 
         var result: [LocalModelInfo] = []
-        for orgDir in orgDirs {
-            guard
-                let repoDirs = try? fm.contentsOfDirectory(
-                    at: orgDir,
-                    includingPropertiesForKeys: [.isDirectoryKey],
-                    options: [.skipsHiddenFiles]
-                ) else { continue }
-            for repoDir in repoDirs {
-                guard isValidModelDirectory(at: repoDir, fm: fm) else { continue }
-                let id = "\(orgDir.lastPathComponent)/\(repoDir.lastPathComponent)"
-                let size = directorySize(at: repoDir.path, fm: fm)
-                result.append(LocalModelInfo(
-                    id: id,
-                    name: repoDir.lastPathComponent,
-                    path: repoDir.path,
-                    sizeBytes: size,
-                    isRemote: false
-                ))
-            }
+        for entry in entries {
+            guard fm.fileExists(atPath: entry.appendingPathComponent("config.json").path) else { continue }
+            let size = directorySize(at: entry.path, fm: fm)
+            result.append(LocalModelInfo(
+                id: entry.lastPathComponent,
+                name: entry.lastPathComponent,
+                path: entry.path,
+                sizeBytes: size,
+                isRemote: false
+            ))
         }
         return result.sorted { $0.id < $1.id }
-    }
-
-    private nonisolated static func isValidModelDirectory(at url: URL, fm: FileManager) -> Bool {
-        guard fm.fileExists(atPath: url.appendingPathComponent("config.json").path) else { return false }
-        let tokenizerNames = ["tokenizer.json", "tokenizer.model", "spiece.model"]
-        guard tokenizerNames.contains(where: { fm.fileExists(atPath: url.appendingPathComponent($0).path) }) else { return false }
-        guard
-            let contents = try? fm.contentsOfDirectory(
-                at: url,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            ) else { return false }
-        return contents.contains { $0.pathExtension == "safetensors" }
     }
 
     private nonisolated static func directorySize(at path: String, fm: FileManager) -> Int64 {

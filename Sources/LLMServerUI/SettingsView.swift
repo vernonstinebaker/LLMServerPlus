@@ -49,6 +49,9 @@ public struct SettingsView: View {
     @State private var collapsedRemoteProviders: Set<String> = []
     @State private var insightsSubTab: InsightsSubTab = .summary
     @State private var logSearchText = ""
+    @State private var insightsSortColumn: InsightsSortColumn = .date
+    @State private var insightsSortAscending: Bool = false
+    @State private var insightsModelFilter: String? = nil
     @State private var showProviderSheet = false
     @State private var editingProvider: RemoteProviderConfig? = nil
     @State private var showMCPSheet = false
@@ -670,6 +673,11 @@ public struct SettingsView: View {
         viewModel.requestLog.filter { $0.model != nil }
     }
 
+    private var filteredSortedInferenceEntries: [RequestLogEntry] {
+        let filtered = InsightsStats.filter(inferenceEntries, byModel: insightsModelFilter)
+        return InsightsStats.sort(filtered, by: insightsSortColumn, ascending: insightsSortAscending)
+    }
+
     private var filteredLogEntries: [RequestLogEntry] {
         guard !logSearchText.isEmpty else { return viewModel.requestLog }
         return viewModel.requestLog.filter { entry in
@@ -717,9 +725,14 @@ public struct SettingsView: View {
     }
 
     private var insightsSummaryContent: some View {
-        let stats = InsightsStats(entries: inferenceEntries)
+        let stats = InsightsStats(entries: filteredSortedInferenceEntries)
         return List {
             insightsStatsGrid(stats: stats)
+                .listRowInsets(EdgeInsets())
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+
+            insightsModelFilterRow
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -734,15 +747,17 @@ public struct SettingsView: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
 
-            if inferenceEntries.isEmpty {
+            if filteredSortedInferenceEntries.isEmpty {
                 VStack(spacing: 10) {
                     Image(systemName: "chart.xyaxis.line")
                         .font(.system(size: 32, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text("No inference requests yet")
+                    Text(inferenceEntries.isEmpty ? "No inference requests yet" : "No results for selected model")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.secondary)
-                    Text("Make a /v1/chat/completions or /v1/messages request to see data here.")
+                    Text(inferenceEntries.isEmpty
+                         ? "Make a /v1/chat/completions or /v1/messages request to see data here."
+                         : "Try selecting a different model or clear the filter.")
                         .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -752,7 +767,7 @@ public struct SettingsView: View {
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
             } else {
-                ForEach(inferenceEntries) { entry in
+                ForEach(filteredSortedInferenceEntries) { entry in
                     InsightsTableRow(entry: entry)
                         .listRowSeparator(.visible)
                         .listRowInsets(EdgeInsets())
@@ -769,6 +784,26 @@ public struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private var insightsModelFilterRow: some View {
+        let models = InsightsStats.availableModels(in: inferenceEntries)
+        return HStack(spacing: 8) {
+            Text("Filter:")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.secondary)
+            Picker("Model", selection: $insightsModelFilter) {
+                Text("All Models").tag(String?.none)
+                ForEach(models, id: \.self) { model in
+                    Text(model.components(separatedBy: "/").last ?? model).tag(String?.some(model))
+                }
+            }
+            .labelsHidden()
+            .frame(maxWidth: 220, alignment: .leading)
+            Spacer()
+        }
+        .padding(.horizontal, 24)
+        .padding(.vertical, 6)
     }
 
     private func insightsStatsGrid(stats: InsightsStats) -> some View {
@@ -816,28 +851,66 @@ public struct SettingsView: View {
 
     private var insightsTableHeader: some View {
         HStack(spacing: 0) {
-            Text("Date").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                .frame(width: 130, alignment: .leading).padding(.leading, 16)
-            Text("Model").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            Text("Prompt").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                .frame(width: 72, alignment: .trailing)
-            Text("Completion").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                .frame(width: 84, alignment: .trailing)
-            Text("Speed").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                .frame(width: 80, alignment: .trailing)
-            Text("Status").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                .frame(width: 60, alignment: .trailing).padding(.trailing, 16)
+            insightsSortHeaderButton("Date", column: .date, width: 130, alignment: .leading, leadingPad: 16)
+            insightsSortHeaderButton("Model", column: .model, width: nil, alignment: .leading, leadingPad: 0)
+            insightsSortHeaderButton("Prompt", column: .prompt, width: 72, alignment: .trailing, leadingPad: 0)
+            insightsSortHeaderButton("Completion", column: .completion, width: 84, alignment: .trailing, leadingPad: 0)
+            insightsSortHeaderButton("Speed", column: .speed, width: 80, alignment: .trailing, leadingPad: 0)
+            insightsSortHeaderButton("Status", column: .status, width: 60, alignment: .trailing, leadingPad: 0, trailingPad: 16)
         }
         .padding(.vertical, 8)
         .background(Color.primary.opacity(0.03))
     }
 
+    private func insightsSortHeaderButton(
+        _ title: String,
+        column: InsightsSortColumn,
+        width: CGFloat?,
+        alignment: Alignment,
+        leadingPad: CGFloat,
+        trailingPad: CGFloat = 0
+    ) -> some View {
+        Button {
+            if insightsSortColumn == column {
+                insightsSortAscending.toggle()
+            } else {
+                insightsSortColumn = column
+                insightsSortAscending = column == .date ? false : true
+            }
+        } label: {
+            HStack(spacing: 2) {
+                if alignment == .trailing { Spacer(minLength: 0) }
+                Text(title)
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                if insightsSortColumn == column {
+                    Image(systemName: insightsSortAscending ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+                if alignment == .leading { Spacer(minLength: 0) }
+            }
+            .padding(.leading, leadingPad)
+            .padding(.trailing, trailingPad)
+            .frame(width: width, alignment: alignment)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
     private var insightsBottomBar: some View {
         HStack {
-            Text("\(inferenceEntries.count) record\(inferenceEntries.count == 1 ? "" : "s")")
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
+            let count = filteredSortedInferenceEntries.count
+            let total = inferenceEntries.count
+            if insightsModelFilter != nil && count != total {
+                Text("\(count) of \(total) record\(total == 1 ? "" : "s")")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("\(total) record\(total == 1 ? "" : "s")")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+            }
             Spacer()
             Button("Clear History") {
                 Task { await viewModel.clearLog() }

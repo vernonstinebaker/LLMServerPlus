@@ -20,7 +20,7 @@ struct AnthropicHandlerTests {
             system: .text("You are helpful.")
         )
         let body = try JSONCoding.encode(request)
-        let (status, _) = await handler.handleMessages(body: body)
+        let (status, _, _) = await handler.handleMessages(body: body)
         #expect(status.code == 200)
 
         let received = await service.lastRequest
@@ -44,7 +44,7 @@ struct AnthropicHandlerTests {
             system: .blocks([.init(type: "text", text: "Be concise.")])
         )
         let body = try JSONCoding.encode(request)
-        let (status, _) = await handler.handleMessages(body: body)
+        let (status, _, _) = await handler.handleMessages(body: body)
         #expect(status.code == 200)
 
         let received = await service.lastRequest
@@ -66,7 +66,7 @@ struct AnthropicHandlerTests {
             messages: [.init(role: "user", content: .text("Hello"))]
         )
         let body = try JSONCoding.encode(request)
-        let (_, json) = await handler.handleMessages(body: body)
+        let (_, json, _) = await handler.handleMessages(body: body)
 
         let responseData = Data(json.utf8)
         let response = try JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: responseData)
@@ -76,7 +76,7 @@ struct AnthropicHandlerTests {
     @Test("handleMessages with missing body returns 400")
     func handleMessagesMissingBody() async {
         let handler = AnthropicHandler(modelService: MockHandlerModelService())
-        let (status, json) = await handler.handleMessages(body: nil)
+        let (status, json, _) = await handler.handleMessages(body: nil)
         #expect(status.code == 400)
         #expect(json.contains("Missing request body"))
     }
@@ -84,7 +84,7 @@ struct AnthropicHandlerTests {
     @Test("handleMessages with invalid body returns 400")
     func handleMessagesInvalidBody() async {
         let handler = AnthropicHandler(modelService: MockHandlerModelService())
-        let (status, _) = await handler.handleMessages(body: Data("{}".utf8))
+        let (status, _, _) = await handler.handleMessages(body: Data("{}".utf8))
         #expect(status.code == 400)
     }
 
@@ -99,7 +99,7 @@ struct AnthropicHandlerTests {
             messages: [.init(role: "user", content: .text("Hello"))]
         )
         let body = try JSONCoding.encode(request)
-        let (status, json) = await handler.handleMessages(body: body)
+        let (status, json, _) = await handler.handleMessages(body: body)
         #expect(status.code == 500)
         #expect(json.contains("type"))
     }
@@ -233,7 +233,7 @@ struct AnthropicHandlerTests {
             messages: [.init(role: "user", content: .text("What's the weather?"))]
         )
         let body = try JSONCoding.encode(request)
-        let (status, json) = await handler.handleMessages(body: body)
+        let (status, json, _) = await handler.handleMessages(body: body)
         #expect(status.code == 200)
 
         let responseData = Data(json.utf8)
@@ -303,6 +303,56 @@ struct AnthropicHandlerTests {
             Issue.record("Expected text content for tool result")
         }
     }
+
+    // MARK: - Backpressure headers
+
+    @Test("handleMessages success includes X-Queue-Depth header")
+    func handleMessagesSuccessQueueDepthHeader() async throws {
+        let service = MockHandlerModelService(queueDepth: 2, activeSlots: 1)
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (_, _, headers) = await handler.handleMessages(body: body)
+        let header = headers.first(where: { $0.0 == "X-Queue-Depth" })
+        #expect(header?.1 == "2")
+    }
+
+    @Test("handleMessages success includes X-Queue-Max header")
+    func handleMessagesSuccessQueueMaxHeader() async throws {
+        let service = MockHandlerModelService(queueCapacity: 10)
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (_, _, headers) = await handler.handleMessages(body: body)
+        let header = headers.first(where: { $0.0 == "X-Queue-Max" })
+        #expect(header?.1 == "10")
+    }
+
+    @Test("handleMessages success includes X-Max-Slots header")
+    func handleMessagesSuccessMaxSlotsHeader() async throws {
+        let service = MockHandlerModelService(slotCapacity: 3)
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (_, _, headers) = await handler.handleMessages(body: body)
+        let header = headers.first(where: { $0.0 == "X-Max-Slots" })
+        #expect(header?.1 == "3")
+    }
 }
 
 // MARK: - Mock
@@ -312,15 +362,47 @@ private actor MockHandlerModelService: ModelService {
     let finishReason: String
     let shouldThrow: Bool
     let toolCallsResponse: [OpenAIModels.ToolCall]?
+    let _queueDepth: Int
+    let _activeSlots: Int
+    let _queueCapacity: Int
+    let _slotCapacity: Int
 
-    init(finishReason: String = "stop", shouldThrow: Bool = false, toolCallsResponse: [OpenAIModels.ToolCall]? = nil) {
+    init(
+        finishReason: String = "stop",
+        shouldThrow: Bool = false,
+        toolCallsResponse: [OpenAIModels.ToolCall]? = nil,
+        queueDepth: Int = 0,
+        activeSlots: Int = 0,
+        queueCapacity: Int = 0,
+        slotCapacity: Int = 0
+    ) {
         self.finishReason = finishReason
         self.shouldThrow = shouldThrow
         self.toolCallsResponse = toolCallsResponse
+        _queueDepth = queueDepth
+        _activeSlots = activeSlots
+        _queueCapacity = queueCapacity
+        _slotCapacity = slotCapacity
     }
 
     func listModels() async -> [ModelInfo] {
         []
+    }
+
+    func queueDepth() async -> Int {
+        _queueDepth
+    }
+
+    func activeSlotCount() async -> Int {
+        _activeSlots
+    }
+
+    func queueCapacity() async -> Int {
+        _queueCapacity
+    }
+
+    func slotCapacity() async -> Int {
+        _slotCapacity
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {

@@ -434,8 +434,9 @@ struct SchedulerEphemeralSessionTests {
 
         let sessionId = await spy.recordedSessions[id]
         #expect(sessionId != nil, "ephemeral sessionId must be assigned for a stateless request")
-        // swiftlint:disable:next empty_string
-        #expect(try #require(sessionId!) != "", "ephemeral sessionId must be non-empty")
+        let outerSid = try #require(sessionId)
+        let sid = try #require(outerSid)
+        #expect(!sid.isEmpty, "ephemeral sessionId must be non-empty")
     }
 
     @Test("two concurrent stateless requests receive distinct ephemeral session IDs")
@@ -599,7 +600,9 @@ struct SchedulerEphemeralSessionTests {
         )
 
         let id = await spy.waitForCall()
-        let ephemeralId = try await #require(spy.recordedSessions[id]!)
+        let rawEntry = await spy.recordedSessions[id]
+        let rawEphemeralId = try #require(rawEntry)
+        let ephemeralId = try #require(rawEphemeralId)
 
         await runtime._testKVCachePutSized(sessionId: ephemeralId, modelName: "test/model", sizeBytes: 1024)
         #expect(await runtime._testKVCacheHasSession(id: ephemeralId), "precondition: session must be seeded")

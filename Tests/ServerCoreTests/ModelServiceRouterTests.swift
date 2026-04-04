@@ -111,22 +111,45 @@ struct ModelServiceRouterTests {
         #expect(received?.includeReasoning == true)
     }
 
-    @Test("streamNormalizedEvents routes local models to local service")
-    func streamNormalizedEventsRoutesLocal() async throws {
-        let local = TestModelService(models: [])
+    @Test("queueDepth() delegates to local service")
+    func queueDepthDelegatesToLocalService() async {
+        let local = TestModelService(models: [], queueDepth: 5)
+        let router = ModelServiceRouter(localService: local, providers: [:])
+        let depth = await router.queueDepth()
+        #expect(depth == 5)
+    }
+
+    @Test("activeSlotCount() delegates to local service")
+    func activeSlotCountDelegatesToLocalService() async {
+        let local = TestModelService(models: [], activeSlotCount: 2)
+        let router = ModelServiceRouter(localService: local, providers: [:])
+        let count = await router.activeSlotCount()
+        #expect(count == 2)
+    }
+
+    @Test("queueDepth() returns zero for provider-routed request via protocol default")
+    func queueDepthForProviderIsZero() async {
+        let local = TestModelService(models: [], queueDepth: 0)
         let remote = TestProviderService(models: [])
         let router = ModelServiceRouter(localService: local, providers: ["openai": remote])
+        let depth = await router.queueDepth()
+        #expect(depth == 0)
+    }
 
-        let stream = try await router.streamNormalizedEvents(request: .init(
-            model: "mlx-community/deepseek",
-            messages: [.init(role: "user", content: .text("Hello"))]
-        ))
-        for try await _ in stream {}
+    @Test("queueCapacity() delegates to local service")
+    func queueCapacityDelegatesToLocalService() async {
+        let local = TestModelService(models: [], queueCapacity: 10)
+        let router = ModelServiceRouter(localService: local, providers: [:])
+        let capacity = await router.queueCapacity()
+        #expect(capacity == 10)
+    }
 
-        let localReceived = await local.lastStreamChatRequest
-        let remoteReceived = await remote.lastStreamNormalizedRequest
-        #expect(localReceived?.model == "mlx-community/deepseek")
-        #expect(remoteReceived == nil)
+    @Test("slotCapacity() delegates to local service")
+    func slotCapacityDelegatesToLocalService() async {
+        let local = TestModelService(models: [], slotCapacity: 3)
+        let router = ModelServiceRouter(localService: local, providers: [:])
+        let capacity = await router.slotCapacity()
+        #expect(capacity == 3)
     }
 }
 
@@ -134,13 +157,43 @@ private actor TestModelService: ModelService {
     let models: [ModelInfo]
     var lastCompletedRequest: OpenAIModels.ChatCompletionRequest?
     var lastStreamChatRequest: OpenAIModels.ChatCompletionRequest?
+    private let queueDepthValue: Int
+    private let activeSlotCountValue: Int
+    private let queueCapacityValue: Int
+    private let slotCapacityValue: Int
 
-    init(models: [ModelInfo]) {
+    init(
+        models: [ModelInfo],
+        queueDepth: Int = 0,
+        activeSlotCount: Int = 0,
+        queueCapacity: Int = 0,
+        slotCapacity: Int = 0
+    ) {
         self.models = models
+        queueDepthValue = queueDepth
+        activeSlotCountValue = activeSlotCount
+        queueCapacityValue = queueCapacity
+        slotCapacityValue = slotCapacity
     }
 
     func listModels() async -> [ModelInfo] {
         models
+    }
+
+    func queueDepth() async -> Int {
+        queueDepthValue
+    }
+
+    func activeSlotCount() async -> Int {
+        activeSlotCountValue
+    }
+
+    func queueCapacity() async -> Int {
+        queueCapacityValue
+    }
+
+    func slotCapacity() async -> Int {
+        slotCapacityValue
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {

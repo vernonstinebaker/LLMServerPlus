@@ -288,7 +288,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 )
                 loop.execute { ctxBound.value.close(promise: nil) }
             } else {
-                let (status, json) = await anthropicHandler.handleMessages(body: bodyData)
+                let (status, json, extraHeaders) = await anthropicHandler.handleMessages(body: bodyData)
                 log.status = status
                 if
                     let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(
@@ -304,13 +304,31 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                         if d > 0 { log.tokensPerSecond = Double(resp.usage.outputTokens) / d }
                     }
                 }
-                sendJSON(status: status, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
+                loop.execute {
+                    let ctx = ctxBound.value
+                    guard ctx.channel.isActive else { return }
+                    self.writeResponse(
+                        context: ctx,
+                        status: status,
+                        headers: corsHeaders + [("Content-Type", "application/json")] + extraHeaders,
+                        body: json
+                    )
+                }
             }
 
         case let .geminiGenerateContent(model):
-            let (status, json) = await geminiHandler.handleGenerateContent(model: model, body: bodyData)
+            let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(model: model, body: bodyData)
             log.status = status
-            sendJSON(status: status, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
+            loop.execute {
+                let ctx = ctxBound.value
+                guard ctx.channel.isActive else { return }
+                self.writeResponse(
+                    context: ctx,
+                    status: status,
+                    headers: corsHeaders + [("Content-Type", "application/json")] + extraHeaders,
+                    body: json
+                )
+            }
 
         case let .geminiStreamGenerateContent(model):
             await geminiHandler.handleStreamGenerateContent(
@@ -440,6 +458,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             let (status, body) = await mcpServersHandler.handleServerHealth(name: name)
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
+
+        case .v1QueueStatus:
+            log.shouldLog = false
+            let json = await openAIHandler.handleQueueStatus()
+            sendJSON(status: .ok, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .notFound:
             log.status = .notFound

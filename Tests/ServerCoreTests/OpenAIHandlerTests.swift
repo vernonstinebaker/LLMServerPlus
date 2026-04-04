@@ -100,6 +100,26 @@ struct OpenAIHandlerTests {
         #expect(queueDepthHeader?.1 == "10")
     }
 
+    @Test("handleChatCompletion success includes X-Queue-Max header")
+    func handleChatCompletionSuccessQueueMaxHeader() async throws {
+        let service = MockOpenAIModelService(queueCapacity: 20, slotCapacity: 4)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let header = headers.first(where: { $0.0 == "X-Queue-Max" })
+        #expect(header?.1 == "20")
+    }
+
+    @Test("handleChatCompletion success includes X-Max-Slots header")
+    func handleChatCompletionSuccessMaxSlotsHeader() async throws {
+        let service = MockOpenAIModelService(queueCapacity: 20, slotCapacity: 4)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let header = headers.first(where: { $0.0 == "X-Max-Slots" })
+        #expect(header?.1 == "4")
+    }
+
     // MARK: - Priority passthrough
 
     @Test("handleChatCompletion passes high priority to service")
@@ -437,6 +457,8 @@ private actor MockOpenAIModelService: ModelService {
     let shouldThrow: ThrowBehavior?
     let _queueDepth: Int
     let _activeSlots: Int
+    let _queueCapacity: Int
+    let _slotCapacity: Int
     let _streamChunkCount: Int
     let _normalizedEvents: [NormalizedStreamEvent]
 
@@ -444,12 +466,16 @@ private actor MockOpenAIModelService: ModelService {
         shouldThrow: ThrowBehavior? = nil,
         queueDepth: Int = 0,
         activeSlots: Int = 0,
+        queueCapacity: Int = 0,
+        slotCapacity: Int = 0,
         streamChunkCount: Int = 0,
         normalizedEvents: [NormalizedStreamEvent] = []
     ) {
         self.shouldThrow = shouldThrow
         _queueDepth = queueDepth
         _activeSlots = activeSlots
+        _queueCapacity = queueCapacity
+        _slotCapacity = slotCapacity
         _streamChunkCount = streamChunkCount
         _normalizedEvents = normalizedEvents
     }
@@ -464,6 +490,14 @@ private actor MockOpenAIModelService: ModelService {
 
     func activeSlotCount() async -> Int {
         _activeSlots
+    }
+
+    func queueCapacity() async -> Int {
+        _queueCapacity
+    }
+
+    func slotCapacity() async -> Int {
+        _slotCapacity
     }
 
     func completeChat(

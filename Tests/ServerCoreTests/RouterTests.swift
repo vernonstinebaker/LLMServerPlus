@@ -84,4 +84,9 @@ struct RouterTests {
         #expect(LLMServer.eventLoopThreadCount() <= 4)
         #expect(LLMServer.eventLoopThreadCount() >= 1)
     }
+
+    @Test("GET /queue/status routes to v1QueueStatus")
+    func routeQueueStatus() {
+        #expect(Router.route(method: .GET, path: "/queue/status") == .v1QueueStatus)
+    }
 }

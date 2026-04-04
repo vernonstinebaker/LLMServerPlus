@@ -182,6 +182,8 @@ public protocol ModelRuntimeServing: Sendable {
 
     func pendingQueueDepth() async -> Int
     func activeSlotCount() async -> Int
+    func queueCapacity() async -> Int
+    func slotCapacity() async -> Int
 }
 
 public extension ModelRuntimeServing {
@@ -190,6 +192,14 @@ public extension ModelRuntimeServing {
     }
 
     func activeSlotCount() async -> Int {
+        0
+    }
+
+    func queueCapacity() async -> Int {
+        0
+    }
+
+    func slotCapacity() async -> Int {
         0
     }
 

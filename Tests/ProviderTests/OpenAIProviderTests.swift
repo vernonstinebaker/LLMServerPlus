@@ -103,8 +103,8 @@ struct OpenAIProviderTests {
 
     @Test("streamNormalizedEvents emits reasoning event for reasoning_content delta")
     func streamNormalizedEventsEmitsReasoningForReasoningContent() async throws {
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,
@@ -146,8 +146,8 @@ struct OpenAIProviderTests {
 
     @Test("streamNormalizedEvents emits content and finish for regular stream")
     func streamNormalizedEventsEmitsContentAndFinish() async throws {
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,
@@ -199,8 +199,8 @@ struct OpenAIProviderTests {
 
     @Test("streamChat strips reasoning_content from forwarded chunks")
     func streamChatStripsReasoningContent() async throws {
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,
@@ -242,8 +242,8 @@ struct OpenAIProviderTests {
 
     @Test("streamChat decodes SSE chunks")
     func streamChatDecodesSSEChunks() async throws {
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,
@@ -321,8 +321,8 @@ struct OpenAIProviderTests {
 
     @Test("streamNormalizedEvents preserves reasoning_content that streamChat strips")
     func streamNormalizedEventsPreservesWhatStreamChatStrips() async throws {
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,
@@ -372,8 +372,8 @@ struct OpenAIProviderTests {
     @Test("streamChat encodes include_reasoning in upstream request body when set")
     func streamChatEncodesIncludeReasoning() async throws {
         let payloadBox = LockedData()
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,

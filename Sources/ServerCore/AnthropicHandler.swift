@@ -11,23 +11,38 @@ public struct AnthropicHandler {
         self.modelService = modelService
     }
 
-    public func handleMessages(body: Data?) async -> (status: HTTPResponseStatus, json: String) {
+    public func handleMessages(body: Data?) async -> (
+        status: HTTPResponseStatus,
+        json: String,
+        headers: [(String, String)]
+    ) {
         guard let body else {
-            return (.badRequest, errorJSON("Missing request body"))
+            return (.badRequest, errorJSON("Missing request body"), [])
         }
 
         guard let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else {
-            return (.badRequest, errorJSON("Invalid Anthropic request body"))
+            return (.badRequest, errorJSON("Invalid Anthropic request body"), [])
         }
 
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
 
+        let queueDepth = await modelService.queueDepth()
+        let activeSlots = await modelService.activeSlotCount()
+        let queueCapacity = await modelService.queueCapacity()
+        let slotCapacity = await modelService.slotCapacity()
+        let backpressureHeaders: [(String, String)] = [
+            ("X-Queue-Depth", "\(queueDepth)"),
+            ("X-Active-Slots", "\(activeSlots)"),
+            ("X-Queue-Max", "\(queueCapacity)"),
+            ("X-Max-Slots", "\(slotCapacity)")
+        ]
+
         do {
             let response = try await modelService.completeChat(request: openAIRequest)
             let anthropicResponse = AnthropicFormatMapper.openAIResponseToAnthropic(response, request: request)
-            return try (.ok, JSONCoding.encodeString(anthropicResponse))
+            return try (.ok, JSONCoding.encodeString(anthropicResponse), backpressureHeaders)
         } catch {
-            return (.internalServerError, errorJSON(error.localizedDescription))
+            return (.internalServerError, errorJSON(error.localizedDescription), backpressureHeaders)
         }
     }
 
@@ -48,25 +63,46 @@ public struct AnthropicHandler {
         }
 
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
-        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
+
+        let queueDepth = await modelService.queueDepth()
+        let activeSlots = await modelService.activeSlotCount()
+        let queueCapacity = await modelService.queueCapacity()
+        let slotCapacity = await modelService.slotCapacity()
+        let backpressureHeaders: [(String, String)] = [
+            ("X-Queue-Depth", "\(queueDepth)"),
+            ("X-Active-Slots", "\(activeSlots)"),
+            ("X-Queue-Max", "\(queueCapacity)"),
+            ("X-Max-Slots", "\(slotCapacity)")
+        ]
+        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + backpressureHeaders)
 
         let messageId = "msg_\(UUID().uuidString.prefix(8))"
 
-        SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageStartEvent(
-            type: "message_start",
-            message: AnthropicModels.MessagesResponse(
-                id: messageId,
-                content: [],
-                model: request.model,
-                usage: .init(inputTokens: 0, outputTokens: 0)
-            )
-        ), context: context, eventLoop: eventLoop)
+        guard
+            SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageStartEvent(
+                type: "message_start",
+                message: AnthropicModels.MessagesResponse(
+                    id: messageId,
+                    content: [],
+                    model: request.model,
+                    usage: .init(inputTokens: 0, outputTokens: 0)
+                )
+            ), context: context, eventLoop: eventLoop) else
+        {
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return
+        }
 
-        SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStartEvent(
-            type: "content_block_start",
-            index: 0,
-            contentBlock: .text(AnthropicModels.ContentBlock.TextBlock(text: ""))
-        ), context: context, eventLoop: eventLoop)
+        guard
+            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStartEvent(
+                type: "content_block_start",
+                index: 0,
+                contentBlock: .text(AnthropicModels.ContentBlock.TextBlock(text: ""))
+            ), context: context, eventLoop: eventLoop) else
+        {
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return
+        }
 
         let keepAliveTask = Task {
             while !Task.isCancelled {
@@ -85,14 +121,20 @@ public struct AnthropicHandler {
             for try await chunk in stream {
                 for choice in chunk.choices {
                     if let content = choice.delta.content, !content.isEmpty {
-                        SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
-                            type: "content_block_delta",
-                            index: 0,
-                            delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(
-                                type: "text_delta",
-                                text: content
-                            )
-                        ), context: context, eventLoop: eventLoop)
+                        guard
+                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
+                                type: "content_block_delta",
+                                index: 0,
+                                delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(
+                                    type: "text_delta",
+                                    text: content
+                                )
+                            ), context: context, eventLoop: eventLoop) else
+                        {
+                            keepAliveTask.cancel()
+                            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                            return
+                        }
                         outputTokens += 1
                     }
 

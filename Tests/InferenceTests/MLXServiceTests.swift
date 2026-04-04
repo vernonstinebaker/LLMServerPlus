@@ -86,6 +86,38 @@ struct MLXServiceTests {
         #expect(active == 0)
     }
 
+    @Test("queueDepth() returns runtime pending depth, not protocol default zero")
+    func queueDepthDelegatesToRuntime() async {
+        let runtime = StubRuntime(pendingDepth: 3)
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        let depth = await service.queueDepth()
+        #expect(depth == 3)
+    }
+
+    @Test("activeSlotCount() returns runtime active slots via protocol method")
+    func activeSlotCountDelegatesToRuntime() async {
+        let runtime = StubRuntime(activeSlots: 2)
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        let count = await service.activeSlotCount()
+        #expect(count == 2)
+    }
+
+    @Test("queueCapacity() returns runtime queue capacity")
+    func queueCapacityDelegatesToRuntime() async {
+        let runtime = StubRuntime(queueCapacity: 8)
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        let capacity = await service.queueCapacity()
+        #expect(capacity == 8)
+    }
+
+    @Test("slotCapacity() returns runtime slot capacity")
+    func slotCapacityDelegatesToRuntime() async {
+        let runtime = StubRuntime(slotCapacity: 4)
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        let capacity = await service.slotCapacity()
+        #expect(capacity == 4)
+    }
+
     @Test("two concurrent streamChat requests both run simultaneously when slots > 1")
     func concurrentStreamChatWithSchedulerBackend() async throws {
         let root = try makeModelRoot()
@@ -454,6 +486,10 @@ private actor StubRuntime: ModelRuntimeServing {
     private let response: Response
     private let streamFactory: () -> AsyncThrowingStream<String, Error>
     private let eventStreamFactory: (() -> AsyncThrowingStream<ModelRuntimeEvent, Error>)?
+    private let pendingDepthValue: Int
+    private let activeSlotsValue: Int
+    private let queueCapacityValue: Int
+    private let slotCapacityValue: Int
     private(set) var lastGeneration: GenerationParameters?
 
     init(
@@ -464,11 +500,35 @@ private actor StubRuntime: ModelRuntimeServing {
                 continuation.finish()
             }
         },
-        eventStreamFactory: (() -> AsyncThrowingStream<ModelRuntimeEvent, Error>)? = nil
+        eventStreamFactory: (() -> AsyncThrowingStream<ModelRuntimeEvent, Error>)? = nil,
+        pendingDepth: Int = 0,
+        activeSlots: Int = 0,
+        queueCapacity: Int = 0,
+        slotCapacity: Int = 0
     ) {
         self.response = response
         self.streamFactory = streamFactory
         self.eventStreamFactory = eventStreamFactory
+        pendingDepthValue = pendingDepth
+        activeSlotsValue = activeSlots
+        queueCapacityValue = queueCapacity
+        slotCapacityValue = slotCapacity
+    }
+
+    func pendingQueueDepth() async -> Int {
+        pendingDepthValue
+    }
+
+    func activeSlotCount() async -> Int {
+        activeSlotsValue
+    }
+
+    func queueCapacity() async -> Int {
+        queueCapacityValue
+    }
+
+    func slotCapacity() async -> Int {
+        slotCapacityValue
     }
 
     func respondWithToolsAndUsage(

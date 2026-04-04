@@ -68,6 +68,62 @@ struct SSEStreamTests {
         let text = await collector.joined()
         #expect(text == ": keep-alive\n\n")
     }
+
+    @Test("writeChunk<T> returns true and writes chunk for encodable value")
+    func writeChunkEncodableSuccess() throws {
+        let channel = EmbeddedChannel()
+        let eventLoop = channel.eventLoop
+        final class ContextCaptureHandler: ChannelDuplexHandler {
+            typealias InboundIn = ByteBuffer
+            typealias OutboundIn = HTTPServerResponsePart
+            typealias OutboundOut = HTTPServerResponsePart
+            var capturedContext: ChannelHandlerContext?
+            func handlerAdded(context: ChannelHandlerContext) {
+                capturedContext = context
+            }
+        }
+        let capture = ContextCaptureHandler()
+        try channel.pipeline.syncOperations.addHandler(capture)
+        guard let context = capture.capturedContext else {
+            Issue.record("Expected captured channel context")
+            return
+        }
+        let bound = NIOLoopBound(context, eventLoop: eventLoop)
+        let result = SSEStream.writeChunk(
+            EncodableValue(value: 42),
+            context: bound,
+            eventLoop: eventLoop
+        )
+        #expect(result == true)
+    }
+
+    @Test("writeChunk<T> returns false and writes nothing for unencodable value")
+    func writeChunkEncodableFailure() throws {
+        let channel = EmbeddedChannel()
+        let eventLoop = channel.eventLoop
+        final class ContextCaptureHandler: ChannelDuplexHandler {
+            typealias InboundIn = ByteBuffer
+            typealias OutboundIn = HTTPServerResponsePart
+            typealias OutboundOut = HTTPServerResponsePart
+            var capturedContext: ChannelHandlerContext?
+            func handlerAdded(context: ChannelHandlerContext) {
+                capturedContext = context
+            }
+        }
+        let capture = ContextCaptureHandler()
+        try channel.pipeline.syncOperations.addHandler(capture)
+        guard let context = capture.capturedContext else {
+            Issue.record("Expected captured channel context")
+            return
+        }
+        let bound = NIOLoopBound(context, eventLoop: eventLoop)
+        let result = SSEStream.writeChunk(
+            FailingEncodable(),
+            context: bound,
+            eventLoop: eventLoop
+        )
+        #expect(result == false)
+    }
 }
 
 private actor ByteCollector {
@@ -78,5 +134,18 @@ private actor ByteCollector {
 
     func joined() -> String {
         buffers.compactMap { String(buffer: $0) }.joined()
+    }
+}
+
+private struct EncodableValue: Encodable {
+    let value: Int
+}
+
+private struct FailingEncodable: Encodable {
+    func encode(to encoder: Encoder) throws {
+        throw EncodingError.invalidValue(
+            0,
+            EncodingError.Context(codingPath: [], debugDescription: "intentional failure")
+        )
     }
 }

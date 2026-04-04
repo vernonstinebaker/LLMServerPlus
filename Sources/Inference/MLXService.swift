@@ -260,12 +260,24 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
     }
 
+    public func queueDepth() async -> Int {
+        await runtime.pendingQueueDepth()
+    }
+
     public func pendingQueueDepth() async -> Int {
         await runtime.pendingQueueDepth()
     }
 
     public func activeSlotCount() async -> Int {
         await runtime.activeSlotCount()
+    }
+
+    public func queueCapacity() async -> Int {
+        await runtime.queueCapacity()
+    }
+
+    public func slotCapacity() async -> Int {
+        await runtime.slotCapacity()
     }
 
     private func resolveModelPath(_ modelID: String) -> String? {

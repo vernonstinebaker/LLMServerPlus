@@ -616,10 +616,9 @@ public final class MenuBarViewModel: ObservableObject {
             for await result in group {
                 results.append(result)
             }
-            let order = Dictionary(uniqueKeysWithValues: config.mcpServers.enumerated().map { (
-                $0.element.name,
-                $0.offset
-           )})
+            let order = Dictionary(uniqueKeysWithValues: config.mcpServers.enumerated().map {
+                ($0.element.name, $0.offset)
+            })
             return results.sorted { (order[$0.name] ?? 0) < (order[$1.name] ?? 0) }
         }
     }

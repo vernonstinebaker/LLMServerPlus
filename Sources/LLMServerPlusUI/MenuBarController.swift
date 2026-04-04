@@ -16,10 +16,16 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
     private var quitWithoutDialog = false
 
     override init() {
+        let stopBox = ActionBox()
+        let quitMenuBarBox = ActionBox()
+        let quitAllBox = ActionBox()
         let vm = MenuBarViewModel(
             quitAction: {
                 NSApplication.shared.terminate(nil)
             },
+            stopServerAction: { stopBox.action?() },
+            quitMenuBarAction: { quitMenuBarBox.action?() },
+            quitAllAction: { quitAllBox.action?() },
             diagnosticsProvider: { config in
                 await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
             },
@@ -44,18 +50,16 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         viewModel = vm
         super.init()
 
-        vm.configureActions(
-            stopServer: { [weak self] in self?.stopServerFromUI() },
-            quitMenuBar: { [weak self] in
-                guard let self else { return }
-                quitWithoutDialog = true
-                NSApplication.shared.terminate(nil)
-            },
-            quitAll: { [weak self] in self?.quitAndStopServerFromUI() }
-        )
+        stopBox.action = { [weak self] in self?.stopServerFromUI() }
+        quitMenuBarBox.action = { [weak self] in
+            guard let self else { return }
+            quitWithoutDialog = true
+            NSApplication.shared.terminate(nil)
+        }
+        quitAllBox.action = { [weak self] in self?.quitAndStopServerFromUI() }
 
         vm.objectWillChange
-            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
         refreshTask = Task { @MainActor [weak self] in
@@ -185,6 +189,10 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             }
         }
     }
+}
+
+private final class ActionBox {
+    var action: (() -> Void)?
 }
 
 private actor ManagedRuntimeController {

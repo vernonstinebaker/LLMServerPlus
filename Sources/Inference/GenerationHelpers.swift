@@ -7,7 +7,7 @@ import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
 
-func computeWeightsSizeBytes(at url: URL) -> Int64 {
+public func computeWeightsSizeBytes(at url: URL) -> Int64 {
     let fileManager = FileManager.default
     guard
         let enumerator = fileManager.enumerator(
@@ -26,7 +26,7 @@ func computeWeightsSizeBytes(at url: URL) -> Int64 {
     return total
 }
 
-func isVisionModel(at modelURL: URL) -> Bool {
+public func isVisionModel(at modelURL: URL) -> Bool {
     let configURL = modelURL.appendingPathComponent("config.json")
     guard
         let data = try? Data(contentsOf: configURL),
@@ -47,18 +47,18 @@ func isVisionModel(at modelURL: URL) -> Bool {
     return false
 }
 
-func computePrefixHash(systemContent: String, toolNames: [String]) -> String {
+public func computePrefixHash(systemContent: String, toolNames: [String]) -> String {
     let tools = toolNames.sorted().joined(separator: "\0")
     let combined = systemContent + "\0" + tools
     let digest = SHA256.hash(data: Data(combined.utf8))
     return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
 }
 
-func cacheLimitForLoad(weightsSizeBytes: Int64, systemMax: Int) -> Int {
+public func cacheLimitForLoad(weightsSizeBytes: Int64, systemMax: Int) -> Int {
     min(Int(weightsSizeBytes), systemMax)
 }
 
-func makeTokenizerTools(
+public func makeTokenizerTools(
     tools: [OpenAIModels.ToolDefinition],
     toolChoice: ToolChoiceOption?
 ) -> [[String: any Sendable]]? {
@@ -78,7 +78,7 @@ func makeTokenizerTools(
     return filtered.map { $0.tokenizerToolSpec() }
 }
 
-func effectiveStopSequences(_ stopSequences: [String], tools: [OpenAIModels.ToolDefinition]) -> [String] {
+public func effectiveStopSequences(_ stopSequences: [String], tools: [OpenAIModels.ToolDefinition]) -> [String] {
     guard !tools.isEmpty else { return stopSequences }
     var sequences = stopSequences
     if !sequences.contains("</tool_call>") { sequences.append("</tool_call>") }
@@ -86,7 +86,7 @@ func effectiveStopSequences(_ stopSequences: [String], tools: [OpenAIModels.Tool
     return sequences
 }
 
-func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLMCommon.Chat.Message] {
+public func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLMCommon.Chat.Message] {
     messages.map { message in
         let content = serializedPromptContent(for: message)
         switch message.role {

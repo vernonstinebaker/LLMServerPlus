@@ -381,6 +381,30 @@ struct MenuBarViewModelTests {
         #expect(!viewModel.isPolling)
     }
 
+    @Test("actions passed at init are invoked correctly")
+    func actionsPassedAtInit() {
+        var stopCalled = false
+        var quitMenuBarCalled = false
+        var quitAllCalled = false
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            stopServerAction: { stopCalled = true },
+            quitMenuBarAction: { quitMenuBarCalled = true },
+            quitAllAction: { quitAllCalled = true },
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.stopServer()
+        viewModel.quitMenuBar()
+        viewModel.quitAll()
+
+        #expect(stopCalled)
+        #expect(quitMenuBarCalled)
+        #expect(quitAllCalled)
+    }
+
     @Test("fetchLog preserves empty requestLog when server is offline")
     func fetchLogPreservesStateOnFailure() async {
         let store = InMemoryAppStateStore(

@@ -560,6 +560,12 @@ private actor MockOpenAIModelService: ModelService {
     }
 
     func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        try await streamNormalizedEvents(request: request, priority: .normal)
+    }
+
+    func streamNormalizedEvents(
         request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
     ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {

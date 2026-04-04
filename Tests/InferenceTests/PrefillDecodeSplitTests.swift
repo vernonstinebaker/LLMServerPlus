@@ -332,57 +332,57 @@ struct SnapshotSelectionTests {
 struct PrefixHashPropertiesTests {
     @Test("same inputs produce the same hash on repeated calls")
     func hashIsStable() {
-        let h1 = ModelRuntime.computePrefixHash(systemContent: "You are helpful.", toolNames: ["search", "write"])
-        let h2 = ModelRuntime.computePrefixHash(systemContent: "You are helpful.", toolNames: ["search", "write"])
+        let h1 = computePrefixHash(systemContent: "You are helpful.", toolNames: ["search", "write"])
+        let h2 = computePrefixHash(systemContent: "You are helpful.", toolNames: ["search", "write"])
         #expect(h1 == h2)
     }
 
     @Test("tool name order does not affect the hash (sorted)")
     func hashIsOrderIndependent() {
-        let h1 = ModelRuntime.computePrefixHash(systemContent: "sys", toolNames: ["a", "b", "c"])
-        let h2 = ModelRuntime.computePrefixHash(systemContent: "sys", toolNames: ["c", "a", "b"])
+        let h1 = computePrefixHash(systemContent: "sys", toolNames: ["a", "b", "c"])
+        let h2 = computePrefixHash(systemContent: "sys", toolNames: ["c", "a", "b"])
         #expect(h1 == h2)
     }
 
     @Test("different system content produces different hashes")
     func differentSystemContentDiffers() {
-        let h1 = ModelRuntime.computePrefixHash(systemContent: "You are a coder.", toolNames: [])
-        let h2 = ModelRuntime.computePrefixHash(systemContent: "You are a chef.", toolNames: [])
+        let h1 = computePrefixHash(systemContent: "You are a coder.", toolNames: [])
+        let h2 = computePrefixHash(systemContent: "You are a chef.", toolNames: [])
         #expect(h1 != h2)
     }
 
     @Test("different tool names produce different hashes")
     func differentToolNamesDiffer() {
-        let h1 = ModelRuntime.computePrefixHash(systemContent: "sys", toolNames: ["search"])
-        let h2 = ModelRuntime.computePrefixHash(systemContent: "sys", toolNames: ["write"])
+        let h1 = computePrefixHash(systemContent: "sys", toolNames: ["search"])
+        let h2 = computePrefixHash(systemContent: "sys", toolNames: ["write"])
         #expect(h1 != h2)
     }
 
     @Test("empty tools and non-empty tools produce different hashes")
     func emptyVsNonEmptyToolsDiffer() {
-        let h1 = ModelRuntime.computePrefixHash(systemContent: "sys", toolNames: [])
-        let h2 = ModelRuntime.computePrefixHash(systemContent: "sys", toolNames: ["tool"])
+        let h1 = computePrefixHash(systemContent: "sys", toolNames: [])
+        let h2 = computePrefixHash(systemContent: "sys", toolNames: ["tool"])
         #expect(h1 != h2)
     }
 
     @Test("adding a single extra tool character changes the hash")
     func singleCharacterToolChangesHash() {
-        let h1 = ModelRuntime.computePrefixHash(systemContent: "sys", toolNames: ["search"])
-        let h2 = ModelRuntime.computePrefixHash(systemContent: "sys", toolNames: ["searche"])
+        let h1 = computePrefixHash(systemContent: "sys", toolNames: ["search"])
+        let h2 = computePrefixHash(systemContent: "sys", toolNames: ["searche"])
         #expect(h1 != h2)
     }
 
     @Test("hash is 32 hex characters (16 bytes SHA-256 prefix)")
     func hashLength() {
-        let h = ModelRuntime.computePrefixHash(systemContent: "x", toolNames: [])
+        let h = computePrefixHash(systemContent: "x", toolNames: [])
         #expect(h.count == 32)
         #expect(try h.allSatisfy(\.isHexDigit))
     }
 
     @Test("empty system content with empty tools has a deterministic hash")
     func emptyInputHash() {
-        let h1 = ModelRuntime.computePrefixHash(systemContent: "", toolNames: [])
-        let h2 = ModelRuntime.computePrefixHash(systemContent: "", toolNames: [])
+        let h1 = computePrefixHash(systemContent: "", toolNames: [])
+        let h2 = computePrefixHash(systemContent: "", toolNames: [])
         #expect(h1 == h2)
         #expect(h1.count == 32)
     }
@@ -817,7 +817,7 @@ struct ChatTranscriptMappingTests {
         let messages: [OpenAIModels.ChatMessage] = [
             .init(role: "system", content: .text("You are helpful."))
         ]
-        let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
+        let mapped = mapOpenAIChatToMLX(messages)
         #expect(mapped.count == 1)
         #expect(mapped[0].role == .system)
         #expect(mapped[0].content == "You are helpful.")
@@ -828,7 +828,7 @@ struct ChatTranscriptMappingTests {
         let messages: [OpenAIModels.ChatMessage] = [
             .init(role: "user", content: .text("Hello"))
         ]
-        let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
+        let mapped = mapOpenAIChatToMLX(messages)
         #expect(mapped[0].role == .user)
     }
 
@@ -837,7 +837,7 @@ struct ChatTranscriptMappingTests {
         let messages: [OpenAIModels.ChatMessage] = [
             .init(role: "assistant", content: .text("Hi there"))
         ]
-        let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
+        let mapped = mapOpenAIChatToMLX(messages)
         #expect(mapped[0].role == .assistant)
         #expect(mapped[0].content == "Hi there")
     }
@@ -847,7 +847,7 @@ struct ChatTranscriptMappingTests {
         let messages: [OpenAIModels.ChatMessage] = [
             .init(role: "tool", content: .text("{\"result\":\"ok\"}"))
         ]
-        let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
+        let mapped = mapOpenAIChatToMLX(messages)
         #expect(mapped[0].role == .tool)
     }
 
@@ -856,7 +856,7 @@ struct ChatTranscriptMappingTests {
         let messages: [OpenAIModels.ChatMessage] = [
             .init(role: "observer", content: .text("note"))
         ]
-        let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
+        let mapped = mapOpenAIChatToMLX(messages)
         #expect(mapped[0].role == .user)
     }
 
@@ -869,7 +869,7 @@ struct ChatTranscriptMappingTests {
             .init(role: "user", content: .text("q2")),
             .init(role: "assistant", content: .text("a2"))
         ]
-        let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
+        let mapped = mapOpenAIChatToMLX(messages)
         #expect(mapped.count == 5)
         #expect(mapped[0].role == .system)
         #expect(mapped[1].role == .user)
@@ -882,7 +882,7 @@ struct ChatTranscriptMappingTests {
     func toolCallIdEmbeddedInContent() {
         var msg = OpenAIModels.ChatMessage(role: "tool", content: .text("{\"x\":1}"))
         msg = OpenAIModels.ChatMessage(role: "tool", content: .text("{\"x\":1}"), toolCallId: "call-abc")
-        let mapped = ModelRuntime.mapOpenAIChatToMLX([msg])
+        let mapped = mapOpenAIChatToMLX([msg])
         #expect(mapped[0].content.contains("call-abc"))
     }
 
@@ -890,7 +890,7 @@ struct ChatTranscriptMappingTests {
     func multipartContentExtractsText() {
         let part = OpenAIModels.ContentPart(type: "text", text: "hello from parts")
         let msg = OpenAIModels.ChatMessage(role: "user", content: .parts([part]))
-        let mapped = ModelRuntime.mapOpenAIChatToMLX([msg])
+        let mapped = mapOpenAIChatToMLX([msg])
         #expect(mapped[0].content.contains("hello from parts"))
     }
 }

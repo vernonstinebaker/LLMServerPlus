@@ -14,6 +14,18 @@ public protocol GenerationBackend: Sendable {
         tools: [OpenAIModels.ToolDefinition],
         toolChoice: ToolChoiceOption?
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error>
+
+    func unloadModel(name: String) async
+    func unloadAllModels(except name: String?) async
+    func preloadModel(at path: String, name: String) async throws
+    func invalidateSession(id: String) async
+}
+
+public extension GenerationBackend {
+    func unloadModel(name _: String) async {}
+    func unloadAllModels(except _: String?) async {}
+    func preloadModel(at _: String, name _: String) async throws {}
+    func invalidateSession(id _: String) async {}
 }
 
 public enum SchedulerError: Error, Sendable {

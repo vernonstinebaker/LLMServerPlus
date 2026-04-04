@@ -221,6 +221,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             )
 
         case .models:
+            log.shouldLog = false
             let json = await openAIHandler.handleModels()
             sendJSON(status: .ok, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
@@ -375,6 +376,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1SettingsGet:
+            log.shouldLog = false
             let (status, body) = await settingsHandler.handleGet()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
@@ -390,6 +392,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1ProvidersGet:
+            log.shouldLog = false
             let (status, body) = await providersHandler.handleGet()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
@@ -405,41 +408,49 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1ProvidersHealth:
+            log.shouldLog = false
             let (status, body) = await providersHandler.handleAllHealth()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case let .v1ProviderHealth(name):
+            log.shouldLog = false
             let (status, body) = await providersHandler.handleHealth(name: name)
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1ModelsHealth:
+            log.shouldLog = false
             let (status, body) = await modelsHandler.handleHealth()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1ModelsLocalGet:
+            log.shouldLog = false
             let (status, body) = await modelsHandler.handleGetLocal()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1ModelsLocalHealth:
+            log.shouldLog = false
             let (status, body) = await modelsHandler.handleLocalHealth()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1ModelsRemoteGet:
+            log.shouldLog = false
             let (status, body) = await modelsHandler.handleGetRemote()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1ModelsRemoteHealth:
+            log.shouldLog = false
             let (status, body) = await modelsHandler.handleRemoteHealth()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .v1MCPServersGet:
+            log.shouldLog = false
             let (status, body) = await mcpServersHandler.handleGet()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
@@ -455,6 +466,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case let .v1MCPServerHealth(name):
+            log.shouldLog = false
             let (status, body) = await mcpServersHandler.handleServerHealth(name: name)
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)

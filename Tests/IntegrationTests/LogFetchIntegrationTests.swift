@@ -45,16 +45,20 @@ struct LogFetchIntegrationTests {
 
     @Test("fetchLog reflects entries logged after a request")
     func fetchLogReflectsLoggedEntries() async throws {
-        let config = ServerConfig(port: 0)
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
         let server = LLMServer(config: config, modelService: LogFetchNullModelService())
         let port = try await server.start()
         defer { Task { try? await server.stop() } }
 
-        guard let modelsURL = URL(string: "http://127.0.0.1:\(port)/v1/models") else {
-            Issue.record("could not form models URL")
+        guard let completionsURL = URL(string: "http://127.0.0.1:\(port)/v1/chat/completions") else {
+            Issue.record("could not form completions URL")
             return
         }
-        _ = try? await URLSession.shared.data(from: modelsURL)
+        var req = URLRequest(url: completionsURL)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(#"{"model":"log-test","messages":[{"role":"user","content":"hi"}]}"#.utf8)
+        _ = try? await URLSession.shared.data(for: req)
 
         let store = InMemoryLogFetchAppStateStore(
             config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),

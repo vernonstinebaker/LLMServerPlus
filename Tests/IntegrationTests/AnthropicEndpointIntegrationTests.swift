@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import LLMServerModels
 import ServerCore
+import Testing
 
-@Suite("Anthropic Endpoint Integration Tests")
 struct AnthropicEndpointIntegrationTests {
     @Test("messages endpoint supports non-streaming anthropic requests")
     func messagesEndpointReturnsAnthropicResponse() async throws {
@@ -12,7 +11,7 @@ struct AnthropicEndpointIntegrationTests {
         let port = try await server.start()
         defer { Task { try? await server.stop() } }
 
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/messages")!)
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
@@ -26,7 +25,7 @@ struct AnthropicEndpointIntegrationTests {
         let payload = try JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: data)
 
         #expect(http.statusCode == 200)
-        if case .text(let text)? = payload.content.first {
+        if case let .text(text)? = payload.content.first {
             #expect(text.text == "anthropic ok")
         } else {
             Issue.record("Expected Anthropic text block")
@@ -40,7 +39,7 @@ struct AnthropicEndpointIntegrationTests {
         let port = try await server.start()
         defer { Task { try? await server.stop() } }
 
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/messages")!)
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
@@ -52,7 +51,7 @@ struct AnthropicEndpointIntegrationTests {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = try #require(response as? HTTPURLResponse)
-        let body = String(decoding: data, as: UTF8.self)
+        let body = try #require(String(data: data, encoding: .utf8))
 
         #expect(http.statusCode == 200)
         #expect(body.contains("content_block_delta"))
@@ -67,7 +66,7 @@ struct AnthropicEndpointIntegrationTests {
         let port = try await server.start()
         defer { Task { try? await server.stop() } }
 
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/messages")!)
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
@@ -77,7 +76,10 @@ struct AnthropicEndpointIntegrationTests {
             tools: [AnthropicModels.ToolDefinition(
                 name: "get_weather",
                 description: "Get weather for a location",
-                inputSchema: .object(["type": .string("object"), "properties": .object(["location": .object(["type": .string("string")])])])
+                inputSchema: .object([
+                    "type": .string("object"),
+                    "properties": .object(["location": .object(["type": .string("string")])])
+                ])
             )]
         ))
 
@@ -92,7 +94,7 @@ struct AnthropicEndpointIntegrationTests {
             if case .toolUse = block { return true }
             return false
         }
-        guard case .toolUse(let tu) = toolUseBlock else {
+        guard case let .toolUse(tu) = toolUseBlock else {
             Issue.record("Expected tool_use content block in response")
             return
         }
@@ -107,7 +109,7 @@ struct AnthropicEndpointIntegrationTests {
         let port = try await server.start()
         defer { Task { try? await server.stop() } }
 
-        var request = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/messages")!)
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
@@ -119,7 +121,7 @@ struct AnthropicEndpointIntegrationTests {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = try #require(response as? HTTPURLResponse)
-        let body = String(decoding: data, as: UTF8.self)
+        let body = try #require(String(data: data, encoding: .utf8))
 
         #expect(http.statusCode == 200)
         #expect(body.contains("tool_use"))
@@ -136,7 +138,9 @@ private actor AnthropicEndpointModelService: ModelService {
         self.respondWithToolCalls = respondWithToolCalls
     }
 
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         if respondWithToolCalls {
@@ -149,7 +153,10 @@ private actor AnthropicEndpointModelService: ModelService {
                     message: .init(role: "assistant", content: nil, toolCalls: [
                         OpenAIModels.ToolCall(
                             id: "call_weather_123",
-                            function: OpenAIModels.FunctionCall(name: "get_weather", arguments: #"{"location":"London"}"#)
+                            function: OpenAIModels.FunctionCall(
+                                name: "get_weather",
+                                arguments: #"{"location":"London"}"#
+                            )
                         )
                     ]),
                     finishReason: "tool_calls"
@@ -160,26 +167,62 @@ private actor AnthropicEndpointModelService: ModelService {
             id: "anthropic-endpoint-response",
             created: 0,
             model: request.model,
-            choices: [.init(index: 0, message: .init(role: "assistant", content: .text("anthropic ok")), finishReason: "stop")]
+            choices: [.init(
+                index: 0,
+                message: .init(role: "assistant", content: .text("anthropic ok")),
+                finishReason: "stop"
+            )]
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         if respondWithToolCalls {
             return AsyncThrowingStream { continuation in
-                continuation.yield(.init(id: "s1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(role: "assistant"))]))
-                continuation.yield(.init(id: "s1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(toolCalls: [
-                    OpenAIModels.ToolCall(id: "call_weather_123", function: OpenAIModels.FunctionCall(name: "get_weather", arguments: #"{"location":"London"}"#))
-                ]))]))
+                continuation.yield(.init(
+                    id: "s1",
+                    created: 0,
+                    model: request.model,
+                    choices: [.init(index: 0, delta: .init(role: "assistant"))]
+                ))
+                continuation.yield(.init(
+                    id: "s1",
+                    created: 0,
+                    model: request.model,
+                    choices: [.init(index: 0, delta: .init(toolCalls: [
+                        OpenAIModels.ToolCall(
+                            id: "call_weather_123",
+                            function: OpenAIModels.FunctionCall(
+                                name: "get_weather",
+                                arguments: #"{"location":"London"}"#
+                            )
+                        )
+                    ]))]
+                ))
                 continuation.finish()
             }
         }
         return AsyncThrowingStream { continuation in
-            continuation.yield(.init(id: "anthropic-stream-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(role: "assistant"))]))
-            continuation.yield(.init(id: "anthropic-stream-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(content: "anthropic stream ok"))]))
-            continuation.yield(.init(id: "anthropic-stream-1", created: 0, model: request.model, choices: [.init(index: 0, delta: .init(), finishReason: "stop")]))
+            continuation.yield(.init(
+                id: "anthropic-stream-1",
+                created: 0,
+                model: request.model,
+                choices: [.init(index: 0, delta: .init(role: "assistant"))]
+            ))
+            continuation.yield(.init(
+                id: "anthropic-stream-1",
+                created: 0,
+                model: request.model,
+                choices: [.init(index: 0, delta: .init(content: "anthropic stream ok"))]
+            ))
+            continuation.yield(.init(
+                id: "anthropic-stream-1",
+                created: 0,
+                model: request.model,
+                choices: [.init(index: 0, delta: .init(), finishReason: "stop")]
+            ))
             continuation.finish()
         }
     }
 }
-

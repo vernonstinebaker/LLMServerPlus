@@ -1,11 +1,9 @@
-import Testing
 import Foundation
 import LLMServerModels
 import Providers
+import Testing
 
-@Suite("AnthropicFormatMapper Tests")
 struct AnthropicFormatMapperTests {
-
     // MARK: - openAIRequestToAnthropic
 
     @Test("openAIRequestToAnthropic extracts system prompt and maps fields")
@@ -14,7 +12,7 @@ struct AnthropicFormatMapperTests {
             model: "claude-sonnet-4-5",
             messages: [
                 .init(role: "system", content: .text("Be concise.")),
-                .init(role: "user", content: .text("Hello")),
+                .init(role: "user", content: .text("Hello"))
             ],
             maxTokens: 512,
             temperature: 0.5,
@@ -31,7 +29,7 @@ struct AnthropicFormatMapperTests {
         #expect(result.stopSequences == ["STOP"])
         #expect(result.stream == false)
 
-        if case .text(let text) = result.system {
+        if case let .text(text) = result.system {
             #expect(text == "Be concise.")
         } else {
             Issue.record("Expected system to be text")
@@ -39,7 +37,7 @@ struct AnthropicFormatMapperTests {
 
         #expect(result.messages.count == 1)
         #expect(result.messages[0].role == "user")
-        if case .text(let content) = result.messages[0].content {
+        if case let .text(content) = result.messages[0].content {
             #expect(content == "Hello")
         } else {
             Issue.record("Expected user message content to be text")
@@ -53,14 +51,14 @@ struct AnthropicFormatMapperTests {
             messages: [
                 .init(role: "system", content: .text("Rule one.")),
                 .init(role: "system", content: .text("Rule two.")),
-                .init(role: "user", content: .text("Hi")),
+                .init(role: "user", content: .text("Hi"))
             ],
             maxTokens: 256
         )
 
         let result = AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: true)
 
-        if case .text(let text) = result.system {
+        if case let .text(text) = result.system {
             #expect(text.contains("Rule one."))
             #expect(text.contains("Rule two."))
         } else {
@@ -102,7 +100,7 @@ struct AnthropicFormatMapperTests {
         #expect(result.usage?.completionTokens == 5)
         #expect(result.usage?.totalTokens == 15)
 
-        if case .text(let text) = result.choices.first?.message.content {
+        if case let .text(text) = result.choices.first?.message.content {
             #expect(text == "Hello there")
         } else {
             Issue.record("Expected text content")
@@ -158,7 +156,7 @@ struct AnthropicFormatMapperTests {
         #expect(result.temperature == 0.7)
         #expect(result.messages.count == 2)
         #expect(result.messages[0].role == "system")
-        if case .text(let text) = result.messages[0].content {
+        if case let .text(text) = result.messages[0].content {
             #expect(text == "You are helpful.")
         } else {
             Issue.record("Expected system text")
@@ -174,13 +172,13 @@ struct AnthropicFormatMapperTests {
             messages: [.init(role: "user", content: .text("Hi"))],
             system: .blocks([
                 .init(text: "Block one."),
-                .init(text: "Block two."),
+                .init(text: "Block two.")
             ])
         )
 
         let result = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
 
-        if case .text(let text) = result.messages[0].content {
+        if case let .text(text) = result.messages[0].content {
             #expect(text.contains("Block one."))
             #expect(text.contains("Block two."))
         } else {
@@ -229,7 +227,7 @@ struct AnthropicFormatMapperTests {
         #expect(result.usage.inputTokens == 5)
         #expect(result.usage.outputTokens == 3)
 
-        guard case .text(let tb) = result.content.first else {
+        guard case let .text(tb) = result.content.first else {
             Issue.record("Expected text content block")
             return
         }
@@ -289,7 +287,7 @@ struct AnthropicFormatMapperTests {
         let result = AnthropicFormatMapper.openAIResponseToAnthropic(response, request: request)
 
         #expect(result.stopReason == "tool_use")
-        guard case .toolUse(let tu) = result.content.first else {
+        guard case let .toolUse(tu) = result.content.first else {
             Issue.record("Expected toolUse block")
             return
         }

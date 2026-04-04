@@ -1,10 +1,9 @@
-import Testing
 import NIOCore
 import NIOEmbedded
 import NIOHTTP1
 @testable import ServerCore
+import Testing
 
-@Suite("SSEStream Tests")
 struct SSEStreamTests {
     @Test("jsonEscape escapes control characters")
     func jsonEscapeEscapesControlCharacters() {
@@ -60,7 +59,10 @@ struct SSEStreamTests {
     @Test("writeComment formats SSE comment line correctly")
     func writeCommentFormat() async throws {
         let collector = ByteCollector()
-        let writer = SSEStream.BufferedWriter(flushThresholdBytes: 1, emitBody: { buf in Task { await collector.add(buf) } })
+        let writer = SSEStream.BufferedWriter(
+            flushThresholdBytes: 1,
+            emitBody: { buf in Task { await collector.add(buf) } }
+        )
         writer.writeComment("keep-alive")
         try await Task.sleep(nanoseconds: 10_000_000)
         let text = await collector.joined()
@@ -70,6 +72,11 @@ struct SSEStreamTests {
 
 private actor ByteCollector {
     private var buffers: [ByteBuffer] = []
-    func add(_ buf: ByteBuffer) { buffers.append(buf) }
-    func joined() -> String { buffers.compactMap { String(buffer: $0) }.joined() }
+    func add(_ buf: ByteBuffer) {
+        buffers.append(buf)
+    }
+
+    func joined() -> String {
+        buffers.compactMap { String(buffer: $0) }.joined()
+    }
 }

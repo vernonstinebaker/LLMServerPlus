@@ -5,7 +5,7 @@ public struct ModelDiscovery {
     private let fm: FileManager
 
     public init(fileManager: FileManager = .default) {
-        self.fm = fileManager
+        fm = fileManager
     }
 
     public func scanModels(at rootPath: String) -> [ModelInfo] {
@@ -18,25 +18,26 @@ public struct ModelDiscovery {
 
         var models: [ModelInfo] = []
 
-        guard let orgDirs = try? fm.contentsOfDirectory(
-            at: rootURL,
-            includingPropertiesForKeys: [.isDirectoryKey],
-            options: [.skipsHiddenFiles]
-        ) else { return [] }
-
-        for orgDir in orgDirs {
-            guard let repoDirs = try? fm.contentsOfDirectory(
-                at: orgDir,
+        guard
+            let orgDirs = try? fm.contentsOfDirectory(
+                at: rootURL,
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles]
-            ) else { continue }
+            ) else { return [] }
 
-            for repoDir in repoDirs {
-                if isValidModel(at: repoDir) {
-                    let orgName = orgDir.lastPathComponent
-                    let repoName = repoDir.lastPathComponent
-                    let id = "\(orgName)/\(repoName)"
-                    let size = directorySize(at: repoDir)
+        for orgDir in orgDirs {
+            guard
+                let repoDirs = try? fm.contentsOfDirectory(
+                    at: orgDir,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+
+            for repoDir in repoDirs where isValidModel(at: repoDir) {
+                let orgName = orgDir.lastPathComponent
+                let repoName = repoDir.lastPathComponent
+                let id = "\(orgName)/\(repoName)"
+                let size = directorySize(at: repoDir)
 
                     models.append(ModelInfo(
                         id: id,
@@ -45,7 +46,6 @@ public struct ModelDiscovery {
                         sizeBytes: size,
                         format: .safetensors
                     ))
-                }
             }
         }
 
@@ -67,11 +67,12 @@ public struct ModelDiscovery {
         }
         guard hasTokenizer else { return false }
 
-        guard let contents = try? fm.contentsOfDirectory(
-            at: url,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        ) else { return false }
+        guard
+            let contents = try? fm.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else { return false }
 
         return contents.contains { $0.pathExtension == "safetensors" }
     }

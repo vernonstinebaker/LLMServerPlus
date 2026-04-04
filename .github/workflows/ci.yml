@@ -7,6 +7,28 @@ on:
     branches: [main]
 
 jobs:
+  lint:
+    name: Lint & Format
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+
+      - name: Install SwiftLint
+        run: brew install swiftlint
+
+      - name: Install SwiftFormat
+        run: brew install swiftformat
+
+      - name: Run SwiftLint
+        run: swiftlint --strict
+
+      - name: Run SwiftFormat (lint mode)
+        run: swiftformat --lint . --reporter github-actions-log
+
   build-and-test:
     name: Build & Test
     runs-on: macos-15
@@ -22,3 +44,19 @@ jobs:
 
       - name: Test
         run: swift test
+
+  periphery:
+    name: Dead Code Scan
+    runs-on: macos-15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Select Xcode
+        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+
+      - name: Install Periphery
+        run: brew install periphery
+
+      - name: Scan for unused code
+        run: periphery scan --format xcode

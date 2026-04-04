@@ -1,7 +1,6 @@
 import Foundation
 import Testing
 
-@Suite("Menu Bar App Process Tests")
 struct MenuBarAppProcessTests {
     @Test("menu bar app launches under Xcode build when enabled")
     func launchesXcodeBuiltApp() async throws {
@@ -16,7 +15,7 @@ struct MenuBarAppProcessTests {
         process.executableURL = URL(fileURLWithPath: executable)
         process.environment = ProcessInfo.processInfo.environment.merging([
             "DYLD_FRAMEWORK_PATH": frameworks,
-            "DYLD_LIBRARY_PATH": frameworks,
+            "DYLD_LIBRARY_PATH": frameworks
         ]) { _, new in new }
         process.standardOutput = Pipe()
         process.standardError = Pipe()

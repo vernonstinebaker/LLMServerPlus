@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import Inference
 import LLMServerModels
+import Testing
 
-@Suite("ToolDetection Tests")
 struct ToolDetectionTests {
     private func tool(_ name: String) -> OpenAIModels.ToolDefinition {
         .init(function: .init(name: name, description: "Test tool", parameters: .object([:])))

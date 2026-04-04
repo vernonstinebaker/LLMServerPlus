@@ -1,15 +1,13 @@
-import Testing
 import Foundation
+import Inference
+import LLMServerModels
 import NIOCore
 import NIOEmbedded
 import NIOHTTP1
-import LLMServerModels
-import Inference
 @testable import ServerCore
+import Testing
 
-@Suite("RequestHandler Tests")
 struct RequestHandlerTests {
-
     @Test("health route responds 200 without rate limiter")
     func healthRouteResponds200() async throws {
         let channel = try await makeChannel(rateLimiter: nil)
@@ -51,7 +49,7 @@ struct RequestHandlerTests {
 
     @Test("nil rate limiter does not gate requests")
     func nilRateLimiterDoesNotGateRequests() async throws {
-        for _ in 0..<3 {
+        for _ in 0 ..< 3 {
             let channel = try await makeChannel(rateLimiter: nil)
             try await sendRequest(channel: channel, method: .GET, uri: "/health")
             let status = try await pollStatus(channel: channel)
@@ -95,7 +93,7 @@ private func pollStatus(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) 
     while ContinuousClock.now < deadline {
         try await Task.sleep(nanoseconds: 5_000_000)
         if let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
-            if case .head(let head) = part { return head.status }
+            if case let .head(head) = part { return head.status }
         }
     }
     return nil
@@ -106,8 +104,8 @@ private func pollBody(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) as
     while ContinuousClock.now < deadline {
         try await Task.sleep(nanoseconds: 5_000_000)
         while let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
-            if case .body(let body) = part {
-                if case .byteBuffer(var buf) = body {
+            if case let .body(body) = part {
+                if case var .byteBuffer(buf) = body {
                     return buf.readString(length: buf.readableBytes) ?? ""
                 }
             }
@@ -117,25 +115,52 @@ private func pollBody(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) as
 }
 
 private actor StubModelService: ModelService {
-    func listModels() async -> [ModelInfo] { [] }
-    func queueDepth() async -> Int { 0 }
-    func activeSlotCount() async -> Int { 0 }
-    func completeChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> OpenAIModels.ChatCompletionResponse {
+    func listModels() async -> [ModelInfo] {
+        []
+    }
+
+    func queueDepth() async -> Int {
+        0
+    }
+
+    func activeSlotCount() async -> Int {
+        0
+    }
+
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
         throw StubError.notImplemented
     }
+
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         throw StubError.notImplemented
     }
-    func streamChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         throw StubError.notImplemented
     }
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         throw StubError.notImplemented
     }
-    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+
+    func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
         throw StubError.notImplemented
     }
-    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         throw StubError.notImplemented
     }
 }

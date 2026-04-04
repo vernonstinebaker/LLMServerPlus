@@ -1,7 +1,7 @@
 import XCTest
 
 final class LLMServerPlusUITests: XCTestCase {
-    var app: XCUIApplication!
+    var app: XCUIApplication?
 
     override func setUp() {
         super.setUp()
@@ -20,7 +20,7 @@ final class LLMServerPlusUITests: XCTestCase {
     // MARK: - Settings Window
 
     @MainActor
-    func testSettingsWindowOpensOnUITestingLaunch() throws {
+    func testSettingsWindowOpensOnUITestingLaunch() {
         app.launch()
         let window = app.windows.firstMatch
         XCTAssertTrue(
@@ -30,7 +30,7 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsWindowHasExpectedTitle() throws {
+    func testSettingsWindowHasExpectedTitle() {
         app.launch()
         XCTAssertTrue(
             app.windows["LLMServerPlus Settings"].waitForExistence(timeout: 5),
@@ -39,7 +39,7 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
-    func testSettingsSidebarHasAllTabs() throws {
+    func testSettingsSidebarHasAllTabs() {
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 
@@ -53,7 +53,7 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
-    func testServerTabIsSelectedByDefault() throws {
+    func testServerTabIsSelectedByDefault() {
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 
@@ -64,7 +64,7 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
-    func testCanNavigateToProvidersTab() throws {
+    func testCanNavigateToProvidersTab() {
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 
@@ -77,7 +77,7 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
-    func testCanNavigateToModelsTab() throws {
+    func testCanNavigateToModelsTab() {
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 
@@ -90,7 +90,7 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
-    func testCanNavigateToDiagnosticsTab() throws {
+    func testCanNavigateToDiagnosticsTab() {
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 
@@ -103,7 +103,7 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
-    func testServerTabHasPortTextField() throws {
+    func testServerTabHasPortTextField() {
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 
@@ -114,7 +114,7 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
-    func testSidebarCanBeCollapsed() throws {
+    func testSidebarCanBeCollapsed() {
         app.launch()
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
 

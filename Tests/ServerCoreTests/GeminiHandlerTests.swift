@@ -1,13 +1,11 @@
 import Foundation
-import Testing
 import LLMServerModels
 import NIOCore
 import NIOHTTP1
 @testable import ServerCore
+import Testing
 
-@Suite("GeminiHandler Tests")
 struct GeminiHandlerTests {
-
     // MARK: - handleGenerateContent (non-streaming)
 
     @Test("handleGenerateContent translates user message and returns text response")
@@ -26,7 +24,7 @@ struct GeminiHandlerTests {
         let received = await service.lastRequest
         #expect(received?.model == "gemini-pro")
         #expect(received?.messages.first?.role == "user")
-        if case .text(let t) = received?.messages.first?.content {
+        if case let .text(t) = received?.messages.first?.content {
             #expect(t == "Hello")
         } else {
             Issue.record("Expected .text content")
@@ -52,7 +50,7 @@ struct GeminiHandlerTests {
         let received = await service.lastRequest
         let systemMsg = received?.messages.first { $0.role == "system" }
         #expect(systemMsg != nil)
-        if case .text(let t) = systemMsg?.content {
+        if case let .text(t) = systemMsg?.content {
             #expect(t == "Be concise.")
         } else {
             Issue.record("Expected system .text content")
@@ -68,7 +66,7 @@ struct GeminiHandlerTests {
             contents: [
                 GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hello")]),
                 GeminiModels.Content(role: "model", parts: [GeminiModels.Part(text: "Hi there")]),
-                GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "How are you?")]),
+                GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "How are you?")])
             ]
         )
         let body = try JSONCoding.encode(request)
@@ -185,7 +183,9 @@ private actor MockGeminiModelService: ModelService {
         self.shouldThrow = shouldThrow
     }
 
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
@@ -203,7 +203,9 @@ private actor MockGeminiModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         AsyncThrowingStream { $0.finish() }
     }
 }

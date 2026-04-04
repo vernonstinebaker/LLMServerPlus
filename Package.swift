@@ -12,7 +12,7 @@ let package = Package(
         .library(name: "LLMServerModels", targets: ["LLMServerModels"]),
         .library(name: "Inference", targets: ["Inference"]),
         .library(name: "Providers", targets: ["Providers"]),
-        .library(name: "ServerCore", targets: ["ServerCore"]),
+        .library(name: "ServerCore", targets: ["ServerCore"])
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.88.0"),
@@ -21,12 +21,15 @@ let package = Package(
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", branch: "main"),
         .package(url: "https://github.com/huggingface/swift-transformers", from: "1.1.6"),
         .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.3.3"),
+        .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins", from: "0.63.2"),
+        .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.60.1")
     ],
     targets: [
         .target(
             name: "LLMServerModels",
             dependencies: [],
-            path: "Sources/LLMServerModels"
+            path: "Sources/LLMServerModels",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .target(
             name: "Inference",
@@ -39,29 +42,33 @@ let package = Package(
                 .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
                 .product(name: "Hub", package: "swift-transformers"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
-                .product(name: "Jinja", package: "swift-jinja"),
+                .product(name: "Jinja", package: "swift-jinja")
             ],
-            path: "Sources/Inference"
+            path: "Sources/Inference",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .target(
             name: "Providers",
             dependencies: [
-                "LLMServerModels",
+                "LLMServerModels"
             ],
-            path: "Sources/Providers"
+            path: "Sources/Providers",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .target(
             name: "LLMServerCLI",
             dependencies: ["LLMServerModels"],
-            path: "Sources/LLMServerCLI"
+            path: "Sources/LLMServerCLI",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .target(
             name: "LLMServerUI",
             dependencies: [
                 "LLMServerCLI",
-                "LLMServerModels",
+                "LLMServerModels"
             ],
-            path: "Sources/LLMServerUI"
+            path: "Sources/LLMServerUI",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .target(
             name: "ServerCore",
@@ -72,9 +79,10 @@ let package = Package(
                 .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "NIOCore", package: "swift-nio"),
                 .product(name: "NIOHTTP1", package: "swift-nio"),
-                .product(name: "NIOPosix", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio")
             ],
-            path: "Sources/ServerCore"
+            path: "Sources/ServerCore",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .executableTarget(
             name: "LLMServerPlus",
@@ -83,9 +91,10 @@ let package = Package(
                 "LLMServerModels",
                 "Inference",
                 "Providers",
-                "ServerCore",
+                "ServerCore"
             ],
-            path: "Sources/LLMServerPlus"
+            path: "Sources/LLMServerPlus",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .executableTarget(
             name: "LLMServerPlusUI",
@@ -93,9 +102,10 @@ let package = Package(
                 "LLMServerUI",
                 "LLMServerCLI",
                 "LLMServerModels",
-                "Providers",
+                "Providers"
             ],
-            path: "Sources/LLMServerPlusUI"
+            path: "Sources/LLMServerPlusUI",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .testTarget(
             name: "ModelTests",
@@ -115,7 +125,7 @@ let package = Package(
                 "Inference",
                 "Providers",
                 .product(name: "MCP", package: "swift-sdk"),
-                .product(name: "NIOEmbedded", package: "swift-nio"),
+                .product(name: "NIOEmbedded", package: "swift-nio")
             ],
             path: "Tests/ServerCoreTests"
         ),
@@ -130,7 +140,7 @@ let package = Package(
                 "LLMServerUI",
                 "LLMServerCLI",
                 "LLMServerModels",
-                "Providers",
+                "Providers"
             ],
             path: "Tests/UITests"
         ),
@@ -144,9 +154,9 @@ let package = Package(
                 "Inference",
                 "Providers",
                 .product(name: "MCP", package: "swift-sdk"),
-                .product(name: "NIOEmbedded", package: "swift-nio"),
+                .product(name: "NIOEmbedded", package: "swift-nio")
             ],
             path: "Tests/IntegrationTests"
-        ),
+        )
     ]
 )

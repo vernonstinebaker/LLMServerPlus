@@ -1,16 +1,15 @@
 import SwiftUI
-import LLMServerModels
 
 struct ServiceDot: View {
     let state: ServiceIndicatorState
 
     private var color: Color {
         switch state {
-        case .healthy: return .green
-        case .degraded: return .yellow
-        case .unhealthy: return .red
-        case .unknown: return .orange
-        case .unavailable: return .secondary
+        case .healthy: .green
+        case .degraded: .yellow
+        case .unhealthy: .red
+        case .unknown: .orange
+        case .unavailable: .secondary
         }
     }
 
@@ -18,7 +17,10 @@ struct ServiceDot: View {
         Circle()
             .fill(color)
             .frame(width: 7, height: 7)
-            .shadow(color: state == .healthy ? .green.opacity(0.5) : state == .degraded ? .yellow.opacity(0.5) : .clear, radius: 3)
+            .shadow(
+                color: state == .healthy ? .green.opacity(0.5) : state == .degraded ? .yellow.opacity(0.5) : .clear,
+                radius: 3
+            )
     }
 }
 
@@ -28,11 +30,11 @@ struct ServiceHealthPill: View {
 
     private var color: Color {
         switch state {
-        case .healthy: return .green
-        case .degraded: return .yellow
-        case .unhealthy: return .red
-        case .unknown: return .orange
-        case .unavailable: return .secondary
+        case .healthy: .green
+        case .degraded: .yellow
+        case .unhealthy: .red
+        case .unknown: .orange
+        case .unavailable: .secondary
         }
     }
 
@@ -60,9 +62,9 @@ struct ProviderCard: View {
     let detail: String
     let badge: String
     var icon: String = "cloud.fill"
-    var healthState: ServiceIndicatorState? = nil
+    var healthState: ServiceIndicatorState?
     var isEnabled: Bool = true
-    var onEdit: (() -> Void)? = nil
+    var onEdit: (() -> Void)?
     let onRemove: () -> Void
 
     var body: some View {

@@ -1,5 +1,4 @@
 import Foundation
-import LLMServerCLI
 
 @main
 enum Entry {

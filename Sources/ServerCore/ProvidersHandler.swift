@@ -1,6 +1,6 @@
 import Foundation
-import NIOHTTP1
 import LLMServerModels
+import NIOHTTP1
 
 struct ProvidersHandler {
     private let currentConfig: @Sendable () -> ServerConfig
@@ -10,7 +10,7 @@ struct ProvidersHandler {
     init(
         currentConfig: @escaping @Sendable () -> ServerConfig,
         mutate: @escaping @Sendable (ServerConfig) async throws -> ServerConfig,
-        probe: ((@Sendable (RemoteProviderConfig) async -> ProviderHealthEntry))? = nil
+        probe: (@Sendable (RemoteProviderConfig) async -> ProviderHealthEntry)? = nil
     ) {
         self.currentConfig = currentConfig
         self.mutate = mutate
@@ -47,8 +47,10 @@ struct ProvidersHandler {
 
     func handleGet() async -> (HTTPResponseStatus, String) {
         let providers = currentConfig().providers
-        guard let data = try? JSONCoding.encode(providers),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONCoding.encode(providers),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
@@ -68,9 +70,11 @@ struct ProvidersHandler {
         guard let result = try? await mutate(updated) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }
-        guard let saved = result.providers.first(where: { $0.name == provider.name }),
-              let data = try? JSONCoding.encode(saved),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let saved = result.providers.first(where: { $0.name == provider.name }),
+            let data = try? JSONCoding.encode(saved),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
@@ -97,13 +101,17 @@ struct ProvidersHandler {
                 group.addTask { await probe(p) }
             }
             var results: [ProviderHealthEntry] = []
-            for await entry in group { results.append(entry) }
+            for await entry in group {
+                results.append(entry)
+            }
             return results
         }
         let sorted = entries.sorted { $0.name < $1.name }
         let response = ProvidersHealthResponse(providers: sorted)
-        guard let data = try? JSONCoding.encode(response),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONCoding.encode(response),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
@@ -115,11 +123,12 @@ struct ProvidersHandler {
             return (.notFound, #"{"error":"provider not found"}"#)
         }
         let entry = await probe(provider)
-        guard let data = try? JSONCoding.encode(entry),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONCoding.encode(entry),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
     }
 }
-

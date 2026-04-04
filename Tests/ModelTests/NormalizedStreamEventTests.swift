@@ -1,8 +1,7 @@
 import Foundation
-import Testing
 import LLMServerModels
+import Testing
 
-@Suite("NormalizedStreamEvent Tests")
 struct NormalizedStreamEventTests {
     @Test("content case is equatable to itself")
     func contentEquatable() {

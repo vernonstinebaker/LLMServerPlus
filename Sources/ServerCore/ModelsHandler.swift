@@ -1,6 +1,6 @@
 import Foundation
-import NIOHTTP1
 import LLMServerModels
+import NIOHTTP1
 
 struct ModelsHandler {
     private let localLister: @Sendable () async -> [ModelInfo]
@@ -75,4 +75,3 @@ struct ModelsHandler {
         return (.ok, json)
     }
 }
-

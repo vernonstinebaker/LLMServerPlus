@@ -22,13 +22,15 @@ public struct ServerProcessState: Codable, Equatable, Sendable {
     }
 
     public static func load(from path: String = statePath) -> Result<ServerProcessState, Error> {
-        guard FileManager.default.fileExists(atPath: path),
-              let data = FileManager.default.contents(atPath: path) else {
+        guard
+            FileManager.default.fileExists(atPath: path),
+            let data = FileManager.default.contents(atPath: path) else
+        {
             return .failure(ServerProcessStateError.notFound)
         }
 
         do {
-            return .success(try JSONCoding.decode(ServerProcessState.self, from: data))
+            return try .success(JSONCoding.decode(ServerProcessState.self, from: data))
         } catch {
             return .failure(error)
         }
@@ -47,7 +49,7 @@ public struct ServerProcessState: Codable, Equatable, Sendable {
     @discardableResult
     public func claim(to path: String = statePath) throws -> Bool {
         switch Self.load(from: path) {
-        case .success(let existing):
+        case let .success(existing):
             if existing.pid == pid {
                 try save(to: path)
                 return true
@@ -72,7 +74,7 @@ public struct ServerProcessState: Codable, Equatable, Sendable {
     }
 
     public static func removeIfOwnedByProcess(_ pid: Int32, at path: String = statePath) throws {
-        guard case .success(let state) = load(from: path), state.pid == pid else {
+        guard case let .success(state) = load(from: path), state.pid == pid else {
             return
         }
 

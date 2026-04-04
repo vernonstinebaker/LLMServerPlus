@@ -1,11 +1,9 @@
-import Testing
 import Foundation
 import LLMServerModels
 @testable import ServerCore
+import Testing
 
-@Suite("ModelsHandler Tests")
 struct ModelsHandlerTests {
-
     private func makeHandler(
         localModels: [ModelInfo] = [],
         remoteModels: [ModelInfo] = [],
@@ -35,10 +33,10 @@ struct ModelsHandlerTests {
     func getLocalWithModels() async throws {
         let local = [
             ModelInfo(id: "org/modelA", name: "modelA", path: "/tmp/org/modelA", sizeBytes: 100, format: .safetensors),
-            ModelInfo(id: "org/modelB", name: "modelB", path: "/tmp/org/modelB", sizeBytes: 200, format: .safetensors),
+            ModelInfo(id: "org/modelB", name: "modelB", path: "/tmp/org/modelB", sizeBytes: 200, format: .safetensors)
         ]
         let remote = [
-            ModelInfo(id: "openai/gpt-4", name: "gpt-4", path: "", sizeBytes: 0, format: .safetensors),
+            ModelInfo(id: "openai/gpt-4", name: "gpt-4", path: "", sizeBytes: 0, format: .safetensors)
         ]
         let handler = makeHandler(localModels: local, remoteModels: remote)
         let (status, body) = await handler.handleGetLocal()
@@ -69,11 +67,11 @@ struct ModelsHandlerTests {
     @Test("handleGetRemote returns only remote model IDs")
     func getRemoteWithModels() async throws {
         let local = [
-            ModelInfo(id: "org/modelA", name: "modelA", path: "/tmp", sizeBytes: 0, format: .safetensors),
+            ModelInfo(id: "org/modelA", name: "modelA", path: "/tmp", sizeBytes: 0, format: .safetensors)
         ]
         let remote = [
             ModelInfo(id: "openai/gpt-4", name: "gpt-4", path: "", sizeBytes: 0, format: .safetensors),
-            ModelInfo(id: "openai/gpt-3.5", name: "gpt-3.5", path: "", sizeBytes: 0, format: .safetensors),
+            ModelInfo(id: "openai/gpt-3.5", name: "gpt-3.5", path: "", sizeBytes: 0, format: .safetensors)
         ]
         let handler = makeHandler(localModels: local, remoteModels: remote)
         let (status, body) = await handler.handleGetRemote()
@@ -107,7 +105,7 @@ struct ModelsHandlerTests {
 
         let local = [
             ModelInfo(id: "org/a", name: "a", path: "\(dir.path)/org/a", sizeBytes: 0, format: .safetensors),
-            ModelInfo(id: "org/b", name: "b", path: "\(dir.path)/org/b", sizeBytes: 0, format: .safetensors),
+            ModelInfo(id: "org/b", name: "b", path: "\(dir.path)/org/b", sizeBytes: 0, format: .safetensors)
         ]
         let handler = makeHandler(localModels: local, directory: dir.path)
         let (status, body) = await handler.handleLocalHealth()
@@ -136,7 +134,7 @@ struct ModelsHandlerTests {
         let remote = [
             ModelInfo(id: "openai/gpt-4", name: "gpt-4", path: "", sizeBytes: 0, format: .safetensors),
             ModelInfo(id: "openai/gpt-3.5", name: "gpt-3.5", path: "", sizeBytes: 0, format: .safetensors),
-            ModelInfo(id: "anthropic/claude", name: "claude", path: "", sizeBytes: 0, format: .safetensors),
+            ModelInfo(id: "anthropic/claude", name: "claude", path: "", sizeBytes: 0, format: .safetensors)
         ]
         let handler = makeHandler(remoteModels: remote)
         let (status, body) = await handler.handleRemoteHealth()

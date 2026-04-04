@@ -1,10 +1,9 @@
 import Foundation
-import Testing
 import LLMServerModels
 import LLMServerUI
 import ServerCore
+import Testing
 
-@Suite("Log Fetch Integration Tests")
 @MainActor
 struct LogFetchIntegrationTests {
     @Test("fetchLog populates requestLog from live server")
@@ -29,7 +28,7 @@ struct LogFetchIntegrationTests {
     }
 
     @Test("fetchLog does not crash when server is unreachable")
-    func fetchLogUnreachable() async throws {
+    func fetchLogUnreachable() async {
         let store = InMemoryLogFetchAppStateStore(
             config: ServerConfig(port: 19991, modelsDirectory: "/models"),
             launchState: .init(hasCompletedOnboarding: true)
@@ -79,10 +78,10 @@ struct LogFetchIntegrationTests {
         let port = try await server.start()
         defer { Task { try? await server.stop() } }
 
-        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        var req = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = #"{"model":"insights-model","messages":[{"role":"user","content":"hi"}]}"#.data(using: .utf8)
+        req.httpBody = Data(#"{"model":"insights-model","messages":[{"role":"user","content":"hi"}]}"#.utf8)
         _ = try? await URLSession.shared.data(for: req)
 
         let store = InMemoryLogFetchAppStateStore(
@@ -113,10 +112,10 @@ struct LogFetchIntegrationTests {
         let port = try await server.start()
         defer { Task { try? await server.stop() } }
 
-        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        var req = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = #"{"model":"stream-model","messages":[{"role":"user","content":"hi"}],"stream":true}"#.data(using: .utf8)
+        req.httpBody = Data(#"{"model":"stream-model","messages":[{"role":"user","content":"hi"}],"stream":true}"#.utf8)
         _ = try? await URLSession.shared.data(for: req)
 
         let store = InMemoryLogFetchAppStateStore(
@@ -145,10 +144,10 @@ struct LogFetchIntegrationTests {
         let port = try await server.start()
         defer { Task { try? await server.stop() } }
 
-        var req = URLRequest(url: URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")!)
+        var req = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        req.httpBody = #"{"model":"insights-model","messages":[{"role":"user","content":"hi"}]}"#.data(using: .utf8)
+        req.httpBody = Data(#"{"model":"insights-model","messages":[{"role":"user","content":"hi"}]}"#.utf8)
         _ = try? await URLSession.shared.data(for: req)
 
         let store = InMemoryLogFetchAppStateStore(
@@ -181,20 +180,37 @@ private final class InMemoryLogFetchAppStateStore: AppStateStore, @unchecked Sen
     private var launchState: AppLaunchState
     let configFilePath: String
 
-    init(config: ServerConfig = ServerConfig(), launchState: AppLaunchState = AppLaunchState(), configFilePath: String = NSTemporaryDirectory() + "test-log-config.json") {
+    init(
+        config: ServerConfig = ServerConfig(),
+        launchState: AppLaunchState = AppLaunchState(),
+        configFilePath: String = NSTemporaryDirectory() + "test-log-config.json"
+    ) {
         self.config = config
         self.launchState = launchState
         self.configFilePath = configFilePath
     }
 
-    func loadConfig() throws -> ServerConfig { config }
-    func saveConfig(_ config: ServerConfig) throws { self.config = config }
-    func loadLaunchState() throws -> AppLaunchState { launchState }
-    func saveLaunchState(_ state: AppLaunchState) throws { self.launchState = state }
+    func loadConfig() throws -> ServerConfig {
+        config
+    }
+
+    func saveConfig(_ config: ServerConfig) throws {
+        self.config = config
+    }
+
+    func loadLaunchState() throws -> AppLaunchState {
+        launchState
+    }
+
+    func saveLaunchState(_ state: AppLaunchState) throws {
+        launchState = state
+    }
 }
 
 private struct LogFetchNullModelService: ModelService {
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         OpenAIModels.ChatCompletionResponse(
@@ -205,37 +221,51 @@ private struct LogFetchNullModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }
 
 private struct InsightsCaptureModelService: ModelService {
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         OpenAIModels.ChatCompletionResponse(
             id: "insights-test-id",
             created: 0,
             model: request.model,
-            choices: [.init(index: 0, message: .init(role: "assistant", content: .text("hello")), finishReason: "stop")],
+            choices: [.init(
+                index: 0,
+                message: .init(role: "assistant", content: .text("hello")),
+                finishReason: "stop"
+            )],
             usage: .init(promptTokens: 10, completionTokens: 20, totalTokens: 30)
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }
 
 private struct InsightsStreamingModelService: ModelService {
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         throw StubServiceError.notImplemented
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         let id = "chatcmpl-stream-test"
         let model = request.model
         return AsyncThrowingStream { continuation in
@@ -258,4 +288,3 @@ private struct InsightsStreamingModelService: ModelService {
 }
 
 private enum StubServiceError: Error { case notImplemented }
-

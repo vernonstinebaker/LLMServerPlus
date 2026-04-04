@@ -124,20 +124,24 @@ public struct ServerConfig: Codable, Sendable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.port = try container.decodeIfPresent(Int.self, forKey: .port) ?? Self.defaultPort
-        self.modelsDirectory = try container.decodeIfPresent(String.self, forKey: .modelsDirectory) ?? Self.defaultModelsDirectory
-        self.authToken = try container.decodeIfPresent(String.self, forKey: .authToken)
-        self.allowedOrigins = try container.decodeIfPresent([String].self, forKey: .allowedOrigins) ?? ["*"]
-        self.trustLoopback = try container.decodeIfPresent(Bool.self, forKey: .trustLoopback) ?? true
-        self.listenHost = try container.decodeIfPresent(String.self, forKey: .listenHost) ?? "127.0.0.1"
-        self.mcpEnabled = try container.decodeIfPresent(Bool.self, forKey: .mcpEnabled) ?? false
-        self.mcpServers = try container.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? []
-        self.providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
-        self.logLevel = try container.decodeIfPresent(LogLevel.self, forKey: .logLevel) ?? .info
-        self.modelIdleTimeoutSeconds = try container.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? 600
-        self.maxCachedModels = try container.decodeIfPresent(Int.self, forKey: .maxCachedModels) ?? 2
-        self.maxConcurrentInferenceSlots = max(1, try container.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? 1)
-        self.maxInferenceQueueDepth = max(0, try container.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? 10)
+        port = try container.decodeIfPresent(Int.self, forKey: .port) ?? Self.defaultPort
+        modelsDirectory = try container.decodeIfPresent(String.self, forKey: .modelsDirectory) ?? Self
+            .defaultModelsDirectory
+        authToken = try container.decodeIfPresent(String.self, forKey: .authToken)
+        allowedOrigins = try container.decodeIfPresent([String].self, forKey: .allowedOrigins) ?? ["*"]
+        trustLoopback = try container.decodeIfPresent(Bool.self, forKey: .trustLoopback) ?? true
+        listenHost = try container.decodeIfPresent(String.self, forKey: .listenHost) ?? "127.0.0.1"
+        mcpEnabled = try container.decodeIfPresent(Bool.self, forKey: .mcpEnabled) ?? false
+        mcpServers = try container.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? []
+        providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
+        logLevel = try container.decodeIfPresent(LogLevel.self, forKey: .logLevel) ?? .info
+        modelIdleTimeoutSeconds = try container.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? 600
+        maxCachedModels = try container.decodeIfPresent(Int.self, forKey: .maxCachedModels) ?? 2
+        maxConcurrentInferenceSlots = try max(
+            1,
+            container.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? 1
+        )
+        maxInferenceQueueDepth = try max(0, container.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? 10)
     }
 
     public var localHost: String {
@@ -158,8 +162,10 @@ public struct ServerConfig: Codable, Sendable {
     }
 
     public static func load(from path: String) -> Result<ServerConfig, Error> {
-        guard FileManager.default.fileExists(atPath: path),
-              let data = FileManager.default.contents(atPath: path) else {
+        guard
+            FileManager.default.fileExists(atPath: path),
+            let data = FileManager.default.contents(atPath: path) else
+        {
             return .success(ServerConfig())
         }
         do {

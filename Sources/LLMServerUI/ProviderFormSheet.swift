@@ -12,7 +12,8 @@ public struct ProviderFormSheet: View {
     @State private var enabled: Bool
     @State private var isSaving = false
     @State private var saveError: String?
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss)
+    private var dismiss
 
     public init(
         editing: RemoteProviderConfig?,
@@ -88,9 +89,11 @@ public struct ProviderFormSheet: View {
                             .buttonStyle(.plain)
                             .foregroundStyle(Color.accentColor)
 
-                            Text("Provide an inline API Key, or add env variable entries (leave value empty to read from system environment). At least one is required.")
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
+                            Text(
+                                "Provide an inline API Key, or add env variable entries (leave value empty to read from system environment). At least one is required."
+                            )
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
                         }
                     }
 

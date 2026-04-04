@@ -18,7 +18,7 @@ struct MCPHandler {
     func handleStatus() async -> (HTTPResponseStatus, String) {
         do {
             let response = try await mcpService.status()
-            return (.ok, try JSONCoding.encodeString(response))
+            return try (.ok, JSONCoding.encodeString(response))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
         }
@@ -27,7 +27,7 @@ struct MCPHandler {
     func handleListTools() async -> (HTTPResponseStatus, String) {
         do {
             let response = try await mcpService.listTools()
-            return (.ok, try JSONCoding.encodeString(response))
+            return try (.ok, JSONCoding.encodeString(response))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
         }
@@ -44,7 +44,7 @@ struct MCPHandler {
 
         do {
             let response = try await mcpService.callTool(name: request.name, arguments: request.arguments)
-            return (.ok, try JSONCoding.encodeString(response))
+            return try (.ok, JSONCoding.encodeString(response))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
         }

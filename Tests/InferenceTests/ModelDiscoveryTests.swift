@@ -1,9 +1,8 @@
-import Testing
 import Foundation
 import Inference
 import LLMServerModels
+import Testing
 
-@Suite("ModelDiscovery Tests")
 struct ModelDiscoveryTests {
     private func createTempModelStructure() throws -> (String, FileManager) {
         let fm = FileManager.default

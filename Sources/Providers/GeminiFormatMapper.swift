@@ -2,24 +2,25 @@ import Foundation
 import LLMServerModels
 
 public enum GeminiFormatMapper {
-
     public static func openAIToGeminiContents(_ request: OpenAIModels.ChatCompletionRequest) -> [GeminiModels.Content] {
         request.messages.map { msg in
-            let parts: [GeminiModels.Part]
-            switch msg.content {
-            case .text(let t):
-                parts = [GeminiModels.Part(text: t)]
-            case .parts(let p):
-                parts = p.map { GeminiModels.Part(text: $0.text ?? "") }
+            let parts: [GeminiModels.Part] = switch msg.content {
+            case let .text(t):
+                [GeminiModels.Part(text: t)]
+            case let .parts(p):
+                p.map { GeminiModels.Part(text: $0.text ?? "") }
             case .none:
-                parts = []
+                []
             }
             let role = msg.role == "assistant" ? "model" : "user"
             return GeminiModels.Content(role: role, parts: parts)
         }
     }
 
-    public static func geminiResponseToOpenAI(_ response: GeminiModels.GenerateContentResponse, model: String) -> OpenAIModels.ChatCompletionResponse {
+    public static func geminiResponseToOpenAI(
+        _ response: GeminiModels.GenerateContentResponse,
+        model: String
+    ) -> OpenAIModels.ChatCompletionResponse {
         let text = response.candidates?.first?.content?.parts.compactMap(\.text).joined() ?? ""
         let finishReason = response.candidates?.first?.finishReason ?? "STOP"
         let openAIFinish = finishReason == "STOP" ? "stop" : "length"
@@ -43,7 +44,10 @@ public enum GeminiFormatMapper {
         )
     }
 
-    public static func geminiRequestToOpenAI(_ request: GeminiModels.GenerateContentRequest, model: String) -> OpenAIModels.ChatCompletionRequest {
+    public static func geminiRequestToOpenAI(
+        _ request: GeminiModels.GenerateContentRequest,
+        model: String
+    ) -> OpenAIModels.ChatCompletionRequest {
         var messages: [OpenAIModels.ChatMessage] = []
 
         if let systemInstruction = request.systemInstruction {
@@ -69,19 +73,20 @@ public enum GeminiFormatMapper {
         )
     }
 
-    public static func openAIToGeminiResponse(_ response: OpenAIModels.ChatCompletionResponse) -> GeminiModels.GenerateContentResponse {
-        let text: String
-        switch response.choices.first?.message.content {
-        case .text(let t): text = t
-        case .parts(let parts): text = parts.compactMap(\.text).joined(separator: "\n")
-        case .none: text = ""
+    public static func openAIToGeminiResponse(_ response: OpenAIModels.ChatCompletionResponse) -> GeminiModels
+        .GenerateContentResponse
+    {
+        let text: String = switch response.choices.first?.message.content {
+        case let .text(t): t
+        case let .parts(parts): parts.compactMap(\.text).joined(separator: "\n")
+        case .none: ""
         }
 
         let finishReason: String = switch response.choices.first?.finishReason {
         case "stop": "STOP"
         case "length": "MAX_TOKENS"
         case nil: "STOP"
-        case .some(let other): other.uppercased()
+        case let .some(other): other.uppercased()
         }
 
         return GeminiModels.GenerateContentResponse(

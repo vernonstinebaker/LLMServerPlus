@@ -1,19 +1,17 @@
-import Testing
 import Foundation
 import Inference
 import LLMServerModels
 @testable import ServerCore
+import Testing
 
-@Suite("MCPServersHandler Tests")
 struct MCPServersHandlerTests {
-
     @Test("GET mcp/servers returns empty array when no servers configured")
     func getServersEmpty() async {
         let config = ServerConfig(mcpServers: [])
         let handler = MCPServersHandler(
             currentConfig: { config },
             mutate: { _ in config },
-            mcpService: (nil as (any MCPService)?)
+            mcpService: nil as (any MCPService)?
         )
         let (status, body) = await handler.handleGet()
         #expect(status.code == 200)
@@ -27,7 +25,7 @@ struct MCPServersHandlerTests {
         let handler = MCPServersHandler(
             currentConfig: { config },
             mutate: { _ in config },
-            mcpService: (nil as (any MCPService)?)
+            mcpService: nil as (any MCPService)?
         )
         let (status, body) = await handler.handleGet()
         #expect(status.code == 200)
@@ -40,8 +38,10 @@ struct MCPServersHandlerTests {
         let spy = ConfigSpy()
         let handler = MCPServersHandler(
             currentConfig: { config },
-            mutate: { new in await spy.record(new); return new },
-            mcpService: (nil as (any MCPService)?)
+            mutate: { new in await spy.record(new)
+                return new
+            },
+            mcpService: nil as (any MCPService)?
         )
         let serverConfig = MCPServerConfig(name: "webdav", transport: .streamableHTTP, url: "http://localhost:9000")
         let body = try JSONCoding.encode(serverConfig)
@@ -59,8 +59,10 @@ struct MCPServersHandlerTests {
         let spy = ConfigSpy()
         let handler = MCPServersHandler(
             currentConfig: { config },
-            mutate: { new in await spy.record(new); return new },
-            mcpService: (nil as (any MCPService)?)
+            mutate: { new in await spy.record(new)
+                return new
+            },
+            mcpService: nil as (any MCPService)?
         )
         let serverConfig = MCPServerConfig(name: "webdav", transport: .streamableHTTP, url: "http://localhost:9000")
         let body = try JSONCoding.encode(serverConfig)
@@ -78,8 +80,10 @@ struct MCPServersHandlerTests {
         let spy = ConfigSpy()
         let handler = MCPServersHandler(
             currentConfig: { config },
-            mutate: { new in await spy.record(new); return new },
-            mcpService: (nil as (any MCPService)?)
+            mutate: { new in await spy.record(new)
+                return new
+            },
+            mcpService: nil as (any MCPService)?
         )
         let updated = MCPServerConfig(name: "webdav", transport: .streamableHTTP, url: "http://new:9000")
         let body = try JSONCoding.encode(updated)
@@ -97,7 +101,7 @@ struct MCPServersHandlerTests {
         let handler = MCPServersHandler(
             currentConfig: { config },
             mutate: { _ in config },
-            mcpService: (nil as (any MCPService)?)
+            mcpService: nil as (any MCPService)?
         )
         let (status, _) = await handler.handleUpsert(body: nil)
         #expect(status.code == 400)
@@ -110,8 +114,10 @@ struct MCPServersHandlerTests {
         let spy = ConfigSpy()
         let handler = MCPServersHandler(
             currentConfig: { config },
-            mutate: { new in await spy.record(new); return new },
-            mcpService: (nil as (any MCPService)?)
+            mutate: { new in await spy.record(new)
+                return new
+            },
+            mcpService: nil as (any MCPService)?
         )
         let (status, _) = await handler.handleDelete(name: "webdav")
         #expect(status.code == 204)
@@ -125,7 +131,7 @@ struct MCPServersHandlerTests {
         let handler = MCPServersHandler(
             currentConfig: { config },
             mutate: { _ in config },
-            mcpService: (nil as (any MCPService)?)
+            mcpService: nil as (any MCPService)?
         )
         let (status, _) = await handler.handleDelete(name: "ghost")
         #expect(status.code == 404)
@@ -138,7 +144,7 @@ struct MCPServersHandlerTests {
         let handler = MCPServersHandler(
             currentConfig: { config },
             mutate: { _ in config },
-            mcpService: (nil as (any MCPService)?)
+            mcpService: nil as (any MCPService)?
         )
         let (status, _) = await handler.handleServerHealth(name: "webdav")
         #expect(status.code == 404)
@@ -194,7 +200,9 @@ struct MCPServersHandlerTests {
 
 private actor ConfigSpy {
     private(set) var received: ServerConfig?
-    func record(_ config: ServerConfig) { received = config }
+    func record(_ config: ServerConfig) {
+        received = config
+    }
 }
 
 private actor StubMCPService: MCPService {
@@ -206,9 +214,11 @@ private actor StubMCPService: MCPService {
             MCPServerSummary(id: UUID(), name: "webdav", connected: true, toolCount: 1)
         ])
     }
+
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(servers: [], tools: [])
     }
+
     func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
         MCPServerSummary(
             id: UUID(),
@@ -218,6 +228,7 @@ private actor StubMCPService: MCPService {
             tools: [MCPToolDescriptor(name: "webdav_list_files", description: "List files", inputSchema: .object([:]))]
         )
     }
+
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
         throw MCPServiceError.serverNotConnected("stub")
     }

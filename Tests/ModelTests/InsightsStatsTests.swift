@@ -1,10 +1,8 @@
-import Testing
 import Foundation
 import LLMServerModels
+import Testing
 
-@Suite("InsightsStats Tests")
 struct InsightsStatsTests {
-
     private func makeEntry(
         statusCode: Int = 200,
         model: String? = nil,
@@ -45,7 +43,7 @@ struct InsightsStatsTests {
 
     @Test("Counts all requests")
     func totalRequestCount() {
-        let entries = (0..<5).map { _ in makeEntry() }
+        let entries = (0 ..< 5).map { _ in makeEntry() }
         let stats = InsightsStats(entries: entries)
         #expect(stats.totalRequests == 5)
     }
@@ -56,7 +54,7 @@ struct InsightsStatsTests {
             makeEntry(statusCode: 200),
             makeEntry(statusCode: 201),
             makeEntry(statusCode: 400),
-            makeEntry(statusCode: 500),
+            makeEntry(statusCode: 500)
         ]
         let stats = InsightsStats(entries: entries)
         #expect(stats.successCount == 2)
@@ -75,7 +73,7 @@ struct InsightsStatsTests {
             makeEntry(model: "modelA"),
             makeEntry(model: "modelB"),
             makeEntry(model: "modelA"),
-            makeEntry(model: "modelA"),
+            makeEntry(model: "modelA")
         ]
         let stats = InsightsStats(entries: entries)
         #expect(stats.topModel == "modelA")
@@ -95,7 +93,7 @@ struct InsightsStatsTests {
         let entries = [
             makeEntry(promptTokens: 100, completionTokens: 50),
             makeEntry(promptTokens: 200, completionTokens: 75),
-            makeEntry(),
+            makeEntry()
         ]
         let stats = InsightsStats(entries: entries)
         #expect(stats.totalPromptTokens == 300)
@@ -107,7 +105,7 @@ struct InsightsStatsTests {
         let entries = [
             makeEntry(tokensPerSecond: 100.0),
             makeEntry(tokensPerSecond: 200.0),
-            makeEntry(),
+            makeEntry()
         ]
         let stats = InsightsStats(entries: entries)
         #expect(stats.speedSampleCount == 2)
@@ -127,7 +125,7 @@ struct InsightsStatsTests {
         let earlier = now.addingTimeInterval(-3600)
         let entries = [
             makeEntry(timestamp: now),
-            makeEntry(timestamp: earlier),
+            makeEntry(timestamp: earlier)
         ]
         let stats = InsightsStats(entries: entries)
         #expect(stats.trackingSince == earlier)
@@ -141,8 +139,8 @@ struct InsightsStatsTests {
 
     @Test("formatTokenCount formats thousands with K suffix")
     func formatThousands() {
-        #expect(InsightsStats.formatTokenCount(1_000) == "1.0K")
-        #expect(InsightsStats.formatTokenCount(1_500) == "1.5K")
+        #expect(InsightsStats.formatTokenCount(1000) == "1.0K")
+        #expect(InsightsStats.formatTokenCount(1500) == "1.5K")
         #expect(InsightsStats.formatTokenCount(999_999) == "1000.0K")
     }
 

@@ -1,22 +1,23 @@
 import AppKit
 import Foundation
-import SwiftUI
 import LLMServerUI
+import SwiftUI
 
 @main
 struct LLMServerPlusApp: App {
-    @NSApplicationDelegateAdaptor(MenuBarController.self) var controller
+    @NSApplicationDelegateAdaptor(MenuBarController.self)
+    var controller
 
     private static var isUITesting: Bool {
         let env = ProcessInfo.processInfo.environment
         return CommandLine.arguments.contains("--ui-testing") ||
-               env["LLMSERVERPLUS_UI_TESTING"] == "1" ||
-               env["XCTestBundlePath"] != nil ||
-               env["XCTestConfigurationFilePath"] != nil ||
-               env["XCInjectBundleInto"] != nil
+            env["LLMSERVERPLUS_UI_TESTING"] == "1" ||
+            env["XCTestBundlePath"] != nil ||
+            env["XCTestConfigurationFilePath"] != nil ||
+            env["XCInjectBundleInto"] != nil
     }
 
-    private static var uiTestWindowManager: WindowManager?
+    private static var _uiTestWindowManager: WindowManager?
 
     init() {
         if !Self.isUITesting {
@@ -35,7 +36,7 @@ struct LLMServerPlusApp: App {
                         configMutator: { config in config }
                     )
                     wm.showSettings(viewModel: vm)
-                    Self.uiTestWindowManager = wm
+                    Self._uiTestWindowManager = wm
                 }
             }
         }

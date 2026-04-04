@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import LLMServerModels
 import Providers
+import Testing
 
-@Suite("OpenAIProvider Tests")
 struct OpenAIProviderTests {
     @Test("completeChat forwards tool fields and response format")
     func completeChatForwardsRichRequestFields() async throws {
@@ -11,12 +10,21 @@ struct OpenAIProviderTests {
         let transport = TestHTTPTransport(
             dataHandler: { request in
                 await payloadBox.set(request.httpBody)
-                let response = HTTPURLResponse(url: try #require(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
                 let body = try JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
                     id: "chatcmpl-1",
                     created: 0,
                     model: "gpt-4o",
-                    choices: [.init(index: 0, message: .init(role: "assistant", content: .text("ok")), finishReason: "stop")]
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
                 ))
                 return (body, response)
             },
@@ -63,19 +71,31 @@ struct OpenAIProviderTests {
         let transport = TestHTTPTransport(
             dataHandler: { request in
                 await headerBox.set(request.value(forHTTPHeaderField: "Accept-Encoding")?.data(using: .utf8))
-                let response = HTTPURLResponse(url: try #require(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
                 let body = try JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
                     id: "chatcmpl-1",
                     created: 0,
                     model: "gpt-4o",
-                    choices: [.init(index: 0, message: .init(role: "assistant", content: .text("ok")), finishReason: "stop")]
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
                 ))
                 return (body, response)
             },
             streamHandler: { _ in throw ProviderError.notImplemented }
         )
         let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
-        _ = try await provider.completeChat(request: .init(model: "gpt-4o", messages: [.init(role: "user", content: .text("Hi"))]))
+        _ = try await provider.completeChat(request: .init(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
         let headerData = try #require(await headerBox.get())
         let header = String(data: headerData, encoding: .utf8)
         #expect(header == "gzip")
@@ -83,7 +103,13 @@ struct OpenAIProviderTests {
 
     @Test("streamNormalizedEvents emits reasoning event for reasoning_content delta")
     func streamNormalizedEventsEmitsReasoningForReasoningContent() async throws {
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
@@ -94,7 +120,9 @@ struct OpenAIProviderTests {
                     "data: [DONE]"
                 ]
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
                     continuation.finish()
                 }
                 return (stream, response)
@@ -102,9 +130,14 @@ struct OpenAIProviderTests {
         )
 
         let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
-        let stream = try await provider.streamNormalizedEvents(request: .init(model: "deepseek-r1", messages: [.init(role: "user", content: .text("Hi"))]))
+        let stream = try await provider.streamNormalizedEvents(request: .init(
+            model: "deepseek-r1",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
 
         #expect(events.contains(.reasoning("Let me think.")))
         #expect(events.contains(.content("42.")))
@@ -113,7 +146,13 @@ struct OpenAIProviderTests {
 
     @Test("streamNormalizedEvents emits content and finish for regular stream")
     func streamNormalizedEventsEmitsContentAndFinish() async throws {
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
@@ -123,7 +162,9 @@ struct OpenAIProviderTests {
                     "data: [DONE]"
                 ]
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
                     continuation.finish()
                 }
                 return (stream, response)
@@ -131,20 +172,25 @@ struct OpenAIProviderTests {
         )
 
         let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
-        let stream = try await provider.streamNormalizedEvents(request: .init(model: "gpt-4o", messages: [.init(role: "user", content: .text("Hi"))]))
+        let stream = try await provider.streamNormalizedEvents(request: .init(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
 
         #expect(events.contains(.content("Hello")))
         #expect(events.contains(.finish(reason: "stop")))
-        #expect(!events.contains { if case .reasoning = $0 { return true } else { return false } })
+        #expect(!events.contains { if case .reasoning = $0 { true } else { false } })
     }
 
     @Test("Delta decodes reasoning_content field from raw JSON")
     func deltaDecodesReasoningContentField() throws {
-        let rawDeltaJSON = """
+        let rawDeltaJSON = Data("""
         {"role":"assistant","content":null,"reasoning_content":"Let me think step by step."}
-        """.data(using: .utf8)!
+        """.utf8)
         let delta = try JSONCoding.decode(OpenAIModels.Delta.self, from: rawDeltaJSON)
         #expect(delta.content == nil)
         #expect(delta.role == "assistant")
@@ -153,7 +199,13 @@ struct OpenAIProviderTests {
 
     @Test("streamChat strips reasoning_content from forwarded chunks")
     func streamChatStripsReasoningContent() async throws {
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
@@ -163,7 +215,9 @@ struct OpenAIProviderTests {
                     "data: [DONE]"
                 ]
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
                     continuation.finish()
                 }
                 return (stream, response)
@@ -171,9 +225,14 @@ struct OpenAIProviderTests {
         )
 
         let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
-        let stream = try await provider.streamChat(request: .init(model: "deepseek-r1", messages: [.init(role: "user", content: .text("What is 6*7?"))]))
+        let stream = try await provider.streamChat(request: .init(
+            model: "deepseek-r1",
+            messages: [.init(role: "user", content: .text("What is 6*7?"))]
+        ))
         var chunks: [OpenAIModels.ChatCompletionChunk] = []
-        for try await chunk in stream { chunks.append(chunk) }
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
 
         let contentChunks = chunks.filter { $0.choices.first?.delta.content != nil }
         #expect(contentChunks.count == 1)
@@ -183,7 +242,13 @@ struct OpenAIProviderTests {
 
     @Test("streamChat decodes SSE chunks")
     func streamChatDecodesSSEChunks() async throws {
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
@@ -192,7 +257,9 @@ struct OpenAIProviderTests {
                     "data: [DONE]"
                 ]
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
                     continuation.finish()
                 }
                 return (stream, response)
@@ -200,7 +267,10 @@ struct OpenAIProviderTests {
         )
 
         let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
-        let stream = try await provider.streamChat(request: .init(model: "gpt-4o", messages: [.init(role: "user", content: .text("Hi"))]))
+        let stream = try await provider.streamChat(request: .init(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
         var chunks: [OpenAIModels.ChatCompletionChunk] = []
         for try await chunk in stream {
             chunks.append(chunk)
@@ -216,12 +286,21 @@ struct OpenAIProviderTests {
         let transport = TestHTTPTransport(
             dataHandler: { request in
                 await payloadBox.set(request.httpBody)
-                let response = HTTPURLResponse(url: try #require(request.url), statusCode: 200, httpVersion: nil, headerFields: nil)!
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
                 let body = try JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
                     id: "chatcmpl-1",
                     created: 0,
                     model: "deepseek-r1",
-                    choices: [.init(index: 0, message: .init(role: "assistant", content: .text("ok")), finishReason: "stop")]
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
                 ))
                 return (body, response)
             },
@@ -242,7 +321,13 @@ struct OpenAIProviderTests {
 
     @Test("streamNormalizedEvents preserves reasoning_content that streamChat strips")
     func streamNormalizedEventsPreservesWhatStreamChatStrips() async throws {
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { _ in
@@ -253,7 +338,9 @@ struct OpenAIProviderTests {
                     "data: [DONE]"
                 ]
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    for line in lines { continuation.yield(line.data(using: .utf8)!) }
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
                     continuation.finish()
                 }
                 return (stream, response)
@@ -261,16 +348,23 @@ struct OpenAIProviderTests {
         )
 
         let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
-        let req = OpenAIModels.ChatCompletionRequest(model: "deepseek-r1", messages: [.init(role: "user", content: .text("Hi"))])
+        let req = OpenAIModels.ChatCompletionRequest(
+            model: "deepseek-r1",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        )
 
         let chatStream = try await provider.streamChat(request: req)
         var chunks: [OpenAIModels.ChatCompletionChunk] = []
-        for try await chunk in chatStream { chunks.append(chunk) }
+        for try await chunk in chatStream {
+            chunks.append(chunk)
+        }
         #expect(chunks.allSatisfy { $0.choices.first?.delta.reasoningContent == nil })
 
         let normalizedStream = try await provider.streamNormalizedEvents(request: req)
         var events: [NormalizedStreamEvent] = []
-        for try await event in normalizedStream { events.append(event) }
+        for try await event in normalizedStream {
+            events.append(event)
+        }
         #expect(events.contains(.reasoning("Let me think.")))
         #expect(events.contains(.content("42.")))
     }
@@ -278,13 +372,19 @@ struct OpenAIProviderTests {
     @Test("streamChat encodes include_reasoning in upstream request body when set")
     func streamChatEncodesIncludeReasoning() async throws {
         let payloadBox = LockedData()
-        let response = HTTPURLResponse(url: URL(string: "https://example.com")!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+    let url = try #require(URL(string: "https://example.com"))
+    let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
         let transport = TestHTTPTransport(
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { request in
                 await payloadBox.set(request.httpBody)
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
-                    continuation.yield("data: [DONE]".data(using: .utf8)!)
+                    continuation.yield(Data("data: [DONE]".utf8))
                     continuation.finish()
                 }
                 return (stream, response)
@@ -304,4 +404,3 @@ struct OpenAIProviderTests {
         #expect(json["include_reasoning"] as? Bool == true)
     }
 }
-

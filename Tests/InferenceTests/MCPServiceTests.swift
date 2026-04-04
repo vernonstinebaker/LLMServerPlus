@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import Inference
 import LLMServerModels
+import Testing
 
-@Suite("MCPService Tests")
 struct MCPServiceTests {
     @Test("sanitizes MCP tool prefixes")
     func sanitizesToolPrefix() {
@@ -23,8 +22,13 @@ struct MCPServiceTests {
         let config = ServerConfig(
             mcpEnabled: true,
             mcpServers: [
-                .init(name: "webdav", transport: .stdio, command: "/Users/vds/bin/webdav-mcp", environment: ["WEBDAV_URL": "http://orangepi:8080/remote.php/dav/files/bot"]),
-                .init(name: "playwright", transport: .streamableHTTP, url: "http://vdsmini:8931/mcp"),
+                .init(
+                    name: "webdav",
+                    transport: .stdio,
+                    command: "/Users/vds/bin/webdav-mcp",
+                    environment: ["WEBDAV_URL": "http://orangepi:8080/remote.php/dav/files/bot"]
+                ),
+                .init(name: "playwright", transport: .streamableHTTP, url: "http://vdsmini:8931/mcp")
             ]
         )
 
@@ -40,7 +44,7 @@ struct MCPServiceTests {
     func statusReturnsAllServersOnPartialFailure() async throws {
         let servers: [MCPServerConfig] = [
             .init(name: "bad-server-1", transport: .stdio, command: "/nonexistent/binary-a", autoConnect: true),
-            .init(name: "bad-server-2", transport: .stdio, command: "/nonexistent/binary-b", autoConnect: true),
+            .init(name: "bad-server-2", transport: .stdio, command: "/nonexistent/binary-b", autoConnect: true)
         ]
         let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: servers)
 
@@ -54,7 +58,7 @@ struct MCPServiceTests {
     func failedConnectionDoesNotBlockOthers() async throws {
         let servers: [MCPServerConfig] = [
             .init(name: "server-a", transport: .stdio, command: "/nonexistent/binary-a", autoConnect: true),
-            .init(name: "server-b", transport: .stdio, command: "/nonexistent/binary-b", autoConnect: true),
+            .init(name: "server-b", transport: .stdio, command: "/nonexistent/binary-b", autoConnect: true)
         ]
         let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: servers)
 
@@ -67,7 +71,12 @@ struct MCPServiceTests {
 
     @Test("status records lastError when stdio binary does not exist")
     func statusRecordsLastErrorForMissingBinary() async throws {
-        let server = MCPServerConfig(name: "missing", transport: .stdio, command: "/nonexistent/binary", autoConnect: true)
+        let server = MCPServerConfig(
+            name: "missing",
+            transport: .stdio,
+            command: "/nonexistent/binary",
+            autoConnect: true
+        )
         let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: [server])
 
         let statusResponse = try await manager.status()
@@ -79,7 +88,12 @@ struct MCPServiceTests {
 
     @Test("listToolsForServer returns summary with empty tools for disconnected server")
     func listToolsForServerReturnsDisconnectedSummary() async throws {
-        let server = MCPServerConfig(name: "missing", transport: .stdio, command: "/nonexistent/binary", autoConnect: true)
+        let server = MCPServerConfig(
+            name: "missing",
+            transport: .stdio,
+            command: "/nonexistent/binary",
+            autoConnect: true
+        )
         let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: [server])
 
         let summary = try await manager.listToolsForServer("missing")
@@ -101,7 +115,13 @@ struct MCPServiceTests {
 
     @Test("records connection timeout error when stdio server does not respond")
     func recordsTimeoutErrorForHangingProcess() async throws {
-        let server = MCPServerConfig(name: "sleep-cmd", transport: .stdio, command: "/bin/sleep", arguments: ["10"], autoConnect: true)
+        let server = MCPServerConfig(
+            name: "sleep-cmd",
+            transport: .stdio,
+            command: "/bin/sleep",
+            arguments: ["10"],
+            autoConnect: true
+        )
         let manager = MCPServiceManager(
             modelService: StubModelService(),
             configuredServers: [server],
@@ -118,7 +138,9 @@ struct MCPServiceTests {
 }
 
 private struct StubModelService: ModelService {
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         OpenAIModels.ChatCompletionResponse(
@@ -129,7 +151,9 @@ private struct StubModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }

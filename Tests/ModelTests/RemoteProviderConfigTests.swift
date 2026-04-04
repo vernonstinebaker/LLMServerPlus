@@ -1,8 +1,7 @@
 import Foundation
-import Testing
 import LLMServerModels
+import Testing
 
-@Suite("RemoteProviderConfig Tests")
 struct RemoteProviderConfigTests {
     @Test("inline api key resolves directly")
     func inlineAPIKeyResolvesDirectly() {

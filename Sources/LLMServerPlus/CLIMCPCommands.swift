@@ -23,7 +23,13 @@ extension CLICommandRunner {
         var config = (try? ServerConfig.load().get()) ?? ServerConfig()
         var servers = config.mcpServers.filter { $0.name != name }
         let expandedCommand = (command as NSString).expandingTildeInPath
-        servers.append(MCPServerConfig(name: name, transport: .stdio, command: expandedCommand, arguments: args, environment: env))
+        servers.append(MCPServerConfig(
+            name: name,
+            transport: .stdio,
+            command: expandedCommand,
+            arguments: args,
+            environment: env
+        ))
         config = config.with(mcpEnabled: true, mcpServers: servers)
         do {
             try config.save()

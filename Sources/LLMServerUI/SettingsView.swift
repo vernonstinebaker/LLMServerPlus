@@ -1,6 +1,6 @@
 import AppKit
-import SwiftUI
 import LLMServerModels
+import SwiftUI
 
 public enum SettingsTab: String, CaseIterable, Identifiable {
     case dashboard = "Dashboard"
@@ -10,32 +10,34 @@ public enum SettingsTab: String, CaseIterable, Identifiable {
     case models = "Models"
     case insights = "Insights"
 
-    public var id: String { rawValue }
+    public var id: String {
+        rawValue
+    }
 
     public var icon: String {
         switch self {
-        case .dashboard: return "rectangle.3.group.fill"
-        case .server: return "gearshape.fill"
-        case .providers: return "cloud.fill"
-        case .mcp: return "wrench.and.screwdriver.fill"
-        case .models: return "cube.fill"
-        case .insights: return "chart.xyaxis.line"
+        case .dashboard: "rectangle.3.group.fill"
+        case .server: "gearshape.fill"
+        case .providers: "cloud.fill"
+        case .mcp: "wrench.and.screwdriver.fill"
+        case .models: "cube.fill"
+        case .insights: "chart.xyaxis.line"
         }
     }
 
     public var description: String {
         switch self {
-        case .dashboard: return "Status overview"
-        case .server: return "Network, storage, security, and feature configuration"
-        case .providers: return "Remote provider connections and API credentials"
-        case .mcp: return "Connected MCP servers and bridge routing"
-        case .models: return "Local MLX models in your models directory"
-        case .insights: return "All API request history, searchable and filterable"
+        case .dashboard: "Status overview"
+        case .server: "Network, storage, security, and feature configuration"
+        case .providers: "Remote provider connections and API credentials"
+        case .mcp: "Connected MCP servers and bridge routing"
+        case .models: "Local MLX models in your models directory"
+        case .insights: "All API request history, searchable and filterable"
         }
     }
 }
 
-fileprivate enum InsightsSubTab: String, CaseIterable {
+private enum InsightsSubTab: String, CaseIterable {
     case summary = "Summary"
     case logs = "Logs"
 }
@@ -48,14 +50,13 @@ public struct SettingsView: View {
     @State private var collapsedLocalProviders: Set<String> = []
     @State private var collapsedRemoteProviders: Set<String> = []
     @State private var insightsSubTab: InsightsSubTab = .summary
-    @State private var logSearchText = ""
+    @State private var insightsSearchText: String = ""
     @State private var insightsSortColumn: InsightsSortColumn = .date
     @State private var insightsSortAscending: Bool = false
-    @State private var insightsModelFilter: String? = nil
     @State private var showProviderSheet = false
-    @State private var editingProvider: RemoteProviderConfig? = nil
+    @State private var editingProvider: RemoteProviderConfig?
     @State private var showMCPSheet = false
-    @State private var editingMCPServer: MCPServerConfig? = nil
+    @State private var editingMCPServer: MCPServerConfig?
     @State private var showQuitMenubarConfirm = false
     @State private var showQuitAllConfirm = false
     @Namespace private var sidebarNamespace
@@ -271,7 +272,6 @@ public struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    @ViewBuilder
     private var regularScrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -319,16 +319,28 @@ public struct SettingsView: View {
                     icon: "cloud.fill", iconColor: .purple,
                     count: viewModel.config.providers.count, label: "Providers",
                     healthState: viewModel.config.providers.isEmpty ? nil : viewModel.effectiveProviderState,
-                    onTap: viewModel.config.providers.isEmpty ? nil : { withAnimation(.easeOut(duration: 0.2)) { selectedTab = .providers } }
+                    onTap: viewModel.config.providers
+                        .isEmpty ? nil : { withAnimation(.easeOut(duration: 0.2)) { selectedTab = .providers } }
                 )
                 DashboardStatCard(
                     icon: "wrench.and.screwdriver.fill", iconColor: .orange,
                     count: viewModel.config.mcpServers.count, label: "MCP Servers",
                     healthState: viewModel.config.mcpServers.isEmpty ? nil : viewModel.effectiveMCPState,
-                    onTap: viewModel.config.mcpServers.isEmpty ? nil : { withAnimation(.easeOut(duration: 0.2)) { selectedTab = .mcp } }
+                    onTap: viewModel.config.mcpServers
+                        .isEmpty ? nil : { withAnimation(.easeOut(duration: 0.2)) { selectedTab = .mcp } }
                 )
-                DashboardStatCard(icon: "cube.fill", iconColor: .blue, count: viewModel.discoveredLocalModels.count, label: "Local Models")
-                DashboardStatCard(icon: "globe", iconColor: .teal, count: viewModel.discoveredRemoteModels.count, label: "Remote Models")
+                DashboardStatCard(
+                    icon: "cube.fill",
+                    iconColor: .blue,
+                    count: viewModel.discoveredLocalModels.count,
+                    label: "Local Models"
+                )
+                DashboardStatCard(
+                    icon: "globe",
+                    iconColor: .teal,
+                    count: viewModel.discoveredRemoteModels.count,
+                    label: "Remote Models"
+                )
             }
 
             if viewModel.isServerAvailable {
@@ -371,12 +383,15 @@ public struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .top, spacing: 10) {
                         SettingsField(label: "Listen Host", hint: "127.0.0.1 for local only, 0.0.0.0 for LAN") {
-                                StyledSettingsTextField(text: $viewModel.editableConfig.listenHost, placeholder: "127.0.0.1")
-                            }
-                            .frame(maxWidth: .infinity)
-                            SettingsField(label: "Port") {
-                                StyledSettingsTextField(text: portStringBinding, placeholder: "5801")
-                            }
+                            StyledSettingsTextField(
+                                text: $viewModel.editableConfig.listenHost,
+                                placeholder: "127.0.0.1"
+                            )
+                        }
+                        .frame(maxWidth: .infinity)
+                        SettingsField(label: "Port") {
+                            StyledSettingsTextField(text: portStringBinding, placeholder: "5801")
+                        }
                         .frame(width: 80)
                     }
                 }
@@ -389,7 +404,10 @@ public struct SettingsView: View {
             }
 
             SettingsSection(title: "Security", icon: "lock.fill") {
-                SettingsField(label: "Auth Token", hint: "Require Bearer token on all requests. Leave empty to disable.") {
+                SettingsField(
+                    label: "Auth Token",
+                    hint: "Require Bearer token on all requests. Leave empty to disable."
+                ) {
                     StyledSecureSettingsTextField(text: authTokenBinding, placeholder: "Optional secret token")
                 }
             }
@@ -420,19 +438,25 @@ public struct SettingsView: View {
 
             SettingsSection(title: "Inference", icon: "cpu.fill") {
                 VStack(alignment: .leading, spacing: 12) {
-                    SettingsField(label: "Concurrent inference slots", hint: "Number of requests that can run in parallel (1–8).") {
+                    SettingsField(
+                        label: "Concurrent inference slots",
+                        hint: "Number of requests that can run in parallel (1–8)."
+                    ) {
                         Stepper(
                             value: $viewModel.editableConfig.maxConcurrentInferenceSlots,
-                            in: 1...8
+                            in: 1 ... 8
                         ) {
                             Text("\(viewModel.editableConfig.maxConcurrentInferenceSlots)")
                                 .monospacedDigit()
                         }
                     }
-                    SettingsField(label: "Inference queue depth", hint: "Maximum requests queued while all slots are busy (0 = unlimited).") {
+                    SettingsField(
+                        label: "Inference queue depth",
+                        hint: "Maximum requests queued while all slots are busy (0 = unlimited)."
+                    ) {
                         Stepper(
                             value: $viewModel.editableConfig.maxInferenceQueueDepth,
-                            in: 0...256
+                            in: 0 ... 256
                         ) {
                             Text("\(viewModel.editableConfig.maxInferenceQueueDepth)")
                                 .monospacedDigit()
@@ -496,10 +520,11 @@ public struct SettingsView: View {
                                 onEdit: {
                                     editingProvider = provider
                                     showProviderSheet = true
+                                },
+                                onRemove: {
+                                    Task { try? await viewModel.removeProvider(name: provider.name) }
                                 }
-                            ) {
-                                Task { try? await viewModel.removeProvider(name: provider.name) }
-                            }
+                            )
                         }
                     }
                     HStack {
@@ -548,10 +573,11 @@ public struct SettingsView: View {
                                 onEdit: {
                                     editingMCPServer = server
                                     showMCPSheet = true
+                                },
+                                onRemove: {
+                                    Task { try? await viewModel.removeMCPServer(name: server.name) }
                                 }
-                            ) {
-                                Task { try? await viewModel.removeMCPServer(name: server.name) }
-                            }
+                            )
                         }
                     }
                     HStack {
@@ -619,7 +645,7 @@ public struct SettingsView: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 13))
 
-            if viewModel.discoveredLocalModels.isEmpty && viewModel.discoveredRemoteModels.isEmpty {
+            if viewModel.discoveredLocalModels.isEmpty, viewModel.discoveredRemoteModels.isEmpty {
                 SettingsEmptyState(
                     title: "No models found",
                     subtitle: "Place MLX model directories (containing config.json) in your models directory.",
@@ -642,7 +668,10 @@ public struct SettingsView: View {
                                     ProviderGroupSection(
                                         provider: group.provider,
                                         models: group.models,
-                                        isExpanded: expandedBinding(provider: group.provider, collapsed: $collapsedLocalProviders)
+                                        isExpanded: expandedBinding(
+                                            provider: group.provider,
+                                            collapsed: $collapsedLocalProviders
+                                        )
                                     )
                                 }
                             }
@@ -658,7 +687,10 @@ public struct SettingsView: View {
                                 ProviderGroupSection(
                                     provider: group.provider,
                                     models: group.models,
-                                    isExpanded: expandedBinding(provider: group.provider, collapsed: $collapsedRemoteProviders)
+                                    isExpanded: expandedBinding(
+                                        provider: group.provider,
+                                        collapsed: $collapsedRemoteProviders
+                                    )
                                 )
                             }
                         }
@@ -674,17 +706,23 @@ public struct SettingsView: View {
     }
 
     private var filteredSortedInferenceEntries: [RequestLogEntry] {
-        let filtered = InsightsStats.filter(inferenceEntries, byModel: insightsModelFilter)
-        return InsightsStats.sort(filtered, by: insightsSortColumn, ascending: insightsSortAscending)
+        let searched: [RequestLogEntry] = if insightsSearchText.isEmpty {
+            inferenceEntries
+        } else {
+            inferenceEntries.filter { entry in
+                entry.model?.localizedCaseInsensitiveContains(insightsSearchText) ?? false
+            }
+        }
+        return InsightsStats.sort(searched, by: insightsSortColumn, ascending: insightsSortAscending)
     }
 
     private var filteredLogEntries: [RequestLogEntry] {
-        guard !logSearchText.isEmpty else { return viewModel.requestLog }
+        guard !insightsSearchText.isEmpty else { return viewModel.requestLog }
         return viewModel.requestLog.filter { entry in
-            entry.method.localizedCaseInsensitiveContains(logSearchText) ||
-            entry.path.localizedCaseInsensitiveContains(logSearchText) ||
-            String(entry.statusCode).contains(logSearchText) ||
-            (entry.model?.localizedCaseInsensitiveContains(logSearchText) ?? false)
+            entry.method.localizedCaseInsensitiveContains(insightsSearchText) ||
+                entry.path.localizedCaseInsensitiveContains(insightsSearchText) ||
+                String(entry.statusCode).contains(insightsSearchText) ||
+                (entry.model?.localizedCaseInsensitiveContains(insightsSearchText) ?? false)
         }
     }
 
@@ -694,7 +732,7 @@ public struct SettingsView: View {
             Divider()
             switch insightsSubTab {
             case .summary: insightsSummaryContent
-            case .logs:    insightsLogsContent
+            case .logs: insightsLogsContent
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -708,17 +746,24 @@ public struct SettingsView: View {
     }
 
     private var insightsSubTabPicker: some View {
-        HStack {
-            Spacer()
-            Picker("", selection: $insightsSubTab) {
-                ForEach(InsightsSubTab.allCases, id: \.self) { tab in
-                    Text(tab.rawValue).tag(tab)
+        ZStack {
+            HStack {
+                Spacer()
+                Picker("", selection: $insightsSubTab) {
+                    ForEach(InsightsSubTab.allCases, id: \.self) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(width: 200)
+                Spacer()
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .frame(width: 200)
-            Spacer()
+            HStack {
+                Spacer()
+                SearchField(placeholder: "Search...", text: $insightsSearchText)
+                    .frame(width: 180)
+            }
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 10)
@@ -728,11 +773,6 @@ public struct SettingsView: View {
         let stats = InsightsStats(entries: filteredSortedInferenceEntries)
         return List {
             insightsStatsGrid(stats: stats)
-                .listRowInsets(EdgeInsets())
-                .listRowSeparator(.hidden)
-                .listRowBackground(Color.clear)
-
-            insightsModelFilterRow
                 .listRowInsets(EdgeInsets())
                 .listRowSeparator(.hidden)
                 .listRowBackground(Color.clear)
@@ -752,12 +792,12 @@ public struct SettingsView: View {
                     Image(systemName: "chart.xyaxis.line")
                         .font(.system(size: 32, weight: .light))
                         .foregroundStyle(.secondary)
-                    Text(inferenceEntries.isEmpty ? "No inference requests yet" : "No results for selected model")
+                    Text(inferenceEntries.isEmpty ? "No inference requests yet" : "No results")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.secondary)
                     Text(inferenceEntries.isEmpty
-                         ? "Make a /v1/chat/completions or /v1/messages request to see data here."
-                         : "Try selecting a different model or clear the filter.")
+                        ? "Make a /v1/chat/completions or /v1/messages request to see data here."
+                        : "Try a different search term.")
                         .font(.system(size: 12))
                         .foregroundStyle(.tertiary)
                         .multilineTextAlignment(.center)
@@ -784,26 +824,6 @@ public struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-
-    private var insightsModelFilterRow: some View {
-        let models = InsightsStats.availableModels(in: inferenceEntries)
-        return HStack(spacing: 8) {
-            Text("Filter:")
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(.secondary)
-            Picker("Model", selection: $insightsModelFilter) {
-                Text("All Models").tag(String?.none)
-                ForEach(models, id: \.self) { model in
-                    Text(model.components(separatedBy: "/").last ?? model).tag(String?.some(model))
-                }
-            }
-            .labelsHidden()
-            .frame(maxWidth: 220, alignment: .leading)
-            Spacer()
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 6)
     }
 
     private func insightsStatsGrid(stats: InsightsStats) -> some View {
@@ -856,7 +876,14 @@ public struct SettingsView: View {
             insightsSortHeaderButton("Prompt", column: .prompt, width: 72, alignment: .trailing, leadingPad: 0)
             insightsSortHeaderButton("Completion", column: .completion, width: 84, alignment: .trailing, leadingPad: 0)
             insightsSortHeaderButton("Speed", column: .speed, width: 80, alignment: .trailing, leadingPad: 0)
-            insightsSortHeaderButton("Status", column: .status, width: 60, alignment: .trailing, leadingPad: 0, trailingPad: 16)
+            insightsSortHeaderButton(
+                "Status",
+                column: .status,
+                width: 72,
+                alignment: .trailing,
+                leadingPad: 0,
+                trailingPad: 16
+            )
         }
         .padding(.vertical, 8)
         .background(Color.primary.opacity(0.03))
@@ -883,11 +910,11 @@ public struct SettingsView: View {
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
-                if insightsSortColumn == column {
-                    Image(systemName: insightsSortAscending ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 8, weight: .bold))
-                        .foregroundStyle(.secondary)
-                }
+                    .lineLimit(1)
+                Image(systemName: insightsSortColumn == column && insightsSortAscending ? "chevron.up" : "chevron.down")
+                    .font(.system(size: 8, weight: .bold))
+                    .foregroundStyle(.secondary)
+                    .opacity(insightsSortColumn == column ? 1 : 0)
                 if alignment == .leading { Spacer(minLength: 0) }
             }
             .padding(.leading, leadingPad)
@@ -902,7 +929,7 @@ public struct SettingsView: View {
         HStack {
             let count = filteredSortedInferenceEntries.count
             let total = inferenceEntries.count
-            if insightsModelFilter != nil && count != total {
+            if !insightsSearchText.isEmpty, count != total {
                 Text("\(count) of \(total) record\(total == 1 ? "" : "s")")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
@@ -912,55 +939,42 @@ public struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
-            Button("Clear History") {
-                Task { await viewModel.clearLog() }
-            }
-            .buttonStyle(DashboardActionButtonStyle(color: .red))
-            .disabled(viewModel.requestLog.isEmpty)
         }
         .padding(.horizontal, 24)
         .padding(.vertical, 10)
     }
 
     private var insightsLogsContent: some View {
-        VStack(spacing: 0) {
-            TextField("Search logs...", text: $logSearchText)
-                .textFieldStyle(.roundedBorder)
-                .font(.system(size: 13))
-                .padding(.horizontal, 24)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-
-            List {
-                if filteredLogEntries.isEmpty {
-                    VStack(spacing: 10) {
-                        Image(systemName: logSearchText.isEmpty ? "list.bullet.clock" : "magnifyingglass")
-                            .font(.system(size: 32, weight: .light))
-                            .foregroundStyle(.secondary)
-                        Text(logSearchText.isEmpty ? "No requests logged" : "No results")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        Text(logSearchText.isEmpty ? "All server requests appear here after they are handled." : "Try a different search term.")
-                            .font(.system(size: 12))
-                            .foregroundStyle(.tertiary)
-                            .multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 40)
-                    .listRowSeparator(.hidden)
-                    .listRowBackground(Color.clear)
-                } else {
-                    ForEach(filteredLogEntries) { entry in
-                        LogEntryRow(entry: entry)
-                            .listRowSeparator(.visible)
-                            .listRowBackground(Color.clear)
-                    }
+        List {
+            if filteredLogEntries.isEmpty {
+                VStack(spacing: 10) {
+                    Image(systemName: insightsSearchText.isEmpty ? "list.bullet.clock" : "magnifyingglass")
+                        .font(.system(size: 32, weight: .light))
+                        .foregroundStyle(.secondary)
+                    Text(insightsSearchText.isEmpty ? "No requests logged" : "No results")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(.secondary)
+                    Text(insightsSearchText
+                        .isEmpty ? "All server requests appear here after they are handled." :
+                        "Try a different search term.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.tertiary)
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 40)
+                .listRowSeparator(.hidden)
+                .listRowBackground(Color.clear)
+            } else {
+                ForEach(filteredLogEntries) { entry in
+                    LogEntryRow(entry: entry)
+                        .listRowSeparator(.visible)
+                        .listRowBackground(Color.clear)
                 }
             }
-            .listStyle(.plain)
-            .refreshable { await viewModel.fetchLog() }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .listStyle(.plain)
+        .refreshable { await viewModel.fetchLog() }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { Task { await viewModel.fetchLog() } }
     }

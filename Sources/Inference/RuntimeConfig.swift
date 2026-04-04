@@ -30,8 +30,8 @@ public struct RuntimeConfig: Sendable {
 
         switch ramGB {
         case ..<24: (maxKV, prefillStep) = (8192, 1024)
-        case 24..<48: (maxKV, prefillStep) = (16384, 2048)
-        case 48..<96: (maxKV, prefillStep) = (32768, 4096)
+        case 24 ..< 48: (maxKV, prefillStep) = (16384, 2048)
+        case 48 ..< 96: (maxKV, prefillStep) = (32768, 4096)
         default: (maxKV, prefillStep) = (65536, 4096)
         }
 

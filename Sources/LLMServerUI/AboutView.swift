@@ -3,7 +3,8 @@ import SwiftUI
 
 public struct AboutView: View {
     @ObservedObject var viewModel: MenuBarViewModel
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dismiss)
+    private var dismiss
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"

@@ -1,7 +1,6 @@
-import Testing
 @testable import ServerCore
+import Testing
 
-@Suite("RateLimiter Tests")
 struct RateLimiterTests {
     @Test("allows requests within limit")
     func allowsRequestsWithinLimit() async {
@@ -32,7 +31,7 @@ struct RateLimiterTests {
     @Test("unlimited limiter always allows")
     func unlimitedAlwaysAllows() async {
         let limiter = RateLimiter(maxRequests: 0, windowSeconds: 1)
-        for _ in 0..<100 {
+        for _ in 0 ..< 100 {
             #expect(await limiter.allow() == true)
         }
     }

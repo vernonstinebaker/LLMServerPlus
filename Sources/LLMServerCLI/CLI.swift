@@ -2,8 +2,14 @@ import Foundation
 
 public enum CLI {
     public enum Command: Equatable {
-        case serve(port: Int?, modelsDir: String?, expose: Bool,
-                   maxConcurrentSlots: Int?, maxQueueDepth: Int?)
+        // swiftlint:disable:next enum_case_associated_values_count
+        case serve(
+            port: Int?,
+            modelsDir: String?,
+            expose: Bool,
+            maxConcurrentSlots: Int?,
+            maxQueueDepth: Int?
+        )
         case list(modelsDir: String?)
         case stress(modelsDir: String?, models: [String], cooldownSeconds: Double)
         case providers
@@ -52,8 +58,13 @@ public enum CLI {
                     i += 1
                 }
             }
-            return .serve(port: port, modelsDir: modelsDir, expose: expose,
-                          maxConcurrentSlots: maxConcurrentSlots, maxQueueDepth: maxQueueDepth)
+            return .serve(
+                port: port,
+                modelsDir: modelsDir,
+                expose: expose,
+                maxConcurrentSlots: maxConcurrentSlots,
+                maxQueueDepth: maxQueueDepth
+            )
 
         case "list":
             var modelsDir: String?

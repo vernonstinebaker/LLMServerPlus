@@ -8,7 +8,7 @@ public struct OpenAIProvider: ProviderService {
     private let transport: any HTTPTransport
 
     public init(baseURL: String, apiKey: String, name: String = "openai", transport: (any HTTPTransport)? = nil) {
-        self.providerName = name
+        providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
         self.transport = transport ?? URLSession.makePooledSession()
@@ -33,7 +33,8 @@ public struct OpenAIProvider: ProviderService {
             path: "",
             sizeBytes: 0,
             format: .safetensors
-        )}
+        )
+        }
     }
 
     private func makeChatRequest() -> URLRequest {
@@ -46,7 +47,9 @@ public struct OpenAIProvider: ProviderService {
         return request
     }
 
-    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
+        .ChatCompletionResponse
+    {
         var httpRequest = makeChatRequest()
         httpRequest.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
             model: request.model,
@@ -74,7 +77,9 @@ public struct OpenAIProvider: ProviderService {
         return try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
     }
 
-    private func rawChunkStream(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    private func rawChunkStream(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         var httpRequest = makeChatRequest()
         httpRequest.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
             model: request.model,
@@ -117,7 +122,9 @@ public struct OpenAIProvider: ProviderService {
         }
     }
 
-    public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    public func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         let chunks = try await rawChunkStream(request: request)
         return AsyncThrowingStream { continuation in
             Task {
@@ -146,7 +153,9 @@ public struct OpenAIProvider: ProviderService {
         }
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+    public func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
         let chunks = try await rawChunkStream(request: request)
         return AsyncThrowingStream { continuation in
             Task {

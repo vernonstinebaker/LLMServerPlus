@@ -1,6 +1,6 @@
 import Foundation
-import NIOHTTP1
 import LLMServerModels
+import NIOHTTP1
 
 struct SettingsHandler {
     private let currentConfig: @Sendable () -> ServerConfig
@@ -17,8 +17,10 @@ struct SettingsHandler {
     func handleGet() async -> (HTTPResponseStatus, String) {
         let config = currentConfig()
         let dto = SettingsDTO(from: config)
-        guard let data = try? JSONCoding.encode(dto),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONCoding.encode(dto),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
@@ -37,8 +39,10 @@ struct SettingsHandler {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }
         let resultDTO = SettingsDTO(from: result)
-        guard let data = try? JSONCoding.encode(resultDTO),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONCoding.encode(resultDTO),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
@@ -57,11 +61,12 @@ struct SettingsHandler {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }
         let resultDTO = SettingsDTO(from: result)
-        guard let data = try? JSONCoding.encode(resultDTO),
-              let json = String(data: data, encoding: .utf8) else {
+        guard
+            let data = try? JSONCoding.encode(resultDTO),
+            let json = String(data: data, encoding: .utf8) else
+        {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
     }
 }
-

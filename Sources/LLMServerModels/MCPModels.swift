@@ -49,19 +49,19 @@ public struct MCPServerConfig: Codable, Sendable, Equatable, Identifiable {
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        id = (try c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        id = try (c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
         name = try c.decode(String.self, forKey: .name)
-        enabled = (try c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        enabled = try (c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
         transport = try c.decode(Transport.self, forKey: .transport)
         command = try c.decodeIfPresent(String.self, forKey: .command)
-        arguments = (try c.decodeIfPresent([String].self, forKey: .arguments)) ?? []
-        environment = (try c.decodeIfPresent([String: String].self, forKey: .environment)) ?? [:]
+        arguments = try (c.decodeIfPresent([String].self, forKey: .arguments)) ?? []
+        environment = try (c.decodeIfPresent([String: String].self, forKey: .environment)) ?? [:]
         url = try c.decodeIfPresent(String.self, forKey: .url)
-        headers = (try c.decodeIfPresent([String: String].self, forKey: .headers)) ?? [:]
-        autoConnect = (try c.decodeIfPresent(Bool.self, forKey: .autoConnect)) ?? true
+        headers = try (c.decodeIfPresent([String: String].self, forKey: .headers)) ?? [:]
+        autoConnect = try (c.decodeIfPresent(Bool.self, forKey: .autoConnect)) ?? true
         let rawPrefix = try c.decodeIfPresent(String.self, forKey: .toolPrefix)
         toolPrefix = rawPrefix ?? MCPServerConfig.sanitizedToolPrefix(name)
-        toolCallTimeoutSeconds = (try c.decodeIfPresent(TimeInterval.self, forKey: .toolCallTimeoutSeconds)) ?? 45
+        toolCallTimeoutSeconds = try (c.decodeIfPresent(TimeInterval.self, forKey: .toolCallTimeoutSeconds)) ?? 45
     }
 
     public static func sanitizedToolPrefix(_ name: String) -> String {
@@ -143,7 +143,14 @@ public struct MCPServerSummary: Codable, Sendable, Equatable {
     public let lastError: String?
     public let tools: [MCPToolDescriptor]?
 
-    public init(id: UUID, name: String, connected: Bool, toolCount: Int, lastError: String? = nil, tools: [MCPToolDescriptor]? = nil) {
+    public init(
+        id: UUID,
+        name: String,
+        connected: Bool,
+        toolCount: Int,
+        lastError: String? = nil,
+        tools: [MCPToolDescriptor]? = nil
+    ) {
         self.id = id
         self.name = name
         self.connected = connected
@@ -181,7 +188,13 @@ public struct MCPCallResponse: Codable, Sendable, Equatable {
         public let data: String?
         public let uri: String?
 
-        public init(type: String, text: String? = nil, mimeType: String? = nil, data: String? = nil, uri: String? = nil) {
+        public init(
+            type: String,
+            text: String? = nil,
+            mimeType: String? = nil,
+            data: String? = nil,
+            uri: String? = nil
+        ) {
             self.type = type
             self.text = text
             self.mimeType = mimeType

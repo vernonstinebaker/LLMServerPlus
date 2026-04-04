@@ -1,5 +1,5 @@
 {
-  "originHash" : "96c4421fbc82046b77925b4464f1fc2eb483754283542550026bf960b67669fc",
+  "originHash" : "7475cc914c4cb152c1cd717ba1c073a11185a4c365242b40ec92abaebd2e7b71",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -143,6 +143,24 @@
       "state" : {
         "revision" : "b38443e44d93eca770f2eb68e2a4d0fa100f9aa2",
         "version" : "1.3.0"
+      }
+    },
+    {
+      "identity" : "swiftformat",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/nicklockwood/SwiftFormat",
+      "state" : {
+        "revision" : "c8e50ff2cfc2eab46246c072a9ae25ab656c6ec3",
+        "version" : "0.60.1"
+      }
+    },
+    {
+      "identity" : "swiftlintplugins",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/SimplyDanny/SwiftLintPlugins",
+      "state" : {
+        "revision" : "8a4640d14777685ba8f14e832373160498fbab92",
+        "version" : "0.63.2"
       }
     },
     {

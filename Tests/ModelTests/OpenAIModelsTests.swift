@@ -1,12 +1,11 @@
-import Testing
 import Foundation
 import LLMServerModels
+import Testing
 
-@Suite("OpenAI Models Tests")
 struct OpenAIModelsTests {
     @Test("ChatCompletionRequest decode")
     func decodeRequest() throws {
-        let json = """
+        let json = Data("""
         {
             "model": "gpt-4",
             "messages": [{"role": "user", "content": "Hello"}],
@@ -14,7 +13,7 @@ struct OpenAIModelsTests {
             "max_tokens": 100,
             "stream": true
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
         #expect(req.model == "gpt-4")
         #expect(req.messages.count == 1)
@@ -26,7 +25,7 @@ struct OpenAIModelsTests {
 
     @Test("ChatCompletionRequest decodes string stop and JSON schema parameters")
     func decodeRequestWithStringStopAndToolSchema() throws {
-        let json = """
+        let json = Data("""
         {
             "model": "gpt-4",
             "messages": [{"role": "user", "content": "Hello"}],
@@ -44,11 +43,11 @@ struct OpenAIModelsTests {
                 }
             }]
         }
-        """.data(using: .utf8)!
+        """.utf8)
 
         let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
         #expect(req.stop == ["DONE"])
-        if case .object(let schema)? = req.tools?.first?.function.parameters {
+        if case let .object(schema)? = req.tools?.first?.function.parameters {
             #expect(schema["type"] == .string("object"))
         } else {
             Issue.record("Expected tool schema object")
@@ -78,7 +77,7 @@ struct OpenAIModelsTests {
 
     @Test("ChatCompletionChunk decode")
     func decodeChunk() throws {
-        let json = """
+        let json = Data("""
         {
             "id": "chatcmpl-456",
             "object": "chat.completion.chunk",
@@ -90,7 +89,7 @@ struct OpenAIModelsTests {
                 "finish_reason": null
             }]
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let chunk = try JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: json)
         #expect(chunk.id == "chatcmpl-456")
         #expect(chunk.choices[0].delta.content == "Hello")
@@ -99,7 +98,7 @@ struct OpenAIModelsTests {
 
     @Test("ModelsResponse decode")
     func decodeModelsResponse() throws {
-        let json = """
+        let json = Data("""
         {
             "object": "list",
             "data": [{
@@ -109,7 +108,7 @@ struct OpenAIModelsTests {
                 "owned_by": "openai"
             }]
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let resp = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: json)
         #expect(resp.data.count == 1)
         #expect(resp.data[0].id == "gpt-4")
@@ -117,14 +116,14 @@ struct OpenAIModelsTests {
 
     @Test("ModelsResponse decodes when object field is absent")
     func decodeModelsResponseMissingObject() throws {
-        let json = """
+        let json = Data("""
         {
             "data": [{
                 "id": "openrouter/llama-3",
                 "created": 1700000000
             }]
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let resp = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: json)
         #expect(resp.object == "list")
         #expect(resp.data.count == 1)
@@ -135,13 +134,13 @@ struct OpenAIModelsTests {
 
     @Test("ModelEntry decodes when object and owned_by fields are absent")
     func decodeModelEntryMissingFields() throws {
-        let json = """
+        let json = Data("""
         {
             "data": [{
                 "id": "some-model"
             }]
         }
-        """.data(using: .utf8)!
+        """.utf8)
         let resp = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: json)
         #expect(resp.data[0].id == "some-model")
         #expect(resp.data[0].created == 0)
@@ -151,11 +150,11 @@ struct OpenAIModelsTests {
 
     @Test("MessageContent text variant")
     func textContent() throws {
-        let json = """
+        let json = Data("""
         {"role": "user", "content": "Hello"}
-        """.data(using: .utf8)!
+        """.utf8)
         let msg = try JSONCoding.decode(OpenAIModels.ChatMessage.self, from: json)
-        if case .text(let t) = msg.content {
+        if case let .text(t) = msg.content {
             #expect(t == "Hello")
         } else {
             Issue.record("Expected .text content")
@@ -175,7 +174,7 @@ struct OpenAIModelsTests {
         let data = try JSONCoding.encode(request)
         let decoded = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: data)
 
-        if case .specific(let specific) = decoded.toolChoice {
+        if case let .specific(specific) = decoded.toolChoice {
             #expect(specific.function.name == "lookup")
         } else {
             Issue.record("Expected specific tool choice")

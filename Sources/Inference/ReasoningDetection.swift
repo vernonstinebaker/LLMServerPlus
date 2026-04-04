@@ -1,5 +1,4 @@
 import Foundation
-import LLMServerModels
 
 public enum ReasoningSegment: Equatable, Sendable {
     case content(String)
@@ -7,10 +6,10 @@ public enum ReasoningSegment: Equatable, Sendable {
 
     var runtimeEvent: ModelRuntimeEvent? {
         switch self {
-        case .content(let text):
-            return text.isEmpty ? nil : .tokens(text)
-        case .reasoning(let text):
-            return .reasoning(text)
+        case let .content(text):
+            text.isEmpty ? nil : .tokens(text)
+        case let .reasoning(text):
+            .reasoning(text)
         }
     }
 }
@@ -18,7 +17,7 @@ public enum ReasoningSegment: Equatable, Sendable {
 public struct ReasoningDetection: Sendable {
     private static let allowedTags: [String] = ["think", "thinking"]
 
-    private enum State: Sendable {
+    private enum State {
         case text
         case inTag(accumulated: String)
         case inReasoning(tag: String, accumulated: String)
@@ -46,12 +45,12 @@ public struct ReasoningDetection: Sendable {
         switch state {
         case .text:
             break
-        case .inTag(let accumulated):
+        case let .inTag(accumulated):
             contentBuffer += accumulated
-        case .inReasoning(_, let accumulated):
+        case let .inReasoning(_, accumulated):
             result += drainContent()
             result.append(.reasoning(accumulated))
-        case .inCloseTag(_, let reasoningAccumulated, let tagAccumulated):
+        case let .inCloseTag(_, reasoningAccumulated, tagAccumulated):
             result += drainContent()
             result.append(.reasoning(reasoningAccumulated))
             contentBuffer += tagAccumulated
@@ -70,7 +69,7 @@ public struct ReasoningDetection: Sendable {
                 contentBuffer.append(char)
             }
 
-        case .inTag(let accumulated):
+        case let .inTag(accumulated):
             let next = accumulated + String(char)
             if char == ">" {
                 let tagName = parsedTagName(next)
@@ -91,14 +90,14 @@ public struct ReasoningDetection: Sendable {
                 state = .inTag(accumulated: next)
             }
 
-        case .inReasoning(let tag, let accumulated):
+        case let .inReasoning(tag, accumulated):
             if char == "<" {
                 state = .inCloseTag(tag: tag, reasoningAccumulated: accumulated, tagAccumulated: "<")
             } else {
                 state = .inReasoning(tag: tag, accumulated: accumulated + String(char))
             }
 
-        case .inCloseTag(let tag, let reasoningAccumulated, let tagAccumulated):
+        case let .inCloseTag(tag, reasoningAccumulated, tagAccumulated):
             let next = tagAccumulated + String(char)
             if char == ">" {
                 let tagName = parsedTagName(next)
@@ -121,7 +120,11 @@ public struct ReasoningDetection: Sendable {
                     state = .text
                 }
             } else if char == "<" {
-                state = .inCloseTag(tag: tag, reasoningAccumulated: reasoningAccumulated + tagAccumulated, tagAccumulated: "<")
+                state = .inCloseTag(
+                    tag: tag,
+                    reasoningAccumulated: reasoningAccumulated + tagAccumulated,
+                    tagAccumulated: "<"
+                )
             } else if !couldBeCloseTagPrefix(next, expectedTag: tag) {
                 if couldBeAnyAllowedCloseTagPrefix(next) {
                     state = .inCloseTag(tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: next)

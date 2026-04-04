@@ -1,9 +1,9 @@
 import CoreImage
 import Foundation
-import OSLog
 import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
+import OSLog
 
 public func effectiveCacheOffset(_ cache: [any KVCache]) -> Int {
     for layer in cache {
@@ -60,10 +60,10 @@ public enum MLXGenerationEngine {
         chat.map { message in
             let processedImages = message.images.map { inputImage in
                 switch inputImage {
-                case .ciImage(let image):
-                    return MLXLMCommon.UserInput.Image.ciImage(downscaleIfNeeded(image))
+                case let .ciImage(image):
+                    MLXLMCommon.UserInput.Image.ciImage(downscaleIfNeeded(image))
                 default:
-                    return inputImage
+                    inputImage
                 }
             }
 
@@ -145,7 +145,7 @@ public enum MLXGenerationEngine {
                     "</end_of_turn>",
                     "<end_of_turn>",
                     "<|end|>",
-                    "<eot>",
+                    "<eot>"
                 ])
 
                 let newPromptTokens = fullLMInput.text.tokens.asArray(Int.self)
@@ -163,9 +163,10 @@ public enum MLXGenerationEngine {
                 var cache: [any KVCache]
                 var effectiveInput = fullLMInput
 
-                if let existingCache, let cachedTokens,
-                   fullLMInput.image == nil,
-                   fullLMInput.video == nil
+                if
+                    let existingCache, let cachedTokens,
+                    fullLMInput.image == nil,
+                    fullLMInput.video == nil
                 {
                     var commonPrefixLength = zip(newPromptTokens, cachedTokens).prefix(while: { $0 == $1 }).count
 
@@ -174,7 +175,10 @@ public enum MLXGenerationEngine {
                     }
 
                     let cacheOffset = effectiveCacheOffset(existingCache)
-                    oslog.debug("kvcache prefix match newPrompt=\(newPromptTokens.count) cached=\(cachedTokens.count) commonPrefix=\(commonPrefixLength) cacheOffset=\(cacheOffset)")
+                    oslog
+                        .debug(
+                            "kvcache prefix match newPrompt=\(newPromptTokens.count) cached=\(cachedTokens.count) commonPrefix=\(commonPrefixLength) cacheOffset=\(cacheOffset)"
+                        )
                     if commonPrefixLength > cacheOffset {
                         commonPrefixLength = cacheOffset
                     }
@@ -194,10 +198,11 @@ public enum MLXGenerationEngine {
                         cache = existingCache
                     }
 
-                    if commonPrefixLength > 0,
-                       commonPrefixLength < newPromptTokens.count,
-                       !cache.isEmpty,
-                       effectiveCacheOffset(cache) > 0
+                    if
+                        commonPrefixLength > 0,
+                        commonPrefixLength < newPromptTokens.count,
+                        !cache.isEmpty,
+                        effectiveCacheOffset(cache) > 0
                     {
                         let newTokens = MLXArray(Array(newPromptTokens[commonPrefixLength...]))
                         effectiveInput = LMInput(
@@ -234,13 +239,15 @@ public enum MLXGenerationEngine {
                 }
                 stableTokenCount = min(stableTokenCount, newPromptTokens.count)
 
-                if shouldUseTwoPhasePrefill(
-                    canAttemptTwoPhase: canAttemptTwoPhase,
-                    modelCacheIsNonTrimmable: modelCacheIsNonTrimmable,
-                    promptTokenCount: newPromptTokens.count,
-                    stableTokenCount: stableTokenCount,
-                    hasExistingCache: existingCache != nil
-                ) {
+                if
+                    shouldUseTwoPhasePrefill(
+                        canAttemptTwoPhase: canAttemptTwoPhase,
+                        modelCacheIsNonTrimmable: modelCacheIsNonTrimmable,
+                        promptTokenCount: newPromptTokens.count,
+                        stableTokenCount: stableTokenCount,
+                        hasExistingCache: existingCache != nil
+                    )
+                {
                     let currentOffset = effectiveCacheOffset(cache)
                     if currentOffset < stableTokenCount {
                         let stableSlice = Array(newPromptTokens[currentOffset ..< stableTokenCount])
@@ -266,7 +273,7 @@ public enum MLXGenerationEngine {
                         state: nil
                     )
 
-                    let arraysToEval = cache.flatMap { $0.state }
+                    let arraysToEval = cache.flatMap(\.state)
                     if !arraysToEval.isEmpty {
                         await Task.yield()
                         eval(arraysToEval)
@@ -344,7 +351,7 @@ public enum MLXGenerationEngine {
 
                         let firstTokenIsStop =
                             currentToken == generationContext.tokenizer.unknownTokenId
-                            || generationContext.stopTokenIDs.contains(currentToken)
+                                || generationContext.stopTokenIDs.contains(currentToken)
                         if !firstTokenIsStop {
                             continuation.yield(.token(currentToken))
                             signposter.emitEvent("token", id: .exclusive)
@@ -358,8 +365,9 @@ public enum MLXGenerationEngine {
                                     break
                                 }
 
-                                if let maxTokens = generationContext.maxTokens,
-                                   generationTokenCount >= maxTokens
+                                if
+                                    let maxTokens = generationContext.maxTokens,
+                                    generationTokenCount >= maxTokens
                                 {
                                     stopReason = .length
                                     break
@@ -371,7 +379,7 @@ public enum MLXGenerationEngine {
                                     cache: generationContext.cache.isEmpty ? nil : generationContext.cache
                                 )
 
-                                let stepArraysToEval = generationContext.cache.flatMap { $0.state }
+                                let stepArraysToEval = generationContext.cache.flatMap(\.state)
                                 if !stepArraysToEval.isEmpty {
                                     await Task.yield()
                                     eval(stepArraysToEval)
@@ -385,7 +393,7 @@ public enum MLXGenerationEngine {
 
                                 let isStop =
                                     nextToken == generationContext.tokenizer.unknownTokenId
-                                    || generationContext.stopTokenIDs.contains(nextToken)
+                                        || generationContext.stopTokenIDs.contains(nextToken)
                                 if isStop {
                                     stopReason = .stop
                                     break
@@ -434,7 +442,7 @@ public enum MLXGenerationEngine {
                     )
                 }
 
-                let arraysToEval = cache.flatMap { $0.state }
+                let arraysToEval = cache.flatMap(\.state)
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)

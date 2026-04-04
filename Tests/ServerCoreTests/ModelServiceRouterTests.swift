@@ -1,15 +1,24 @@
 import Foundation
-import Testing
 import LLMServerModels
 import Providers
 @testable import ServerCore
+import Testing
 
-@Suite("ModelServiceRouter Tests")
 struct ModelServiceRouterTests {
     @Test("listModels merges local and remote models")
     func listModelsMergesSources() async {
-        let local = TestModelService(models: [ModelInfo(id: "local/model", name: "model", path: "/tmp/model", sizeBytes: 1)])
-        let remote = TestProviderService(models: [ModelInfo(id: "openai/gpt-4o", name: "gpt-4o", path: "", sizeBytes: 0)])
+        let local = TestModelService(models: [ModelInfo(
+            id: "local/model",
+            name: "model",
+            path: "/tmp/model",
+            sizeBytes: 1
+        )])
+        let remote = TestProviderService(models: [ModelInfo(
+            id: "openai/gpt-4o",
+            name: "gpt-4o",
+            path: "",
+            sizeBytes: 0
+        )])
         let router = ModelServiceRouter(localService: local, providers: ["openai": remote])
 
         let models = await router.listModels()
@@ -148,7 +157,9 @@ private actor TestModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         lastStreamChatRequest = request
         return AsyncThrowingStream { continuation in
             continuation.finish()
@@ -185,14 +196,18 @@ private actor TestProviderService: ProviderService {
         )
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         lastStreamChatRequest = request
         return AsyncThrowingStream { continuation in
             continuation.finish()
         }
     }
 
-    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+    func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
         lastStreamNormalizedRequest = request
         return AsyncThrowingStream { continuation in
             continuation.finish()

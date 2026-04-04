@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import LLMServerModels
 import Providers
+import Testing
 
-@Suite("Live Inference Integration Tests")
 struct LiveInferenceIntegrationTests {
     private var executablePath: String? {
         if let explicit = ProcessInfo.processInfo.environment["LLMSERVERPLUS_XCODE_BINARY"] {
@@ -26,7 +25,7 @@ struct LiveInferenceIntegrationTests {
     private var swiftPMExecutablePath: String? {
         let candidates = [
             "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.build/debug/llmserverplus",
-            "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.build/arm64-apple-macosx/debug/llmserverplus",
+            "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.build/arm64-apple-macosx/debug/llmserverplus"
         ]
         return candidates.first(where: { FileManager.default.fileExists(atPath: $0) })
     }
@@ -54,7 +53,12 @@ struct LiveInferenceIntegrationTests {
         try? FileManager.default.removeItem(at: logURL)
 
         let process = Process()
-        let outputPipe = try await startServer(process: process, executablePath: executablePath, frameworkPath: frameworkPath, port: serverPort)
+        let outputPipe = try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort
+        )
         defer { stopServer(process) }
 
         let modelsURL = try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/models"))
@@ -63,9 +67,10 @@ struct LiveInferenceIntegrationTests {
         #expect(modelsHTTP.statusCode == 200)
 
         let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: modelsData)
-        let phiModel = try #require(models.data.first { $0.id == "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit" }?.id)
+        let phiModel = try #require(models.data.first { $0.id == "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit" }?
+            .id)
 
-        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
@@ -80,14 +85,13 @@ struct LiveInferenceIntegrationTests {
         #expect(chatHTTP.statusCode == 200)
 
         let chat = try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: chatData)
-        let content: String
-        switch chat.choices.first?.message.content {
-        case .text(let text):
-            content = text
-        case .parts(let parts):
-            content = parts.compactMap(\.text).joined(separator: "\n")
+        let content: String = switch chat.choices.first?.message.content {
+        case let .text(text):
+            text
+        case let .parts(parts):
+            parts.compactMap(\.text).joined(separator: "\n")
         case .none:
-            content = ""
+            ""
         }
         #expect(!content.isEmpty)
 
@@ -97,18 +101,25 @@ struct LiveInferenceIntegrationTests {
 
     @Test("xcode built server preserves tool transcript follow-up context")
     func liveToolTranscriptFollowUp() async throws {
-        guard liveToolTranscriptEnabled,
-              let executablePath,
-              let frameworkPath else {
+        guard
+            liveToolTranscriptEnabled,
+            let executablePath,
+            let frameworkPath else
+        {
             return
         }
 
         let serverPort = 18083
         let process = Process()
-        _ = try await startServer(process: process, executablePath: executablePath, frameworkPath: frameworkPath, port: serverPort)
+        _ = try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort
+        )
         defer { stopServer(process) }
 
-        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
@@ -117,10 +128,17 @@ struct LiveInferenceIntegrationTests {
                 .init(role: "system", content: .text("Use tool results as authoritative. Reply briefly.")),
                 .init(role: "user", content: .text("What is the weather?")),
                 .init(role: "assistant", content: .text(""), toolCalls: [
-                    .init(id: "call_weather", function: .init(name: "lookup_weather", arguments: #"{"city":"San Francisco"}"#))
+                    .init(
+                        id: "call_weather",
+                        function: .init(name: "lookup_weather", arguments: #"{"city":"San Francisco"}"#)
+                    )
                 ]),
-                .init(role: "tool", content: .text("San Francisco weather: sunny and 68F."), toolCallId: "call_weather"),
-                .init(role: "user", content: .text("Answer the original question in one short sentence.")),
+                .init(
+                    role: "tool",
+                    content: .text("San Francisco weather: sunny and 68F."),
+                    toolCallId: "call_weather"
+                ),
+                .init(role: "user", content: .text("Answer the original question in one short sentence."))
             ],
             maxTokens: 24,
             temperature: 0
@@ -143,10 +161,15 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18084
         let process = Process()
-        _ = try await startServer(process: process, executablePath: executablePath, frameworkPath: frameworkPath, port: serverPort)
+        _ = try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort
+        )
         defer { stopServer(process) }
 
-        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
@@ -159,7 +182,7 @@ struct LiveInferenceIntegrationTests {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = try #require(response as? HTTPURLResponse)
-        let body = String(decoding: data, as: UTF8.self)
+        let body = try #require(String(data: data, encoding: .utf8))
         #expect(http.statusCode == 200)
         #expect(body.contains("data: "))
         #expect(body.contains("[DONE]"))
@@ -173,7 +196,12 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18086
         let process = Process()
-        _ = try await startServer(process: process, executablePath: executablePath, frameworkPath: frameworkPath, port: serverPort)
+        _ = try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort
+        )
         defer { stopServer(process) }
 
         let sessionID = "live-session-reuse"
@@ -181,7 +209,7 @@ struct LiveInferenceIntegrationTests {
         let prompts = [
             "Reply with the single word OK.",
             "Now reply with the single word STILL.",
-            "Now reply with the single word FINAL.",
+            "Now reply with the single word FINAL."
         ]
 
         for prompt in prompts {
@@ -209,7 +237,12 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18087
         let process = Process()
-        _ = try await startServer(process: process, executablePath: executablePath, frameworkPath: frameworkPath, port: serverPort)
+        _ = try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort
+        )
         defer { stopServer(process) }
 
         let sessionID = "live-hybrid-session"
@@ -217,7 +250,7 @@ struct LiveInferenceIntegrationTests {
         let prompts = [
             "In one sentence, explain what a transformer does well.",
             "In one sentence, explain what a state-space model does well.",
-            "In one sentence, explain why a hybrid model can be useful.",
+            "In one sentence, explain why a hybrid model can be useful."
         ]
 
         for prompt in prompts {
@@ -238,7 +271,7 @@ struct LiveInferenceIntegrationTests {
     }
 
     @Test("xcode built stress command succeeds for a local model")
-    func liveStressCommandSmoke() async throws {
+    func liveStressCommandSmoke() throws {
         guard let executablePath, let frameworkPath else {
             return
         }
@@ -249,11 +282,11 @@ struct LiveInferenceIntegrationTests {
             "stress",
             "--models-dir", modelsDirectory,
             "--cooldown", "0",
-            "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+            "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
         ]
         process.environment = ProcessInfo.processInfo.environment.merging([
             "DYLD_FRAMEWORK_PATH": frameworkPath,
-            "DYLD_LIBRARY_PATH": frameworkPath,
+            "DYLD_LIBRARY_PATH": frameworkPath
         ]) { _, new in new }
 
         let outputPipe = Pipe()
@@ -262,13 +295,13 @@ struct LiveInferenceIntegrationTests {
         try process.run()
         process.waitUntilExit()
 
-        let output = String(decoding: outputPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let output = try #require(String(data: outputPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8))
         #expect(process.terminationStatus == 0)
         #expect(output.contains("[stress] lmstudio-community/Phi-4-mini-reasoning-MLX-4bit: ok"))
     }
 
     @Test("swiftpm cli stress command succeeds for a local model")
-    func swiftPMStressCommandSmoke() async throws {
+    func swiftPMStressCommandSmoke() throws {
         guard let swiftPMExecutablePath else {
             return
         }
@@ -279,7 +312,7 @@ struct LiveInferenceIntegrationTests {
             "stress",
             "--models-dir", modelsDirectory,
             "--cooldown", "0",
-            "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+            "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
         ]
 
         let outputPipe = Pipe()
@@ -288,22 +321,27 @@ struct LiveInferenceIntegrationTests {
         try process.run()
         process.waitUntilExit()
 
-        let output = String(decoding: outputPipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let output = try #require(String(data: outputPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8))
         #expect(process.terminationStatus == 0)
         #expect(output.contains("[stress] lmstudio-community/Phi-4-mini-reasoning-MLX-4bit: ok"))
     }
 
     @Test("xcode built server proxies OpenRouter free model when enabled")
     func liveOpenRouterProxySmoke() async throws {
-        guard remoteProviderTestsEnabled,
-              let executablePath,
-              let frameworkPath else {
+        guard
+            remoteProviderTestsEnabled,
+            let executablePath,
+            let frameworkPath else
+        {
             return
         }
 
         let apiKey = try #require(ProcessInfo.processInfo.environment["LLMSERVERPLUS_OPENROUTER_API_KEY"])
         let model = ProcessInfo.processInfo.environment["LLMSERVERPLUS_OPENROUTER_MODEL"] ?? "meta-llama/llama-3.3-8b-instruct:free"
-        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("llmserverplus-live-\(UUID().uuidString)", isDirectory: true)
+        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "llmserverplus-live-\(UUID().uuidString)",
+            isDirectory: true
+        )
         try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
         defer {
             try? FileManager.default.removeItem(at: configDirectory)
@@ -328,7 +366,7 @@ struct LiveInferenceIntegrationTests {
         )
         defer { stopServer(process) }
 
-        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:18085/v1/chat/completions")))
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:18085/v1/chat/completions")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
@@ -349,16 +387,21 @@ struct LiveInferenceIntegrationTests {
 
     @Test("xcode built server proxies infini-ai Anthropic-format model when enabled")
     func liveInfiniAIAnthropicProxySmoke() async throws {
-        guard remoteProviderTestsEnabled,
-              let executablePath,
-              let frameworkPath else {
+        guard
+            remoteProviderTestsEnabled,
+            let executablePath,
+            let frameworkPath else
+        {
             return
         }
 
         let apiKey = try #require(ProcessInfo.processInfo.environment["LLMSERVERPLUS_INFINI_API_KEY"])
         let model = ProcessInfo.processInfo.environment["LLMSERVERPLUS_INFINI_MODEL"] ?? "deepseek-v3"
         let serverPort = 18088
-        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("llmserverplus-infini-\(UUID().uuidString)", isDirectory: true)
+        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "llmserverplus-infini-\(UUID().uuidString)",
+            isDirectory: true
+        )
         try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: configDirectory) }
 
@@ -381,7 +424,7 @@ struct LiveInferenceIntegrationTests {
         )
         defer { stopServer(process) }
 
-        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
@@ -395,26 +438,30 @@ struct LiveInferenceIntegrationTests {
         #expect(http.statusCode == 200)
 
         let chat = try JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: data)
-        let content: String
-        switch chat.content.first {
-        case .text(let block): content = block.text
-        default: content = ""
+        let content: String = switch chat.content.first {
+        case let .text(block): block.text
+        default: ""
         }
         #expect(!content.isEmpty)
     }
 
     @Test("xcode built server streams infini-ai Anthropic-format model when enabled")
     func liveInfiniAIAnthropicStreamSmoke() async throws {
-        guard remoteProviderTestsEnabled,
-              let executablePath,
-              let frameworkPath else {
+        guard
+            remoteProviderTestsEnabled,
+            let executablePath,
+            let frameworkPath else
+        {
             return
         }
 
         let apiKey = try #require(ProcessInfo.processInfo.environment["LLMSERVERPLUS_INFINI_API_KEY"])
         let model = ProcessInfo.processInfo.environment["LLMSERVERPLUS_INFINI_MODEL"] ?? "deepseek-v3"
         let serverPort = 18089
-        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent("llmserverplus-infini-stream-\(UUID().uuidString)", isDirectory: true)
+        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "llmserverplus-infini-stream-\(UUID().uuidString)",
+            isDirectory: true
+        )
         try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: configDirectory) }
 
@@ -437,7 +484,7 @@ struct LiveInferenceIntegrationTests {
         )
         defer { stopServer(process) }
 
-        var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
@@ -449,7 +496,7 @@ struct LiveInferenceIntegrationTests {
 
         let (data, response) = try await URLSession.shared.data(for: request)
         let http = try #require(response as? HTTPURLResponse)
-        let body = String(decoding: data, as: UTF8.self)
+        let body = try #require(String(data: data, encoding: .utf8))
         #expect(http.statusCode == 200)
         #expect(body.contains("content_block_delta"))
         #expect(body.contains("message_stop"))
@@ -466,7 +513,7 @@ struct LiveInferenceIntegrationTests {
         process.arguments = ["serve", "--port", String(port), "--models-dir", modelsDirectory]
         process.environment = ProcessInfo.processInfo.environment.merging([
             "DYLD_FRAMEWORK_PATH": frameworkPath,
-            "DYLD_LIBRARY_PATH": frameworkPath,
+            "DYLD_LIBRARY_PATH": frameworkPath
         ].merging(extraEnvironment) { _, new in new }) { _, new in new }
 
         let outputPipe = Pipe()
@@ -486,8 +533,7 @@ struct LiveInferenceIntegrationTests {
                 if let http = response as? HTTPURLResponse, http.statusCode == 200 {
                     return
                 }
-            } catch {
-            }
+            } catch {}
             try await Task.sleep(for: .milliseconds(250))
         }
         Issue.record("Timed out waiting for server readiness on port \(port)")
@@ -497,7 +543,7 @@ struct LiveInferenceIntegrationTests {
         port: Int,
         request: OpenAIModels.ChatCompletionRequest
     ) async throws -> OpenAIModels.ChatCompletionResponse {
-        var urlRequest = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        var urlRequest = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
         urlRequest.httpMethod = "POST"
         urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         urlRequest.httpBody = try JSONCoding.encode(request)
@@ -517,12 +563,12 @@ struct LiveInferenceIntegrationTests {
 
     private func textContent(from content: OpenAIModels.MessageContent?) -> String {
         switch content {
-        case .text(let text):
-            return text
-        case .parts(let parts):
-            return parts.compactMap(\.text).joined(separator: "\n")
+        case let .text(text):
+            text
+        case let .parts(parts):
+            parts.compactMap(\.text).joined(separator: "\n")
         case .none:
-            return ""
+            ""
         }
     }
 }

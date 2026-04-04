@@ -31,8 +31,7 @@ public enum GenerationScheduler {
     }
 }
 
-struct GenerationSlot: Sendable {
-    let id: String
+struct GenerationSlot {
     let task: Task<Void, Never>
 }
 
@@ -66,6 +65,7 @@ public struct GenerationParameters: Sendable {
 
 public enum ToolChoiceOption: Sendable, Equatable {
     case auto
+    // swiftlint:disable:next discouraged_none_name
     case none
     case function(String)
 }
@@ -83,12 +83,19 @@ public struct ServiceToolInvocation: Error, Sendable {
 }
 
 public enum StreamingToolHint: Sendable {
+    // periphery:ignore
     private static let sentinel: Character = "\u{FFFE}"
     private static let toolPrefix = "\u{FFFE}tool:"
     private static let argsPrefix = "\u{FFFE}args:"
 
-    public static func encode(_ toolName: String) -> String { toolPrefix + toolName }
-    public static func encodeArgs(_ fragment: String) -> String { argsPrefix + fragment }
+    public static func encode(_ toolName: String) -> String {
+        toolPrefix + toolName
+    }
+
+    public static func encodeArgs(_ fragment: String) -> String {
+        argsPrefix + fragment
+    }
+
     public static func decode(_ delta: String) -> String? {
         guard delta.hasPrefix(toolPrefix) else { return nil }
         return String(delta.dropFirst(toolPrefix.count))
@@ -108,14 +115,14 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
 
     public var normalized: NormalizedStreamEvent? {
         switch self {
-        case .tokens(let text):
-            return text.isEmpty ? nil : .content(text)
-        case .reasoning(let text):
-            return .reasoning(text)
-        case .toolInvocation(let name, let argsJSON):
-            return .toolInvocation(name: name, argsJSON: argsJSON)
-        case .usage(let p, let c):
-            return .usage(promptTokens: p, completionTokens: c)
+        case let .tokens(text):
+            text.isEmpty ? nil : .content(text)
+        case let .reasoning(text):
+            .reasoning(text)
+        case let .toolInvocation(name, argsJSON):
+            .toolInvocation(name: name, argsJSON: argsJSON)
+        case let .usage(p, c):
+            .usage(promptTokens: p, completionTokens: c)
         }
     }
 }
@@ -177,11 +184,16 @@ public protocol ModelRuntimeServing: Sendable {
     func activeSlotCount() async -> Int
 }
 
-extension ModelRuntimeServing {
-    public func pendingQueueDepth() async -> Int { 0 }
-    public func activeSlotCount() async -> Int { 0 }
+public extension ModelRuntimeServing {
+    func pendingQueueDepth() async -> Int {
+        0
+    }
 
-    public func respondWithToolsAndUsage(
+    func activeSlotCount() async -> Int {
+        0
+    }
+
+    func respondWithToolsAndUsage(
         modelPath: String,
         modelName: String,
         messages: [OpenAIModels.ChatMessage],
@@ -210,7 +222,7 @@ extension OpenAIModels.ToolChoice {
             .auto
         case .none:
             .none
-        case .specific(let specific):
+        case let .specific(specific):
             .function(specific.function.name)
         }
     }
@@ -219,7 +231,7 @@ extension OpenAIModels.ToolChoice {
 extension OpenAIModels.ToolDefinition {
     func tokenizerToolSpec() -> [String: any Sendable] {
         var functionSpec: [String: any Sendable] = [
-            "name": function.name,
+            "name": function.name
         ]
 
         if let description = function.description {
@@ -232,7 +244,7 @@ extension OpenAIModels.ToolDefinition {
 
         return [
             "type": type,
-            "function": functionSpec,
+            "function": functionSpec
         ]
     }
 }
@@ -240,17 +252,17 @@ extension OpenAIModels.ToolDefinition {
 extension OpenAIModels.ChatMessage {
     var textContent: String {
         switch content {
-        case .text(let text):
-            return text
-        case .parts(let parts):
-            return parts.compactMap(\.text).joined(separator: "\n")
+        case let .text(text):
+            text
+        case let .parts(parts):
+            parts.compactMap(\.text).joined(separator: "\n")
         case .none:
-            return ""
+            ""
         }
     }
 
     var imageURLs: [String] {
-        guard case .parts(let parts) = content else { return [] }
+        guard case let .parts(parts) = content else { return [] }
         return parts.compactMap { part in
             guard part.type == "image_url" else { return nil }
             return part.imageUrl?.url
@@ -263,17 +275,19 @@ extension JSONValue {
         switch self {
         case .null:
             return .null
-        case .bool(let b):
+        case let .bool(b):
             return .boolean(b)
-        case .number(let n):
+        case let .number(n):
             return .double(n)
-        case .string(let s):
+        case let .string(s):
             return .string(s)
-        case .array(let a):
+        case let .array(a):
             return .array(a.map { $0.toJinjaValue() })
-        case .object(let o):
+        case let .object(o):
             var dict = OrderedDictionary<String, Jinja.Value>()
-            for (k, v) in o { dict[k] = v.toJinjaValue() }
+            for (k, v) in o {
+                dict[k] = v.toJinjaValue()
+            }
             return .object(dict)
         }
     }

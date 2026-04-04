@@ -34,15 +34,15 @@ public enum JSONValue: Codable, Sendable, Equatable {
         switch self {
         case .null:
             try container.encodeNil()
-        case .bool(let bool):
+        case let .bool(bool):
             try container.encode(bool)
-        case .number(let number):
+        case let .number(number):
             try container.encode(number)
-        case .string(let string):
+        case let .string(string):
             try container.encode(string)
-        case .array(let array):
+        case let .array(array):
             try container.encode(array)
-        case .object(let object):
+        case let .object(object):
             try container.encode(object)
         }
     }

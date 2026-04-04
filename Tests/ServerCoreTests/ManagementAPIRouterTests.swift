@@ -1,11 +1,9 @@
-import Testing
-import NIOHTTP1
 import LLMServerModels
+import NIOHTTP1
 @testable import ServerCore
+import Testing
 
-@Suite("Management API Router Tests")
 struct ManagementAPIRouterTests {
-
     // MARK: - Lifecycle routes
 
     @Test("POST /shutdown routes to v1Shutdown")
@@ -69,7 +67,8 @@ struct ManagementAPIRouterTests {
 
     @Test("GET /providers/my-provider/health routes to v1ProviderHealth with hyphenated name")
     func providerHealthHyphenatedName() {
-        #expect(Router.route(method: .GET, path: "/providers/my-provider/health") == .v1ProviderHealth(name: "my-provider"))
+        #expect(Router
+            .route(method: .GET, path: "/providers/my-provider/health") == .v1ProviderHealth(name: "my-provider"))
     }
 
     // MARK: - Models health route
@@ -137,7 +136,8 @@ struct ManagementAPIRouterTests {
 
     @Test("GET /mcp/servers/myserver/health routes to v1MCPServerHealth")
     func mcpServerHealthRoute() {
-        #expect(Router.route(method: .GET, path: "/mcp/servers/myserver/health") == .v1MCPServerHealth(name: "myserver"))
+        #expect(Router
+            .route(method: .GET, path: "/mcp/servers/myserver/health") == .v1MCPServerHealth(name: "myserver"))
     }
 
     // MARK: - Full URL round-trips through normalize then route

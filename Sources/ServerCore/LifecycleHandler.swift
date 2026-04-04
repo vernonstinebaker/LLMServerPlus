@@ -1,6 +1,6 @@
 import Foundation
-import NIOHTTP1
 import LLMServerModels
+import NIOHTTP1
 
 struct LifecycleHandler {
     private let shutdownClosure: @Sendable () async -> Void
@@ -10,8 +10,8 @@ struct LifecycleHandler {
         shutdown: @escaping @Sendable () async -> Void,
         reload: @escaping @Sendable (ServerConfig) async -> ServerConfig
     ) {
-        self.shutdownClosure = shutdown
-        self.reloadClosure = reload
+        shutdownClosure = shutdown
+        reloadClosure = reload
     }
 
     func handleShutdown() async -> (HTTPResponseStatus, String) {

@@ -1,13 +1,11 @@
 import Foundation
-import Testing
-import LLMServerModels
 import Inference
+import LLMServerModels
 import NIOCore
 @testable import ServerCore
+import Testing
 
-@Suite("OpenAIHandler")
 struct OpenAIHandlerTests {
-
     // MARK: - handleChatCompletionWithHeaders basic paths
 
     @Test("handleChatCompletion with nil body returns 400")
@@ -67,7 +65,7 @@ struct OpenAIHandlerTests {
         #expect(retryAfter != nil)
         let seconds = Int(retryAfter?.1 ?? "")
         #expect(seconds != nil)
-        #expect(seconds! > 0)
+        #expect(try #require(seconds) > 0)
     }
 
     // MARK: - Backpressure headers on success responses
@@ -314,7 +312,9 @@ struct OpenAIHandlerTests {
             messages: [.init(role: "user", content: .text("Hello"))]
         ))
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
         #expect(events == [
             .reasoning("think step"),
             .content("final answer"),
@@ -369,7 +369,9 @@ struct OpenAIHandlerTests {
             messages: [.init(role: "user", content: .text("What is 6 times 7?"))]
         ))
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
+        for try await event in stream {
+            events.append(event)
+        }
         let reasoningIdx = try #require(events.firstIndex(of: .reasoning("I need to think about this carefully.")))
         let contentIdx = try #require(events.firstIndex(of: .content("The answer is 42.")))
         #expect(reasoningIdx < contentIdx)
@@ -386,8 +388,12 @@ struct OpenAIHandlerTests {
             messages: [.init(role: "user", content: .text("What is 6 times 7?"))]
         ))
         var events: [NormalizedStreamEvent] = []
-        for try await event in stream { events.append(event) }
-        #expect(!events.contains(where: { if case .reasoning = $0 { return true }; return false }))
+        for try await event in stream {
+            events.append(event)
+        }
+        #expect(!events.contains(where: { if case .reasoning = $0 { return true }
+            return false
+        }))
         #expect(events.contains(.content("The answer is 42.")))
     }
 
@@ -434,20 +440,36 @@ private actor MockOpenAIModelService: ModelService {
     let _streamChunkCount: Int
     let _normalizedEvents: [NormalizedStreamEvent]
 
-    init(shouldThrow: ThrowBehavior? = nil, queueDepth: Int = 0, activeSlots: Int = 0, streamChunkCount: Int = 0, normalizedEvents: [NormalizedStreamEvent] = []) {
+    init(
+        shouldThrow: ThrowBehavior? = nil,
+        queueDepth: Int = 0,
+        activeSlots: Int = 0,
+        streamChunkCount: Int = 0,
+        normalizedEvents: [NormalizedStreamEvent] = []
+    ) {
         self.shouldThrow = shouldThrow
-        self._queueDepth = queueDepth
-        self._activeSlots = activeSlots
-        self._streamChunkCount = streamChunkCount
-        self._normalizedEvents = normalizedEvents
+        _queueDepth = queueDepth
+        _activeSlots = activeSlots
+        _streamChunkCount = streamChunkCount
+        _normalizedEvents = normalizedEvents
     }
 
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
-    func queueDepth() async -> Int { _queueDepth }
-    func activeSlotCount() async -> Int { _activeSlots }
+    func queueDepth() async -> Int {
+        _queueDepth
+    }
 
-    func completeChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> OpenAIModels.ChatCompletionResponse {
+    func activeSlotCount() async -> Int {
+        _activeSlots
+    }
+
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
         lastPriority = priority
         switch shouldThrow {
@@ -472,7 +494,10 @@ private actor MockOpenAIModelService: ModelService {
         try await completeChat(request: request, priority: .normal)
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         lastRequest = request
         lastPriority = priority
         switch shouldThrow {
@@ -482,7 +507,7 @@ private actor MockOpenAIModelService: ModelService {
         }
         let count = _streamChunkCount
         return AsyncThrowingStream { continuation in
-            for i in 0..<count {
+            for i in 0 ..< count {
                 continuation.yield(OpenAIModels.ChatCompletionChunk(
                     id: "chunk-\(i)",
                     created: 0,
@@ -494,15 +519,23 @@ private actor MockOpenAIModelService: ModelService {
         }
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         try await streamChat(request: request, priority: .normal)
     }
 
-    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         lastStreamNormalizedRequest = request
-        let events = _normalizedEvents.isEmpty ? [NormalizedStreamEvent.content("normalized"), .finish(reason: "stop")] : _normalizedEvents
+        let events = _normalizedEvents
+            .isEmpty ? [NormalizedStreamEvent.content("normalized"), .finish(reason: "stop")] : _normalizedEvents
         return AsyncThrowingStream { continuation in
-            for event in events { continuation.yield(event) }
+            for event in events {
+                continuation.yield(event)
+            }
             continuation.finish()
         }
     }

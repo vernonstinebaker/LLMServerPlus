@@ -1,10 +1,9 @@
 import Foundation
+@testable import Inference
 import Jinja
 import LLMServerModels
 import Testing
-@testable import Inference
 
-@Suite("JSONValue → Jinja.Value conversion")
 struct JinjaConversionTests {
     @Test("null converts to .null")
     func nullConverts() {
@@ -39,7 +38,7 @@ struct JinjaConversionTests {
     func objectConverts() {
         let input = JSONValue.object(["key": .string("value"), "flag": .bool(false)])
         let result = input.toJinjaValue()
-        guard case .object(let dict) = result else {
+        guard case let .object(dict) = result else {
             Issue.record("Expected .object, got \(result)")
             return
         }
@@ -54,17 +53,17 @@ struct JinjaConversionTests {
             "properties": .object([
                 "location": .object([
                     "type": .string("string"),
-                    "description": .string("The city"),
+                    "description": .string("The city")
                 ]),
                 "unit": .object([
                     "type": .string("string"),
-                    "enum": .array([.string("celsius"), .string("fahrenheit")]),
-                ]),
+                    "enum": .array([.string("celsius"), .string("fahrenheit")])
+                ])
             ]),
-            "required": .array([.string("location")]),
+            "required": .array([.string("location")])
         ])
         let result = parameters.toJinjaValue()
-        guard case .object(let dict) = result else {
+        guard case let .object(dict) = result else {
             Issue.record("Expected .object")
             return
         }
@@ -81,9 +80,9 @@ struct JinjaConversionTests {
                 parameters: JSONValue.object([
                     "type": .string("object"),
                     "properties": .object([
-                        "location": .object(["type": .string("string")]),
+                        "location": .object(["type": .string("string")])
                     ]),
-                    "required": .array([.string("location")]),
+                    "required": .array([.string("location")])
                 ])
             )
         )

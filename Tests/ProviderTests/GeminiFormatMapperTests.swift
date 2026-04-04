@@ -1,11 +1,9 @@
-import Testing
 import Foundation
 import LLMServerModels
 import Providers
+import Testing
 
-@Suite("GeminiFormatMapper Tests")
 struct GeminiFormatMapperTests {
-
     // MARK: - openAIToGeminiContents
 
     @Test("openAIToGeminiContents maps assistant role to model")
@@ -15,7 +13,7 @@ struct GeminiFormatMapperTests {
             messages: [
                 .init(role: "user", content: .text("Hello")),
                 .init(role: "assistant", content: .text("Hi there")),
-                .init(role: "user", content: .text("How are you?")),
+                .init(role: "user", content: .text("How are you?"))
             ]
         )
 
@@ -36,8 +34,8 @@ struct GeminiFormatMapperTests {
             messages: [
                 .init(role: "user", content: .parts([
                     .init(type: "text", text: "Part A"),
-                    .init(type: "text", text: "Part B"),
-                ])),
+                    .init(type: "text", text: "Part B")
+                ]))
             ]
         )
 
@@ -77,7 +75,7 @@ struct GeminiFormatMapperTests {
 
         #expect(result.model == "gemini-2.0-flash")
         #expect(result.choices.first?.finishReason == "stop")
-        if case .text(let text) = result.choices.first?.message.content {
+        if case let .text(text) = result.choices.first?.message.content {
             #expect(text == "Hello world")
         } else {
             Issue.record("Expected text content")
@@ -107,8 +105,8 @@ struct GeminiFormatMapperTests {
 
         let result = GeminiFormatMapper.geminiResponseToOpenAI(response, model: "gemini-2.0-flash")
 
-        if case .text(let text) = result.choices.first?.message.content {
-            #expect(text == "")
+        if case let .text(text) = result.choices.first?.message.content {
+            #expect(text.isEmpty)
         } else {
             Issue.record("Expected empty text content")
         }
@@ -121,7 +119,7 @@ struct GeminiFormatMapperTests {
         let request = GeminiModels.GenerateContentRequest(
             contents: [
                 .init(role: "user", parts: [.init(text: "Hello")]),
-                .init(role: "model", parts: [.init(text: "Hi")]),
+                .init(role: "model", parts: [.init(text: "Hi")])
             ],
             systemInstruction: .init(parts: [.init(text: "Be helpful.")]),
             generationConfig: .init(temperature: 0.6, topP: 0.8, maxOutputTokens: 200, stopSequences: ["END"])
@@ -137,7 +135,7 @@ struct GeminiFormatMapperTests {
 
         #expect(result.messages.count == 3)
         #expect(result.messages[0].role == "system")
-        if case .text(let text) = result.messages[0].content {
+        if case let .text(text) = result.messages[0].content {
             #expect(text == "Be helpful.")
         } else {
             Issue.record("Expected system text")

@@ -33,7 +33,7 @@ public final class WindowManager {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        self.settingsWindow = window
+        settingsWindow = window
     }
 
     public func showOnboarding(viewModel: MenuBarViewModel) {
@@ -61,6 +61,6 @@ public final class WindowManager {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
 
-        self.onboardingWindow = window
+        onboardingWindow = window
     }
 }

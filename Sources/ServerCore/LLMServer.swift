@@ -1,9 +1,9 @@
 import Foundation
 import Inference
+import LLMServerModels
 import NIOCore
 import NIOHTTP1
 import NIOPosix
-import LLMServerModels
 
 public actor LLMServer {
     private var group: MultiThreadedEventLoopGroup?
@@ -34,7 +34,7 @@ public actor LLMServer {
         logFileURL: URL? = nil
     ) {
         self.config = config
-        self.port = config.port
+        port = config.port
         self.modelService = modelService
         self.mcpService = mcpService
         self.localModelLister = localModelLister
@@ -43,21 +43,28 @@ public actor LLMServer {
         self.localModelListerFactory = localModelListerFactory
         self.remoteModelListerFactory = remoteModelListerFactory
         self.persist = persist ?? { try $0.save() }
-        self.logStore = RequestLogStore(logFileURL: logFileURL)
+        logStore = RequestLogStore(logFileURL: logFileURL)
     }
 
     public static func eventLoopThreadCount() -> Int {
         min(System.coreCount, 4)
     }
 
-    public var currentConfig: ServerConfig { config }
+    public var currentConfig: ServerConfig {
+        config
+    }
 
     public var currentModelServiceTag: String {
         if let tagged = modelService as? TaggedModelService { return tagged.tag }
         return ""
     }
 
-    public func applyReload(config newConfig: ServerConfig, mcpService newMCPService: (any MCPService)?, modelService newModelService: (any ModelService)? = nil, remoteModelLister newRemoteModelLister: (@Sendable () async -> [ModelInfo])? = nil) {
+    public func applyReload(
+        config newConfig: ServerConfig,
+        mcpService newMCPService: (any MCPService)?,
+        modelService newModelService: (any ModelService)? = nil,
+        remoteModelLister newRemoteModelLister: (@Sendable () async -> [ModelInfo])? = nil
+    ) {
         let preservedPort = channel?.localAddress?.port ?? config.port
         let preservedHost = config.listenHost
         config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
@@ -66,7 +73,16 @@ public actor LLMServer {
         if let lister = newRemoteModelLister { remoteModelLister = lister }
     }
 
-    func currentHandlerDependencies() -> (modelService: any ModelService, mcpService: (any MCPService)?, config: ServerConfig, logStore: RequestLogStore, localModelLister: (@Sendable () async -> [ModelInfo])?, remoteModelLister: (@Sendable () async -> [ModelInfo])?) {
+    func currentHandlerDependencies()
+        -> (
+            modelService: any ModelService,
+            mcpService: (any MCPService)?,
+            config: ServerConfig,
+            logStore: RequestLogStore,
+            localModelLister: (@Sendable () async -> [ModelInfo])?,
+            remoteModelLister: (@Sendable () async -> [ModelInfo])?
+        )
+    {
         (modelService, mcpService, config, logStore, localModelLister, remoteModelLister)
     }
 
@@ -100,13 +116,14 @@ public actor LLMServer {
                     let promise = channel.eventLoop.makePromise(of: Void.self)
                     Task {
                         let deps = await self.currentHandlerDependencies()
-                        let configMutator: @Sendable (ServerConfig) async throws -> ServerConfig = { [weak self] newConfig in
-                            guard let self else { return newConfig }
-                            return try await self.applyConfig(newConfig)
-                        }
+                        let configMutator: @Sendable (ServerConfig) async throws
+                            -> ServerConfig = { [weak self] newConfig in
+                                guard let self else { return newConfig }
+                                return try await applyConfig(newConfig)
+                            }
                         let shutdownHandler: @Sendable () async -> Void = { [weak self] in
                             guard let self else { return }
-                            try? await self.stop()
+                            try? await stop()
                             exit(0)
                         }
                         channel.pipeline.configureHTTPServerPipeline().flatMap {
@@ -137,7 +154,7 @@ public actor LLMServer {
             .childChannelOption(ChannelOptions.recvAllocator, value: AdaptiveRecvByteBufferAllocator())
 
         let ch = try await bootstrap.bind(host: config.listenHost, port: port).get()
-        self.channel = ch
+        channel = ch
 
         guard let addr = ch.localAddress, let boundPort = addr.port else {
             throw ServerError.bindFailed("Could not determine bound port")

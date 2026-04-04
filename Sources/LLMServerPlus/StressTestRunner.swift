@@ -23,14 +23,13 @@ extension CLICommandRunner {
                     temperature: 0,
                     stop: ["DONE"]
                 ))
-                let content: String
-                switch response.choices.first?.message.content {
-                case .text(let text):
-                    content = text
-                case .parts(let parts):
-                    content = parts.compactMap(\.text).joined(separator: "\n")
+                let content: String = switch response.choices.first?.message.content {
+                case let .text(text):
+                    text
+                case let .parts(parts):
+                    parts.compactMap(\.text).joined(separator: "\n")
                 case .none:
-                    content = ""
+                    ""
                 }
                 print("[stress] \(model): ok :: \(content.prefix(80))")
             } catch {

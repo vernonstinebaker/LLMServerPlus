@@ -1,14 +1,11 @@
 import Foundation
+@testable import Inference
+import LLMServerModels
 import MLX
 import MLXLMCommon
 import Testing
-import LLMServerModels
 
-@testable import Inference
-
-@Suite("Phase C – two-phase prefill decision")
 struct TwoPhasePrefillDecisionTests {
-
     @Test("fires with minimal generation prefix of one token")
     func firesWithSingleTokenGenerationPrefix() {
         #expect(
@@ -16,7 +13,7 @@ struct TwoPhasePrefillDecisionTests {
                 canAttemptTwoPhase: true,
                 modelCacheIsNonTrimmable: true,
                 promptTokenCount: 10,
-                stableTokenCount: 9,    // generationPrefixLength == 1
+                stableTokenCount: 9, // generationPrefixLength == 1
                 hasExistingCache: true
             )
         )
@@ -127,9 +124,7 @@ struct TwoPhasePrefillDecisionTests {
     }
 }
 
-@Suite("Phase C – effective cache offset")
 struct EffectiveCacheOffsetTests {
-
     @Test("returns zero for an empty cache")
     func emptyCache() {
         #expect(effectiveCacheOffset([]) == 0)
@@ -171,8 +166,7 @@ struct EffectiveCacheOffsetTests {
 }
 
 private actor ParameterCapturingBackend: GenerationBackend {
-
-    struct Captured: Sendable {
+    struct Captured {
         let requestId: String
         let sessionId: String?
         let cacheHint: String?
@@ -220,13 +214,11 @@ private actor ParameterCapturingBackend: GenerationBackend {
     }
 }
 
-@Suite("Phase C – snapshot selection in ModelRuntime")
 struct SnapshotSelectionTests {
-
     private func messages(system: String = "You are a helpful assistant.") -> [OpenAIModels.ChatMessage] {
         [
             .init(role: "system", content: .text(system)),
-            .init(role: "user", content: .text("Hello")),
+            .init(role: "user", content: .text("Hello"))
         ]
     }
 
@@ -250,7 +242,9 @@ struct SnapshotSelectionTests {
         #expect(cap.sessionId == sessionId)
 
         var collected: [String] = []
-        for try await token in stream { collected.append(token) }
+        for try await token in stream {
+            collected.append(token)
+        }
         #expect(collected == ["hello"])
     }
 
@@ -271,7 +265,8 @@ struct SnapshotSelectionTests {
 
         let cap = await backend.waitForCapture()
         #expect(cap.sessionId != nil, "stateless request must receive an ephemeral session ID")
-        #expect(cap.sessionId! != "", "ephemeral session ID must be non-empty")
+        // swiftlint:disable:next empty_string
+        #expect(try #require(cap.sessionId) != "", "ephemeral session ID must be non-empty")
 
         for try await _ in stream {}
     }
@@ -321,7 +316,7 @@ struct SnapshotSelectionTests {
             modelName: "test/model",
             messages: messages() + [
                 .init(role: "assistant", content: .text("Hi!")),
-                .init(role: "user", content: .text("How are you?")),
+                .init(role: "user", content: .text("How are you?"))
             ],
             generation: .init(temperature: 0.7, maxTokens: 10, sessionId: sessionId),
             stopSequences: [],
@@ -334,9 +329,7 @@ struct SnapshotSelectionTests {
     }
 }
 
-@Suite("Phase C – prefix hash properties")
 struct PrefixHashPropertiesTests {
-
     @Test("same inputs produce the same hash on repeated calls")
     func hashIsStable() {
         let h1 = ModelRuntime.computePrefixHash(systemContent: "You are helpful.", toolNames: ["search", "write"])
@@ -383,7 +376,7 @@ struct PrefixHashPropertiesTests {
     func hashLength() {
         let h = ModelRuntime.computePrefixHash(systemContent: "x", toolNames: [])
         #expect(h.count == 32)
-        #expect(h.allSatisfy { $0.isHexDigit })
+        #expect(try h.allSatisfy(\.isHexDigit))
     }
 
     @Test("empty system content with empty tools has a deterministic hash")
@@ -395,9 +388,7 @@ struct PrefixHashPropertiesTests {
     }
 }
 
-@Suite("Phase C – prefix cache store operations")
 struct PrefixCacheStoreTests {
-
     @Test("prefixKey embeds model name and hash")
     func prefixKeyContainsModelAndHash() {
         let key = KVCacheStore.prefixKey(modelName: "org/model-7b", hash: "abc123")
@@ -462,7 +453,7 @@ struct PrefixCacheStoreTests {
     @Test("clearAll removes every entry")
     func clearAllRemovesAll() {
         var store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
-        let ids = (0..<5).map { "sess-\($0)-\(UUID().uuidString)" }
+        let ids = (0 ..< 5).map { "sess-\($0)-\(UUID().uuidString)" }
         for id in ids {
             store._testPutSized(sessionId: id, modelName: "model", sizeBytes: 64)
         }
@@ -490,9 +481,7 @@ struct PrefixCacheStoreTests {
     }
 }
 
-@Suite("Phase C – KV cache budget enforcement")
 struct KVCacheBudgetTests {
-
     @Test("ensureBudget with infinite budget evicts nothing")
     func ensureBudgetWithInfiniteBudget() {
         var store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
@@ -546,9 +535,7 @@ struct KVCacheBudgetTests {
     }
 }
 
-@Suite("Phase C – deep copy cache")
 struct DeepCopyCacheTests {
-
     @Test("deepCopyCache of an empty array returns an empty array")
     func emptyCache() {
         let copy = KVCacheStore.deepCopyCache([])
@@ -602,8 +589,7 @@ struct DeepCopyCacheTests {
 }
 
 private actor RecordingBackend: GenerationBackend {
-
-    struct Record: Sendable {
+    struct Record {
         let requestId: String
         let sessionId: String?
         let cacheHint: String?
@@ -655,11 +641,9 @@ private actor RecordingBackend: GenerationBackend {
     }
 }
 
-@Suite("Phase C – end-to-end parameter propagation via scheduler")
 struct SchedulerParameterPropagationTests {
-
     private let systemMessage = OpenAIModels.ChatMessage(role: "system", content: .text("sys"))
-    private let userMessage   = OpenAIModels.ChatMessage(role: "user",   content: .text("hi"))
+    private let userMessage = OpenAIModels.ChatMessage(role: "user", content: .text("hi"))
 
     @Test("model name propagates unchanged through the scheduler")
     func modelNamePropagates() async throws {
@@ -686,9 +670,12 @@ struct SchedulerParameterPropagationTests {
     func messageCountPropagates() async throws {
         let backend = RecordingBackend()
         let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 1)
-        let msgs = [systemMessage, userMessage,
-                    .init(role: "assistant", content: .text("Hi!")),
-                    .init(role: "user", content: .text("Tell me more."))]
+        let msgs = [
+            systemMessage,
+            userMessage,
+            .init(role: "assistant", content: .text("Hi!")),
+            .init(role: "user", content: .text("Tell me more."))
+        ]
 
         let stream = try await runtime.streamWithTools(
             modelPath: "/models/m",
@@ -744,8 +731,8 @@ struct SchedulerParameterPropagationTests {
         let record = await backend.waitForRecord()
         let sid = record.sessionId
         #expect(sid != nil, "nil sessionId must be replaced with a non-nil ephemeral ID")
-        #expect(sid!.count > 0, "ephemeral ID must not be empty")
-        #expect(sid!.count >= 32, "ephemeral ID should be UUID-length or longer")
+        #expect(try #require(sid?.count) > 0, "ephemeral ID must not be empty")
+        #expect(try #require(sid?.count) >= 32, "ephemeral ID should be UUID-length or longer")
         for try await _ in stream {}
     }
 
@@ -776,7 +763,7 @@ struct SchedulerParameterPropagationTests {
         let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 1)
         let sessionId = "multi-turn-\(UUID().uuidString)"
 
-        for turn in 1...3 {
+        for turn in 1 ... 3 {
             let stream = try await runtime.streamWithTools(
                 modelPath: "/models/m",
                 modelName: "m",
@@ -814,20 +801,21 @@ struct SchedulerParameterPropagationTests {
         let r2 = await backend.waitForRecord()
 
         #expect(r1.sessionId != nil && r2.sessionId != nil)
-        #expect(r1.sessionId! != r2.sessionId!, "concurrent stateless requests must get distinct ephemeral IDs")
+        #expect(
+            try #require(r1.sessionId) != r2.sessionId!,
+            "concurrent stateless requests must get distinct ephemeral IDs"
+        )
 
         for try await _ in try await s1 {}
         for try await _ in try await s2 {}
     }
 }
 
-@Suite("Phase C – chat transcript mapping")
 struct ChatTranscriptMappingTests {
-
     @Test("system message maps to .system role")
     func systemMessageMapsToSystemRole() {
         let messages: [OpenAIModels.ChatMessage] = [
-            .init(role: "system", content: .text("You are helpful.")),
+            .init(role: "system", content: .text("You are helpful."))
         ]
         let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
         #expect(mapped.count == 1)
@@ -838,7 +826,7 @@ struct ChatTranscriptMappingTests {
     @Test("user message maps to .user role")
     func userMessageMapsToUserRole() {
         let messages: [OpenAIModels.ChatMessage] = [
-            .init(role: "user", content: .text("Hello")),
+            .init(role: "user", content: .text("Hello"))
         ]
         let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
         #expect(mapped[0].role == .user)
@@ -847,7 +835,7 @@ struct ChatTranscriptMappingTests {
     @Test("assistant message maps to .assistant role")
     func assistantMessageMapsToAssistantRole() {
         let messages: [OpenAIModels.ChatMessage] = [
-            .init(role: "assistant", content: .text("Hi there")),
+            .init(role: "assistant", content: .text("Hi there"))
         ]
         let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
         #expect(mapped[0].role == .assistant)
@@ -857,7 +845,7 @@ struct ChatTranscriptMappingTests {
     @Test("tool message maps to .tool role")
     func toolMessageMapsToToolRole() {
         let messages: [OpenAIModels.ChatMessage] = [
-            .init(role: "tool", content: .text("{\"result\":\"ok\"}")),
+            .init(role: "tool", content: .text("{\"result\":\"ok\"}"))
         ]
         let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
         #expect(mapped[0].role == .tool)
@@ -866,7 +854,7 @@ struct ChatTranscriptMappingTests {
     @Test("unknown role maps to .user")
     func unknownRoleMapsToUser() {
         let messages: [OpenAIModels.ChatMessage] = [
-            .init(role: "observer", content: .text("note")),
+            .init(role: "observer", content: .text("note"))
         ]
         let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
         #expect(mapped[0].role == .user)
@@ -875,11 +863,11 @@ struct ChatTranscriptMappingTests {
     @Test("multi-turn transcript preserves ordering")
     func multiTurnPreservesOrder() {
         let messages: [OpenAIModels.ChatMessage] = [
-            .init(role: "system",    content: .text("sys")),
-            .init(role: "user",      content: .text("q1")),
+            .init(role: "system", content: .text("sys")),
+            .init(role: "user", content: .text("q1")),
             .init(role: "assistant", content: .text("a1")),
-            .init(role: "user",      content: .text("q2")),
-            .init(role: "assistant", content: .text("a2")),
+            .init(role: "user", content: .text("q2")),
+            .init(role: "assistant", content: .text("a2"))
         ]
         let mapped = ModelRuntime.mapOpenAIChatToMLX(messages)
         #expect(mapped.count == 5)

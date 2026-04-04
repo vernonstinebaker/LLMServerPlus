@@ -5,7 +5,7 @@ import Providers
 extension CLICommandRunner {
     static func listProviders() {
         switch ServerConfig.load() {
-        case .success(let config):
+        case let .success(config):
             if config.providers.isEmpty {
                 print("No providers configured.")
                 print("Add one: llmserverplus provider add openai https://api.openai.com/v1 sk-...")
@@ -17,7 +17,7 @@ extension CLICommandRunner {
                 let status = p.enabled ? (hasKey ? "ready" : "no key") : "disabled"
                 print("  \(p.name) — \(p.baseURL) [\(status)]")
             }
-        case .failure(let error):
+        case let .failure(error):
             print("Error loading config: \(error)")
         }
     }
@@ -62,8 +62,8 @@ extension CLICommandRunner {
     static func testProvider(name: String) async {
         let config: ServerConfig
         switch ServerConfig.load() {
-        case .success(let c): config = c
-        case .failure(let error):
+        case let .success(c): config = c
+        case let .failure(error):
             print("Error loading config: \(error)")
             return
         }
@@ -80,7 +80,9 @@ extension CLICommandRunner {
         do {
             let models = try await provider.listModels()
             print("Connected. \(models.count) models available:")
-            for model in models.prefix(10) { print("  \(model.id)") }
+            for model in models.prefix(10) {
+                print("  \(model.id)")
+            }
             if models.count > 10 { print("  ... and \(models.count - 10) more") }
         } catch {
             print("Connection failed: \(error)")

@@ -1,8 +1,8 @@
 import Foundation
 import LLMServerModels
-import Providers
 import NIOCore
 import NIOHTTP1
+import Providers
 
 public struct GeminiHandler {
     private let modelService: any ModelService
@@ -25,15 +25,23 @@ public struct GeminiHandler {
         do {
             let response = try await modelService.completeChat(request: openAIRequest)
             let geminiResponse = GeminiFormatMapper.openAIToGeminiResponse(response)
-            return (.ok, try JSONCoding.encodeString(geminiResponse))
+            return try (.ok, JSONCoding.encodeString(geminiResponse))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
         }
     }
 
-    public func handleStreamGenerateContent(model: String, body: Data?, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop, corsHeaders: [(String, String)]) async {
-        guard let body,
-              let request = try? JSONCoding.decode(GeminiModels.GenerateContentRequest.self, from: body) else {
+    public func handleStreamGenerateContent(
+        model: String,
+        body: Data?,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        corsHeaders: [(String, String)]
+    ) async {
+        guard
+            let body,
+            let request = try? JSONCoding.decode(GeminiModels.GenerateContentRequest.self, from: body) else
+        {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)

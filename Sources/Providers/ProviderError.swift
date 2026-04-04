@@ -4,8 +4,8 @@ public enum ProviderError: Error, Sendable, CustomStringConvertible {
 
     public var description: String {
         switch self {
-        case .notImplemented: return "Provider not yet implemented"
-        case .requestFailed(let msg): return "Request failed: \(msg)"
+        case .notImplemented: "Provider not yet implemented"
+        case let .requestFailed(msg): "Request failed: \(msg)"
         }
     }
 }

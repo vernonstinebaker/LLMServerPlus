@@ -13,36 +13,44 @@ public struct ModelServiceRouter: ModelService {
 
     public func listModels() async -> [ModelInfo] {
         await withTaskGroup(of: [ModelInfo].self) { group in
-            group.addTask { await self.localService.listModels() }
-            for provider in self.providers.values {
-                group.addTask { (try? await provider.listModels()) ?? [] }
+            group.addTask { await localService.listModels() }
+            for provider in providers.values {
+                group.addTask { await (try? provider.listModels()) ?? [] }
             }
             var all: [ModelInfo] = []
-            for await models in group { all.append(contentsOf: models) }
+            for await models in group {
+                all.append(contentsOf: models)
+            }
             return all.sorted { $0.id < $1.id }
         }
     }
 
-    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
+        .ChatCompletionResponse
+    {
         let service = resolveService(for: request.model)
         return try await service.completeChat(request: request)
     }
 
-    public func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    public func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         let service = resolveService(for: request.model)
         return try await service.streamChat(request: request)
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+    public func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
         let service = resolveService(for: request.model)
         return try await service.streamNormalizedEvents(request: request)
     }
 
     private func resolveService(for modelId: String) -> any ModelService {
-        for (name, provider) in providers.sorted(by: { $0.key.count > $1.key.count }) {
-            if modelId.hasPrefix("\(name)/") {
-                return ProviderAdapter(provider: provider)
-            }
+        for (name, provider) in providers.sorted(by: { $0.key.count > $1.key.count })
+            where modelId.hasPrefix("\(name)/")
+        {
+            return ProviderAdapter(provider: provider)
         }
         return localService
     }
@@ -52,22 +60,28 @@ private struct ProviderAdapter: ModelService {
     let provider: any ProviderService
 
     func listModels() async -> [ModelInfo] {
-        (try? await provider.listModels()) ?? []
+        await (try? provider.listModels()) ?? []
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         try await provider.completeChat(request: upstreamRequest(from: request))
     }
 
-    func streamChat(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
         try await provider.streamChat(request: upstreamRequest(from: request))
     }
 
-    func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+    func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
         try await provider.streamNormalizedEvents(request: upstreamRequest(from: request))
     }
 
-    private func upstreamRequest(from request: OpenAIModels.ChatCompletionRequest) -> OpenAIModels.ChatCompletionRequest {
+    private func upstreamRequest(from request: OpenAIModels.ChatCompletionRequest) -> OpenAIModels
+        .ChatCompletionRequest
+    {
         guard let slashIdx = request.model.firstIndex(of: "/") else {
             return request
         }

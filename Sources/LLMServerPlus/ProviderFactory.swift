@@ -1,26 +1,21 @@
 import LLMServerModels
 import Providers
 
-protocol ProviderFactory {
-    static var providerTypeName: String { get }
-    static func make(config: RemoteProviderConfig, apiKey: String) -> any ProviderService
-}
-
-enum OpenAIProviderFactory: ProviderFactory {
+enum OpenAIProviderFactory {
     static let providerTypeName = "openai"
     static func make(config: RemoteProviderConfig, apiKey: String) -> any ProviderService {
         OpenAIProvider(baseURL: config.baseURL, apiKey: apiKey)
     }
 }
 
-enum GeminiProviderFactory: ProviderFactory {
+enum GeminiProviderFactory {
     static let providerTypeName = "gemini"
     static func make(config: RemoteProviderConfig, apiKey: String) -> any ProviderService {
         GeminiProvider(baseURL: config.baseURL, apiKey: apiKey)
     }
 }
 
-enum AnthropicProviderFactory: ProviderFactory {
+enum AnthropicProviderFactory {
     static let providerTypeName = "anthropic"
     static func make(config: RemoteProviderConfig, apiKey: String) -> any ProviderService {
         AnthropicProvider(baseURL: config.baseURL, apiKey: apiKey)
@@ -33,7 +28,7 @@ enum ProviderRegistry {
     private nonisolated(unsafe) static let registry: [String: MakeProvider] = [
         OpenAIProviderFactory.providerTypeName: OpenAIProviderFactory.make,
         GeminiProviderFactory.providerTypeName: GeminiProviderFactory.make,
-        AnthropicProviderFactory.providerTypeName: AnthropicProviderFactory.make,
+        AnthropicProviderFactory.providerTypeName: AnthropicProviderFactory.make
     ]
 
     static func make(config: RemoteProviderConfig, apiKey: String) -> any ProviderService {

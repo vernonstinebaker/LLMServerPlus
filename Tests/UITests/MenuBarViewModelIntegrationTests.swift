@@ -1,10 +1,9 @@
 import Foundation
-import Testing
 import LLMServerCLI
 import LLMServerModels
 import LLMServerUI
+import Testing
 
-@Suite("Model Scan Integration Tests")
 @MainActor
 struct ModelScanIntegrationTests {
     @Test("scanModels discovers directories containing config.json")

@@ -1,9 +1,8 @@
 import Foundation
-import Testing
 import LLMServerModels
 import LLMServerUI
+import Testing
 
-@Suite("MenuBarViewModel Mutation Tests")
 @MainActor
 struct MenuBarViewModelMutationTests {
     @Test("applyMutation saves locally and skips configMutator when server is offline")
@@ -177,7 +176,13 @@ struct MenuBarViewModelMutationTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
         do {
-            try await viewModel.upsertProvider(name: "", baseURL: "http://localhost/v1", apiKey: "key", env: [:], enabled: true)
+            try await viewModel.upsertProvider(
+                name: "",
+                baseURL: "http://localhost/v1",
+                apiKey: "key",
+                env: [:],
+                enabled: true
+            )
             Issue.record("Expected an error")
         } catch let error as MenuBarViewModelError {
             #expect(error == .invalidProvider)
@@ -198,7 +203,15 @@ struct MenuBarViewModelMutationTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
         do {
-            try await viewModel.upsertMCPServer(name: "", transport: .stdio, command: "~/bin/tool", url: "", toolPrefix: "", environment: [:], enabled: true)
+            try await viewModel.upsertMCPServer(
+                name: "",
+                transport: .stdio,
+                command: "~/bin/tool",
+                url: "",
+                toolPrefix: "",
+                environment: [:],
+                enabled: true
+            )
             Issue.record("Expected an error")
         } catch let error as MenuBarViewModelError {
             #expect(error == .invalidMCPServer)
@@ -282,5 +295,7 @@ struct MenuBarViewModelMutationTests {
 
 private actor MutationCounter {
     private(set) var value = 0
-    func increment() { value += 1 }
+    func increment() {
+        value += 1
+    }
 }

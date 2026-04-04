@@ -1,11 +1,9 @@
-import Testing
 import Foundation
 import LLMServerCLI
 import LLMServerModels
+import Testing
 
-@Suite("ServerProcessState Tests")
 struct ServerProcessStateTests {
-
     private func tmpPath() -> String {
         FileManager.default.temporaryDirectory
             .appendingPathComponent("sps-\(UUID().uuidString).json").path

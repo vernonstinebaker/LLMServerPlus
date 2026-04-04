@@ -1,7 +1,6 @@
 import Foundation
 
 public enum GeminiModels {
-
     public struct GenerateContentRequest: Codable, Sendable {
         public let contents: [Content]
         public let systemInstruction: Content?
@@ -10,7 +9,7 @@ public enum GeminiModels {
         private enum CodingKeys: String, CodingKey {
             case contents
             case systemInstruction = "system_instruction"
-            case generationConfig = "generationConfig"
+            case generationConfig
         }
 
         public init(contents: [Content], systemInstruction: Content? = nil, generationConfig: GenerationConfig? = nil) {
@@ -47,12 +46,17 @@ public enum GeminiModels {
 
         private enum CodingKeys: String, CodingKey {
             case temperature
-            case topP = "topP"
-            case maxOutputTokens = "maxOutputTokens"
-            case stopSequences = "stopSequences"
+            case topP
+            case maxOutputTokens
+            case stopSequences
         }
 
-        public init(temperature: Double? = nil, topP: Double? = nil, maxOutputTokens: Int? = nil, stopSequences: [String]? = nil) {
+        public init(
+            temperature: Double? = nil,
+            topP: Double? = nil,
+            maxOutputTokens: Int? = nil,
+            stopSequences: [String]? = nil
+        ) {
             self.temperature = temperature
             self.topP = topP
             self.maxOutputTokens = maxOutputTokens
@@ -76,7 +80,7 @@ public enum GeminiModels {
 
         private enum CodingKeys: String, CodingKey {
             case content
-            case finishReason = "finishReason"
+            case finishReason
         }
 
         public init(content: Content? = nil, finishReason: String? = nil) {

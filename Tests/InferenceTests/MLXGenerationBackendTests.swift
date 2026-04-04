@@ -1,10 +1,8 @@
-import Testing
 import Foundation
 @testable import Inference
+import Testing
 
-@Suite("MLXGenerationBackend Tests")
 struct MLXGenerationBackendTests {
-
     @Test("MLXGenerationBackend can be constructed")
     func backendInit() {
         _ = MLXGenerationBackend()
@@ -51,7 +49,7 @@ struct MLXGenerationBackendTests {
     }
 
     @Test("two concurrent generate calls with invalid paths both fail independently")
-    func twoConcurrentGenerateCallsBothFail() async throws {
+    func twoConcurrentGenerateCallsBothFail() async {
         let backend = MLXGenerationBackend()
 
         let stream1 = backend.generate(
@@ -121,9 +119,9 @@ struct MLXGenerationBackendTests {
 
     @Test("model is evicted from cache after idle timeout expires", .timeLimit(.minutes(1)))
     func modelEvictedAfterIdleTimeout() async throws {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1",
-              let modelPath = ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MODEL_PATH"]
-        else { return }
+        guard
+            ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1",
+            let modelPath = ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MODEL_PATH"] else { return }
 
         let backend = MLXGenerationBackend(idleTimeoutSeconds: 1)
         let stream = backend.generate(
@@ -146,6 +144,9 @@ struct MLXGenerationBackendTests {
 
         let cachedAfter = await backend._testCachedModelNames()
         #expect(!cachedAfter.contains("test-model"), "Model should have been evicted after idle timeout")
-        #expect(!(await backend._testHasIdleEvictionTask(for: "test-model")), "Idle eviction task should be gone after eviction")
+        #expect(
+            await !(backend._testHasIdleEvictionTask(for: "test-model")),
+            "Idle eviction task should be gone after eviction"
+        )
     }
 }

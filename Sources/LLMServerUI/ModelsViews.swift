@@ -1,5 +1,4 @@
 import SwiftUI
-import LLMServerModels
 
 struct ProviderGroupSection: View {
     let provider: String
@@ -46,7 +45,7 @@ struct ProviderGroupSection: View {
 
 struct ModelRow: View {
     let model: LocalModelInfo
-    var displayName: String? = nil
+    var displayName: String?
 
     var body: some View {
         VStack(spacing: 0) {

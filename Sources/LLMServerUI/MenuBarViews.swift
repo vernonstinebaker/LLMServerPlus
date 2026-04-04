@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import LLMServerModels
 
 @MainActor
 public protocol MenuBarActionPerforming: AnyObject {
@@ -93,7 +92,10 @@ struct SettingsButtonStyle: ButtonStyle {
                     .fill(isPrimary ? AnyShapeStyle(Color.accentColor.gradient) : AnyShapeStyle(.thinMaterial))
                     .overlay(
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .stroke(isPrimary ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.08), lineWidth: 1)
+                            .stroke(
+                                isPrimary ? Color.accentColor.opacity(0.15) : Color.primary.opacity(0.08),
+                                lineWidth: 1
+                            )
                     )
             }
             .opacity(configuration.isPressed ? 0.82 : 1)
@@ -220,7 +222,7 @@ struct CircularIconButton: View {
                         LinearGradient(
                             colors: [
                                 Color.white.opacity(isHovered ? 0.2 : 0.12),
-                                Color.primary.opacity(isHovered ? 0.15 : 0.1),
+                                Color.primary.opacity(isHovered ? 0.15 : 0.1)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing

@@ -19,7 +19,12 @@ struct ProvidersHandler {
 
     private static let defaultProbe: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { provider in
         guard let baseURL = URL(string: provider.baseURL) else {
-            return ProviderHealthEntry(name: provider.name, reachable: false, latencyMs: nil)
+            return ProviderHealthEntry(
+                name: provider.name,
+                reachable: false,
+                latencyMs: nil,
+                lastError: "invalid base URL"
+            )
         }
         let modelsPath = baseURL.path.hasSuffix("/v1") ? "models" : "v1/models"
         let modelsURL = baseURL.appendingPathComponent(modelsPath)
@@ -39,9 +44,14 @@ struct ProvidersHandler {
             let (_, response) = try await session.data(for: request)
             let latencyMs = Date().timeIntervalSince(start) * 1000
             let reachable = (response as? HTTPURLResponse).map { $0.statusCode < 500 } ?? false
-            return ProviderHealthEntry(name: provider.name, reachable: reachable, latencyMs: latencyMs)
+            return ProviderHealthEntry(name: provider.name, reachable: reachable, latencyMs: latencyMs, lastError: nil)
         } catch {
-            return ProviderHealthEntry(name: provider.name, reachable: false, latencyMs: nil)
+            return ProviderHealthEntry(
+                name: provider.name,
+                reachable: false,
+                latencyMs: nil,
+                lastError: error.localizedDescription
+            )
         }
     }
 

@@ -49,8 +49,8 @@ struct ModelsHealthHandlerTests {
         #expect(obj["modelCount"] as? Int == 0)
     }
 
-    @Test("returns modelCount matching subdirectory count")
-    func modelCountMatchesSubdirectories() async throws {
+    @Test("returns modelCount matching validated model count from lister")
+    func modelCountMatchesValidatedModels() async throws {
         let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("ModelsHealthTest_\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

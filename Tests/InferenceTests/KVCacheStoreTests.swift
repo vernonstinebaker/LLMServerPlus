@@ -68,6 +68,41 @@ struct KVCacheStoreTests {
         #expect(firstSimple !== secondSimple)
     }
 
+    @Test("prefix cache limit defaults to 2 when not specified")
+    func prefixCacheLimitDefault() {
+        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory())
+        store.putPrefixCache(makeCache(), tokens: [1], modelName: "m", hash: "h1")
+        store.putPrefixCache(makeCache(), tokens: [2], modelName: "m", hash: "h2")
+        store.putPrefixCache(makeCache(), tokens: [3], modelName: "m", hash: "h3")
+        #expect(!store.hasPrefixCache(modelName: "m", hash: "h1"))
+        #expect(store.hasPrefixCache(modelName: "m", hash: "h2"))
+        #expect(store.hasPrefixCache(modelName: "m", hash: "h3"))
+    }
+
+    @Test("configurable prefix cache limit is respected")
+    func prefixCacheLimitConfigurable() {
+        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory(), maxPrefixCachesPerModel: 4)
+        store.putPrefixCache(makeCache(), tokens: [1], modelName: "m", hash: "h1")
+        store.putPrefixCache(makeCache(), tokens: [2], modelName: "m", hash: "h2")
+        store.putPrefixCache(makeCache(), tokens: [3], modelName: "m", hash: "h3")
+        store.putPrefixCache(makeCache(), tokens: [4], modelName: "m", hash: "h4")
+        store.putPrefixCache(makeCache(), tokens: [5], modelName: "m", hash: "h5")
+        #expect(!store.hasPrefixCache(modelName: "m", hash: "h1"))
+        #expect(store.hasPrefixCache(modelName: "m", hash: "h2"))
+        #expect(store.hasPrefixCache(modelName: "m", hash: "h3"))
+        #expect(store.hasPrefixCache(modelName: "m", hash: "h4"))
+        #expect(store.hasPrefixCache(modelName: "m", hash: "h5"))
+    }
+
+    @Test("prefix cache limit of 1 keeps only the newest entry")
+    func prefixCacheLimitOne() {
+        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory(), maxPrefixCachesPerModel: 1)
+        store.putPrefixCache(makeCache(), tokens: [1], modelName: "m", hash: "h1")
+        store.putPrefixCache(makeCache(), tokens: [2], modelName: "m", hash: "h2")
+        #expect(!store.hasPrefixCache(modelName: "m", hash: "h1"))
+        #expect(store.hasPrefixCache(modelName: "m", hash: "h2"))
+    }
+
     @Test("concurrent IO saves via shared CacheDiskCoordinator produce artifacts on disk")
     func concurrentIOSaves() async throws {
         let dir = tempCacheDirectory()

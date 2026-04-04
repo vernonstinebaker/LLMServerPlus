@@ -174,4 +174,33 @@ struct ServerConfigTests {
         let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
         #expect(decoded.maxInferenceQueueDepth == 0)
     }
+
+    @Test("kvCachePolicy defaults to .auto")
+    func kvCachePolicyDefault() {
+        let config = ServerConfig()
+        #expect(config.kvCachePolicy == .auto)
+    }
+
+    @Test("kvCachePolicy round-trips through JSON")
+    func kvCachePolicyRoundTrip() throws {
+        let config = ServerConfig(kvCachePolicy: .int8)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.kvCachePolicy == .int8)
+    }
+
+    @Test("kvCachePolicy .none round-trips through JSON")
+    func kvCachePolicyNoneRoundTrip() throws {
+        let config = ServerConfig(kvCachePolicy: .disabled)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.kvCachePolicy == .disabled)
+    }
+
+    @Test("decoding config without kvCachePolicy falls back to .auto")
+    func kvCachePolicyBackwardCompat() throws {
+        let json = Data(#"{"port":5801}"#.utf8)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.kvCachePolicy == .auto)
+    }
 }

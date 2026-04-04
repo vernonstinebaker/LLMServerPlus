@@ -15,7 +15,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
         maxConcurrentInferenceSlots: Int = 1,
         maxInferenceQueueDepth: Int = 10,
         idleTimeoutSeconds: Int = 0,
-        maxCachedModels: Int = 1
+        maxCachedModels: Int = 1,
+        maxPrefixCachesPerModel: Int = 2,
+        kvCachePolicy: KVCachePolicy = .auto
     ) {
         self.discovery = discovery
         if let runtime {
@@ -25,7 +27,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 progressTracker: progressTracker,
                 diskCoordinator: diskCoordinator,
                 idleTimeoutSeconds: idleTimeoutSeconds,
-                maxCachedModels: maxCachedModels
+                maxCachedModels: maxCachedModels,
+                maxPrefixCachesPerModel: maxPrefixCachesPerModel,
+                kvCachePolicy: kvCachePolicy
             )
             self.runtime = ModelRuntime(
                 generationBackend: backend,

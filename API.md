@@ -287,13 +287,19 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "modelIdleTimeoutSeconds": 0,
   "maxCachedModels": 1,
   "maxConcurrentInferenceSlots": 1,
-  "maxInferenceQueueDepth": 10
+  "maxInferenceQueueDepth": 10,
+  "maxPrefixCachesPerModel": 2,
+  "kvCachePolicy": "auto"
 }
 ```
 
 `logLevel` values: `"debug"`, `"info"`, `"warning"`, `"error"`.
 
 `listenHost`: `"127.0.0.1"` (loopback only) or `"0.0.0.0"` (all interfaces). Setting `--expose` at startup sets this to `"0.0.0.0"`.
+
+`maxPrefixCachesPerModel`: Maximum number of prefix KV-cache entries retained per model (default `2`, minimum `1`). Older entries are evicted LRU when the limit is exceeded.
+
+`kvCachePolicy`: KV-cache quantization policy. `"auto"` (default) applies 8-bit quantization when system RAM headroom is below 16 GB; `"int8"` always forces 8-bit quantization; `"none"` disables quantization regardless of available RAM.
 
 ---
 

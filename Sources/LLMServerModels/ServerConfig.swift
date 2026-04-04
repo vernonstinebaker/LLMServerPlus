@@ -15,6 +15,8 @@ public struct ServerConfig: Codable, Sendable {
     public var maxCachedModels: Int
     public var maxConcurrentInferenceSlots: Int
     public var maxInferenceQueueDepth: Int
+    public var maxPrefixCachesPerModel: Int
+    public var kvCachePolicy: KVCachePolicy
 
     public static let defaultPort = 5801
 
@@ -33,6 +35,8 @@ public struct ServerConfig: Codable, Sendable {
         case maxCachedModels
         case maxConcurrentInferenceSlots
         case maxInferenceQueueDepth
+        case maxPrefixCachesPerModel
+        case kvCachePolicy
     }
 
     public static var defaultModelsDirectory: String {
@@ -70,7 +74,9 @@ public struct ServerConfig: Codable, Sendable {
         modelIdleTimeoutSeconds: Int = 600,
         maxCachedModels: Int = 2,
         maxConcurrentInferenceSlots: Int = 1,
-        maxInferenceQueueDepth: Int = 10
+        maxInferenceQueueDepth: Int = 10,
+        maxPrefixCachesPerModel: Int = 2,
+        kvCachePolicy: KVCachePolicy = .auto
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -86,6 +92,8 @@ public struct ServerConfig: Codable, Sendable {
         self.maxCachedModels = maxCachedModels
         self.maxConcurrentInferenceSlots = maxConcurrentInferenceSlots
         self.maxInferenceQueueDepth = maxInferenceQueueDepth
+        self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
+        self.kvCachePolicy = kvCachePolicy
     }
 
     public func with(
@@ -102,7 +110,9 @@ public struct ServerConfig: Codable, Sendable {
         modelIdleTimeoutSeconds: Int? = nil,
         maxCachedModels: Int? = nil,
         maxConcurrentInferenceSlots: Int? = nil,
-        maxInferenceQueueDepth: Int? = nil
+        maxInferenceQueueDepth: Int? = nil,
+        maxPrefixCachesPerModel: Int? = nil,
+        kvCachePolicy: KVCachePolicy? = nil
     ) -> ServerConfig {
         ServerConfig(
             port: port ?? self.port,
@@ -118,7 +128,9 @@ public struct ServerConfig: Codable, Sendable {
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds ?? self.modelIdleTimeoutSeconds,
             maxCachedModels: maxCachedModels ?? self.maxCachedModels,
             maxConcurrentInferenceSlots: maxConcurrentInferenceSlots ?? self.maxConcurrentInferenceSlots,
-            maxInferenceQueueDepth: maxInferenceQueueDepth ?? self.maxInferenceQueueDepth
+            maxInferenceQueueDepth: maxInferenceQueueDepth ?? self.maxInferenceQueueDepth,
+            maxPrefixCachesPerModel: maxPrefixCachesPerModel ?? self.maxPrefixCachesPerModel,
+            kvCachePolicy: kvCachePolicy ?? self.kvCachePolicy
         )
     }
 
@@ -142,6 +154,11 @@ public struct ServerConfig: Codable, Sendable {
             container.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? 1
         )
         maxInferenceQueueDepth = try max(0, container.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? 10)
+        maxPrefixCachesPerModel = try max(
+            1,
+            container.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel) ?? 2
+        )
+        kvCachePolicy = try container.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy) ?? .auto
     }
 
     public var localHost: String {

@@ -26,6 +26,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
     private let idleTimeoutSeconds: Int
     private let maxCachedModels: Int
+    private let kvCachePolicy: KVCachePolicy
     private var warmedPrefixHashes: Set<String> = []
 
     public init(
@@ -33,12 +34,19 @@ public actor MLXGenerationBackend: GenerationBackend {
         progressTracker: any InferenceProgress = NullInferenceProgress(),
         diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator(),
         idleTimeoutSeconds: Int = 0,
-        maxCachedModels: Int = 1
+        maxCachedModels: Int = 1,
+        maxPrefixCachesPerModel: Int = 2,
+        kvCachePolicy: KVCachePolicy = .auto
     ) {
-        kvCacheStore = KVCacheStore(ssdCacheDir: cacheDirectory, diskCoordinator: diskCoordinator)
+        kvCacheStore = KVCacheStore(
+            ssdCacheDir: cacheDirectory,
+            diskCoordinator: diskCoordinator,
+            maxPrefixCachesPerModel: maxPrefixCachesPerModel
+        )
         self.progressTracker = progressTracker
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
+        self.kvCachePolicy = kvCachePolicy
     }
 
     public nonisolated func generate(
@@ -114,6 +122,18 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
             return kvCacheStore.getPrefixCache(modelName: modelName, hash: prefixHash)
         }()
+
+        if existingCacheInfo.0 != nil {
+            backendLog
+                .debug(
+                    "prefix cache hit model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
+                )
+        } else {
+            backendLog
+                .debug(
+                    "prefix cache miss model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
+                )
+        }
 
         if
             existingCacheInfo.0 == nil,
@@ -330,7 +350,7 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     private func getConfig() async -> RuntimeConfig {
         if let cachedConfig { return cachedConfig }
-        let config = await RuntimeConfig.snapshot(modelWeightsBytes: totalWeightsBytes())
+        let config = await RuntimeConfig.snapshot(modelWeightsBytes: totalWeightsBytes(), policy: kvCachePolicy)
         cachedConfig = config
         return config
     }
@@ -346,6 +366,10 @@ public actor MLXGenerationBackend: GenerationBackend {
     ) {
         guard !warmedPrefixHashes.contains("\(modelName):\(hash)") else { return }
         warmedPrefixHashes.insert("\(modelName):\(hash)")
+        backendLog
+            .debug(
+                "prefix warmup scheduled model=\(modelName, privacy: .public) hash=\(hash, privacy: .public)"
+            )
         Task(priority: .background) {
             await buildPrefixCache(
                 entry: entry,
@@ -410,6 +434,10 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
 
             kvCacheStore.putPrefixCache(cacheToStore, tokens: tokensToStore, modelName: modelName, hash: hash)
+            backendLog
+                .debug(
+                    "prefix cache stored model=\(modelName, privacy: .public) hash=\(hash, privacy: .public) tokens=\(tokensToStore.count)"
+                )
         } catch {}
     }
 
@@ -417,6 +445,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         if let sessionId { kvCacheStore.invalidate(sessionId: sessionId) }
         kvCacheStore.invalidatePrefixCache(modelName: modelName, hash: prefixHash)
         warmedPrefixHashes.remove("\(modelName):\(prefixHash)")
+        backendLog
+            .debug(
+                "prefix cache invalidated model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
+            )
     }
 
     private func wrapWithCacheInvalidation(

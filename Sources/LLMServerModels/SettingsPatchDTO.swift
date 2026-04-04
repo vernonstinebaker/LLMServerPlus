@@ -13,10 +13,13 @@ public struct SettingsPatchDTO: Codable {
     public var maxCachedModels: Int?
     public var maxConcurrentInferenceSlots: Int?
     public var maxInferenceQueueDepth: Int?
+    public var maxPrefixCachesPerModel: Int?
+    public var kvCachePolicy: KVCachePolicy?
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel,
-             modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
+             modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
+             maxPrefixCachesPerModel, kvCachePolicy
     }
 
     public init(from decoder: Decoder) throws {
@@ -32,6 +35,8 @@ public struct SettingsPatchDTO: Codable {
         maxCachedModels = try c.decodeIfPresent(Int.self, forKey: .maxCachedModels)
         maxConcurrentInferenceSlots = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots)
         maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth)
+        maxPrefixCachesPerModel = try c.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel)
+        kvCachePolicy = try c.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy)
         if c.contains(.authToken) {
             authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
         } else {
@@ -52,6 +57,8 @@ public struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(maxCachedModels, forKey: .maxCachedModels)
         try c.encodeIfPresent(maxConcurrentInferenceSlots, forKey: .maxConcurrentInferenceSlots)
         try c.encodeIfPresent(maxInferenceQueueDepth, forKey: .maxInferenceQueueDepth)
+        try c.encodeIfPresent(maxPrefixCachesPerModel, forKey: .maxPrefixCachesPerModel)
+        try c.encodeIfPresent(kvCachePolicy, forKey: .kvCachePolicy)
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -67,7 +74,9 @@ public struct SettingsPatchDTO: Codable {
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
             maxCachedModels: maxCachedModels,
             maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
-            maxInferenceQueueDepth: maxInferenceQueueDepth
+            maxInferenceQueueDepth: maxInferenceQueueDepth,
+            maxPrefixCachesPerModel: maxPrefixCachesPerModel,
+            kvCachePolicy: kvCachePolicy
         )
     }
 }

@@ -56,6 +56,7 @@ public struct KVCacheStore {
     private let ssdCacheDir: URL
     private let maxSSDBytes: Int
     private let diskCoordinator: CacheDiskCoordinator
+    private let maxPrefixCachesPerModel: Int
 
     #if DEBUG
         public var lastSaveTask: Task<Void, Never>?
@@ -66,13 +67,15 @@ public struct KVCacheStore {
     public init(
         ssdCacheDir: URL? = nil,
         maxSSDBytes: Int = 4 * 1024 * 1024 * 1024,
-        diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator()
+        diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator(),
+        maxPrefixCachesPerModel: Int = 2
     ) {
         let cacheRoot = ssdCacheDir ?? Self.defaultCacheDirectory()
         try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
         self.ssdCacheDir = cacheRoot
         self.maxSSDBytes = maxSSDBytes
         self.diskCoordinator = diskCoordinator
+        self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
     }
 
     public static func computeBudget(modelWeightsBytes: Int64) -> Int {
@@ -398,7 +401,7 @@ public struct KVCacheStore {
         let prefixEntries = entries
             .filter { $0.key.hasPrefix(prefix) && $0.key != keepKey }
             .sorted { $0.value.lastAccess < $1.value.lastAccess }
-        let excess = (prefixEntries.count + 1) - 2
+        let excess = (prefixEntries.count + 1) - maxPrefixCachesPerModel
         guard excess > 0 else {
             return
         }

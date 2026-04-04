@@ -13,7 +13,7 @@ public actor LLMServer {
     private var modelService: any ModelService
     private var mcpService: (any MCPService)?
     private var config: ServerConfig
-    public nonisolated let logStore = RequestLogStore()
+    public nonisolated let logStore: RequestLogStore
     private var localModelLister: (@Sendable () async -> [ModelInfo])?
     private var remoteModelLister: (@Sendable () async -> [ModelInfo])?
     private let modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)?
@@ -30,7 +30,8 @@ public actor LLMServer {
         modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)? = nil,
         localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
-        persist: (@Sendable (ServerConfig) throws -> Void)? = nil
+        persist: (@Sendable (ServerConfig) throws -> Void)? = nil,
+        logFileURL: URL? = nil
     ) {
         self.config = config
         self.port = config.port
@@ -42,6 +43,7 @@ public actor LLMServer {
         self.localModelListerFactory = localModelListerFactory
         self.remoteModelListerFactory = remoteModelListerFactory
         self.persist = persist ?? { try $0.save() }
+        self.logStore = RequestLogStore(logFileURL: logFileURL)
     }
 
     public static func eventLoopThreadCount() -> Int {

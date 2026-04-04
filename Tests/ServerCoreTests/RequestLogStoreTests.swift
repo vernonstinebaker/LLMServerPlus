@@ -86,4 +86,127 @@ struct RequestLogStoreTests {
         let route = Router.route(method: .DELETE, path: "/log")
         #expect(route == .logClear)
     }
+
+    @Test("no file operations when logFileURL is nil")
+    func noFileOperationsWithNilURL() async {
+        let store = RequestLogStore()
+        let entry = RequestLogEntry(method: "GET", path: "/health", statusCode: 200, durationMs: 1.0)
+        await store.append(entry)
+        let entries = await store.allEntries()
+        #expect(entries.count == 1)
+    }
+
+    @Test("append writes entry to log file")
+    func appendWritesEntryToFile() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let store = RequestLogStore(logFileURL: url)
+        let entry = RequestLogEntry(method: "POST", path: "/v1/chat/completions", statusCode: 200, durationMs: 42.0)
+        await store.append(entry)
+
+        let fileContents = try String(contentsOf: url, encoding: .utf8)
+        let lines = fileContents.components(separatedBy: "\n").filter { !$0.isEmpty }
+        #expect(lines.count == 1)
+        let decoded = try JSONCoding.decode(RequestLogEntry.self, from: Data(lines[0].utf8))
+        #expect(decoded.method == "POST")
+        #expect(decoded.path == "/v1/chat/completions")
+    }
+
+    @Test("init loads entries from existing file")
+    func initLoadsEntriesFromFile() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let store1 = RequestLogStore(logFileURL: url)
+        await store1.append(RequestLogEntry(method: "GET", path: "/a", statusCode: 200, durationMs: 1.0))
+        await store1.append(RequestLogEntry(method: "GET", path: "/b", statusCode: 200, durationMs: 2.0))
+
+        let store2 = RequestLogStore(logFileURL: url)
+        let entries = await store2.allEntries()
+        #expect(entries.count == 2)
+        #expect(entries[0].path == "/a")
+        #expect(entries[1].path == "/b")
+    }
+
+    @Test("init loads only last maxEntries lines from large file")
+    func initLoadsOnlyLastMaxEntriesLines() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let writer = RequestLogStore(maxEntries: 100, logFileURL: url)
+        for i in 0..<10 {
+            await writer.append(RequestLogEntry(method: "GET", path: "/\(i)", statusCode: 200, durationMs: 1.0))
+        }
+
+        let store = RequestLogStore(maxEntries: 3, logFileURL: url)
+        let entries = await store.allEntries()
+        #expect(entries.count == 3)
+        #expect(entries[0].path == "/7")
+        #expect(entries[2].path == "/9")
+    }
+
+    @Test("clear removes the log file")
+    func clearRemovesLogFile() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let store = RequestLogStore(logFileURL: url)
+        await store.append(RequestLogEntry(method: "GET", path: "/health", statusCode: 200, durationMs: 1.0))
+        #expect(FileManager.default.fileExists(atPath: url.path))
+
+        await store.clear()
+        let entries = await store.allEntries()
+        #expect(entries.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
+    @Test("malformed lines in file are skipped on load")
+    func malformedLinesSkippedOnLoad() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let goodEntry = RequestLogEntry(method: "GET", path: "/ok", statusCode: 200, durationMs: 1.0)
+        let goodLine = try JSONCoding.encodeString(goodEntry)
+        let content = "not-valid-json\n\(goodLine)\n{\"broken\":\n"
+        try Data(content.utf8).write(to: url)
+
+        let store = RequestLogStore(logFileURL: url)
+        let entries = await store.allEntries()
+        #expect(entries.count == 1)
+        #expect(entries[0].path == "/ok")
+    }
+
+    @Test("compaction rewrites file when it exceeds maxEntries * 2 lines")
+    func compactionRewritesFileWhenOversized() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let store = RequestLogStore(maxEntries: 3, logFileURL: url)
+        for i in 0..<7 {
+            await store.append(RequestLogEntry(method: "GET", path: "/\(i)", statusCode: 200, durationMs: 1.0))
+        }
+
+        let fileContents = try String(contentsOf: url, encoding: .utf8)
+        let lines = fileContents.components(separatedBy: "\n").filter { !$0.isEmpty }
+        #expect(lines.count == 3)
+    }
+
+    @Test("file is created on first append when it does not exist")
+    func fileCreatedOnFirstAppend() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        let store = RequestLogStore(logFileURL: url)
+        await store.append(RequestLogEntry(method: "GET", path: "/health", statusCode: 200, durationMs: 1.0))
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
 }

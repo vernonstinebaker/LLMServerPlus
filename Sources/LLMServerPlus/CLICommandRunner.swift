@@ -223,7 +223,9 @@ enum CLICommandRunner {
             remoteModelLister: buildRemoteLister(from: providers),
             modelServiceFactory: modelServiceFactory,
             localModelListerFactory: localModelListerFactory,
-            remoteModelListerFactory: remoteModelListerFactory
+            remoteModelListerFactory: remoteModelListerFactory,
+            logFileURL: URL(fileURLWithPath: ServerConfig.configDirectory)
+                .appendingPathComponent("request-log.jsonl")
         )
         let actualPort = try await server.start()
         return EmbeddedServerHandle(config: config.with(port: actualPort), server: server, mcpService: mcpService, progressTracker: progressTracker, diskCoordinator: diskCoordinator)

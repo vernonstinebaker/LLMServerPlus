@@ -59,11 +59,9 @@ struct MenuBarViewModelTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(
-                endpointReachable: true,
-                providerState: .healthy,
-                mcpState: .healthy
-           )}
+            diagnosticsProvider: { _ in
+                RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy)
+            }
         )
 
         viewModel.lastError = "stale"
@@ -206,11 +204,9 @@ struct MenuBarViewModelTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(
-                endpointReachable: true,
-                providerState: .healthy,
-                mcpState: .unhealthy
-           )}
+            diagnosticsProvider: { _ in
+                RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .unhealthy)
+            }
         )
 
         await viewModel.refreshDiagnostics()

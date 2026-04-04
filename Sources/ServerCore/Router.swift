@@ -35,6 +35,7 @@ public enum Router {
         case v1MCPServersUpsert
         case v1MCPServersDelete(name: String)
         case v1MCPServerHealth(name: String)
+        case v1QueueStatus
         case notFound
     }
 
@@ -108,6 +109,8 @@ public enum Router {
             return .v1ProvidersUpsert
         case (.GET, "/providers/health"):
             return .v1ProvidersHealth
+        case (.GET, "/queue/status"):
+            return .v1QueueStatus
         default:
             if method == .POST {
                 if let model = extractGeminiModel(path, suffix: ":generateContent") {

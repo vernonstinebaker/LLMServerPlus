@@ -55,7 +55,7 @@ public actor ModelRuntime {
         maxCachedModels: Int = 1
     ) {
         kvCacheStore = KVCacheStore(ssdCacheDir: nil)
-        self._progressTracker = progressTracker
+        _progressTracker = progressTracker
         self.generationBackend = generationBackend
         self.maxConcurrentSlots = maxConcurrentSlots
         self.maxQueueDepth = maxQueueDepth
@@ -514,6 +514,14 @@ extension ModelRuntime: ModelRuntimeServing {
 
     public func activeSlotCount() async -> Int {
         activeSlots.count
+    }
+
+    public func queueCapacity() async -> Int {
+        maxQueueDepth
+    }
+
+    public func slotCapacity() async -> Int {
+        maxConcurrentSlots
     }
 }
 

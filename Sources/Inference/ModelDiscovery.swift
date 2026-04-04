@@ -39,13 +39,13 @@ public struct ModelDiscovery {
                 let id = "\(orgName)/\(repoName)"
                 let size = directorySize(at: repoDir)
 
-                    models.append(ModelInfo(
-                        id: id,
-                        name: repoName,
-                        path: repoDir.path,
-                        sizeBytes: size,
-                        format: .safetensors
-                    ))
+                models.append(ModelInfo(
+                    id: id,
+                    name: repoName,
+                    path: repoDir.path,
+                    sizeBytes: size,
+                    format: .safetensors
+                ))
             }
         }
 

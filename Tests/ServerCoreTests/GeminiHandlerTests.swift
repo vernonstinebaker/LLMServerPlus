@@ -17,7 +17,7 @@ struct GeminiHandlerTests {
             contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hello")])]
         )
         let body = try JSONCoding.encode(request)
-        let (status, json) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        let (status, json, _) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
 
         #expect(status.code == 200)
 
@@ -86,7 +86,7 @@ struct GeminiHandlerTests {
             contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
         )
         let body = try JSONCoding.encode(request)
-        let (_, json) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        let (_, json, _) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
 
         let response = try JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: Data(json.utf8))
         #expect(response.candidates?.first?.finishReason == "STOP")
@@ -101,7 +101,7 @@ struct GeminiHandlerTests {
             contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
         )
         let body = try JSONCoding.encode(request)
-        let (_, json) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        let (_, json, _) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
 
         let response = try JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: Data(json.utf8))
         #expect(response.candidates?.first?.finishReason == "MAX_TOKENS")
@@ -116,7 +116,7 @@ struct GeminiHandlerTests {
             contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
         )
         let body = try JSONCoding.encode(request)
-        let (_, json) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        let (_, json, _) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
 
         let response = try JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: Data(json.utf8))
         #expect(response.usageMetadata?.promptTokenCount == 10)
@@ -145,7 +145,7 @@ struct GeminiHandlerTests {
     @Test("handleGenerateContent returns 400 for missing body")
     func handleGenerateContentMissingBody() async {
         let handler = GeminiHandler(modelService: MockGeminiModelService())
-        let (status, json) = await handler.handleGenerateContent(model: "gemini-pro", body: nil)
+        let (status, json, _) = await handler.handleGenerateContent(model: "gemini-pro", body: nil)
         #expect(status.code == 400)
         #expect(json.contains("Missing request body"))
     }
@@ -153,7 +153,7 @@ struct GeminiHandlerTests {
     @Test("handleGenerateContent returns 400 for invalid body")
     func handleGenerateContentInvalidBody() async {
         let handler = GeminiHandler(modelService: MockGeminiModelService())
-        let (status, _) = await handler.handleGenerateContent(model: "gemini-pro", body: Data("{}".utf8))
+        let (status, _, _) = await handler.handleGenerateContent(model: "gemini-pro", body: Data("{}".utf8))
         #expect(status.code == 400)
     }
 
@@ -166,8 +166,52 @@ struct GeminiHandlerTests {
             contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
         )
         let body = try JSONCoding.encode(request)
-        let (status, _) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        let (status, _, _) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
         #expect(status.code == 500)
+    }
+
+    // MARK: - Backpressure headers
+
+    @Test("handleGenerateContent success includes X-Queue-Depth header")
+    func handleGenerateContentQueueDepthHeader() async throws {
+        let service = MockGeminiModelService(queueDepth: 3, activeSlots: 1)
+        let handler = GeminiHandler(modelService: service)
+
+        let request = GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
+        )
+        let body = try JSONCoding.encode(request)
+        let (_, _, headers) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        let header = headers.first(where: { $0.0 == "X-Queue-Depth" })
+        #expect(header?.1 == "3")
+    }
+
+    @Test("handleGenerateContent success includes X-Queue-Max header")
+    func handleGenerateContentQueueMaxHeader() async throws {
+        let service = MockGeminiModelService(queueCapacity: 15)
+        let handler = GeminiHandler(modelService: service)
+
+        let request = GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
+        )
+        let body = try JSONCoding.encode(request)
+        let (_, _, headers) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        let header = headers.first(where: { $0.0 == "X-Queue-Max" })
+        #expect(header?.1 == "15")
+    }
+
+    @Test("handleGenerateContent success includes X-Max-Slots header")
+    func handleGenerateContentMaxSlotsHeader() async throws {
+        let service = MockGeminiModelService(slotCapacity: 2)
+        let handler = GeminiHandler(modelService: service)
+
+        let request = GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
+        )
+        let body = try JSONCoding.encode(request)
+        let (_, _, headers) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        let header = headers.first(where: { $0.0 == "X-Max-Slots" })
+        #expect(header?.1 == "2")
     }
 }
 
@@ -177,14 +221,45 @@ private actor MockGeminiModelService: ModelService {
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     let finishReason: String
     let shouldThrow: Bool
+    let _queueDepth: Int
+    let _activeSlots: Int
+    let _queueCapacity: Int
+    let _slotCapacity: Int
 
-    init(finishReason: String = "stop", shouldThrow: Bool = false) {
+    init(
+        finishReason: String = "stop",
+        shouldThrow: Bool = false,
+        queueDepth: Int = 0,
+        activeSlots: Int = 0,
+        queueCapacity: Int = 0,
+        slotCapacity: Int = 0
+    ) {
         self.finishReason = finishReason
         self.shouldThrow = shouldThrow
+        _queueDepth = queueDepth
+        _activeSlots = activeSlots
+        _queueCapacity = queueCapacity
+        _slotCapacity = slotCapacity
     }
 
     func listModels() async -> [ModelInfo] {
         []
+    }
+
+    func queueDepth() async -> Int {
+        _queueDepth
+    }
+
+    func activeSlotCount() async -> Int {
+        _activeSlots
+    }
+
+    func queueCapacity() async -> Int {
+        _queueCapacity
+    }
+
+    func slotCapacity() async -> Int {
+        _slotCapacity
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {

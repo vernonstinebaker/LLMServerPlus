@@ -13,6 +13,8 @@ public protocol ModelService: Sendable {
         -> AsyncThrowingStream<NormalizedStreamEvent, Error>
     func queueDepth() async -> Int
     func activeSlotCount() async -> Int
+    func queueCapacity() async -> Int
+    func slotCapacity() async -> Int
 }
 
 public extension ModelService {
@@ -66,6 +68,14 @@ public extension ModelService {
     }
 
     func activeSlotCount() async -> Int {
+        0
+    }
+
+    func queueCapacity() async -> Int {
+        0
+    }
+
+    func slotCapacity() async -> Int {
         0
     }
 }

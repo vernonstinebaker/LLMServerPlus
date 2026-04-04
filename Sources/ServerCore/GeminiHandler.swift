@@ -11,23 +11,38 @@ public struct GeminiHandler {
         self.modelService = modelService
     }
 
-    public func handleGenerateContent(model: String, body: Data?) async -> (status: HTTPResponseStatus, json: String) {
+    public func handleGenerateContent(model: String, body: Data?) async -> (
+        status: HTTPResponseStatus,
+        json: String,
+        headers: [(String, String)]
+    ) {
         guard let body else {
-            return (.badRequest, errorJSON("Missing request body"))
+            return (.badRequest, errorJSON("Missing request body"), [])
         }
 
         guard let request = try? JSONCoding.decode(GeminiModels.GenerateContentRequest.self, from: body) else {
-            return (.badRequest, errorJSON("Invalid Gemini request body"))
+            return (.badRequest, errorJSON("Invalid Gemini request body"), [])
         }
 
         let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
 
+        let queueDepth = await modelService.queueDepth()
+        let activeSlots = await modelService.activeSlotCount()
+        let queueCapacity = await modelService.queueCapacity()
+        let slotCapacity = await modelService.slotCapacity()
+        let backpressureHeaders: [(String, String)] = [
+            ("X-Queue-Depth", "\(queueDepth)"),
+            ("X-Active-Slots", "\(activeSlots)"),
+            ("X-Queue-Max", "\(queueCapacity)"),
+            ("X-Max-Slots", "\(slotCapacity)")
+        ]
+
         do {
             let response = try await modelService.completeChat(request: openAIRequest)
             let geminiResponse = GeminiFormatMapper.openAIToGeminiResponse(response)
-            return try (.ok, JSONCoding.encodeString(geminiResponse))
+            return try (.ok, JSONCoding.encodeString(geminiResponse), backpressureHeaders)
         } catch {
-            return (.internalServerError, errorJSON(error.localizedDescription))
+            return (.internalServerError, errorJSON(error.localizedDescription), backpressureHeaders)
         }
     }
 
@@ -49,7 +64,18 @@ public struct GeminiHandler {
         }
 
         let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
-        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
+
+        let queueDepth = await modelService.queueDepth()
+        let activeSlots = await modelService.activeSlotCount()
+        let queueCapacity = await modelService.queueCapacity()
+        let slotCapacity = await modelService.slotCapacity()
+        let backpressureHeaders: [(String, String)] = [
+            ("X-Queue-Depth", "\(queueDepth)"),
+            ("X-Active-Slots", "\(activeSlots)"),
+            ("X-Queue-Max", "\(queueCapacity)"),
+            ("X-Max-Slots", "\(slotCapacity)")
+        ]
+        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + backpressureHeaders)
 
         do {
             let stream = try await modelService.streamChat(request: openAIRequest)
@@ -63,7 +89,10 @@ public struct GeminiHandler {
                                 finishReason: nil
                             )]
                         )
-                        SSEStream.writeChunk(streamChunk, context: context, eventLoop: eventLoop)
+                        guard SSEStream.writeChunk(streamChunk, context: context, eventLoop: eventLoop) else {
+                            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                            return
+                        }
                     }
                     if choice.finishReason != nil {
                         let finalChunk = GeminiModels.StreamChunk(

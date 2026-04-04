@@ -42,9 +42,13 @@ public struct OpenAIHandler {
 
         let queueDepth = await modelService.queueDepth()
         let activeSlots = await modelService.activeSlotCount()
+        let queueCapacity = await modelService.queueCapacity()
+        let slotCapacity = await modelService.slotCapacity()
         let backpressureHeaders: [(String, String)] = [
             ("X-Queue-Depth", "\(queueDepth)"),
-            ("X-Active-Slots", "\(activeSlots)")
+            ("X-Active-Slots", "\(activeSlots)"),
+            ("X-Queue-Max", "\(queueCapacity)"),
+            ("X-Max-Slots", "\(slotCapacity)")
         ]
 
         do {
@@ -83,9 +87,13 @@ public struct OpenAIHandler {
 
         let queueDepth = await modelService.queueDepth()
         let activeSlots = await modelService.activeSlotCount()
+        let queueCapacity = await modelService.queueCapacity()
+        let slotCapacity = await modelService.slotCapacity()
         let backpressureHeaders: [(String, String)] = [
             ("X-Queue-Depth", "\(queueDepth)"),
-            ("X-Active-Slots", "\(activeSlots)")
+            ("X-Active-Slots", "\(activeSlots)"),
+            ("X-Queue-Max", "\(queueCapacity)"),
+            ("X-Max-Slots", "\(slotCapacity)")
         ]
 
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + backpressureHeaders)
@@ -273,6 +281,14 @@ public struct OpenAIHandler {
                 choices: []
             )
         }
+    }
+
+    public func handleQueueStatus() async -> String {
+        let queueDepth = await modelService.queueDepth()
+        let queueCapacity = await modelService.queueCapacity()
+        let activeSlots = await modelService.activeSlotCount()
+        let slotCapacity = await modelService.slotCapacity()
+        return #"{"queue_depth":\#(queueDepth),"queue_capacity":\#(queueCapacity),"active_slots":\#(activeSlots),"slot_capacity":\#(slotCapacity)}"#
     }
 
     private func errorJSON(_ message: String) -> String {

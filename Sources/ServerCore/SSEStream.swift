@@ -40,16 +40,18 @@ public enum SSEStream {
         }
     }
 
+    @discardableResult
     public static func writeChunk<T: Encodable>(
         _ value: T,
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop
-    ) {
+    ) -> Bool {
         guard let json = try? JSONCoding.encodeString(value) else {
             os_log(.error, "SSEStream: failed to encode chunk of type %{public}@", String(describing: T.self))
-            return
+            return false
         }
         writeChunk(json, context: context, eventLoop: eventLoop)
+        return true
     }
 
     public static func writeDone(context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {

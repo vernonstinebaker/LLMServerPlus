@@ -51,8 +51,8 @@ struct GeminiProviderTests {
 
     @Test("streamNormalizedEvents emits reasoning for thought:true parts and content for regular parts")
     func streamNormalizedEventsEmitsReasoningForThoughtParts() async throws {
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,
@@ -93,8 +93,8 @@ struct GeminiProviderTests {
 
     @Test("default streamChat suppresses thought:true parts from forwarded chunks")
     func streamChatSuppressesThoughtParts() async throws {
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,
@@ -155,8 +155,8 @@ struct GeminiProviderTests {
 
     @Test("streamChat emits converted OpenAI chunks")
     func streamChatEmitsOpenAIChunks() async throws {
-    let url = try #require(URL(string: "https://example.com"))
-    let response = try #require(HTTPURLResponse(
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
             url: url,
             statusCode: 200,
             httpVersion: nil,

@@ -94,10 +94,16 @@ Public paths exempt from auth: `/health`, `/` (HEAD/GET).
 
 ### Response headers (inference)
 
+All three inference endpoints (`/v1/chat/completions`, `/v1/messages`, Gemini `generateContent`) include these headers on every response, including streaming responses.
+
 | Header | Description |
 |---|---|
+| `X-Queue-Depth` | Number of requests currently waiting in the local inference queue |
+| `X-Queue-Max` | Maximum queue capacity (set by `maxInferenceQueueDepth`) |
 | `X-Active-Slots` | Number of inference slots currently in use |
-| `X-Queue-Depth` | Number of requests waiting in queue |
+| `X-Max-Slots` | Maximum concurrent inference slots (set by `maxConcurrentInferenceSlots`) |
+
+For requests routed to a remote provider, all four headers reflect local MLX runtime state only. `X-Queue-Depth` and `X-Active-Slots` will typically be `0` because the local inference runtime is idle for provider-routed requests. Remote provider queue state is not reported.
 
 ---
 
@@ -146,13 +152,21 @@ Public paths exempt from auth: `/health`, `/` (HEAD/GET).
 | `POST` | `/v1/messages` | Anthropic-compatible messages |
 | `POST` | `/v1beta/models/<model>:generateContent` | Gemini generateContent |
 | `POST` | `/v1beta/models/<model>:streamGenerateContent` | Gemini streaming |
+| `GET` | `/queue/status` | Local inference queue and slot state |
 
 **Model routing:**
 
 - Local model: pass the model name directly (e.g. `mlx-community/Qwen3.5-9B-MLX-4bit`)
 - Remote model: use `provider/model` format (e.g. `openai/gpt-4o`, `gemini/gemini-2.0-flash`)
 
-**Rate limiting:** 429 responses include `Retry-After` and `X-Queue-Depth` headers. The body type is `rate_limit_error`.
+**Rate limiting:** 429 responses include `Retry-After`, `X-Queue-Depth`, and `X-Queue-Max` headers. The body type is `rate_limit_error`.
+
+**Response** `GET /queue/status`:
+```json
+{"queue_depth":2,"queue_capacity":10,"active_slots":1,"slot_capacity":1}
+```
+
+`queue_depth` and `active_slots` reflect the local MLX runtime only.
 
 #### Reasoning-aware streaming (`include_reasoning`)
 

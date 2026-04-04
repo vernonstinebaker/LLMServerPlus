@@ -46,6 +46,22 @@ public struct ModelServiceRouter: ModelService {
         return try await service.streamNormalizedEvents(request: request)
     }
 
+    public func queueDepth() async -> Int {
+        await localService.queueDepth()
+    }
+
+    public func activeSlotCount() async -> Int {
+        await localService.activeSlotCount()
+    }
+
+    public func queueCapacity() async -> Int {
+        await localService.queueCapacity()
+    }
+
+    public func slotCapacity() async -> Int {
+        await localService.slotCapacity()
+    }
+
     private func resolveService(for modelId: String) -> any ModelService {
         for (name, provider) in providers.sorted(by: { $0.key.count > $1.key.count })
             where modelId.hasPrefix("\(name)/")

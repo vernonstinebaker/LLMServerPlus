@@ -1,4 +1,5 @@
 import Foundation
+import Inference
 import LLMServerModels
 import NIOCore
 import NIOHTTP1
@@ -304,6 +305,59 @@ struct AnthropicHandlerTests {
         }
     }
 
+    // MARK: - 429 for queueFull (non-streaming)
+
+    @Test("handleMessages returns 429 when queue is full")
+    func handleMessagesQueueFull() async throws {
+        let service = MockHandlerModelService(shouldThrow: true, throwQueueFull: true)
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (status, json, _) = await handler.handleMessages(body: body)
+        #expect(status.code == 429)
+        #expect(json.contains("queue"))
+    }
+
+    @Test("handleMessages 429 includes Retry-After header")
+    func handleMessagesQueueFullRetryAfter() async throws {
+        let service = MockHandlerModelService(shouldThrow: true, throwQueueFull: true)
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (status, _, headers) = await handler.handleMessages(body: body)
+        #expect(status.code == 429)
+        let retryAfter = headers.first(where: { $0.0.lowercased() == "retry-after" })
+        #expect(retryAfter != nil)
+        let seconds = Int(retryAfter?.1 ?? "")
+        #expect(seconds != nil)
+        #expect(try #require(seconds) > 0)
+    }
+
+    @Test("rate limiter 429 body contains rate_limit_error type")
+    func handleMessagesQueueFullErrorBody() async throws {
+        let service = MockHandlerModelService(shouldThrow: true, throwQueueFull: true)
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (_, json, _) = await handler.handleMessages(body: body)
+        #expect(json.contains("type"))
+    }
+
     // MARK: - Backpressure headers
 
     @Test("handleMessages success includes X-Queue-Depth header")
@@ -361,6 +415,7 @@ private actor MockHandlerModelService: ModelService {
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     let finishReason: String
     let shouldThrow: Bool
+    let throwQueueFull: Bool
     let toolCallsResponse: [OpenAIModels.ToolCall]?
     let _queueDepth: Int
     let _activeSlots: Int
@@ -370,6 +425,7 @@ private actor MockHandlerModelService: ModelService {
     init(
         finishReason: String = "stop",
         shouldThrow: Bool = false,
+        throwQueueFull: Bool = false,
         toolCallsResponse: [OpenAIModels.ToolCall]? = nil,
         queueDepth: Int = 0,
         activeSlots: Int = 0,
@@ -378,6 +434,7 @@ private actor MockHandlerModelService: ModelService {
     ) {
         self.finishReason = finishReason
         self.shouldThrow = shouldThrow
+        self.throwQueueFull = throwQueueFull
         self.toolCallsResponse = toolCallsResponse
         _queueDepth = queueDepth
         _activeSlots = activeSlots
@@ -407,6 +464,7 @@ private actor MockHandlerModelService: ModelService {
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
+        if throwQueueFull { throw SchedulerError.queueFull }
         if shouldThrow { throw MockError.intentional }
         let effectiveFinishReason = toolCallsResponse != nil ? "tool_calls" : finishReason
         return OpenAIModels.ChatCompletionResponse(

@@ -1,4 +1,5 @@
 import Foundation
+import Inference
 import LLMServerModels
 import NIOCore
 import NIOHTTP1
@@ -41,6 +42,14 @@ public struct GeminiHandler {
             let response = try await modelService.completeChat(request: openAIRequest)
             let geminiResponse = GeminiFormatMapper.openAIToGeminiResponse(response)
             return try (.ok, JSONCoding.encodeString(geminiResponse), backpressureHeaders)
+        } catch SchedulerError.queueFull {
+            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
+            let headers = backpressureHeaders + [("Retry-After", "\(retryAfterSeconds)")]
+            return (
+                .tooManyRequests,
+                errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."),
+                headers
+            )
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription), backpressureHeaders)
         }
@@ -115,6 +124,14 @@ public struct GeminiHandler {
                 )]
             )
             SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+        } catch SchedulerError.queueFull {
+            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
+            SSEStream.writeError(
+                "Server queue is full. Retry after \(retryAfterSeconds) seconds.",
+                context: context,
+                eventLoop: eventLoop
+            )
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         } catch {
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)

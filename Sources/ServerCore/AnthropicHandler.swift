@@ -1,4 +1,5 @@
 import Foundation
+import Inference
 import LLMServerModels
 import NIOCore
 import NIOHTTP1
@@ -41,6 +42,14 @@ public struct AnthropicHandler {
             let response = try await modelService.completeChat(request: openAIRequest)
             let anthropicResponse = AnthropicFormatMapper.openAIResponseToAnthropic(response, request: request)
             return try (.ok, JSONCoding.encodeString(anthropicResponse), backpressureHeaders)
+        } catch SchedulerError.queueFull {
+            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
+            let headers = backpressureHeaders + [("Retry-After", "\(retryAfterSeconds)")]
+            return (
+                .tooManyRequests,
+                errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."),
+                headers
+            )
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription), backpressureHeaders)
         }
@@ -201,6 +210,15 @@ public struct AnthropicHandler {
                 ), context: context, eventLoop: eventLoop)
             }
             SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+        } catch SchedulerError.queueFull {
+            keepAliveTask.cancel()
+            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
+            SSEStream.writeError(
+                "Server queue is full. Retry after \(retryAfterSeconds) seconds.",
+                context: context,
+                eventLoop: eventLoop
+            )
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         } catch {
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)

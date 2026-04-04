@@ -1,4 +1,5 @@
 import Foundation
+import Inference
 import LLMServerModels
 import NIOCore
 import NIOHTTP1
@@ -170,6 +171,40 @@ struct GeminiHandlerTests {
         #expect(status.code == 500)
     }
 
+    // MARK: - 429 for queueFull (non-streaming)
+
+    @Test("handleGenerateContent returns 429 when queue is full")
+    func handleGenerateContentQueueFull() async throws {
+        let service = MockGeminiModelService(shouldThrowQueueFull: true)
+        let handler = GeminiHandler(modelService: service)
+
+        let request = GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
+        )
+        let body = try JSONCoding.encode(request)
+        let (status, json, _) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        #expect(status.code == 429)
+        #expect(json.contains("queue"))
+    }
+
+    @Test("handleGenerateContent 429 includes Retry-After header")
+    func handleGenerateContentQueueFullRetryAfter() async throws {
+        let service = MockGeminiModelService(shouldThrowQueueFull: true)
+        let handler = GeminiHandler(modelService: service)
+
+        let request = GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
+        )
+        let body = try JSONCoding.encode(request)
+        let (status, _, headers) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+        #expect(status.code == 429)
+        let retryAfter = headers.first(where: { $0.0.lowercased() == "retry-after" })
+        #expect(retryAfter != nil)
+        let seconds = Int(retryAfter?.1 ?? "")
+        #expect(seconds != nil)
+        #expect(try #require(seconds) > 0)
+    }
+
     // MARK: - Backpressure headers
 
     @Test("handleGenerateContent success includes X-Queue-Depth header")
@@ -221,6 +256,7 @@ private actor MockGeminiModelService: ModelService {
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     let finishReason: String
     let shouldThrow: Bool
+    let shouldThrowQueueFull: Bool
     let _queueDepth: Int
     let _activeSlots: Int
     let _queueCapacity: Int
@@ -229,6 +265,7 @@ private actor MockGeminiModelService: ModelService {
     init(
         finishReason: String = "stop",
         shouldThrow: Bool = false,
+        shouldThrowQueueFull: Bool = false,
         queueDepth: Int = 0,
         activeSlots: Int = 0,
         queueCapacity: Int = 0,
@@ -236,6 +273,7 @@ private actor MockGeminiModelService: ModelService {
     ) {
         self.finishReason = finishReason
         self.shouldThrow = shouldThrow
+        self.shouldThrowQueueFull = shouldThrowQueueFull
         _queueDepth = queueDepth
         _activeSlots = activeSlots
         _queueCapacity = queueCapacity
@@ -264,6 +302,7 @@ private actor MockGeminiModelService: ModelService {
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
+        if shouldThrowQueueFull { throw SchedulerError.queueFull }
         if shouldThrow { throw MockGeminiError.intentional }
         return OpenAIModels.ChatCompletionResponse(
             id: "test-id",

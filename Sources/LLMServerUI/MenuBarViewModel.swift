@@ -14,6 +14,7 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var mcpState: ServiceIndicatorState = .unavailable
     @Published public private(set) var providerDiagnostics: [ProviderDiagnostic] = []
     @Published public private(set) var mcpDiagnostics: [MCPServerDiagnostic] = []
+    @Published public private(set) var cacheStats = PrefixCacheStats()
     @Published public private(set) var discoveredLocalModels: [LocalModelInfo] = []
     @Published public private(set) var discoveredRemoteModels: [LocalModelInfo] = []
     @Published public private(set) var requestLog: [RequestLogEntry] = []
@@ -124,6 +125,7 @@ public final class MenuBarViewModel: ObservableObject {
         mcpState = diagnostics.mcpState
         providerDiagnostics = diagnostics.providerDetails
         mcpDiagnostics = diagnostics.mcpDetails
+        cacheStats = diagnostics.cacheStats
         lastDiagnosticsRefreshDate = Date()
     }
 
@@ -501,14 +503,16 @@ public final class MenuBarViewModel: ObservableObject {
 
         async let providerResult = loadProviderDiagnostics(config: config)
         async let mcpResult = loadMCPDiagnostics(config: config)
-        let (pd, md) = await (providerResult, mcpResult)
+        async let cacheResult = loadCacheStats(config: config)
+        let (pd, md, cs) = await (providerResult, mcpResult, cacheResult)
 
         return RuntimeDiagnostics(
             endpointReachable: endpointReachable,
             providerState: aggregateProviderState(pd),
             mcpState: aggregateMCPState(md),
             providerDetails: pd,
-            mcpDetails: md
+            mcpDetails: md,
+            cacheStats: cs
         )
     }
 
@@ -588,6 +592,21 @@ public final class MenuBarViewModel: ObservableObject {
                 ($0.element.name, $0.offset)
             })
             return results.sorted { (order[$0.name] ?? 0) < (order[$1.name] ?? 0) }
+        }
+    }
+
+    nonisolated static func loadCacheStats(config: ServerConfig) async -> PrefixCacheStats {
+        guard let url = config.localURL(path: "/v1/diagnostics/cache") else {
+            return PrefixCacheStats()
+        }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 3
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return PrefixCacheStats() }
+            return try JSONCoding.decode(PrefixCacheStats.self, from: data)
+        } catch {
+            return PrefixCacheStats()
         }
     }
 

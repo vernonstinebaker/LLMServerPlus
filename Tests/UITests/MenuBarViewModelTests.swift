@@ -438,6 +438,23 @@ struct MenuBarViewModelTests {
 
         #expect(viewModel.requestLog.isEmpty)
     }
+
+    @Test("latest explicit diagnostics refresh result wins")
+    func diagnosticsRefreshUpdatesCacheStats() async {
+        let expectedStats = PrefixCacheStats(hits: 7, misses: 2, warmups: 1, invalidations: 0)
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in
+                RuntimeDiagnostics(endpointReachable: true, cacheStats: expectedStats)
+            }
+        )
+
+        await viewModel.refreshDiagnostics()
+
+        #expect(viewModel.cacheStats == expectedStats)
+    }
 }
 
 private actor LockedCounter {

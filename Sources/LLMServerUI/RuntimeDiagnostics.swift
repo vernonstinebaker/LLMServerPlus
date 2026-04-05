@@ -53,18 +53,21 @@ public struct RuntimeDiagnostics: Equatable, Sendable {
     public let mcpState: ServiceIndicatorState
     public let providerDetails: [ProviderDiagnostic]
     public let mcpDetails: [MCPServerDiagnostic]
+    public let cacheStats: PrefixCacheStats
 
     public init(
         endpointReachable: Bool = false,
         providerState: ServiceIndicatorState = .unavailable,
         mcpState: ServiceIndicatorState = .unavailable,
         providerDetails: [ProviderDiagnostic] = [],
-        mcpDetails: [MCPServerDiagnostic] = []
+        mcpDetails: [MCPServerDiagnostic] = [],
+        cacheStats: PrefixCacheStats = PrefixCacheStats()
     ) {
         self.endpointReachable = endpointReachable
         self.providerState = providerState
         self.mcpState = mcpState
         self.providerDetails = providerDetails
         self.mcpDetails = mcpDetails
+        self.cacheStats = cacheStats
     }
 }

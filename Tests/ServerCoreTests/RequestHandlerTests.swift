@@ -56,6 +56,22 @@ struct RequestHandlerTests {
             #expect(status == .ok)
         }
     }
+
+    @Test("GET /v1/diagnostics/cache dispatches and returns 200")
+    func diagnosticsCacheRouteResponds200() async throws {
+        let channel = try await makeChannel(rateLimiter: nil)
+        try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/cache")
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+    }
+
+    @Test("GET /v1/diagnostics/cache body contains hits field")
+    func diagnosticsCacheBodyContainsHits() async throws {
+        let channel = try await makeChannel(rateLimiter: nil)
+        try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/cache")
+        let body = try await pollBody(channel: channel)
+        #expect(body.contains("hits"))
+    }
 }
 
 // MARK: - Helpers

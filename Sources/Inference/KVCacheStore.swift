@@ -257,11 +257,16 @@ public struct KVCacheStore {
 
     public mutating func getPrefixCache(modelName: String, hash: String) -> ([any KVCache]?, [Int]?) {
         let key = Self.prefixKey(modelName: modelName, hash: hash)
-        guard let entry = entries[key], entry.modelName == modelName, let ssdPath = entry.ssdPath else {
+        guard let entry = entries[key], entry.modelName == modelName else {
             return (nil, nil)
         }
 
-        guard FileManager.default.fileExists(atPath: ssdPath.path) else {
+        if let cache = entry.cache {
+            touchLRU(key)
+            return (Self.deepCopyCache(cache), entry.tokens)
+        }
+
+        guard let ssdPath = entry.ssdPath, FileManager.default.fileExists(atPath: ssdPath.path) else {
             return (nil, nil)
         }
 
@@ -272,6 +277,7 @@ public struct KVCacheStore {
                 return (nil, nil)
             }
 
+            entry.cache = cache
             if
                 entry.tokens == nil,
                 let tokensString = metadata["tokens"],
@@ -280,6 +286,11 @@ public struct KVCacheStore {
                 entry.tokens = try? JSONCoding.decode([Int].self, from: data)
             }
 
+            let bytes = Self.cacheBytes(cache)
+            entry.sizeBytes = bytes
+            totalHotBytes += bytes
+            entry.lastAccess = Date()
+            touchLRU(key)
             return (Self.deepCopyCache(cache), entry.tokens)
         } catch {
             evictEntry(sessionId: key, saveSSD: false)

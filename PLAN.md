@@ -17,42 +17,6 @@
 
 ---
 
-## Phase 2: Prefix Cache Observability
-
-### 2.1 Add prefix cache hit/miss metrics
-
-**Files:** `Sources/Inference/MLXGenerationBackend.swift`, `Sources/Inference/KVCacheStore.swift`,
-plus either an extension to `GET /queue/status` or a new `GET /v1/diagnostics/cache` endpoint
-
-**Current state:** The prefix cache is functional but completely opaque. There are no metrics for
-hit rate, miss rate, warmup count, or invalidation count. Both assessments concluded that
-measurement must precede any deeper cache work. Phase 3 (prefix cache extension) is gated on this
-data.
-
-**Change:**
-1. Define a lightweight `PrefixCacheStats` value type with four integer counters: `hits`, `misses`,
-   `warmups`, `invalidations`.
-2. Accumulate counters inside `MLXGenerationBackend`'s existing `actor`/`async` boundary — no extra
-   locking needed.
-3. Increment:
-   - `hits` when `getPrefixCache` returns a value before prefill.
-   - `misses` when `getPrefixCache` returns nil and full prefill runs.
-   - `warmups` when `scheduleWarmupIfNeeded` enqueues a warmup task.
-   - `invalidations` when prefix caches are pruned or invalidated.
-4. Expose the stats through a diagnostics route (extend `GET /queue/status` JSON or add
-   `GET /v1/diagnostics/cache`) returning the four counters.
-5. Stats are in-memory only; they reset on server restart. This is sufficient.
-6. Update `API.md` to document the route and response shape.
-
-**Tests required:**
-- Unit: `hits` increments when `getPrefixCache` returns a non-nil value.
-- Unit: `misses` increments when `getPrefixCache` returns nil.
-- Unit: `warmups` increments when `scheduleWarmupIfNeeded` fires.
-- Integration: The diagnostics endpoint returns a JSON body with all four counters and the correct
-  shape.
-
----
-
 ## Phase 3: Structural Cleanup
 
 ### 3.1 Clarify `ModelRuntime` / `MLXGenerationBackend` ownership boundaries
@@ -224,7 +188,6 @@ correctness for local models becomes a product requirement.
 
 ## Recommended Phase Order
 
-1. **Phase 2.1** — Prefix cache observability (required gate for Phase 4.1).
-2. **Phase 3.1** — ModelRuntime/Backend ownership cleanup (no behavioral change, reduces future risk).
-3. **Phase 4.2** — Skip-logit verification (research step; low time cost; may close with no code change).
-4. **Phase 4.1** — Multi-turn prefix cache extension (only after Phase 2.1 observability data exists).
+1. **Phase 3.1** — ModelRuntime/Backend ownership cleanup (no behavioral change, reduces future risk).
+2. **Phase 4.2** — Skip-logit verification (research step; low time cost; may close with no code change).
+3. **Phase 4.1** — Multi-turn prefix cache extension (only after Phase 2.1 observability data exists).

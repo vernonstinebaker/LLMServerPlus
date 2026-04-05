@@ -155,6 +155,7 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 | `POST` | `/v1beta/models/<model>:generateContent` | Gemini generateContent |
 | `POST` | `/v1beta/models/<model>:streamGenerateContent` | Gemini streaming |
 | `GET` | `/queue/status` | Local inference queue and slot state |
+| `GET` | `/v1/diagnostics/cache` | Prefix KV-cache hit/miss/warmup/invalidation counters |
 
 **Model routing:**
 
@@ -169,6 +170,13 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 ```
 
 `queue_depth` and `active_slots` reflect the local MLX runtime only.
+
+**Response** `GET /v1/diagnostics/cache`:
+```json
+{"hits":12,"misses":3,"warmups":2,"invalidations":1}
+```
+
+Counters are in-process lifetime totals (reset on server restart). `hits` and `misses` are incremented after a successful model load — requests that fail to load a model do not affect either counter. `warmups` counts the number of background prefix-cache warming tasks enqueued. `invalidations` counts individual prefix-cache entries invalidated due to generation errors.
 
 #### Reasoning-aware streaming (`include_reasoning`)
 

@@ -89,4 +89,11 @@ struct RouterTests {
     func routeQueueStatus() {
         #expect(Router.route(method: .GET, path: "/queue/status") == .v1QueueStatus)
     }
+
+    @Test("GET /diagnostics/cache routes to v1DiagnosticsCache")
+    func routeDiagnosticsCache() {
+        #expect(Router.route(method: .GET, path: "/diagnostics/cache") == .v1DiagnosticsCache)
+        #expect(Router.normalize("/v1/diagnostics/cache") == "/diagnostics/cache")
+        #expect(Router.route(method: .POST, path: "/diagnostics/cache") == .notFound)
+    }
 }

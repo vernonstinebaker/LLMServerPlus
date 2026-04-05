@@ -22,6 +22,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private let providersHandler: ProvidersHandler
     private let modelsHandler: ModelsHandler
     private let mcpServersHandler: MCPServersHandler
+    private let diagnosticsHandler: DiagnosticsHandler
 
     init(
         modelService: any ModelService,
@@ -65,6 +66,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         )
 
         mcpServersHandler = MCPServersHandler(currentConfig: getConfig, mutate: throwingMutator, mcpService: mcpService)
+        diagnosticsHandler = DiagnosticsHandler(statsProvider: { await modelService.prefixCacheStats() })
     }
 
     private final class RequestState {
@@ -475,6 +477,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.shouldLog = false
             let json = await openAIHandler.handleQueueStatus()
             sendJSON(status: .ok, body: json, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
+
+        case .v1DiagnosticsCache:
+            log.shouldLog = false
+            let (status, body) = await diagnosticsHandler.handleCacheStats()
+            log.status = status
+            sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
 
         case .notFound:
             log.status = .notFound

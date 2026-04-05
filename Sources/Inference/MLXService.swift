@@ -283,6 +283,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         await runtime.slotCapacity()
     }
 
+    public func prefixCacheStats() async -> PrefixCacheStats {
+        await runtime.prefixCacheStats()
+    }
+
     private func resolveModelPath(_ modelID: String) -> String? {
         let parts = modelID.split(separator: "/").map(String.init)
         let url = parts.reduce(URL(fileURLWithPath: modelsDirectory)) { partial, component in

@@ -151,6 +151,15 @@ struct ModelServiceRouterTests {
         let capacity = await router.slotCapacity()
         #expect(capacity == 3)
     }
+
+    @Test("prefixCacheStats() delegates to local service")
+    func prefixCacheStatsDelegatesToLocalService() async {
+        let stats = PrefixCacheStats(hits: 4, misses: 1, warmups: 2, invalidations: 0)
+        let local = TestModelService(models: [], prefixCacheStats: stats)
+        let router = ModelServiceRouter(localService: local, providers: [:])
+        let result = await router.prefixCacheStats()
+        #expect(result == stats)
+    }
 }
 
 private actor TestModelService: ModelService {
@@ -161,19 +170,22 @@ private actor TestModelService: ModelService {
     private let activeSlotCountValue: Int
     private let queueCapacityValue: Int
     private let slotCapacityValue: Int
+    private let prefixCacheStatsValue: PrefixCacheStats
 
     init(
         models: [ModelInfo],
         queueDepth: Int = 0,
         activeSlotCount: Int = 0,
         queueCapacity: Int = 0,
-        slotCapacity: Int = 0
+        slotCapacity: Int = 0,
+        prefixCacheStats: PrefixCacheStats = PrefixCacheStats()
     ) {
         self.models = models
         queueDepthValue = queueDepth
         activeSlotCountValue = activeSlotCount
         queueCapacityValue = queueCapacity
         slotCapacityValue = slotCapacity
+        prefixCacheStatsValue = prefixCacheStats
     }
 
     func listModels() async -> [ModelInfo] {
@@ -194,6 +206,10 @@ private actor TestModelService: ModelService {
 
     func slotCapacity() async -> Int {
         slotCapacityValue
+    }
+
+    func prefixCacheStats() async -> PrefixCacheStats {
+        prefixCacheStatsValue
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {

@@ -28,6 +28,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let maxCachedModels: Int
     private let kvCachePolicy: KVCachePolicy
     private var warmedPrefixHashes: Set<String> = []
+    private var cacheStats: PrefixCacheStats = .init()
 
     public init(
         cacheDirectory: URL? = nil,
@@ -164,11 +165,13 @@ public actor MLXGenerationBackend: GenerationBackend {
         }()
 
         if existingCacheInfo.0 != nil {
+            cacheStats.hits += 1
             backendLog
                 .debug(
                     "prefix cache hit model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
                 )
         } else {
+            cacheStats.misses += 1
             backendLog
                 .debug(
                     "prefix cache miss model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
@@ -406,6 +409,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     ) {
         guard !warmedPrefixHashes.contains("\(modelName):\(hash)") else { return }
         warmedPrefixHashes.insert("\(modelName):\(hash)")
+        cacheStats.warmups += 1
         backendLog
             .debug(
                 "prefix warmup scheduled model=\(modelName, privacy: .public) hash=\(hash, privacy: .public)"
@@ -485,6 +489,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         if let sessionId { kvCacheStore.invalidate(sessionId: sessionId) }
         kvCacheStore.invalidatePrefixCache(modelName: modelName, hash: prefixHash)
         warmedPrefixHashes.remove("\(modelName):\(prefixHash)")
+        cacheStats.invalidations += 1
         backendLog
             .debug(
                 "prefix cache invalidated model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
@@ -511,6 +516,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
         continuation.onTermination = { @Sendable _ in task.cancel() }
         return wrapped
+    }
+
+    public func prefixCacheStats() async -> PrefixCacheStats {
+        cacheStats
     }
 }
 

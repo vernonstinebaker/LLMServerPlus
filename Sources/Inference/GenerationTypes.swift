@@ -19,6 +19,7 @@ public protocol GenerationBackend: Sendable {
     func unloadAllModels(except name: String?) async
     func preloadModel(at path: String, name: String) async throws
     func invalidateSession(id: String) async
+    func prefixCacheStats() async -> PrefixCacheStats
 }
 
 public extension GenerationBackend {
@@ -26,6 +27,9 @@ public extension GenerationBackend {
     func unloadAllModels(except _: String?) async {}
     func preloadModel(at _: String, name _: String) async throws {}
     func invalidateSession(id _: String) async {}
+    func prefixCacheStats() async -> PrefixCacheStats {
+        PrefixCacheStats()
+    }
 }
 
 public enum SchedulerError: Error, Sendable {
@@ -198,6 +202,7 @@ public protocol ModelRuntimeServing: Sendable {
     func activeSlotCount() async -> Int
     func queueCapacity() async -> Int
     func slotCapacity() async -> Int
+    func prefixCacheStats() async -> PrefixCacheStats
 }
 
 public extension ModelRuntimeServing {
@@ -215,6 +220,10 @@ public extension ModelRuntimeServing {
 
     func slotCapacity() async -> Int {
         0
+    }
+
+    func prefixCacheStats() async -> PrefixCacheStats {
+        PrefixCacheStats()
     }
 
     func respondWithToolsAndUsage(

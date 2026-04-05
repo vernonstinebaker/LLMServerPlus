@@ -9,90 +9,11 @@
 
 ## Already Done
 
-The following were planned and are confirmed implemented. They must not be re-scheduled.
-
-- Queue telemetry wiring in `MLXService` and `ModelServiceRouter` (`queueDepth()`, `activeSlotCount()`).
-- Backpressure headers (`X-Queue-Depth`, `X-Active-Slots`, `X-Queue-Max`, `X-Max-Slots`, `Retry-After`)
-  across all three handlers (OpenAI, Anthropic, Gemini).
-- `GET /queue/status` endpoint.
-- Queue telemetry semantics for provider-routed requests wired through `ModelServiceRouter`.
-- Provider health probing in `ProvidersHandler`.
-- `/models/health` aligned to validated local-model count.
-- `ModelInfo.Format` kept as-is.
-- `maxPrefixCachesPerModel` configurable in `ServerConfig` and wired through `KVCacheStore`.
-- `KVCachePolicy` enum (`auto`, `int8`, `disabled`) implemented in `KVCachePolicy.swift`, wired through
-  `ServerConfig.kvCachePolicy` → `RuntimeConfig.snapshot(policy:)` → `kvBits`, documented in `API.md`.
-- Loop-detection n-gram check in `StreamAccumulator.Iterator` (lines 161–169). The detection fires
-  correctly; the API-surface finish signal is the remaining gap (see Phase 1.2).
-- `MenuBarViewModel` quit action passed at init time; no second-phase `configureActions`.
-- `LLMServerPlusUI` carries no `Providers` dependency.
-
----
-
-## Phase 1: Correctness — SSE Failure Visibility and Loop Finish Signal
-
-Both items are self-contained, low-risk, and fix observable holes in current behavior.
-
-### 1.1 Surface SSE encoding failures to callers
-
-**Files:** `Sources/ServerCore/SSEStream.swift`, `Sources/ServerCore/AnthropicHandler.swift`,
-`Sources/ServerCore/GeminiHandler.swift`, `Sources/ServerCore/OpenAIHandler.swift`
-
-**Current state:** `SSEStream.writeChunk<T: Encodable>` is `@discardableResult` and silently logs
-a failure then returns. Callers receive no signal; a failed chunk produces a silent drop, which can
-leave clients with a truncated or hanging stream.
-
-**Change:**
-1. Change the generic `writeChunk` overload to return `Bool` indicating whether encoding and write
-   succeeded.
-2. Update every call site in all three handlers to check the return value; on failure, terminate the
-   stream immediately via `SSEStream.writeError` + `SSEStream.writeDone`.
-3. Leave the `String`-overload signature (`writeChunk(_ json: String, ...)`) unchanged — it cannot
-   fail at the encoding step. Only the generic `Encodable` overload needs the change.
-
-**Tests required (write alongside the implementation):**
-- Unit: `SSEStream.writeChunk` returns `false` when `JSONCoding.encodeString` fails (inject a
-  non-encodable value or mock the encoder).
-- Unit: Handler terminates the stream (calls `writeDone`) when `writeChunk` returns `false`.
-- Integration: SSE stream ends with a well-formed `[DONE]` marker even when an intermediate chunk
-  fails to encode.
-
----
-
-### 1.2 Thread loop-detection finish reason through the API response
-
-**Files:** `Sources/Inference/StreamAccumulator.swift`, the file defining `ModelRuntimeEvent` or
-its finish/completion event type, `Sources/Inference/MLXService.swift`
-
-**Current state:** When the n-gram loop check fires, `StreamAccumulator.Iterator` calls
-`finish(cancelled: false)`. This produces the same event path as natural end-of-generation, so
-`MLXService` emits `finishReason: "stop"`. Clients cannot distinguish a loop-terminated response
-from a normal one.
-
-**Change:**
-1. Introduce a new internal finish reason (a case in the existing completion event type, or an
-   extension to `ModelRuntimeEvent`) for loop-detected termination.
-2. When the loop check fires in `StreamAccumulator.Iterator`, emit this new internal reason instead
-   of the generic completed path.
-3. In `MLXService`, map the loop-detected internal reason to `finishReason: "stop"` in the
-   OpenAI-facing response — **do not introduce a non-standard `finish_reason` string**. Add an
-   extension field `x_loop_detected: true` in the response `usage` object, clearly separated from
-   the standard `finish_reason` field.
-4. Update Anthropic and Gemini response formatting equivalently if those handlers surface finish
-   reasons.
-
-**Design rationale:** Preserving `"stop"` as the public `finish_reason` keeps strict OpenAI clients
-working. The extension field is opt-in. Both assessments explicitly recommended against introducing
-a non-standard `finish_reason` string.
-
-**Tests required:**
-- Unit: `StreamAccumulator.Iterator.next()` emits the loop-detected internal event after
-  `2 * loopWindowSize` tokens that form a repeating n-gram.
-- Unit: `StreamAccumulator` does not fire on normal varied prose text (use a sequence of at least
-  128 tokens with no repetition).
-- Unit: `MLXService` maps the loop-detected event to `finishReason: "stop"` with `x_loop_detected`
-  set to `true`.
-- Integration: A generation that would loop terminates with a well-formed response.
+- Phase 1.1: SSE encoding failures surfaced; `writeChunk<T>` return value checked at all call sites.
+  Committed `b7406fb6`.
+- Phase 1.2: Loop-detection finish reason threaded through the API. `x_loop_detected: true` appears
+  in the `usage` object when the n-gram loop check fires; `finish_reason` stays `"stop"`.
+  Committed `40505963`.
 
 ---
 
@@ -303,9 +224,7 @@ correctness for local models becomes a product requirement.
 
 ## Recommended Phase Order
 
-1. **Phase 1.1** — SSE failure visibility (lowest risk, immediate correctness fix).
-2. **Phase 1.2** — Loop detection finish signal (completes the existing loop detection feature).
-3. **Phase 2.1** — Prefix cache observability (required gate for Phase 4.1).
-4. **Phase 3.1** — ModelRuntime/Backend ownership cleanup (no behavioral change, reduces future risk).
-5. **Phase 4.2** — Skip-logit verification (research step; low time cost; may close with no code change).
-6. **Phase 4.1** — Multi-turn prefix cache extension (only after Phase 2.1 observability data exists).
+1. **Phase 2.1** — Prefix cache observability (required gate for Phase 4.1).
+2. **Phase 3.1** — ModelRuntime/Backend ownership cleanup (no behavioral change, reduces future risk).
+3. **Phase 4.2** — Skip-logit verification (research step; low time cost; may close with no code change).
+4. **Phase 4.1** — Multi-turn prefix cache extension (only after Phase 2.1 observability data exists).

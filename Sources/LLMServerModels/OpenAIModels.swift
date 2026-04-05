@@ -300,17 +300,28 @@ public enum OpenAIModels {
         public let promptTokens: Int
         public let completionTokens: Int
         public let totalTokens: Int
+        public let xLoopDetected: Bool?
 
         private enum CodingKeys: String, CodingKey {
             case promptTokens = "prompt_tokens"
             case completionTokens = "completion_tokens"
             case totalTokens = "total_tokens"
+            case xLoopDetected = "x_loop_detected"
         }
 
-        public init(promptTokens: Int, completionTokens: Int, totalTokens: Int) {
+        public init(promptTokens: Int, completionTokens: Int, totalTokens: Int, xLoopDetected: Bool? = nil) {
             self.promptTokens = promptTokens
             self.completionTokens = completionTokens
             self.totalTokens = totalTokens
+            self.xLoopDetected = xLoopDetected
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(promptTokens, forKey: .promptTokens)
+            try container.encode(completionTokens, forKey: .completionTokens)
+            try container.encode(totalTokens, forKey: .totalTokens)
+            try container.encodeIfPresent(xLoopDetected, forKey: .xLoopDetected)
         }
     }
 

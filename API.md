@@ -216,7 +216,21 @@ Each SSE `data:` chunk has the standard OpenAI streaming shape. When `include_re
 }
 ```
 
-The final chunk has `"finish_reason": "stop"` and an empty `delta`.
+The final chunk has `"finish_reason": "stop"` and an empty `delta`. When the server's n-gram loop detector fires (repeated token window), the final chunk also includes a `usage` object with `"x_loop_detected": true`:
+
+```json
+{
+  "choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}],
+  "usage": {
+    "prompt_tokens": 42,
+    "completion_tokens": 64,
+    "total_tokens": 106,
+    "x_loop_detected": true
+  }
+}
+```
+
+The field is omitted entirely when no loop was detected. `finish_reason` is always `"stop"` regardless.
 
 Omitting `include_reasoning` or setting it to `false` returns the default OpenAI-compatible stream — reasoning tokens are not surfaced and the output is identical to the standard path.
 

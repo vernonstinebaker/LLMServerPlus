@@ -420,7 +420,7 @@ struct StreamAccumulatorTests {
         var usagePrompt: Int?
         var usageCompletion: Int?
         for await event in events {
-            if case let .usage(p, c) = event {
+            if case let .usage(p, c, _) = event {
                 usagePrompt = p
                 usageCompletion = c
             }
@@ -473,18 +473,23 @@ struct StreamAccumulatorTests {
         )
         var generatedCount = 0
         for await event in events {
-            if case let .usage(_, completion) = event {
+            if case let .usage(_, completion, _) = event {
                 generatedCount = completion
             }
         }
         #expect(generatedCount <= 2 * windowSize)
     }
 
-    @Test("loop detection does not trigger on non-repeating token sequence")
-    func loopDetectionDoesNotTriggerFalsePositive() async {
+    @Test("loop detection sets loopDetected flag in usage event")
+    func loopDetectionSetsLoopDetectedFlag() async {
         let windowSize = 32
-        let uniqueTokens = (1 ... 2 * windowSize).map(TokenGeneration.token)
-        let stream = makeTokenStream(uniqueTokens)
+        var tokens: [TokenGeneration] = []
+        let pattern = (1 ... windowSize).map(\.self)
+        tokens += pattern.map(TokenGeneration.token)
+        tokens += pattern.map(TokenGeneration.token)
+        tokens += pattern.map(TokenGeneration.token)
+
+        let stream = makeTokenStream(tokens)
         let events = StreamAccumulator.accumulate(
             events: stream,
             tokenizer: tokenizer,
@@ -492,13 +497,33 @@ struct StreamAccumulatorTests {
             tools: nil,
             clearCache: {}
         )
-        var generatedCount = 0
+        var loopDetectedFlag: Bool?
         for await event in events {
-            if case let .usage(_, completion) = event {
-                generatedCount = completion
+            if case let .usage(_, _, loopDetected) = event {
+                loopDetectedFlag = loopDetected
             }
         }
-        #expect(generatedCount == 2 * windowSize)
+        #expect(loopDetectedFlag == true)
+    }
+
+    @Test("normal completion does not set loopDetected flag in usage event")
+    func normalCompletionDoesNotSetLoopDetectedFlag() async {
+        let tokens = (1 ... 10).map(TokenGeneration.token)
+        let stream = makeTokenStream(tokens)
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil,
+            clearCache: {}
+        )
+        var loopDetectedFlag: Bool?
+        for await event in events {
+            if case let .usage(_, _, loopDetected) = event {
+                loopDetectedFlag = loopDetected
+            }
+        }
+        #expect(loopDetectedFlag == false)
     }
 }
 

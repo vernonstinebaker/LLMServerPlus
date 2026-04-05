@@ -163,7 +163,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                     let tail = Array(generatedTokenIds.suffix(window))
                     let preceding = Array(generatedTokenIds.suffix(2 * window).prefix(window))
                     if tail == preceding {
-                        await finish(cancelled: false)
+                        await finish(cancelled: false, loopDetected: true)
                         return pendingEvents.isEmpty ? nil : pendingEvents.removeFirst()
                     }
                 }
@@ -332,7 +332,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             return nil
         }
 
-        private mutating func finish(cancelled: Bool) async {
+        private mutating func finish(cancelled: Bool, loopDetected: Bool = false) async {
             guard !finished else {
                 return
             }
@@ -381,7 +381,11 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
             pendingEvents += reasoningDetector.flush().compactMap(\.runtimeEvent)
 
-            pendingEvents.append(.usage(promptTokens: promptTokenCount, completionTokens: generatedTokenIds.count))
+            pendingEvents.append(.usage(
+                promptTokens: promptTokenCount,
+                completionTokens: generatedTokenIds.count,
+                loopDetected: loopDetected
+            ))
 
             if let generationTask {
                 await generationTask.value

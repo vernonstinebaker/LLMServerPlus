@@ -433,6 +433,9 @@ public enum MLXGenerationEngine {
                     )
                 }
 
+                // TokenIterator.convertToToken already slices to last-position logits
+                // (`logits[0..., -1, 0...]` in Evaluate.swift). No app-layer skip-logit
+                // optimization is needed; Phase 4.2 verified and closed.
                 let iterator = try withError {
                     try TokenIterator(
                         input: effectiveInput,

@@ -15,6 +15,7 @@ public protocol ModelService: Sendable {
     func activeSlotCount() async -> Int
     func queueCapacity() async -> Int
     func slotCapacity() async -> Int
+    func prefixCacheStats() async -> PrefixCacheStats
 }
 
 public extension ModelService {
@@ -77,5 +78,9 @@ public extension ModelService {
 
     func slotCapacity() async -> Int {
         0
+    }
+
+    func prefixCacheStats() async -> PrefixCacheStats {
+        PrefixCacheStats()
     }
 }

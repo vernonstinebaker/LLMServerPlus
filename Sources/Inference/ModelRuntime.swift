@@ -356,6 +356,10 @@ extension ModelRuntime: ModelRuntimeServing {
     public func slotCapacity() async -> Int {
         maxConcurrentSlots
     }
+
+    public func prefixCacheStats() async -> PrefixCacheStats {
+        await generationBackend.prefixCacheStats()
+    }
 }
 
 #if DEBUG

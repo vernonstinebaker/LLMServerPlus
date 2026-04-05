@@ -149,4 +149,33 @@ struct MLXGenerationBackendTests {
             "Idle eviction task should be gone after eviction"
         )
     }
+
+    @Test("prefixCacheStats() starts at zero")
+    func prefixCacheStatsZeroOnInit() async {
+        let backend = MLXGenerationBackend()
+        let stats = await backend.prefixCacheStats()
+        #expect(stats.hits == 0)
+        #expect(stats.misses == 0)
+        #expect(stats.warmups == 0)
+        #expect(stats.invalidations == 0)
+    }
+
+    @Test("prefixCacheStats() miss counter is not incremented when model load fails")
+    func prefixCacheStatsMissNotIncrementedOnLoadFailure() async throws {
+        let backend = MLXGenerationBackend()
+        let stream = backend.generate(
+            requestId: "miss-test",
+            modelPath: "/nonexistent/model",
+            modelName: "no-model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            parameters: GenerationParameters(temperature: nil, maxTokens: 1),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        do { for try await _ in stream {} } catch {}
+        let stats = await backend.prefixCacheStats()
+        #expect(stats.misses == 0, "miss counter is only incremented after successful model load")
+        #expect(stats.hits == 0)
+    }
 }

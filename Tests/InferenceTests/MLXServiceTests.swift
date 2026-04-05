@@ -118,6 +118,17 @@ struct MLXServiceTests {
         #expect(capacity == 4)
     }
 
+    @Test("prefixCacheStats() returns runtime stats")
+    func prefixCacheStatsDelegatesToRuntime() async {
+        let runtime = StubRuntime(prefixCacheStats: PrefixCacheStats(hits: 3, misses: 5, warmups: 2, invalidations: 1))
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        let stats = await service.prefixCacheStats()
+        #expect(stats.hits == 3)
+        #expect(stats.misses == 5)
+        #expect(stats.warmups == 2)
+        #expect(stats.invalidations == 1)
+    }
+
     @Test("two concurrent streamChat requests both run simultaneously when slots > 1")
     func concurrentStreamChatWithSchedulerBackend() async throws {
         let root = try makeModelRoot()
@@ -633,6 +644,7 @@ private actor StubRuntime: ModelRuntimeServing {
     private let activeSlotsValue: Int
     private let queueCapacityValue: Int
     private let slotCapacityValue: Int
+    private let prefixCacheStatsValue: PrefixCacheStats
     private(set) var lastGeneration: GenerationParameters?
 
     init(
@@ -647,7 +659,8 @@ private actor StubRuntime: ModelRuntimeServing {
         pendingDepth: Int = 0,
         activeSlots: Int = 0,
         queueCapacity: Int = 0,
-        slotCapacity: Int = 0
+        slotCapacity: Int = 0,
+        prefixCacheStats: PrefixCacheStats = PrefixCacheStats()
     ) {
         self.response = response
         self.streamFactory = streamFactory
@@ -656,6 +669,7 @@ private actor StubRuntime: ModelRuntimeServing {
         activeSlotsValue = activeSlots
         queueCapacityValue = queueCapacity
         slotCapacityValue = slotCapacity
+        prefixCacheStatsValue = prefixCacheStats
     }
 
     func pendingQueueDepth() async -> Int {
@@ -672,6 +686,10 @@ private actor StubRuntime: ModelRuntimeServing {
 
     func slotCapacity() async -> Int {
         slotCapacityValue
+    }
+
+    func prefixCacheStats() async -> PrefixCacheStats {
+        prefixCacheStatsValue
     }
 
     func respondWithToolsAndUsage(

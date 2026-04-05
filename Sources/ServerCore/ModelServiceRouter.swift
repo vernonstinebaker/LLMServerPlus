@@ -62,6 +62,10 @@ public struct ModelServiceRouter: ModelService {
         await localService.slotCapacity()
     }
 
+    public func prefixCacheStats() async -> PrefixCacheStats {
+        await localService.prefixCacheStats()
+    }
+
     private func resolveService(for modelId: String) -> any ModelService {
         for (name, provider) in providers.sorted(by: { $0.key.count > $1.key.count })
             where modelId.hasPrefix("\(name)/")

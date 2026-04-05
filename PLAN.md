@@ -14,32 +14,13 @@
 - Phase 1.2: Loop-detection finish reason threaded through the API. `x_loop_detected: true` appears
   in the `usage` object when the n-gram loop check fires; `finish_reason` stays `"stop"`.
   Committed `40505963`.
-
----
-
-## Phase 3: Structural Cleanup
-
-### 3.1 Clarify `ModelRuntime` / `MLXGenerationBackend` ownership boundaries
-
-**Files:** `Sources/Inference/ModelRuntime.swift`, `Sources/Inference/MLXGenerationBackend.swift`,
-`Sources/Inference/GenerationHelpers.swift`
-
-**Current state:** Both files carry model-cache and idle-eviction concepts. `MLXGenerationBackend`
-manages LRU model caching (`maxCachedModels`, `prepareForModelSwitch`) and idle timeout.
-`ModelRuntime` owns the request scheduler and slot dispatch. There is overlapping responsibility
-for model lifecycle.
-
-**Change:**
-1. Document the intended ownership boundary in a brief comment block at the top of each file:
-   - `ModelRuntime`: request scheduling, concurrency limits, queue management.
-   - `MLXGenerationBackend`: model weight lifecycle (loading, caching, eviction).
-2. Identify and eliminate any duplicated lifecycle or helper logic that lives in both files.
-3. Move helpers that belong exclusively to one layer into that layer's file or a dedicated helper.
-4. Do not change public interfaces or test contracts — this is an internal cleanup only.
-
-**Tests required:**
-- All existing tests must pass without modification after the cleanup.
-- Add a unit test for any helper function that is moved or consolidated, if not already tested.
+- Phase 3.1: Ownership boundary comment blocks added to `ModelRuntime.swift`,
+  `MLXGenerationBackend.swift`, and `GenerationHelpers.swift`. No duplicated logic found.
+  `swiftPMStressCommandSmoke` test gated behind `LLMSERVERPLUS_ENABLE_SWIFTPM_INFERENCE_TESTS=1`.
+  Committed `508e37ad`.
+- Phase 4.2: Verified that `TokenIterator.convertToToken` in `mlx-swift-lm` already slices to
+  last-position logits (`logits[0..., -1, 0...]`). No app-layer change needed. Added verification
+  comment to `MLXGenerationEngine.swift`. Committed `c22b6575`.
 
 ---
 
@@ -85,34 +66,6 @@ above captures the common multi-turn reuse case with minimal complexity.
 
 ---
 
-### 4.2 Verify skip-logit behavior in `MLXLMCommon.TokenIterator`
-
-**Files:** `Sources/Inference/MLXGenerationEngine.swift`; upstream `mlx-swift-lm` source as
-reference only (do not modify upstream).
-
-**Current state:** The two-phase prefill path in `MLXGenerationEngine` already slices to the last
-token's logits (`generationPrefixOutput.logits[0, -1, 0...]`). The standard path delegates to
-`MLXLMCommon.generateTokenTask` / `TokenIterator`, whose internal logit handling is upstream and
-unverified from within this repo. OPTIMIZE.md claims the standard path wastes compute by computing
-logits for all tokens. Both assessments say verify before acting.
-
-**Change:**
-1. Read the relevant `mlx-swift-lm` source for `TokenIterator` and `generateTokenTask` to determine
-   whether it already slices to the last-position logits during prefill.
-2. If it already does: mark this item closed, add a one-line comment in `MLXGenerationEngine.swift`
-   documenting the verification result.
-3. If it does not: evaluate whether a last-position slice can be added by calling the model
-   directly rather than via `TokenIterator`, and only proceed if the fix stays within
-   `MLXGenerationEngine` without duplicating `TokenIterator` logic.
-
-**Tests required (only if a code change results from step 3):**
-- Unit: Output of the modified prefill path matches the original path (identical first sampled token
-  for a fixed random seed).
-- Performance: Prefill latency benchmark showing measurable improvement using a prompt of at least
-  512 tokens.
-
----
-
 ## Deferred / Research Only
 
 These items must not be treated as normal implementation tasks. Each entry states why.
@@ -140,8 +93,8 @@ Both assessments rate this as low ROI on Apple Silicon unified memory. The autor
 loop. Defer until profiling demonstrates a measurable CPU-side bottleneck.
 
 **Skip-logits prefill rewrite:**
-Phase 4.2 is a verification step first. If `MLXLMCommon` already handles last-position slicing,
-no app-layer change is needed.
+Phase 4.2 verified that `MLXLMCommon.TokenIterator` already performs last-position logit slicing.
+No app-layer change is needed or warranted.
 
 **Worst-case graph reservation:**
 The claim that a dummy forward pass plus `Memory.clearCache()` preserves compute-graph allocations
@@ -188,6 +141,4 @@ correctness for local models becomes a product requirement.
 
 ## Recommended Phase Order
 
-1. **Phase 3.1** — ModelRuntime/Backend ownership cleanup (no behavioral change, reduces future risk).
-2. **Phase 4.2** — Skip-logit verification (research step; low time cost; may close with no code change).
-3. **Phase 4.1** — Multi-turn prefix cache extension (only after Phase 2.1 observability data exists).
+1. **Phase 4.1** — Multi-turn prefix cache extension (only after Phase 2.1 observability data exists).

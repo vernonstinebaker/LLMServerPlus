@@ -1,6 +1,11 @@
 import Foundation
 import LLMServerModels
 
+// ModelRuntime owns request scheduling, concurrency limits, and queue management.
+// It assigns ephemeral session IDs to stateless requests and tears them down when
+// slots complete. It does not load or cache model weights; all model-lifecycle
+// work is delegated to the injected GenerationBackend.
+
 public actor ModelRuntime {
     private struct PendingRequest {
         let id: String

@@ -8,6 +8,12 @@ import MLXVLM
 import OSLog
 import Tokenizers
 
+// MLXGenerationBackend owns the model weight lifecycle: loading model containers
+// from disk, LRU caching up to maxCachedModels, idle-timeout eviction, and all
+// KV-cache management (session caches and prefix warmup/invalidation).
+// It does not schedule requests or manage concurrency slots; those concerns
+// belong to ModelRuntime.
+
 private let backendLog = Logger(subsystem: "LLMServerPlus", category: "MLXGenerationBackend")
 
 public actor MLXGenerationBackend: GenerationBackend {

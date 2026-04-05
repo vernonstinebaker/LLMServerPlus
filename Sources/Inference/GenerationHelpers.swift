@@ -7,6 +7,11 @@ import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
 
+// Pure utility functions used exclusively by MLXGenerationBackend: model file
+// scanning, vision-model detection, prefix-hash computation, tokenizer-tool
+// building, and OpenAI → MLX message mapping. None of these functions carry
+// actor state or model-lifecycle side-effects.
+
 public func computeWeightsSizeBytes(at url: URL) -> Int64 {
     let fileManager = FileManager.default
     guard

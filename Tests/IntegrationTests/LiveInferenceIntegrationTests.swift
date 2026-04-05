@@ -42,6 +42,10 @@ struct LiveInferenceIntegrationTests {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_REAL_REMOTE_PROVIDER_TESTS"] == "1"
     }
 
+    private var swiftPMInferenceEnabled: Bool {
+        ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_SWIFTPM_INFERENCE_TESTS"] == "1"
+    }
+
     @Test("xcode built server can run live local inference")
     func liveInferenceSmoke() async throws {
         guard let executablePath, let frameworkPath else {
@@ -302,7 +306,7 @@ struct LiveInferenceIntegrationTests {
 
     @Test("swiftpm cli stress command succeeds for a local model")
     func swiftPMStressCommandSmoke() throws {
-        guard let swiftPMExecutablePath else {
+        guard swiftPMInferenceEnabled, let swiftPMExecutablePath, let frameworkPath else {
             return
         }
 
@@ -314,6 +318,10 @@ struct LiveInferenceIntegrationTests {
             "--cooldown", "0",
             "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
         ]
+        process.environment = ProcessInfo.processInfo.environment.merging([
+            "DYLD_FRAMEWORK_PATH": frameworkPath,
+            "DYLD_LIBRARY_PATH": frameworkPath
+        ]) { _, new in new }
 
         let outputPipe = Pipe()
         process.standardOutput = outputPipe

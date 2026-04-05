@@ -18,11 +18,26 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(diagnostics.endpointReachable)
     }
 
+    @Test("loadRuntimeDiagnostics returns cache stats from live server")
+    func loadRuntimeDiagnosticsReturnsCacheStats() async throws {
+        let service = MinimalModelService()
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let config = ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1")
+        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+
+        #expect(diagnostics.endpointReachable)
+        #expect(diagnostics.cacheStats == PrefixCacheStats(hits: 0, misses: 0, warmups: 0, invalidations: 0))
+    }
+
     @Test("loadRuntimeDiagnostics returns unreachable when no server running")
     func loadRuntimeDiagnosticsUnreachableWhenServerDown() async {
         let config = ServerConfig(port: 19999, modelsDirectory: "/models", listenHost: "127.0.0.1")
         let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
         #expect(!diagnostics.endpointReachable)
+        #expect(diagnostics.cacheStats == PrefixCacheStats())
     }
 
     @Test("loadRuntimeDiagnostics marks providers unhealthy when endpoint unreachable")

@@ -81,6 +81,7 @@ public actor ModelRuntime {
         var accumulated = ""
         var promptTokens = 0
         var completionTokens = 0
+        var loopDetected = false
         let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
@@ -97,15 +98,21 @@ public actor ModelRuntime {
                 accumulated += text
             case .reasoning:
                 break
-            case let .usage(p, c):
+            case let .usage(p, c, loop):
                 promptTokens = p
                 completionTokens = c
+                loopDetected = loop
             case let .toolInvocation(name, argsJSON):
                 throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
             }
         }
 
-        return UsageResult(text: accumulated, promptTokens: promptTokens, completionTokens: completionTokens)
+        return UsageResult(
+            text: accumulated,
+            promptTokens: promptTokens,
+            completionTokens: completionTokens,
+            loopDetected: loopDetected
+        )
     }
 
     public func streamEventsWithTools(

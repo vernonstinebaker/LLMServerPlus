@@ -82,7 +82,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 usage: OpenAIModels.Usage(
                     promptTokens: result.promptTokens,
                     completionTokens: result.completionTokens,
-                    totalTokens: result.promptTokens + result.completionTokens
+                    totalTokens: result.promptTokens + result.completionTokens,
+                    xLoopDetected: result.loopDetected ? true : nil
                 )
             )
         } catch let invocation as ServiceToolInvocation {
@@ -172,7 +173,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                             toolName = name
                             toolArgs = argsJSON
                             throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
-                        case let .usage(promptTokens, completionTokens):
+                        case let .usage(promptTokens, completionTokens, loopDetected):
                             continuation.yield(OpenAIModels.ChatCompletionChunk(
                                 id: id,
                                 created: created,
@@ -185,7 +186,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                                 usage: OpenAIModels.Usage(
                                     promptTokens: promptTokens,
                                     completionTokens: completionTokens,
-                                    totalTokens: promptTokens + completionTokens
+                                    totalTokens: promptTokens + completionTokens,
+                                    xLoopDetected: loopDetected ? true : nil
                                 )
                             ))
                         }
@@ -243,8 +245,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             Task {
                 do {
                     for try await event in eventStream {
-                        if case let .usage(p, c) = event {
-                            continuation.yield(.usage(promptTokens: p, completionTokens: c))
+                        if case let .usage(p, c, loopDetected) = event {
+                            continuation.yield(.usage(promptTokens: p, completionTokens: c, loopDetected: loopDetected))
                         } else if let normalized = event.normalized {
                             continuation.yield(normalized)
                         }

@@ -218,7 +218,7 @@ public struct OpenAIHandler {
         do {
             for try await event in eventStream {
                 keepAliveTask.cancel()
-                if case let .usage(p, c) = event {
+                if case let .usage(p, c, _) = event {
                     promptTokens = p
                     completionTokens = c
                     continue

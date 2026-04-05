@@ -437,6 +437,149 @@ struct MLXServiceTests {
         #expect(usageChunk?.usage?.completionTokens == 2)
     }
 
+    @Test("completeChat sets xLoopDetected in usage when runtime signals loop")
+    func completeChatSetsXLoopDetectedOnLoop() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("hi"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 64, loopDetected: true))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let response = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hello"))]
+        ))
+
+        #expect(response.usage?.xLoopDetected == true)
+    }
+
+    @Test("completeChat does not set xLoopDetected in usage for normal completion")
+    func completeChatDoesNotSetXLoopDetectedOnNormalCompletion() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("hi"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 3))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let response = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hello"))]
+        ))
+
+        #expect(response.usage?.xLoopDetected == nil)
+    }
+
+    @Test("streamChat sets xLoopDetected in usage chunk when runtime signals loop")
+    func streamChatSetsXLoopDetectedOnLoop() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("hi"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 64, loopDetected: true))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hello"))]
+        ))
+
+        var usageChunk: OpenAIModels.ChatCompletionChunk?
+        for try await chunk in stream where chunk.usage != nil {
+            usageChunk = chunk
+        }
+
+        #expect(usageChunk?.usage?.xLoopDetected == true)
+    }
+
+    @Test("streamChat does not set xLoopDetected in usage chunk for normal completion")
+    func streamChatDoesNotSetXLoopDetectedOnNormalCompletion() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("hi"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 3))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hello"))]
+        ))
+
+        var usageChunk: OpenAIModels.ChatCompletionChunk?
+        for try await chunk in stream where chunk.usage != nil {
+            usageChunk = chunk
+        }
+
+        #expect(usageChunk?.usage?.xLoopDetected == nil)
+    }
+
+    @Test("streamNormalizedEvents propagates loopDetected in usage event")
+    func streamNormalizedEventsPropagatesLoopDetected() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("looping"))
+                continuation.yield(.usage(promptTokens: 4, completionTokens: 64, loopDetected: true))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var loopDetected: Bool?
+        for try await event in stream {
+            if case let .usage(_, _, flag) = event {
+                loopDetected = flag
+            }
+        }
+
+        #expect(loopDetected == true)
+    }
+
+    @Test("xLoopDetected is omitted from JSON when nil")
+    func xLoopDetectedOmittedFromJSONWhenNil() throws {
+        let usage = OpenAIModels.Usage(promptTokens: 1, completionTokens: 2, totalTokens: 3)
+        let data = try JSONCoding.encode(usage)
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(!json.contains("x_loop_detected"))
+    }
+
+    @Test("xLoopDetected is present in JSON when true")
+    func xLoopDetectedPresentInJSONWhenTrue() throws {
+        let usage = OpenAIModels.Usage(promptTokens: 1, completionTokens: 2, totalTokens: 3, xLoopDetected: true)
+        let data = try JSONCoding.encode(usage)
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(json.contains("\"x_loop_detected\":true"))
+    }
+
     @Test("streamNormalizedEvents Qwen-style: content-only output has no reasoning events")
     func streamNormalizedEventsQwenStyleContentOnly() async throws {
         let root = try makeModelRoot()
@@ -545,18 +688,25 @@ private actor StubRuntime: ModelRuntimeServing {
             var text = ""
             var promptTokens = 0
             var completionTokens = 0
+            var loopDetected = false
             for try await event in factory() {
                 switch event {
                 case let .tokens(t): text += t
                 case .reasoning: break
-                case let .usage(p, c):
+                case let .usage(p, c, loop):
                     promptTokens = p
                     completionTokens = c
+                    loopDetected = loop
                 case let .toolInvocation(name, argsJSON):
                     throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
                 }
             }
-            return UsageResult(text: text, promptTokens: promptTokens, completionTokens: completionTokens)
+            return UsageResult(
+                text: text,
+                promptTokens: promptTokens,
+                completionTokens: completionTokens,
+                loopDetected: loopDetected
+            )
         }
         switch response {
         case let .success(text):

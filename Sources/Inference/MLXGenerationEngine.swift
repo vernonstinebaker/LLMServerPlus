@@ -106,6 +106,24 @@ public enum MLXGenerationEngine {
         }
     #endif
 
+    public static func tokenizeMessages(
+        container: ModelContainer,
+        buildChat: @Sendable () -> [MLXLMCommon.Chat.Message],
+        buildToolsSpec: @Sendable () -> [[String: any Sendable]]?
+    ) async throws -> [Int] {
+        try await container.perform { (context: MLXLMCommon.ModelContext) in
+            let chat = preprocessImages(in: buildChat())
+            let toolsSpec = buildToolsSpec()
+            let fullInput = MLXLMCommon.UserInput(
+                chat: chat,
+                processing: .init(),
+                tools: toolsSpec
+            )
+            let lmInput = try await context.processor.prepare(input: fullInput)
+            return lmInput.text.tokens.asArray(Int.self)
+        }
+    }
+
     public static func prepareAndGenerate(
         container: ModelContainer,
         buildChat: @Sendable () -> [MLXLMCommon.Chat.Message],

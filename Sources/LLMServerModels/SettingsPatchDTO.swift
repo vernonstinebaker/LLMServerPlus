@@ -14,12 +14,13 @@ public struct SettingsPatchDTO: Codable {
     public var maxConcurrentInferenceSlots: Int?
     public var maxInferenceQueueDepth: Int?
     public var maxPrefixCachesPerModel: Int?
+    public var maxPrefixKeyTokens: Int?
     public var kvCachePolicy: KVCachePolicy?
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
-             maxPrefixCachesPerModel, kvCachePolicy
+             maxPrefixCachesPerModel, maxPrefixKeyTokens, kvCachePolicy
     }
 
     public init(from decoder: Decoder) throws {
@@ -36,6 +37,7 @@ public struct SettingsPatchDTO: Codable {
         maxConcurrentInferenceSlots = try c.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots)
         maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth)
         maxPrefixCachesPerModel = try c.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel)
+        maxPrefixKeyTokens = try c.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens)
         kvCachePolicy = try c.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy)
         if c.contains(.authToken) {
             authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
@@ -58,6 +60,7 @@ public struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(maxConcurrentInferenceSlots, forKey: .maxConcurrentInferenceSlots)
         try c.encodeIfPresent(maxInferenceQueueDepth, forKey: .maxInferenceQueueDepth)
         try c.encodeIfPresent(maxPrefixCachesPerModel, forKey: .maxPrefixCachesPerModel)
+        try c.encodeIfPresent(maxPrefixKeyTokens, forKey: .maxPrefixKeyTokens)
         try c.encodeIfPresent(kvCachePolicy, forKey: .kvCachePolicy)
     }
 
@@ -76,6 +79,7 @@ public struct SettingsPatchDTO: Codable {
             maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
             maxInferenceQueueDepth: maxInferenceQueueDepth,
             maxPrefixCachesPerModel: maxPrefixCachesPerModel,
+            maxPrefixKeyTokens: maxPrefixKeyTokens,
             kvCachePolicy: kvCachePolicy
         )
     }

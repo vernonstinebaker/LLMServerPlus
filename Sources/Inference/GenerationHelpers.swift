@@ -52,10 +52,16 @@ public func isVisionModel(at modelURL: URL) -> Bool {
     return false
 }
 
-public func computePrefixHash(systemContent: String, toolNames: [String]) -> String {
+public func computePrefixHash(systemContent: String, toolNames: [String], prefixTokens: [Int] = []) -> String {
     let tools = toolNames.sorted().joined(separator: "\0")
-    let combined = systemContent + "\0" + tools
-    let digest = SHA256.hash(data: Data(combined.utf8))
+    var combined = Data((systemContent + "\0" + tools).utf8)
+    if !prefixTokens.isEmpty {
+        combined.append(0)
+        for token in prefixTokens {
+            withUnsafeBytes(of: Int32(truncatingIfNeeded: token).littleEndian) { combined.append(contentsOf: $0) }
+        }
+    }
+    let digest = SHA256.hash(data: combined)
     return digest.prefix(16).map { String(format: "%02x", $0) }.joined()
 }
 

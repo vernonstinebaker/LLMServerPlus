@@ -35,6 +35,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let kvCachePolicy: KVCachePolicy
     private var warmedPrefixHashes: Set<String> = []
     private var cacheStats: PrefixCacheStats = .init()
+    private let maxPrefixKeyTokens: Int
 
     public init(
         cacheDirectory: URL? = nil,
@@ -43,6 +44,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
         maxPrefixCachesPerModel: Int = 2,
+        maxPrefixKeyTokens: Int = 512,
         kvCachePolicy: KVCachePolicy = .auto
     ) {
         kvCacheStore = KVCacheStore(
@@ -54,6 +56,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
         self.kvCachePolicy = kvCachePolicy
+        self.maxPrefixKeyTokens = maxPrefixKeyTokens
     }
 
     public func unloadModel(name: String) async {
@@ -146,9 +149,27 @@ public actor MLXGenerationBackend: GenerationBackend {
         let entry = try await loadContainer(modelPath: modelPath, name: modelName)
         let runtimeConfig = await getConfig()
         let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
-        let prefixHash = parameters.cacheHint ?? computePrefixHash(
+        let toolNames = tools.map(\.function.name)
+
+        let mlxMessages = mapOpenAIChatToMLX(messages)
+        let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
+        let buildChat: @Sendable () -> [MLXLMCommon.Chat.Message] = { mlxMessages }
+        let buildTools: @Sendable () -> [[String: any Sendable]]? = { toolsSpec }
+
+        let prefixTokens: [Int] = if !entry.isVLM, parameters.cacheHint == nil {
+            await (try? MLXGenerationEngine.tokenizeMessages(
+                container: entry.container,
+                buildChat: buildChat,
+                buildToolsSpec: buildTools
+            )) ?? []
+        } else {
+            []
+        }
+
+        let extendedPrefixHash = parameters.cacheHint ?? computePrefixHash(
             systemContent: systemContent,
-            toolNames: tools.map(\.function.name)
+            toolNames: toolNames,
+            prefixTokens: Array(prefixTokens.prefix(maxPrefixKeyTokens))
         )
 
         let existingCacheInfo: ([any KVCache]?, [Int]?) = {
@@ -167,27 +188,27 @@ public actor MLXGenerationBackend: GenerationBackend {
                         )
                 }
             }
-            return kvCacheStore.getPrefixCache(modelName: modelName, hash: prefixHash)
+            return kvCacheStore.getPrefixCache(modelName: modelName, hash: extendedPrefixHash)
         }()
 
         if existingCacheInfo.0 != nil {
             cacheStats.hits += 1
             backendLog
                 .debug(
-                    "prefix cache hit model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
+                    "prefix cache hit model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public)"
                 )
         } else {
             cacheStats.misses += 1
             backendLog
                 .debug(
-                    "prefix cache miss model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
+                    "prefix cache miss model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public)"
                 )
         }
 
         if
             existingCacheInfo.0 == nil,
             !entry.isVLM,
-            !kvCacheStore.hasPrefixCache(modelName: modelName, hash: prefixHash)
+            !kvCacheStore.hasPrefixCache(modelName: modelName, hash: extendedPrefixHash)
         {
             scheduleWarmupIfNeeded(
                 entry: entry,
@@ -195,17 +216,13 @@ public actor MLXGenerationBackend: GenerationBackend {
                 systemContent: systemContent,
                 tools: tools,
                 toolChoice: toolChoice,
-                hash: prefixHash,
+                hash: extendedPrefixHash,
                 runtimeConfig: runtimeConfig
             )
         }
 
-        let mlxMessages = mapOpenAIChatToMLX(messages)
-        let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
         let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
 
-        let buildChat: @Sendable () -> [MLXLMCommon.Chat.Message] = { mlxMessages }
-        let buildTools: @Sendable () -> [[String: any Sendable]]? = { toolsSpec }
         nonisolated(unsafe) let existingCache = existingCacheInfo.0
         let cachedTokens = existingCacheInfo.1
 
@@ -252,6 +269,38 @@ public actor MLXGenerationBackend: GenerationBackend {
                 kvCacheStore.ensureBudget(KVCacheStore.computeBudget(modelWeightsBytes: totalWeightsBytes()))
             }
 
+            if existingCacheInfo.0 == nil, !entry.isVLM {
+                let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
+                let tokensToStore = snapshotTokens ?? promptTokens
+                guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
+                    return StreamAccumulator.accumulate(
+                        events: rawStream,
+                        tokenizer: tokenizer,
+                        stopSequences: stopSeqs,
+                        tools: tools,
+                        promptTokenCount: promptTokens.count,
+                        generationTask: generationTask,
+                        progressTracker: progressTracker
+                    ).asAsyncThrowingStream()
+                }
+                let arraysToEval = cacheToStore.flatMap(\.state)
+                if !arraysToEval.isEmpty {
+                    await Task.yield()
+                    eval(arraysToEval)
+                }
+                kvCacheStore.putPrefixCache(
+                    cacheToStore,
+                    tokens: tokensToStore,
+                    modelName: modelName,
+                    hash: extendedPrefixHash
+                )
+                warmedPrefixHashes.insert("\(modelName):\(extendedPrefixHash)")
+                backendLog
+                    .debug(
+                        "prefix cache stored from request model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public) tokens=\(tokensToStore.count)"
+                    )
+            }
+
             let events = StreamAccumulator.accumulate(
                 events: rawStream,
                 tokenizer: tokenizer,
@@ -267,7 +316,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                     events,
                     sessionId: parameters.sessionId,
                     modelName: modelName,
-                    prefixHash: prefixHash
+                    prefixHash: extendedPrefixHash
                 )
             }
 
@@ -275,7 +324,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         } catch {
             await progressTracker.prefillDidFinish()
             if existingCacheInfo.0 != nil {
-                invalidateCaches(sessionId: parameters.sessionId, modelName: modelName, prefixHash: prefixHash)
+                invalidateCaches(sessionId: parameters.sessionId, modelName: modelName, prefixHash: extendedPrefixHash)
                 return try await runGeneration(
                     requestId: requestId,
                     modelPath: modelPath,

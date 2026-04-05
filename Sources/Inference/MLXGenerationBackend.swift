@@ -150,13 +150,14 @@ public actor MLXGenerationBackend: GenerationBackend {
         let runtimeConfig = await getConfig()
         let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
         let toolNames = tools.map(\.function.name)
+        let requestHasImages = messages.contains { !$0.imageURLs.isEmpty }
 
         let mlxMessages = mapOpenAIChatToMLX(messages)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
         let buildChat: @Sendable () -> [MLXLMCommon.Chat.Message] = { mlxMessages }
         let buildTools: @Sendable () -> [[String: any Sendable]]? = { toolsSpec }
 
-        let prefixTokens: [Int] = if !entry.isVLM, parameters.cacheHint == nil {
+        let prefixTokens: [Int] = if !requestHasImages, parameters.cacheHint == nil {
             await (try? MLXGenerationEngine.tokenizeMessages(
                 container: entry.container,
                 buildChat: buildChat,
@@ -207,7 +208,8 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         if
             existingCacheInfo.0 == nil,
-            !entry.isVLM,
+            !requestHasImages,
+            prefixTokens.isEmpty,
             !kvCacheStore.hasPrefixCache(modelName: modelName, hash: extendedPrefixHash)
         {
             scheduleWarmupIfNeeded(
@@ -269,7 +271,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 kvCacheStore.ensureBudget(KVCacheStore.computeBudget(modelWeightsBytes: totalWeightsBytes()))
             }
 
-            if existingCacheInfo.0 == nil, !entry.isVLM {
+            if existingCacheInfo.0 == nil, !requestHasImages {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
                 guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {

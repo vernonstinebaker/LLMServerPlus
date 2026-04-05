@@ -130,4 +130,13 @@ struct KVCacheStoreTests {
             )
         }
     }
+
+    @Test("getPrefixCache returns in-memory entry before disk write completes")
+    func getPrefixCacheHitsInMemory() {
+        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory())
+        store.putPrefixCache(makeCache(), tokens: [7, 8, 9], modelName: "m", hash: "h-mem")
+        let result = store.getPrefixCache(modelName: "m", hash: "h-mem")
+        #expect(result.0 != nil)
+        #expect(result.1 == [7, 8, 9])
+    }
 }

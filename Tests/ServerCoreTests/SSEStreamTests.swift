@@ -124,6 +124,57 @@ struct SSEStreamTests {
         )
         #expect(result == false)
     }
+
+    @Test("writeChunk<T> false return stops a guarded stream loop after N chunks")
+    func writeChunkGuardBreaksLoopOnFailure() throws {
+        let channel = EmbeddedChannel()
+        let eventLoop = channel.eventLoop
+        final class ContextCaptureHandler: ChannelDuplexHandler {
+            typealias InboundIn = ByteBuffer
+            typealias OutboundIn = HTTPServerResponsePart
+            typealias OutboundOut = HTTPServerResponsePart
+            var capturedContext: ChannelHandlerContext?
+            func handlerAdded(context: ChannelHandlerContext) {
+                capturedContext = context
+            }
+        }
+        let capture = ContextCaptureHandler()
+        try channel.pipeline.syncOperations.addHandler(capture)
+        guard let context = capture.capturedContext else {
+            Issue.record("Expected captured channel context")
+            return
+        }
+        let bound = NIOLoopBound(context, eventLoop: eventLoop)
+
+        struct ConditionallyFailingEncodable: Encodable {
+            let shouldFail: Bool
+            func encode(to encoder: Encoder) throws {
+                if shouldFail {
+                    throw EncodingError.invalidValue(
+                        0,
+                        EncodingError.Context(codingPath: [], debugDescription: "intentional failure")
+                    )
+                }
+                var container = encoder.singleValueContainer()
+                try container.encode(42)
+            }
+        }
+
+        let items: [ConditionallyFailingEncodable] = [
+            .init(shouldFail: false),
+            .init(shouldFail: false),
+            .init(shouldFail: true),
+            .init(shouldFail: false)
+        ]
+
+        var processedCount = 0
+        for item in items {
+            guard SSEStream.writeChunk(item, context: bound, eventLoop: eventLoop) else { break }
+            processedCount += 1
+        }
+
+        #expect(processedCount == 2)
+    }
 }
 
 private actor ByteCollector {

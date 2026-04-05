@@ -176,9 +176,8 @@ public struct OpenAIHandler {
                     completionTokens = u.completionTokens
                 }
                 guard await isChannelActive() else { break }
-                if let json = try? JSONCoding.encodeString(chunk) {
-                    writer.writeChunk(json)
-                }
+                guard let json = try? JSONCoding.encodeString(chunk) else { break }
+                writer.writeChunk(json)
             }
             keepAliveTask.cancel()
             writer.writeDone()
@@ -226,9 +225,8 @@ public struct OpenAIHandler {
                 }
                 guard await isChannelActive() else { break }
                 let chunk = normalizedEventToChunk(event, id: id, created: created, model: model)
-                if let json = try? JSONCoding.encodeString(chunk) {
-                    writer.writeChunk(json)
-                }
+                guard let json = try? JSONCoding.encodeString(chunk) else { break }
+                writer.writeChunk(json)
             }
             keepAliveTask.cancel()
             writer.writeDone()

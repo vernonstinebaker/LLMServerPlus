@@ -110,7 +110,10 @@ public struct GeminiHandler {
                                 finishReason: "STOP"
                             )]
                         )
-                        SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop)
+                        guard SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop) else {
+                            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                            return
+                        }
                         SSEStream.writeDone(context: context, eventLoop: eventLoop)
                         return
                     }
@@ -123,7 +126,10 @@ public struct GeminiHandler {
                     finishReason: "STOP"
                 )]
             )
-            SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop)
+            guard SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop) else {
+                SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                return
+            }
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         } catch SchedulerError.queueFull {
             let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))

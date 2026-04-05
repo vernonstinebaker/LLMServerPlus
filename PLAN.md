@@ -21,48 +21,10 @@
 - Phase 4.2: Verified that `TokenIterator.convertToToken` in `mlx-swift-lm` already slices to
   last-position logits (`logits[0..., -1, 0...]`). No app-layer change needed. Added verification
   comment to `MLXGenerationEngine.swift`. Committed `c22b6575`.
-
----
-
-## Phase 4: Prefix Cache Extension (data-driven)
-
-**Hard gate:** Phase 2.1 must be shipped and have produced observability data against a real or
-representative workload before this phase begins. If the miss-rate data does not show a significant
-gap attributable to the current system-prompt-only prefix key, this phase should be deferred
-further.
-
-### 4.1 Extend prefix cache key to cover multi-turn conversation history
-
-**Files:** `Sources/Inference/GenerationHelpers.swift`, `Sources/Inference/KVCacheStore.swift`,
-`Sources/Inference/MLXGenerationBackend.swift`
-
-**Current state:** The prefix hash is computed from `systemContent + sorted tool names`
-(`GenerationHelpers.swift` lines ~50–55). This covers repeated identical system prompts but misses
-prefix reuse across multi-turn conversations where the user message history repeats.
-
-**Assessment guidance:** Both assessments say to extend the existing prefix cache, not build a
-second system. AGENT2 explicitly warns against rolling-hash longest-prefix-match machinery until
-hit-rate data justifies the complexity.
-
-**Change (conservative first step):**
-1. Extend the prefix key computation to also hash the tokenized prefix of the conversation messages
-   up to a configurable maximum token count (e.g., `maxPrefixKeyTokens`, default 512). Combine
-   these tokens with the existing system content hash.
-2. Keep the `KVCacheStore` storage and SSD-persistence layer unchanged. The prefix key remains a
-   string hash; only the hash input changes.
-3. On a cache hit, validate that the stored `tokenIds` array matches the key's token prefix before
-   restoring KV state, to guard against hash collisions.
-
-**Do not** implement rolling-hash longest-prefix-match scanning. The token-level hash extension
-above captures the common multi-turn reuse case with minimal complexity.
-
-**Tests required:**
-- Unit: Two requests with identical conversation history prefixes produce the same prefix key.
-- Unit: Two requests with the same system prompt but different conversation histories produce
-  different prefix keys.
-- Unit: A hash collision produces a cache miss (validation rejects mismatched token arrays).
-- Integration: The second request in a multi-turn conversation reuses the prefix cache entry from
-  the first request.
+- Phase 4.1: Extended prefix cache key to cover multi-turn conversation history tokens. Added
+  `maxPrefixKeyTokens` config field (default 512). Early tokenization in `MLXGenerationBackend`
+  produces an extended hash used for both cache lookup and post-generation storage, enabling
+  stateless requests with the same conversation prefix to reuse KV cache state. Committed `2df156e3`.
 
 ---
 
@@ -136,9 +98,7 @@ correctness for local models becomes a product requirement.
 4. If a change affects a public HTTP route, header, or config payload, update `API.md` in the same
    change set.
 5. Keep changes minimal and aligned with existing module boundaries.
-6. Phase 4.1 must not begin until Phase 2.1 observability data confirms the current prefix key is
-   missing significant real-world reuse. This is a hard gate, not a suggestion.
 
 ## Recommended Phase Order
 
-1. **Phase 4.1** — Multi-turn prefix cache extension (only after Phase 2.1 observability data exists).
+All active phases are complete. Refer to the Deferred / Research Only section for future work.

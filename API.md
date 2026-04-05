@@ -311,6 +311,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "maxConcurrentInferenceSlots": 1,
   "maxInferenceQueueDepth": 10,
   "maxPrefixCachesPerModel": 2,
+  "maxPrefixKeyTokens": 512,
   "kvCachePolicy": "auto"
 }
 ```
@@ -320,6 +321,8 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 `listenHost`: `"127.0.0.1"` (loopback only) or `"0.0.0.0"` (all interfaces). Setting `--expose` at startup sets this to `"0.0.0.0"`.
 
 `maxPrefixCachesPerModel`: Maximum number of prefix KV-cache entries retained per model (default `2`, minimum `1`). Older entries are evicted LRU when the limit is exceeded.
+
+`maxPrefixKeyTokens`: Maximum number of conversation history tokens included in the prefix cache key (default `512`). Increasing this value allows longer conversation prefixes to be matched but increases tokenization overhead on each request. Set to `0` to disable token-based prefix matching and fall back to system-prompt-only keys.
 
 `kvCachePolicy`: KV-cache quantization policy. `"auto"` (default) applies 8-bit quantization when system RAM headroom is below 16 GB; `"int8"` always forces 8-bit quantization; `"none"` disables quantization regardless of available RAM.
 

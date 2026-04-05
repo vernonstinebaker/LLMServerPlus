@@ -591,6 +591,88 @@ struct MLXServiceTests {
         #expect(json.contains("\"x_loop_detected\":true"))
     }
 
+    @Test("streamChat cancels inference slot when consumer abandons the output stream")
+    func streamChatCancelsInferenceSlotOnAbandon() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let backend = SlowStreamingBackend()
+        let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 2)
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let consumeTask = Task {
+            for try await chunk in stream where chunk.choices.first?.delta.content != nil {
+                return
+            }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        consumeTask.cancel()
+
+        let slotReleased = try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                while await runtime.activeSlotCount() > 0 {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                return true
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(2))
+                return false
+            }
+            let result = try await group.next() ?? false
+            group.cancelAll()
+            return result
+        }
+
+        #expect(slotReleased, "Inference slot must be released when consumer abandons streamChat output")
+    }
+
+    @Test("streamNormalizedEvents cancels inference slot when consumer abandons the output stream")
+    func streamNormalizedEventsCancelsInferenceSlotOnAbandon() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let backend = SlowStreamingBackend()
+        let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 2)
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let consumeTask = Task {
+            for try await event in stream {
+                if case .content = event { return }
+            }
+        }
+        try await Task.sleep(for: .milliseconds(200))
+        consumeTask.cancel()
+
+        let slotReleased = try await withThrowingTaskGroup(of: Bool.self) { group in
+            group.addTask {
+                while await runtime.activeSlotCount() > 0 {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                return true
+            }
+            group.addTask {
+                try await Task.sleep(for: .seconds(2))
+                return false
+            }
+            let result = try await group.next() ?? false
+            group.cancelAll()
+            return result
+        }
+
+        #expect(slotReleased, "Inference slot must be released when consumer abandons streamNormalizedEvents output")
+    }
+
     @Test("streamNormalizedEvents Qwen-style: content-only output has no reasoning events")
     func streamNormalizedEventsQwenStyleContentOnly() async throws {
         let root = try makeModelRoot()
@@ -848,6 +930,31 @@ private actor BlockingBackend: GenerationBackend {
             continuation.yield(.tokens("ok"))
             continuation.finish()
         }
+        return stream
+    }
+}
+
+private final class SlowStreamingBackend: GenerationBackend, @unchecked Sendable {
+    nonisolated func generate(
+        requestId _: String,
+        modelPath _: String,
+        modelName _: String,
+        messages _: [OpenAIModels.ChatMessage],
+        parameters _: GenerationParameters,
+        stopSequences _: [String],
+        tools _: [OpenAIModels.ToolDefinition],
+        toolChoice _: ToolChoiceOption?
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        let task = Task {
+            for i in 1 ... 50 {
+                guard !Task.isCancelled else { break }
+                continuation.yield(.tokens("tok\(i)"))
+                try? await Task.sleep(for: .milliseconds(40))
+            }
+            continuation.finish()
+        }
+        continuation.onTermination = { @Sendable _ in task.cancel() }
         return stream
     }
 }

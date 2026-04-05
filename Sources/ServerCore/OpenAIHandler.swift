@@ -142,7 +142,7 @@ public struct OpenAIHandler {
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
         keepAliveTask: Task<Void, Never>,
-        isChannelActive: @Sendable () async -> Bool,
+        isChannelActive: @escaping @Sendable () async -> Bool,
         queueDepth: Int,
         activeSlots: Int
     ) async -> StreamUsage {
@@ -166,28 +166,44 @@ public struct OpenAIHandler {
             return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
 
-        var promptTokens: Int?
-        var completionTokens: Int?
-        do {
-            for try await chunk in stream {
-                keepAliveTask.cancel()
-                if let u = chunk.usage {
-                    promptTokens = u.promptTokens
-                    completionTokens = u.completionTokens
+        return await withTaskGroup(of: StreamUsage.self) { group in
+            group.addTask {
+                var promptTokens: Int?
+                var completionTokens: Int?
+                do {
+                    for try await chunk in stream {
+                        keepAliveTask.cancel()
+                        if let u = chunk.usage {
+                            promptTokens = u.promptTokens
+                            completionTokens = u.completionTokens
+                        }
+                        guard let json = try? JSONCoding.encodeString(chunk) else { break }
+                        writer.writeChunk(json)
+                    }
+                    keepAliveTask.cancel()
+                    writer.writeDone()
+                } catch is CancellationError {
+                    writer.flush()
+                } catch {
+                    keepAliveTask.cancel()
+                    writer.flush()
+                    SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+                    SSEStream.writeDone(context: context, eventLoop: eventLoop)
                 }
-                guard await isChannelActive() else { break }
-                guard let json = try? JSONCoding.encodeString(chunk) else { break }
-                writer.writeChunk(json)
+                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
             }
-            keepAliveTask.cancel()
-            writer.writeDone()
-        } catch {
-            keepAliveTask.cancel()
-            writer.flush()
-            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            group.addTask {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard !Task.isCancelled else { break }
+                    if await !isChannelActive() { break }
+                }
+                return StreamUsage(promptTokens: nil, completionTokens: nil)
+            }
+            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil)
+            group.cancelAll()
+            return result
         }
-        return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
     }
 
     private func streamNormalized(
@@ -197,7 +213,7 @@ public struct OpenAIHandler {
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
         keepAliveTask: Task<Void, Never>,
-        isChannelActive: @Sendable () async -> Bool
+        isChannelActive: @escaping @Sendable () async -> Bool
     ) async -> StreamUsage {
         let eventStream: AsyncThrowingStream<NormalizedStreamEvent, Error>
         do {
@@ -213,33 +229,52 @@ public struct OpenAIHandler {
         let created = Int64(Date().timeIntervalSince1970)
         let model = request.model
 
-        var promptTokens: Int?
-        var completionTokens: Int?
-        do {
-            for try await event in eventStream {
-                keepAliveTask.cancel()
-                if case let .usage(p, c, _) = event {
-                    promptTokens = p
-                    completionTokens = c
-                    continue
-                }
-                guard await isChannelActive() else { break }
-                let chunk = normalizedEventToChunk(event, id: id, created: created, model: model)
-                guard let json = try? JSONCoding.encodeString(chunk) else { break }
-                writer.writeChunk(json)
+        return await withTaskGroup(of: StreamUsage.self) { group in
+            let toChunk: @Sendable (NormalizedStreamEvent) -> OpenAIModels.ChatCompletionChunk = {
+                Self.normalizedEventToChunk($0, id: id, created: created, model: model)
             }
-            keepAliveTask.cancel()
-            writer.writeDone()
-        } catch {
-            keepAliveTask.cancel()
-            writer.flush()
-            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            group.addTask {
+                var promptTokens: Int?
+                var completionTokens: Int?
+                do {
+                    for try await event in eventStream {
+                        keepAliveTask.cancel()
+                        if case let .usage(p, c, _) = event {
+                            promptTokens = p
+                            completionTokens = c
+                            continue
+                        }
+                        let chunk = toChunk(event)
+                        guard let json = try? JSONCoding.encodeString(chunk) else { break }
+                        writer.writeChunk(json)
+                    }
+                    keepAliveTask.cancel()
+                    writer.writeDone()
+                } catch is CancellationError {
+                    writer.flush()
+                } catch {
+                    keepAliveTask.cancel()
+                    writer.flush()
+                    SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+                    SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                }
+                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
+            }
+            group.addTask {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    guard !Task.isCancelled else { break }
+                    if await !isChannelActive() { break }
+                }
+                return StreamUsage(promptTokens: nil, completionTokens: nil)
+            }
+            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil)
+            group.cancelAll()
+            return result
         }
-        return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
     }
 
-    private func normalizedEventToChunk(
+    private static func normalizedEventToChunk(
         _ event: NormalizedStreamEvent,
         id: String,
         created: Int64,

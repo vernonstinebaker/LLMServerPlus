@@ -141,7 +141,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         let model = request.model
 
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 continuation.yield(OpenAIModels.ChatCompletionChunk(
                     id: id,
                     created: created,
@@ -157,6 +157,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 var toolArgs: String?
                 do {
                     for try await event in eventStream {
+                        try Task.checkCancellation()
                         switch event {
                         case let .tokens(token):
                             continuation.yield(OpenAIModels.ChatCompletionChunk(
@@ -195,6 +196,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                         }
                     }
                     continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
                 } catch let invocation as ServiceToolInvocation {
                     let toolCallID = invocation.toolCallId ?? "call_\(UUID().uuidString.prefix(8))"
                     let name = toolName ?? invocation.toolName
@@ -217,6 +220,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
         }
     }
 
@@ -244,9 +248,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         )
 
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     for try await event in eventStream {
+                        try Task.checkCancellation()
                         if case let .usage(p, c, loopDetected) = event {
                             continuation.yield(.usage(promptTokens: p, completionTokens: c, loopDetected: loopDetected))
                         } else if let normalized = event.normalized {
@@ -255,6 +260,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     }
                     continuation.yield(.finish(reason: "stop"))
                     continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
                 } catch let invocation as ServiceToolInvocation {
                     continuation.yield(.toolInvocation(name: invocation.toolName, argsJSON: invocation.jsonArguments))
                     continuation.finish()
@@ -262,6 +269,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
         }
     }
 

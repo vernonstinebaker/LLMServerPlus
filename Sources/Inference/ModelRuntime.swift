@@ -329,8 +329,11 @@ public actor ModelRuntime {
                     toolChoice: pending.toolChoice
                 )
                 for try await event in source {
+                    try Task.checkCancellation()
                     forwardContinuation.yield(event)
                 }
+                forwardContinuation.finish()
+            } catch is CancellationError {
                 forwardContinuation.finish()
             } catch {
                 forwardContinuation.finish(throwing: error)

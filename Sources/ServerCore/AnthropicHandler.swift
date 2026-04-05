@@ -149,36 +149,54 @@ public struct AnthropicHandler {
 
                     if let toolCalls = choice.delta.toolCalls, !toolCalls.isEmpty {
                         if !textBlockClosed {
-                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
-                                type: "content_block_stop", index: 0
-                            ), context: context, eventLoop: eventLoop)
+                            guard
+                                SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                                    type: "content_block_stop", index: 0
+                                ), context: context, eventLoop: eventLoop) else
+                            {
+                                keepAliveTask.cancel()
+                                SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                                return
+                            }
                             textBlockClosed = true
                         }
                         for (idx, tc) in toolCalls.enumerated() {
                             let blockIndex = idx + 1
-                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStartEvent(
-                                type: "content_block_start",
-                                index: blockIndex,
-                                contentBlock: .toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
-                                    id: tc.id, name: tc.function.name, input: .object([:])
-                                ))
-                            ), context: context, eventLoop: eventLoop)
-                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
-                                type: "content_block_delta",
-                                index: blockIndex,
-                                delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(
-                                    type: "input_json_delta", partialJson: tc.function.arguments
-                                )
-                            ), context: context, eventLoop: eventLoop)
-                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
-                                type: "content_block_stop", index: blockIndex
-                            ), context: context, eventLoop: eventLoop)
+                            guard
+                                SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStartEvent(
+                                    type: "content_block_start",
+                                    index: blockIndex,
+                                    contentBlock: .toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
+                                        id: tc.id, name: tc.function.name, input: .object([:])
+                                    ))
+                                ), context: context, eventLoop: eventLoop),
+                                SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
+                                    type: "content_block_delta",
+                                    index: blockIndex,
+                                    delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(
+                                        type: "input_json_delta", partialJson: tc.function.arguments
+                                    )
+                                ), context: context, eventLoop: eventLoop),
+                                SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                                    type: "content_block_stop", index: blockIndex
+                                ), context: context, eventLoop: eventLoop) else
+                            {
+                                keepAliveTask.cancel()
+                                SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                                return
+                            }
                         }
-                        SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageDeltaEvent(
-                            type: "message_delta",
-                            delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: "tool_use"),
-                            usage: .init(inputTokens: 0, outputTokens: outputTokens)
-                        ), context: context, eventLoop: eventLoop)
+                        guard
+                            SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageDeltaEvent(
+                                type: "message_delta",
+                                delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: "tool_use"),
+                                usage: .init(inputTokens: 0, outputTokens: outputTokens)
+                            ), context: context, eventLoop: eventLoop) else
+                        {
+                            keepAliveTask.cancel()
+                            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                            return
+                        }
                         SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
                         SSEStream.writeDone(context: context, eventLoop: eventLoop)
                         return
@@ -186,17 +204,29 @@ public struct AnthropicHandler {
 
                     if choice.finishReason != nil {
                         if !textBlockClosed {
-                            SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
-                                type: "content_block_stop", index: 0
-                            ), context: context, eventLoop: eventLoop)
+                            guard
+                                SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                                    type: "content_block_stop", index: 0
+                                ), context: context, eventLoop: eventLoop) else
+                            {
+                                keepAliveTask.cancel()
+                                SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                                return
+                            }
                             textBlockClosed = true
                         }
                         let stopReason = choice.finishReason == "length" ? "max_tokens" : "end_turn"
-                        SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageDeltaEvent(
-                            type: "message_delta",
-                            delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: stopReason),
-                            usage: .init(inputTokens: 0, outputTokens: outputTokens)
-                        ), context: context, eventLoop: eventLoop)
+                        guard
+                            SSEStream.writeChunk(AnthropicModels.StreamEvent.MessageDeltaEvent(
+                                type: "message_delta",
+                                delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: stopReason),
+                                usage: .init(inputTokens: 0, outputTokens: outputTokens)
+                            ), context: context, eventLoop: eventLoop) else
+                        {
+                            keepAliveTask.cancel()
+                            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                            return
+                        }
                         SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
                         SSEStream.writeDone(context: context, eventLoop: eventLoop)
                         return
@@ -205,9 +235,14 @@ public struct AnthropicHandler {
             }
 
             if !textBlockClosed {
-                SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
-                    type: "content_block_stop", index: 0
-                ), context: context, eventLoop: eventLoop)
+                guard
+                    SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStopEvent(
+                        type: "content_block_stop", index: 0
+                    ), context: context, eventLoop: eventLoop) else
+                {
+                    SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                    return
+                }
             }
             SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)

@@ -17,6 +17,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
         maxPrefixCachesPerModel: Int = 2,
+        maxPrefixKeyTokens: Int = 512,
         kvCachePolicy: KVCachePolicy = .auto
     ) {
         self.discovery = discovery
@@ -29,6 +30,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 idleTimeoutSeconds: idleTimeoutSeconds,
                 maxCachedModels: maxCachedModels,
                 maxPrefixCachesPerModel: maxPrefixCachesPerModel,
+                maxPrefixKeyTokens: maxPrefixKeyTokens,
                 kvCachePolicy: kvCachePolicy
             )
             self.runtime = ModelRuntime(

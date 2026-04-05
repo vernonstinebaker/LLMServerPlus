@@ -124,6 +124,7 @@ enum CLICommandRunner {
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                     maxCachedModels: newConfig.maxCachedModels,
                     maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
+                    maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
                     kvCachePolicy: newConfig.kvCachePolicy
                 )
                 let service: any ModelService = providers.isEmpty
@@ -184,6 +185,7 @@ enum CLICommandRunner {
             idleTimeoutSeconds: config.modelIdleTimeoutSeconds,
             maxCachedModels: config.maxCachedModels,
             maxPrefixCachesPerModel: config.maxPrefixCachesPerModel,
+            maxPrefixKeyTokens: config.maxPrefixKeyTokens,
             kvCachePolicy: config.kvCachePolicy
         )
         let providers = buildProviders(from: config)
@@ -217,6 +219,7 @@ enum CLICommandRunner {
                 idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                 maxCachedModels: newConfig.maxCachedModels,
                 maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
+                maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
                 kvCachePolicy: newConfig.kvCachePolicy
             )
             let newProviders = buildProviders(from: newConfig)
@@ -236,6 +239,7 @@ enum CLICommandRunner {
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                     maxCachedModels: newConfig.maxCachedModels,
                     maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
+                    maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
                     kvCachePolicy: newConfig.kvCachePolicy
                 )
                 return { await newLocalService.listModels() }

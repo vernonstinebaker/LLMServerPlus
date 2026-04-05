@@ -16,6 +16,7 @@ public struct ServerConfig: Codable, Sendable {
     public var maxConcurrentInferenceSlots: Int
     public var maxInferenceQueueDepth: Int
     public var maxPrefixCachesPerModel: Int
+    public var maxPrefixKeyTokens: Int
     public var kvCachePolicy: KVCachePolicy
 
     public static let defaultPort = 5801
@@ -36,6 +37,7 @@ public struct ServerConfig: Codable, Sendable {
         case maxConcurrentInferenceSlots
         case maxInferenceQueueDepth
         case maxPrefixCachesPerModel
+        case maxPrefixKeyTokens
         case kvCachePolicy
     }
 
@@ -76,6 +78,7 @@ public struct ServerConfig: Codable, Sendable {
         maxConcurrentInferenceSlots: Int = 1,
         maxInferenceQueueDepth: Int = 10,
         maxPrefixCachesPerModel: Int = 2,
+        maxPrefixKeyTokens: Int = 512,
         kvCachePolicy: KVCachePolicy = .auto
     ) {
         self.port = port
@@ -93,6 +96,7 @@ public struct ServerConfig: Codable, Sendable {
         self.maxConcurrentInferenceSlots = maxConcurrentInferenceSlots
         self.maxInferenceQueueDepth = maxInferenceQueueDepth
         self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
+        self.maxPrefixKeyTokens = maxPrefixKeyTokens
         self.kvCachePolicy = kvCachePolicy
     }
 
@@ -112,6 +116,7 @@ public struct ServerConfig: Codable, Sendable {
         maxConcurrentInferenceSlots: Int? = nil,
         maxInferenceQueueDepth: Int? = nil,
         maxPrefixCachesPerModel: Int? = nil,
+        maxPrefixKeyTokens: Int? = nil,
         kvCachePolicy: KVCachePolicy? = nil
     ) -> ServerConfig {
         ServerConfig(
@@ -130,6 +135,7 @@ public struct ServerConfig: Codable, Sendable {
             maxConcurrentInferenceSlots: maxConcurrentInferenceSlots ?? self.maxConcurrentInferenceSlots,
             maxInferenceQueueDepth: maxInferenceQueueDepth ?? self.maxInferenceQueueDepth,
             maxPrefixCachesPerModel: maxPrefixCachesPerModel ?? self.maxPrefixCachesPerModel,
+            maxPrefixKeyTokens: maxPrefixKeyTokens ?? self.maxPrefixKeyTokens,
             kvCachePolicy: kvCachePolicy ?? self.kvCachePolicy
         )
     }
@@ -157,6 +163,10 @@ public struct ServerConfig: Codable, Sendable {
         maxPrefixCachesPerModel = try max(
             1,
             container.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel) ?? 2
+        )
+        maxPrefixKeyTokens = try max(
+            1,
+            container.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens) ?? 512
         )
         kvCachePolicy = try container.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy) ?? .auto
     }

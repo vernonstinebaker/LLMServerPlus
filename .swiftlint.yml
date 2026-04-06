@@ -8,7 +8,6 @@ disabled_rules:
   - todo
   - file_length
   - type_body_length
-  - function_body_length
   # - cyclomatic_complexity
   - function_parameter_count
   - nesting
@@ -101,6 +100,10 @@ allow_zero_lintable_files: false
 reporter: "xcode"
 
 # ─── Rule Configurations ─────────────────────────────────────────────────────
+
+function_body_length:
+  warning: 400
+  error: 600
 
 type_name:
   min_length: 3

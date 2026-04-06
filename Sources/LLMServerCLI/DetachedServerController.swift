@@ -26,31 +26,7 @@ public enum DetachedServerController {
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = ServerLaunchCommandBuilder.arguments(for: config)
         process.environment = environment
-
-        let logURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".llmserverplus/server.log")
-        let logDir = logURL.deletingLastPathComponent().path
-        if !FileManager.default.fileExists(atPath: logDir) {
-            do {
-                try FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
-            } catch {
-                os_log(
-                    .error,
-                    "DetachedServerController: failed to create log directory at %{public}@: %{public}@",
-                    logDir,
-                    error.localizedDescription
-                )
-            }
-        }
-        FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: nil)
-        if let logHandle = FileHandle(forWritingAtPath: logURL.path) {
-            logHandle.seekToEndOfFile()
-            process.standardOutput = logHandle
-            process.standardError = logHandle
-        } else {
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-        }
+        configureLogging(for: process)
 
         try process.run()
 
@@ -78,6 +54,33 @@ public enum DetachedServerController {
             code: 1,
             userInfo: [NSLocalizedDescriptionKey: "Timed out waiting for server to become healthy"]
         )
+    }
+
+    private static func configureLogging(for process: Process) {
+        let logURL = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent(".llmserverplus/server.log")
+        let logDir = logURL.deletingLastPathComponent().path
+        if !FileManager.default.fileExists(atPath: logDir) {
+            do {
+                try FileManager.default.createDirectory(atPath: logDir, withIntermediateDirectories: true)
+            } catch {
+                os_log(
+                    .error,
+                    "DetachedServerController: failed to create log directory at %{public}@: %{public}@",
+                    logDir,
+                    error.localizedDescription
+                )
+            }
+        }
+        FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: nil)
+        if let logHandle = FileHandle(forWritingAtPath: logURL.path) {
+            logHandle.seekToEndOfFile()
+            process.standardOutput = logHandle
+            process.standardError = logHandle
+        } else {
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+        }
     }
 
     public static func stopRunningServer(host: String, port: Int) async {

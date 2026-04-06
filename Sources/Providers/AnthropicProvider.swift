@@ -161,61 +161,76 @@ public struct AnthropicProvider: ProviderService {
         return AsyncThrowingStream { continuation in
             Task {
                 do {
-                    var finishReason: String?
-                    var toolNameByIndex: [Int: String] = [:]
-                    var toolArgsByIndex: [Int: String] = [:]
-                    for try await line in lineStream {
-                        guard let payload = SSELineParser.payload(from: line) else { continue }
-                        guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
-                        switch event.type {
-                        case "content_block_start":
-                            if
-                                let index = event.index, event.contentBlock?.type == "tool_use",
-                                let toolName = event.contentBlock?.name
-                            {
-                                toolNameByIndex[index] = toolName
-                                toolArgsByIndex[index] = ""
-                            }
-                        case "content_block_delta":
-                            if let deltaType = event.delta?.type {
-                                if
-                                    deltaType == "thinking_delta", let thinking = event.delta?.thinking,
-                                    !thinking.isEmpty
-                                {
-                                    continuation.yield(.reasoning(thinking))
-                                } else if deltaType == "text_delta", let text = event.delta?.text, !text.isEmpty {
-                                    continuation.yield(.content(text))
-                                } else if
-                                    deltaType == "input_json_delta", let index = event.index,
-                                    let partial = event.delta?.partialJson
-                                {
-                                    toolArgsByIndex[index, default: ""] += partial
-                                }
-                            }
-                        case "content_block_stop":
-                            if let index = event.index, let toolName = toolNameByIndex[index] {
-                                let argsJSON = toolArgsByIndex[index] ?? "{}"
-                                continuation.yield(.toolInvocation(name: toolName, argsJSON: argsJSON))
-                                toolNameByIndex.removeValue(forKey: index)
-                                toolArgsByIndex.removeValue(forKey: index)
-                            }
-                        case "message_delta":
-                            finishReason = event.delta?.stopReason.map {
-                                $0 == "end_turn" ? "stop" : $0 == "max_tokens" ? "length" : $0
-                            }
-                        case "message_stop":
-                            continuation.yield(.finish(reason: finishReason))
-                            continuation.finish()
-                            return
-                        default:
-                            break
-                        }
-                    }
-                    continuation.finish()
+                    try await processAnthropicStreamEvents(lineStream, continuation: continuation)
                 } catch {
                     continuation.finish(throwing: error)
                 }
             }
+        }
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity
+    private func processAnthropicStreamEvents(
+        _ lineStream: AsyncThrowingStream<Data, Error>,
+        continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
+    ) async throws {
+        var finishReason: String?
+        var toolNameByIndex: [Int: String] = [:]
+        var toolArgsByIndex: [Int: String] = [:]
+        for try await line in lineStream {
+            guard let payload = SSELineParser.payload(from: line) else { continue }
+            guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
+            switch event.type {
+            case "content_block_start":
+                if
+                    let index = event.index, event.contentBlock?.type == "tool_use",
+                    let toolName = event.contentBlock?.name
+                {
+                    toolNameByIndex[index] = toolName
+                    toolArgsByIndex[index] = ""
+                }
+            case "content_block_delta":
+                yieldAnthropicDelta(event, continuation: continuation, toolArgsByIndex: &toolArgsByIndex)
+            case "content_block_stop":
+                if let index = event.index, let toolName = toolNameByIndex[index] {
+                    let argsJSON = toolArgsByIndex[index] ?? "{}"
+                    continuation.yield(.toolInvocation(name: toolName, argsJSON: argsJSON))
+                    toolNameByIndex.removeValue(forKey: index)
+                    toolArgsByIndex.removeValue(forKey: index)
+                }
+            case "message_delta":
+                finishReason = event.delta?.stopReason.map {
+                    $0 == "end_turn" ? "stop" : $0 == "max_tokens" ? "length" : $0
+                }
+            case "message_stop":
+                continuation.yield(.finish(reason: finishReason))
+                continuation.finish()
+                return
+            default:
+                break
+            }
+        }
+        continuation.finish()
+    }
+
+    private func yieldAnthropicDelta(
+        _ event: AnthropicStreamEvent,
+        continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation,
+        toolArgsByIndex: inout [Int: String]
+    ) {
+        guard let deltaType = event.delta?.type else { return }
+        if
+            deltaType == "thinking_delta", let thinking = event.delta?.thinking,
+            !thinking.isEmpty
+        {
+            continuation.yield(.reasoning(thinking))
+        } else if deltaType == "text_delta", let text = event.delta?.text, !text.isEmpty {
+            continuation.yield(.content(text))
+        } else if
+            deltaType == "input_json_delta", let index = event.index,
+            let partial = event.delta?.partialJson
+        {
+            toolArgsByIndex[index, default: ""] += partial
         }
     }
 }

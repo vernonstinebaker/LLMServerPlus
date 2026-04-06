@@ -55,6 +55,7 @@ public struct AnthropicHandler {
         }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     public func handleMessagesStream(
         body: Data?,
         context: NIOLoopBound<ChannelHandlerContext>,

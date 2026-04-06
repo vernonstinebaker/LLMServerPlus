@@ -124,6 +124,7 @@ public enum MLXGenerationEngine {
         }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     public static func prepareAndGenerate(
         container: ModelContainer,
         buildChat: @Sendable () -> [MLXLMCommon.Chat.Message],

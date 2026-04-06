@@ -39,48 +39,29 @@ public struct InsightsStats: Sendable {
         return "\(count)"
     }
 
+    private static func compareOptional<T: Comparable>(_ a: T?, _ b: T?, ascending: Bool) -> Bool {
+        switch (a, b) {
+        case let (lhs?, rhs?): return ascending ? lhs < rhs : lhs > rhs
+        case (nil, _?): return false
+        case (_?, nil): return true
+        case (nil, nil): return false
+        }
+    }
+
     public static func sort(
         _ entries: [RequestLogEntry],
         by column: InsightsSortColumn,
         ascending: Bool
     ) -> [RequestLogEntry] {
         entries.sorted { a, b in
-            let forward: Bool
             switch column {
-            case .date:
-                forward = a.timestamp < b.timestamp
-            case .model:
-                switch (a.model, b.model) {
-                case let (lhs?, rhs?): forward = lhs < rhs
-                case (nil, _?): return false
-                case (_?, nil): return true
-                case (nil, nil): forward = false
-                }
-            case .prompt:
-                switch (a.promptTokens, b.promptTokens) {
-                case let (lhs?, rhs?): forward = lhs < rhs
-                case (nil, _?): return false
-                case (_?, nil): return true
-                case (nil, nil): forward = false
-                }
-            case .completion:
-                switch (a.completionTokens, b.completionTokens) {
-                case let (lhs?, rhs?): forward = lhs < rhs
-                case (nil, _?): return false
-                case (_?, nil): return true
-                case (nil, nil): forward = false
-                }
-            case .speed:
-                switch (a.tokensPerSecond, b.tokensPerSecond) {
-                case let (lhs?, rhs?): forward = lhs < rhs
-                case (nil, _?): return false
-                case (_?, nil): return true
-                case (nil, nil): forward = false
-                }
-            case .status:
-                forward = a.statusCode < b.statusCode
+            case .date: return ascending ? a.timestamp < b.timestamp : a.timestamp > b.timestamp
+            case .model: return compareOptional(a.model, b.model, ascending: ascending)
+            case .prompt: return compareOptional(a.promptTokens, b.promptTokens, ascending: ascending)
+            case .completion: return compareOptional(a.completionTokens, b.completionTokens, ascending: ascending)
+            case .speed: return compareOptional(a.tokensPerSecond, b.tokensPerSecond, ascending: ascending)
+            case .status: return ascending ? a.statusCode < b.statusCode : a.statusCode > b.statusCode
             }
-            return ascending ? forward : !forward
         }
     }
 

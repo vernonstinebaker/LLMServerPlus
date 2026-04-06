@@ -47,7 +47,6 @@ public final actor MCPServiceManager: MCPService {
         }
     }
 
-    private let _modelService: any ModelService
     private let connectTimeout: Duration
     private var configuredServers: [MCPServerConfig] = []
     private var states: [UUID: MCPServerState] = [:]
@@ -58,11 +57,9 @@ public final actor MCPServiceManager: MCPService {
     private var stdioServerTask: Task<Void, Never>?
 
     public init(
-        modelService: any ModelService,
         configuredServers: [MCPServerConfig] = [],
         connectTimeout: Duration = .seconds(10)
     ) {
-        _modelService = modelService
         self.connectTimeout = connectTimeout
         self.configuredServers = configuredServers
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })

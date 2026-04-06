@@ -46,7 +46,7 @@ struct MCPServiceTests {
             .init(name: "bad-server-1", transport: .stdio, command: "/nonexistent/binary-a", autoConnect: true),
             .init(name: "bad-server-2", transport: .stdio, command: "/nonexistent/binary-b", autoConnect: true)
         ]
-        let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: servers)
+        let manager = MCPServiceManager(configuredServers: servers)
 
         let statusResponse = try await manager.status()
 
@@ -60,7 +60,7 @@ struct MCPServiceTests {
             .init(name: "server-a", transport: .stdio, command: "/nonexistent/binary-a", autoConnect: true),
             .init(name: "server-b", transport: .stdio, command: "/nonexistent/binary-b", autoConnect: true)
         ]
-        let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: servers)
+        let manager = MCPServiceManager(configuredServers: servers)
 
         let tools = try await manager.listTools()
 
@@ -77,7 +77,7 @@ struct MCPServiceTests {
             command: "/nonexistent/binary",
             autoConnect: true
         )
-        let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: [server])
+        let manager = MCPServiceManager(configuredServers: [server])
 
         let statusResponse = try await manager.status()
 
@@ -94,7 +94,7 @@ struct MCPServiceTests {
             command: "/nonexistent/binary",
             autoConnect: true
         )
-        let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: [server])
+        let manager = MCPServiceManager(configuredServers: [server])
 
         let summary = try await manager.listToolsForServer("missing")
 
@@ -106,7 +106,7 @@ struct MCPServiceTests {
 
     @Test("listToolsForServer throws for unknown server name")
     func listToolsForServerThrowsForUnknown() async throws {
-        let manager = MCPServiceManager(modelService: StubModelService(), configuredServers: [])
+        let manager = MCPServiceManager(configuredServers: [])
 
         await #expect(throws: MCPServiceError.self) {
             _ = try await manager.listToolsForServer("ghost")
@@ -123,7 +123,6 @@ struct MCPServiceTests {
             autoConnect: true
         )
         let manager = MCPServiceManager(
-            modelService: StubModelService(),
             configuredServers: [server],
             connectTimeout: .milliseconds(200)
         )

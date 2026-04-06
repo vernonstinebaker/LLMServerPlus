@@ -10,7 +10,6 @@ enum CLICommandRunner {
     struct EmbeddedServerHandle {
         let config: ServerConfig
         let server: LLMServer
-        let _mcpService: MCPServiceManager?
         let progressTracker: any InferenceProgress
         let diskCoordinator: CacheDiskCoordinator
     }
@@ -268,7 +267,6 @@ enum CLICommandRunner {
         return EmbeddedServerHandle(
             config: config.with(port: actualPort),
             server: server,
-            _mcpService: mcpService,
             progressTracker: progressTracker,
             diskCoordinator: diskCoordinator
         )

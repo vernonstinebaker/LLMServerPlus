@@ -98,7 +98,13 @@ public struct ReasoningDetection: Sendable {
             }
 
         case let .inCloseTag(tag, reasoningAccumulated, tagAccumulated):
-            processCloseTag(char: char, tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: tagAccumulated, into: &result)
+            processCloseTag(
+                char: char,
+                tag: tag,
+                reasoningAccumulated: reasoningAccumulated,
+                tagAccumulated: tagAccumulated,
+                into: &result
+            )
         }
     }
 

@@ -59,7 +59,7 @@ struct MCPIntegrationTests {
             return
         }
 
-        let manager = MCPServiceManager(modelService: MCPIntegrationModelService())
+        let manager = MCPServiceManager()
         await manager.refreshServers([
             MCPServerConfig(
                 name: "playwright",
@@ -83,7 +83,7 @@ struct MCPIntegrationTests {
         let url = try requireEnvironment("LLMSERVERPLUS_MCP_VIKUNJA_URL")
         let token = try requireEnvironment("LLMSERVERPLUS_MCP_VIKUNJA_TOKEN")
 
-        let manager = MCPServiceManager(modelService: MCPIntegrationModelService())
+        let manager = MCPServiceManager()
         await manager.refreshServers([
             MCPServerConfig(
                 name: "vikunja",
@@ -118,7 +118,7 @@ struct MCPIntegrationTests {
         let username = try requireEnvironment("LLMSERVERPLUS_MCP_WEBDAV_USERNAME")
         let password = try requireEnvironment("LLMSERVERPLUS_MCP_WEBDAV_PASSWORD")
 
-        let manager = MCPServiceManager(modelService: MCPIntegrationModelService())
+        let manager = MCPServiceManager()
         await manager.refreshServers([
             MCPServerConfig(
                 name: "webdav",

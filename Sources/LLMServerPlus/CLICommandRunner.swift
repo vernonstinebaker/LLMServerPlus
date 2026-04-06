@@ -131,7 +131,7 @@ enum CLICommandRunner {
                     ? localService
                     : ModelServiceRouter(localService: localService, providers: providers)
                 let mcpService: MCPServiceManager? = newConfig.mcpEnabled
-                    ? MCPServiceManager(modelService: service, configuredServers: newConfig.mcpServers)
+                    ? MCPServiceManager(configuredServers: newConfig.mcpServers)
                     : nil
                 if let mcpService {
                     await mcpService.refreshServers(newConfig.mcpServers)
@@ -193,7 +193,7 @@ enum CLICommandRunner {
             ? localService
             : ModelServiceRouter(localService: localService, providers: providers)
         let mcpService: MCPServiceManager? = config.mcpEnabled
-            ? MCPServiceManager(modelService: service, configuredServers: config.mcpServers)
+            ? MCPServiceManager(configuredServers: config.mcpServers)
             : nil
 
         if !providers.isEmpty {

@@ -134,6 +134,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         return stream
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func runGeneration(
         requestId: String,
         modelPath: String,

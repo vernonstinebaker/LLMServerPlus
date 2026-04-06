@@ -124,6 +124,7 @@ public enum AnthropicFormatMapper {
         )
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     public static func openAIResponseToAnthropic(
         _ resp: OpenAIModels.ChatCompletionResponse,
         request _: AnthropicModels.MessagesRequest
@@ -188,62 +189,84 @@ public enum AnthropicFormatMapper {
 private func convertAnthropicMessage(_ msg: AnthropicModels.Message) -> [OpenAIModels.ChatMessage] {
     switch msg.role {
     case "assistant":
-        var textParts: [String] = []
-        var toolCalls: [OpenAIModels.ToolCall] = []
-        switch msg.content {
-        case let .text(t):
-            textParts.append(t)
-        case let .blocks(blocks):
-            for block in blocks {
-                switch block {
-                case let .text(tb):
-                    textParts.append(tb.text)
-                case let .toolUse(tu):
-                    let argsString = (try? JSONCoding.encodeString(tu.input)) ?? "{}"
-                    toolCalls.append(OpenAIModels.ToolCall(
-                        id: tu.id,
-                        function: OpenAIModels.FunctionCall(name: tu.name, arguments: argsString)
-                    ))
-                case .toolResult, .unknown:
-                    break
-                }
-            }
-        }
-        let content: OpenAIModels.MessageContent? = textParts.isEmpty ? nil : .text(textParts.joined(separator: "\n"))
-        return [OpenAIModels.ChatMessage(
-            role: "assistant",
-            content: content,
-            toolCalls: toolCalls.isEmpty ? nil : toolCalls
-        )]
-
+        return convertAssistantMessage(msg)
     default:
-        switch msg.content {
-        case let .text(t):
-            return [OpenAIModels.ChatMessage(role: msg.role, content: .text(t))]
-        case let .blocks(blocks):
-            var result: [OpenAIModels.ChatMessage] = []
-            var textParts: [String] = []
-            for block in blocks {
-                switch block {
-                case let .toolResult(tr):
-                    result.append(OpenAIModels.ChatMessage(
-                        role: "tool",
-                        content: .text(tr.content ?? ""),
-                        toolCallId: tr.toolUseId
-                    ))
-                case let .text(tb):
-                    textParts.append(tb.text)
-                case .toolUse, .unknown:
-                    break
-                }
-            }
-            if !textParts.isEmpty {
-                result.append(OpenAIModels.ChatMessage(
-                    role: msg.role,
-                    content: .text(textParts.joined(separator: "\n"))
-                ))
-            }
-            return result
+        return convertUserMessage(msg)
+    }
+}
+
+private func convertAssistantMessage(_ msg: AnthropicModels.Message) -> [OpenAIModels.ChatMessage] {
+    var textParts: [String] = []
+    var toolCalls: [OpenAIModels.ToolCall] = []
+    switch msg.content {
+    case let .text(t):
+        textParts.append(t)
+    case let .blocks(blocks):
+        extractAssistantBlocks(blocks, textParts: &textParts, toolCalls: &toolCalls)
+    }
+    let content: OpenAIModels.MessageContent? = textParts.isEmpty ? nil : .text(textParts.joined(separator: "\n"))
+    return [OpenAIModels.ChatMessage(
+        role: "assistant",
+        content: content,
+        toolCalls: toolCalls.isEmpty ? nil : toolCalls
+    )]
+}
+
+private func extractAssistantBlocks(
+    _ blocks: [AnthropicModels.ContentBlock],
+    textParts: inout [String],
+    toolCalls: inout [OpenAIModels.ToolCall]
+) {
+    for block in blocks {
+        switch block {
+        case let .text(tb):
+            textParts.append(tb.text)
+        case let .toolUse(tu):
+            let argsString = (try? JSONCoding.encodeString(tu.input)) ?? "{}"
+            toolCalls.append(OpenAIModels.ToolCall(
+                id: tu.id,
+                function: OpenAIModels.FunctionCall(name: tu.name, arguments: argsString)
+            ))
+        case .toolResult, .unknown:
+            break
         }
     }
+}
+
+private func convertUserMessage(_ msg: AnthropicModels.Message) -> [OpenAIModels.ChatMessage] {
+    switch msg.content {
+    case let .text(t):
+        return [OpenAIModels.ChatMessage(role: msg.role, content: .text(t))]
+    case let .blocks(blocks):
+        return convertUserBlocks(blocks, role: msg.role)
+    }
+}
+
+private func convertUserBlocks(
+    _ blocks: [AnthropicModels.ContentBlock],
+    role: String
+) -> [OpenAIModels.ChatMessage] {
+    var result: [OpenAIModels.ChatMessage] = []
+    var textParts: [String] = []
+    for block in blocks {
+        switch block {
+        case let .toolResult(tr):
+            result.append(OpenAIModels.ChatMessage(
+                role: "tool",
+                content: .text(tr.content ?? ""),
+                toolCallId: tr.toolUseId
+            ))
+        case let .text(tb):
+            textParts.append(tb.text)
+        case .toolUse, .unknown:
+            break
+        }
+    }
+    if !textParts.isEmpty {
+        result.append(OpenAIModels.ChatMessage(
+            role: role,
+            content: .text(textParts.joined(separator: "\n"))
+        ))
+    }
+    return result
 }

@@ -98,42 +98,52 @@ public struct ReasoningDetection: Sendable {
             }
 
         case let .inCloseTag(tag, reasoningAccumulated, tagAccumulated):
-            let next = tagAccumulated + String(char)
-            if char == ">" {
-                let tagName = parsedTagName(next)
-                if tagName == "/" + tag || tagName == tag {
-                    let resolvedName = parsedCloseTagName(next)
-                    if resolvedName == tag {
-                        result += drainContent()
-                        result.append(.reasoning(reasoningAccumulated))
-                        state = .text
-                    } else {
-                        result += drainContent()
-                        result.append(.reasoning(reasoningAccumulated))
-                        contentBuffer += next
-                        state = .text
-                    }
+            processCloseTag(char: char, tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: tagAccumulated, into: &result)
+        }
+    }
+
+    private mutating func processCloseTag(
+        char: Character,
+        tag: String,
+        reasoningAccumulated: String,
+        tagAccumulated: String,
+        into result: inout [ReasoningSegment]
+    ) {
+        let next = tagAccumulated + String(char)
+        if char == ">" {
+            let tagName = parsedTagName(next)
+            if tagName == "/" + tag || tagName == tag {
+                let resolvedName = parsedCloseTagName(next)
+                if resolvedName == tag {
+                    result += drainContent()
+                    result.append(.reasoning(reasoningAccumulated))
+                    state = .text
                 } else {
                     result += drainContent()
                     result.append(.reasoning(reasoningAccumulated))
                     contentBuffer += next
                     state = .text
                 }
-            } else if char == "<" {
-                state = .inCloseTag(
-                    tag: tag,
-                    reasoningAccumulated: reasoningAccumulated + tagAccumulated,
-                    tagAccumulated: "<"
-                )
-            } else if !couldBeCloseTagPrefix(next, expectedTag: tag) {
-                if couldBeAnyAllowedCloseTagPrefix(next) {
-                    state = .inCloseTag(tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: next)
-                } else {
-                    state = .inReasoning(tag: tag, accumulated: reasoningAccumulated + next)
-                }
             } else {
-                state = .inCloseTag(tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: next)
+                result += drainContent()
+                result.append(.reasoning(reasoningAccumulated))
+                contentBuffer += next
+                state = .text
             }
+        } else if char == "<" {
+            state = .inCloseTag(
+                tag: tag,
+                reasoningAccumulated: reasoningAccumulated + tagAccumulated,
+                tagAccumulated: "<"
+            )
+        } else if !couldBeCloseTagPrefix(next, expectedTag: tag) {
+            if couldBeAnyAllowedCloseTagPrefix(next) {
+                state = .inCloseTag(tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: next)
+            } else {
+                state = .inReasoning(tag: tag, accumulated: reasoningAccumulated + next)
+            }
+        } else {
+            state = .inCloseTag(tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: next)
         }
     }
 

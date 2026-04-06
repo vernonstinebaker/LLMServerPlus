@@ -26,6 +26,7 @@ public enum CLI {
         case help
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     public static func parse(_ arguments: [String]) -> Command {
         guard arguments.count > 1 else { return .help }
 

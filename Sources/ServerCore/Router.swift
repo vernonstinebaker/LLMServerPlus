@@ -54,6 +54,7 @@ public enum Router {
         return pathOnly
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     public static func route(method: HTTPMethod, path: String) -> Route {
         if method == .HEAD, path == "/" || path == "/health" {
             return .head

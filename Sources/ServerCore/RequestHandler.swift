@@ -192,6 +192,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var shouldLog: Bool = true
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func dispatchRoute(
         route: Router.Route,
         head: HTTPRequestHead,

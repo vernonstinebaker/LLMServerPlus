@@ -120,6 +120,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             hasTools = !(tools?.isEmpty ?? true)
         }
 
+        // swiftlint:disable:next cyclomatic_complexity
         public mutating func next() async -> ModelRuntimeEvent? {
             if !pendingEvents.isEmpty {
                 return pendingEvents.removeFirst()

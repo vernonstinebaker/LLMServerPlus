@@ -20,7 +20,6 @@ public actor MLXGenerationBackend: GenerationBackend {
     private struct ModelEntry {
         let container: ModelContainer
         let weightsSizeBytes: Int64
-        let isVLM: Bool
     }
 
     private var modelCache: [String: ModelEntry] = [:]
@@ -374,8 +373,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
             return ModelEntry(
                 container: container,
-                weightsSizeBytes: computeWeightsSizeBytes(at: url),
-                isVLM: isVLM
+                weightsSizeBytes: computeWeightsSizeBytes(at: url)
             )
         }
 

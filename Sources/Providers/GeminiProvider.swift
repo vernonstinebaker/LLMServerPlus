@@ -123,9 +123,10 @@ public struct GeminiProvider: ProviderService {
         var lastFinishReason: String?
         for try await line in lineStream {
             guard let payload = SSELineParser.payload(from: line) else { continue }
-            guard let chunk = try? JSONCoding.decode(
-                GeminiModels.GenerateContentResponse.self, from: payload
-            ) else { continue }
+            guard
+                let chunk = try? JSONCoding.decode(
+                    GeminiModels.GenerateContentResponse.self, from: payload
+                ) else { continue }
             if let geminiReason = chunk.candidates?.first?.finishReason {
                 lastFinishReason = geminiReason
             }
@@ -201,9 +202,10 @@ public struct GeminiProvider: ProviderService {
         var lastFinishReason: String?
         for try await line in lineStream {
             guard let payload = SSELineParser.payload(from: line) else { continue }
-            guard let chunk = try? JSONCoding.decode(
-                GeminiModels.GenerateContentResponse.self, from: payload
-            ) else { continue }
+            guard
+                let chunk = try? JSONCoding.decode(
+                    GeminiModels.GenerateContentResponse.self, from: payload
+                ) else { continue }
             if let geminiReason = chunk.candidates?.first?.finishReason {
                 lastFinishReason = geminiReason
             }

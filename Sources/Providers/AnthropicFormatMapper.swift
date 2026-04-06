@@ -189,9 +189,9 @@ public enum AnthropicFormatMapper {
 private func convertAnthropicMessage(_ msg: AnthropicModels.Message) -> [OpenAIModels.ChatMessage] {
     switch msg.role {
     case "assistant":
-        return convertAssistantMessage(msg)
+        convertAssistantMessage(msg)
     default:
-        return convertUserMessage(msg)
+        convertUserMessage(msg)
     }
 }
 
@@ -236,9 +236,9 @@ private func extractAssistantBlocks(
 private func convertUserMessage(_ msg: AnthropicModels.Message) -> [OpenAIModels.ChatMessage] {
     switch msg.content {
     case let .text(t):
-        return [OpenAIModels.ChatMessage(role: msg.role, content: .text(t))]
+        [OpenAIModels.ChatMessage(role: msg.role, content: .text(t))]
     case let .blocks(blocks):
-        return convertUserBlocks(blocks, role: msg.role)
+        convertUserBlocks(blocks, role: msg.role)
     }
 }
 

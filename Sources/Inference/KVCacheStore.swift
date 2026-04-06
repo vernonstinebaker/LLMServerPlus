@@ -29,15 +29,13 @@ public struct KVCacheStore {
         var modelName: String
         var lastAccess: Date
         var sizeBytes: Int
-        var contentHash: String?
 
         init(
             cache: [any KVCache]?,
             tokens: [Int]? = nil,
             ssdPath: URL? = nil,
             modelName: String,
-            sizeBytes: Int,
-            contentHash: String? = nil
+            sizeBytes: Int
         ) {
             self.cache = cache
             self.tokens = tokens
@@ -45,7 +43,6 @@ public struct KVCacheStore {
             self.modelName = modelName
             lastAccess = Date()
             self.sizeBytes = sizeBytes
-            self.contentHash = contentHash
         }
     }
 
@@ -302,7 +299,6 @@ public struct KVCacheStore {
         let key = Self.prefixKey(modelName: modelName, hash: hash)
         let snapshot = Self.deepCopyCache(cache)
         putCache(sessionId: key, cache: snapshot, tokens: tokens, modelName: modelName)
-        entries[key]?.contentHash = hash
         saveToDisk(sessionId: key, cache: snapshot, tokens: tokens, modelName: modelName)
         prunePrefixCaches(modelName: modelName, keepKey: key)
     }

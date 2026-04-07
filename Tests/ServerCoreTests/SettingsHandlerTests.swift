@@ -139,6 +139,63 @@ struct SettingsHandlerTests {
         #expect(received?.maxConcurrentInferenceSlots == 4)
         #expect(received?.maxInferenceQueueDepth == 10)
     }
+
+    @Test("GET settings includes local runtime override fields")
+    func settingsIncludesLocalRuntimeOverrideFields() async {
+        let config = ServerConfig(
+            localTopP: 0.9,
+            localKVBits: 8,
+            localKVGroupSize: 64,
+            localQuantizedKVStart: 512,
+            localMaxKVSize: 8192,
+            localPrefillStepSize: 1024
+        )
+        let handler = SettingsHandler(currentConfig: { config }, mutate: { _ in config })
+        let (status, body) = await handler.handleGet()
+        #expect(status.code == 200)
+        #expect(body.contains("localTopP"))
+        #expect(body.contains("localKVBits"))
+        #expect(body.contains("localKVGroupSize"))
+        #expect(body.contains("localQuantizedKVStart"))
+        #expect(body.contains("localMaxKVSize"))
+        #expect(body.contains("localPrefillStepSize"))
+    }
+
+    @Test("PUT settings updates local runtime overrides")
+    func putSettingsUpdatesLocalRuntimeOverrides() async {
+        let config = ServerConfig(port: 5801)
+        let spy = ConfigSpy()
+        let handler = SettingsHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let body = #"{"port":5802,"modelsDirectory":"/tmp","allowedOrigins":["*"],"trustLoopback":true,"listenHost":"127.0.0.1","mcpEnabled":false,"logLevel":"info","localTopP":0.88,"localKVBits":8,"localKVGroupSize":64,"localQuantizedKVStart":512,"localMaxKVSize":4096,"localPrefillStepSize":1024}"#
+        let (status, _) = await handler.handlePut(body: body.data(using: .utf8))
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.localTopP == 0.88)
+        #expect(received?.localKVBits == 8)
+        #expect(received?.localKVGroupSize == 64)
+        #expect(received?.localQuantizedKVStart == 512)
+        #expect(received?.localMaxKVSize == 4096)
+        #expect(received?.localPrefillStepSize == 1024)
+    }
+
+    @Test("PATCH settings can clear local runtime overrides")
+    func patchSettingsCanClearLocalRuntimeOverrides() async {
+        let config = ServerConfig(localTopP: 0.9, localKVBits: 8)
+        let spy = ConfigSpy()
+        let handler = SettingsHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let patch = #"{"localTopP":null,"localKVBits":null}"#
+        let (status, _) = await handler.handlePatch(body: patch.data(using: .utf8))
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.localTopP == nil)
+        #expect(received?.localKVBits == nil)
+    }
 }
 
 private actor ConfigSpy {

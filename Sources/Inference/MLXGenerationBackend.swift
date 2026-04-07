@@ -32,6 +32,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let idleTimeoutSeconds: Int
     private let maxCachedModels: Int
     private let kvCachePolicy: KVCachePolicy
+    private let runtimeOverrides: RuntimeConfig.Overrides
     private var warmedPrefixHashes: Set<String> = []
     private var cacheStats: PrefixCacheStats = .init()
     private let maxPrefixKeyTokens: Int
@@ -46,6 +47,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         maxPrefixCachesPerModel: Int = 2,
         maxPrefixKeyTokens: Int = 512,
         kvCachePolicy: KVCachePolicy = .auto,
+        runtimeOverrides: RuntimeConfig.Overrides = .init(),
         metalGate: MetalGate = MetalGate()
     ) {
         kvCacheStore = KVCacheStore(
@@ -57,6 +59,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
         self.kvCachePolicy = kvCachePolicy
+        self.runtimeOverrides = runtimeOverrides
         self.maxPrefixKeyTokens = maxPrefixKeyTokens
         self.metalGate = metalGate
     }
@@ -390,9 +393,10 @@ public actor MLXGenerationBackend: GenerationBackend {
             } else {
                 try await loadModelContainer(from: url, using: HuggingFaceTokenizerLoader())
             }
+            let weightsSizeBytes = computeWeightsSizeBytes(at: url)
             return ModelEntry(
                 container: container,
-                weightsSizeBytes: computeWeightsSizeBytes(at: url)
+                weightsSizeBytes: weightsSizeBytes
             )
         }
 
@@ -472,7 +476,11 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     private func getConfig() async -> RuntimeConfig {
         if let cachedConfig { return cachedConfig }
-        let config = await RuntimeConfig.snapshot(modelWeightsBytes: totalWeightsBytes(), policy: kvCachePolicy)
+        let config = await RuntimeConfig.snapshot(
+            modelWeightsBytes: totalWeightsBytes(),
+            policy: kvCachePolicy,
+            overrides: runtimeOverrides
+        )
         cachedConfig = config
         return config
     }

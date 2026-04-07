@@ -231,6 +231,8 @@ OUT_PREFIX="$PWD/results/llmserverplus-large-system" \
 Scripts/benchmark/run_bench.sh
 
 # Stateless two-pass prefix-cache benchmark
+# Uses a deterministic 2-turn prompt set so it fits the default
+# maxPrefixCachesPerModel=2 retention budget.
 STATELESS=1 \
 PASSES=2 \
 OUT_PREFIX="$PWD/results/llmserverplus-stateless-prefix" \

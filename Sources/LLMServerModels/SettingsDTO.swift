@@ -13,10 +13,17 @@ public struct SettingsDTO: Codable {
     public var maxCachedModels: Int
     public var maxConcurrentInferenceSlots: Int
     public var maxInferenceQueueDepth: Int
+    public var localTopP: Float?
+    public var localKVBits: Int?
+    public var localKVGroupSize: Int?
+    public var localQuantizedKVStart: Int?
+    public var localMaxKVSize: Int?
+    public var localPrefillStepSize: Int?
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel,
-             modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth
+             modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
+             localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize
     }
 
     public init(from config: ServerConfig) {
@@ -32,6 +39,12 @@ public struct SettingsDTO: Codable {
         maxCachedModels = config.maxCachedModels
         maxConcurrentInferenceSlots = config.maxConcurrentInferenceSlots
         maxInferenceQueueDepth = config.maxInferenceQueueDepth
+        localTopP = config.localTopP
+        localKVBits = config.localKVBits
+        localKVGroupSize = config.localKVGroupSize
+        localQuantizedKVStart = config.localQuantizedKVStart
+        localMaxKVSize = config.localMaxKVSize
+        localPrefillStepSize = config.localPrefillStepSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -52,6 +65,12 @@ public struct SettingsDTO: Codable {
             .maxConcurrentInferenceSlots
         maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? defaults
             .maxInferenceQueueDepth
+        localTopP = try c.decodeIfPresent(Float.self, forKey: .localTopP)
+        localKVBits = try c.decodeIfPresent(Int.self, forKey: .localKVBits)
+        localKVGroupSize = try c.decodeIfPresent(Int.self, forKey: .localKVGroupSize)
+        localQuantizedKVStart = try c.decodeIfPresent(Int.self, forKey: .localQuantizedKVStart)
+        localMaxKVSize = try c.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
+        localPrefillStepSize = try c.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -67,7 +86,13 @@ public struct SettingsDTO: Codable {
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
             maxCachedModels: maxCachedModels,
             maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
-            maxInferenceQueueDepth: maxInferenceQueueDepth
+            maxInferenceQueueDepth: maxInferenceQueueDepth,
+            localTopP: .some(localTopP),
+            localKVBits: .some(localKVBits),
+            localKVGroupSize: .some(localKVGroupSize),
+            localQuantizedKVStart: .some(localQuantizedKVStart),
+            localMaxKVSize: .some(localMaxKVSize),
+            localPrefillStepSize: .some(localPrefillStepSize)
         )
     }
 }

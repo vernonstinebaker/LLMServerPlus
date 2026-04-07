@@ -20,6 +20,12 @@ struct ServerConfigTests {
         #expect(config.mcpServers.isEmpty)
         #expect(config.maxConcurrentInferenceSlots == 1)
         #expect(config.maxInferenceQueueDepth == 10)
+        #expect(config.localTopP == nil)
+        #expect(config.localKVBits == nil)
+        #expect(config.localKVGroupSize == nil)
+        #expect(config.localQuantizedKVStart == nil)
+        #expect(config.localMaxKVSize == nil)
+        #expect(config.localPrefillStepSize == nil)
     }
 
     @Test("Custom initialization")
@@ -53,7 +59,13 @@ struct ServerConfigTests {
             mcpEnabled: true,
             mcpServers: [.init(name: "webdav", transport: .stdio, command: "/Users/user/bin/webdav-mcp")],
             maxConcurrentInferenceSlots: 4,
-            maxInferenceQueueDepth: 20
+            maxInferenceQueueDepth: 20,
+            localTopP: 0.85,
+            localKVBits: 8,
+            localKVGroupSize: 128,
+            localQuantizedKVStart: 1024,
+            localMaxKVSize: 16384,
+            localPrefillStepSize: 2048
         )
         let data = try JSONCoding.encode(config)
         let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
@@ -65,6 +77,12 @@ struct ServerConfigTests {
         #expect(decoded.mcpServers.count == 1)
         #expect(decoded.maxConcurrentInferenceSlots == 4)
         #expect(decoded.maxInferenceQueueDepth == 20)
+        #expect(decoded.localTopP == 0.85)
+        #expect(decoded.localKVBits == 8)
+        #expect(decoded.localKVGroupSize == 128)
+        #expect(decoded.localQuantizedKVStart == 1024)
+        #expect(decoded.localMaxKVSize == 16384)
+        #expect(decoded.localPrefillStepSize == 2048)
     }
 
     @Test("with() returns new instance with changed values")
@@ -202,5 +220,45 @@ struct ServerConfigTests {
         let json = Data(#"{"port":5801}"#.utf8)
         let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
         #expect(decoded.kvCachePolicy == .auto)
+    }
+
+    @Test("local runtime overrides round-trip through JSON")
+    func localRuntimeOverridesRoundTrip() throws {
+        let config = ServerConfig(
+            localTopP: 0.92,
+            localKVBits: 8,
+            localKVGroupSize: 64,
+            localQuantizedKVStart: 512,
+            localMaxKVSize: 8192,
+            localPrefillStepSize: 1024
+        )
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.localTopP == 0.92)
+        #expect(decoded.localKVBits == 8)
+        #expect(decoded.localKVGroupSize == 64)
+        #expect(decoded.localQuantizedKVStart == 512)
+        #expect(decoded.localMaxKVSize == 8192)
+        #expect(decoded.localPrefillStepSize == 1024)
+    }
+
+    @Test("with local runtime overrides produces updated copy")
+    func withLocalRuntimeOverrides() {
+        let config = ServerConfig()
+        let modified = config.with(
+            localTopP: .some(0.88),
+            localKVBits: .some(8),
+            localKVGroupSize: .some(64),
+            localQuantizedKVStart: .some(512),
+            localMaxKVSize: .some(4096),
+            localPrefillStepSize: .some(1024)
+        )
+        #expect(modified.localTopP == 0.88)
+        #expect(modified.localKVBits == 8)
+        #expect(modified.localKVGroupSize == 64)
+        #expect(modified.localQuantizedKVStart == 512)
+        #expect(modified.localMaxKVSize == 4096)
+        #expect(modified.localPrefillStepSize == 1024)
+        #expect(config.localTopP == nil)
     }
 }

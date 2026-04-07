@@ -378,6 +378,68 @@ public struct SettingsView: View {
         )
     }
 
+    private var localTopPBinding: Binding<String> {
+        optionalFloatBinding(
+            get: { viewModel.editableConfig.localTopP },
+            set: { viewModel.editableConfig.localTopP = $0 }
+        )
+    }
+
+    private var localKVBitsBinding: Binding<String> {
+        optionalIntBinding(
+            get: { viewModel.editableConfig.localKVBits },
+            set: { viewModel.editableConfig.localKVBits = $0 }
+        )
+    }
+
+    private var localKVGroupSizeBinding: Binding<String> {
+        optionalIntBinding(
+            get: { viewModel.editableConfig.localKVGroupSize },
+            set: { viewModel.editableConfig.localKVGroupSize = $0 }
+        )
+    }
+
+    private var localQuantizedKVStartBinding: Binding<String> {
+        optionalIntBinding(
+            get: { viewModel.editableConfig.localQuantizedKVStart },
+            set: { viewModel.editableConfig.localQuantizedKVStart = $0 }
+        )
+    }
+
+    private var localMaxKVSizeBinding: Binding<String> {
+        optionalIntBinding(
+            get: { viewModel.editableConfig.localMaxKVSize },
+            set: { viewModel.editableConfig.localMaxKVSize = $0 }
+        )
+    }
+
+    private var localPrefillStepSizeBinding: Binding<String> {
+        optionalIntBinding(
+            get: { viewModel.editableConfig.localPrefillStepSize },
+            set: { viewModel.editableConfig.localPrefillStepSize = $0 }
+        )
+    }
+
+    private func optionalIntBinding(get: @escaping () -> Int?, set: @escaping (Int?) -> Void) -> Binding<String> {
+        Binding(
+            get: { get().map(String.init) ?? "" },
+            set: { value in
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                set(trimmed.isEmpty ? nil : Int(trimmed))
+            }
+        )
+    }
+
+    private func optionalFloatBinding(get: @escaping () -> Float?, set: @escaping (Float?) -> Void) -> Binding<String> {
+        Binding(
+            get: { get().map { String($0) } ?? "" },
+            set: { value in
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                set(trimmed.isEmpty ? nil : Float(trimmed))
+            }
+        )
+    }
+
     private var serverContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsSection(title: "Network", icon: "network") {
@@ -462,6 +524,55 @@ public struct SettingsView: View {
                             Text("\(viewModel.editableConfig.maxInferenceQueueDepth)")
                                 .monospacedDigit()
                         }
+                    }
+                    SettingsDivider()
+                    HStack(alignment: .top, spacing: 10) {
+                        SettingsField(
+                            label: "Local top-p",
+                            hint: "Optional default nucleus sampling value. Leave empty for automatic default."
+                        ) {
+                            StyledSettingsTextField(text: localTopPBinding, placeholder: "auto")
+                        }
+                        .frame(maxWidth: .infinity)
+                        SettingsField(
+                            label: "Local KV bits",
+                            hint: "Optional KV quantization override, for example 8. Leave empty for auto policy."
+                        ) {
+                            StyledSettingsTextField(text: localKVBitsBinding, placeholder: "auto")
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    HStack(alignment: .top, spacing: 10) {
+                        SettingsField(
+                            label: "KV group size",
+                            hint: "Optional group size override for quantized KV cache."
+                        ) {
+                            StyledSettingsTextField(text: localKVGroupSizeBinding, placeholder: "auto")
+                        }
+                        .frame(maxWidth: .infinity)
+                        SettingsField(
+                            label: "Quantized KV start",
+                            hint: "Optional token offset where KV quantization begins."
+                        ) {
+                            StyledSettingsTextField(text: localQuantizedKVStartBinding, placeholder: "auto")
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    HStack(alignment: .top, spacing: 10) {
+                        SettingsField(
+                            label: "Max KV size",
+                            hint: "Optional maximum KV cache size in tokens."
+                        ) {
+                            StyledSettingsTextField(text: localMaxKVSizeBinding, placeholder: "auto")
+                        }
+                        .frame(maxWidth: .infinity)
+                        SettingsField(
+                            label: "Prefill step size",
+                            hint: "Optional prefill chunk size override."
+                        ) {
+                            StyledSettingsTextField(text: localPrefillStepSizeBinding, placeholder: "auto")
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     TagBadge(text: "Requires restart")
                 }

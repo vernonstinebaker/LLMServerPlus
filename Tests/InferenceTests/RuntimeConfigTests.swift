@@ -51,4 +51,52 @@ struct RuntimeConfigTests {
         let explicitAutoConfig = await RuntimeConfig.snapshot(modelWeightsBytes: 0, policy: .auto)
         #expect(autoConfig.kvBits == explicitAutoConfig.kvBits)
     }
+
+    @Test("explicit runtime overrides take precedence over auto tuned values")
+    func explicitOverridesTakePrecedence() async {
+        let config = await RuntimeConfig.snapshot(
+            modelWeightsBytes: 0,
+            policy: .auto,
+            overrides: .init(
+                topP: 0.85,
+                kvBits: 8,
+                kvGroup: 128,
+                quantStart: 1024,
+                maxKV: 4096,
+                prefillStep: 1536
+            )
+        )
+
+        #expect(config.topP == 0.85)
+        #expect(config.kvBits == 8)
+        #expect(config.kvGroup == 128)
+        #expect(config.quantStart == 1024)
+        #expect(config.maxKV == 4096)
+        #expect(config.prefillStep == 1536)
+    }
+
+    @Test("explicit kvBits nil does not override policy managed quantization")
+    func nilKvBitsOverrideKeepsPolicyBehavior() async {
+        let modelWeightsBytes = Int64(ProcessInfo.processInfo.physicalMemory) - (8 * 1024 * 1024 * 1024)
+        let config = await RuntimeConfig.snapshot(
+            modelWeightsBytes: modelWeightsBytes,
+            policy: .auto,
+            overrides: .init(kvBits: nil)
+        )
+
+        #expect(config.kvBits == 8)
+        #expect(config.quantStart == 512)
+    }
+
+    @Test("explicit kvBits without quantStart uses zero quant start")
+    func explicitKvBitsDefaultsQuantStartToZero() async {
+        let config = await RuntimeConfig.snapshot(
+            modelWeightsBytes: 0,
+            policy: .auto,
+            overrides: .init(kvBits: 8)
+        )
+
+        #expect(config.kvBits == 8)
+        #expect(config.quantStart == 0)
+    }
 }

@@ -42,6 +42,8 @@ struct MenuBarViewModelTests {
         viewModel.editableConfig.modelsDirectory = "/b"
         viewModel.editableConfig.listenHost = "0.0.0.0"
         viewModel.editableConfig.mcpEnabled = true
+        viewModel.editableConfig.localTopP = 0.88
+        viewModel.editableConfig.localKVBits = 8
         try await viewModel.saveSettings()
 
         let config = try store.loadConfig()
@@ -49,6 +51,8 @@ struct MenuBarViewModelTests {
         #expect(config.modelsDirectory == "/b")
         #expect(config.listenHost == "0.0.0.0")
         #expect(config.mcpEnabled)
+        #expect(config.localTopP == 0.88)
+        #expect(config.localKVBits == 8)
     }
 
     @Test("successful settings actions clear stale errors")

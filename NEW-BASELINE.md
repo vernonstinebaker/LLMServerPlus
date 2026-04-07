@@ -201,21 +201,121 @@ Large-system takeaway:
 
 ### Stateless two-pass follow-up (`prompt_profile=default`, `STATELESS=1`, `PASSES=2`)
 
-Artifact prefix:
+Initial artifact prefix:
 
 - `results/2026-04-07-post-metalgate-stateless-prefix-c1`
 
-Observed pass summaries:
+Corrected artifact prefix:
+
+- `results/2026-04-07-post-metalgate-stateless-prefix-fixed-v2-c1`
+
+Observed pass summaries from the corrected two-turn stateless benchmark:
 
 - Pass 1
-  - `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `3854 ms`, mean total `13839 ms`
-  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `2822 ms`, mean total `16819 ms`
+  - `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `1951 ms`, mean total `11478 ms`
+  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `2964 ms`, mean total `17895 ms`
 - Pass 2
-  - `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `3420 ms`, mean total `13658 ms`
-  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `1480 ms`, mean total `14467 ms`
+  - `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `1238 ms`, mean total `12280 ms`
+  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `925 ms`, mean total `13821 ms`
 
 Stateless takeaway:
 
-- The second pass was faster, especially for GLM, but `/v1/diagnostics/cache` still reported `hits=0 misses=12 warmups=0` across the run.
-- So the current post-MetalGate gains are validated for live/session-reuse workloads, not yet for the stateless prefix-cache path.
-- This should be treated as a follow-up investigation rather than evidence of a completed stateless prefix-cache win.
+- The earlier zero-hit stateless rerun turned out to be a harness artifact.
+- In the original stateless implementation, each later request still embedded the model's prior assistant output in the prompt transcript.
+- That made pass-to-pass prefixes non-deterministic, so stored prefix entries could not be reused reliably across passes.
+- The corrected stateless benchmark keeps the growing user-side transcript stable, omits assistant continuations between stateless requests, and limits the run to two turns so it fits the default `maxPrefixCachesPerModel=2` budget.
+- The corrected rerun showed real stored prefix reuse on pass 2:
+  - pass 1 delta: `hits=0 misses=4`
+  - pass 2 delta: `hits=4 misses=0`
+  - combined hit rate: `50.0%`
+- This validates that the stateless prefix-cache path is working when the benchmark uses stable replayable prefixes.
+
+## Phase 3 Runtime Override Recheck
+
+**Date:** 2026-04-07  
+**Runtime changes:** added advanced optional local runtime overrides to config, settings APIs, runtime config merging, and the Settings UI  
+**Important note:** default benchmark behavior remained on auto tuning unless explicitly overridden.
+
+Artifacts:
+
+- `results/2026-04-07-phase3-default-session-c1`
+- `results/2026-04-07-phase3-default-large-system-c1`
+- `results/2026-04-07-phase3-overrides-session-c1`
+
+### Default-behavior comparison (`prompt_profile=default`)
+
+| Model | Post-MetalGate TTFT | Phase 3 TTFT | Delta | Post-MetalGate Total | Phase 3 Total | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 3,357 ms | 3,436 ms | +79 ms (+2.4%) | 13,854 ms | 13,884 ms | +30 ms (+0.2%) |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,613 ms | 2,517 ms | -96 ms (-3.7%) | 17,006 ms | 16,214 ms | -792 ms (-4.7%) |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,101 ms | 5,030 ms | -71 ms (-1.4%) | 5,561 ms | 5,540 ms | -21 ms (-0.4%) |
+
+### Default-behavior comparison (`prompt_profile=large-system`)
+
+| Model | Post-MetalGate TTFT | Phase 3 TTFT | Delta | Post-MetalGate Total | Phase 3 Total | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,543 ms | 4,532 ms | -11 ms (-0.2%) | 16,506 ms | 16,493 ms | -13 ms (-0.1%) |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,648 ms | 2,586 ms | -62 ms (-2.3%) | 16,341 ms | 16,291 ms | -50 ms (-0.3%) |
+
+Phase 3 takeaway:
+
+- Phase 3 defaults were effectively neutral versus the post-MetalGate isolated baseline.
+- This matches the intended scope: Phase 3 primarily added a manual tuning surface, not a new default inference algorithm.
+- Cache-hit behavior remained unchanged:
+  - session-reuse `hits=6 misses=3`
+  - large-system `hits=4 misses=2`
+
+### Manual override experiment (`prompt_profile=default`)
+
+The following override profile was applied via `PUT /settings` before the run:
+
+- `localTopP = 1.0`
+- `localKVBits = 8`
+- `localKVGroupSize = 64`
+- `localQuantizedKVStart = 0`
+- `localMaxKVSize = 16384`
+- `localPrefillStepSize = 2048`
+
+Per-model summary:
+
+| Model | Mean TTFT | Mean Total | Notes |
+|---|---:|---:|---|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 3,339 ms | 13,799 ms | Small improvement versus the Phase 3 default run |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,560 ms | 16,019 ms | Small total-latency improvement |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,062 ms | 5,453 ms | Small total-latency improvement |
+
+Override takeaway:
+
+- This profile produced modest wins on this machine, but not enough evidence to replace auto tuning as a new default.
+
+## Phase 4 Wired-Memory Prototype
+
+**Date:** 2026-04-07  
+**Runtime changes tested:** narrow wired-memory ticket integration in the generation path  
+**Outcome:** benchmark-neutral overall, prototype dropped from the codebase after evaluation.
+
+Artifacts:
+
+- `results/2026-04-07-phase4-wired-session-c1-c1`
+- `results/2026-04-07-phase4-wired-large-system-c1-c1`
+
+### Wired-memory comparison (`prompt_profile=default`)
+
+| Model | Phase 3 TTFT | Wired TTFT | Delta | Phase 3 Total | Wired Total | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 3,436 ms | 3,310 ms | -126 ms (-3.7%) | 13,884 ms | 13,647 ms | -237 ms (-1.7%) |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,517 ms | 2,621 ms | +104 ms (+4.1%) | 16,214 ms | 16,476 ms | +262 ms (+1.6%) |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,030 ms | 5,083 ms | +53 ms (+1.1%) | 5,540 ms | 5,456 ms | -84 ms (-1.5%) |
+
+### Wired-memory comparison (`prompt_profile=large-system`)
+
+| Model | Phase 3 TTFT | Wired TTFT | Delta | Phase 3 Total | Wired Total | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,532 ms | 4,539 ms | +7 ms (+0.2%) | 16,493 ms | 16,437 ms | -56 ms (-0.3%) |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,586 ms | 2,624 ms | +38 ms (+1.5%) | 16,291 ms | 16,403 ms | +112 ms (+0.7%) |
+
+Wired-memory takeaway:
+
+- The prototype was stable but did not produce a clear overall win.
+- Small Qwen improvements were offset by slight GLM regressions and effectively flat aggregate behavior.
+- Per `PLAN.md`, the prototype was not retained because the benefit was not strong enough to justify the added complexity.

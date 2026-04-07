@@ -35,6 +35,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var warmedPrefixHashes: Set<String> = []
     private var cacheStats: PrefixCacheStats = .init()
     private let maxPrefixKeyTokens: Int
+    private let metalGate: MetalGate
 
     public init(
         cacheDirectory: URL? = nil,
@@ -44,7 +45,8 @@ public actor MLXGenerationBackend: GenerationBackend {
         maxCachedModels: Int = 1,
         maxPrefixCachesPerModel: Int = 2,
         maxPrefixKeyTokens: Int = 512,
-        kvCachePolicy: KVCachePolicy = .auto
+        kvCachePolicy: KVCachePolicy = .auto,
+        metalGate: MetalGate = MetalGate()
     ) {
         kvCacheStore = KVCacheStore(
             ssdCacheDir: cacheDirectory,
@@ -56,6 +58,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.maxCachedModels = maxCachedModels
         self.kvCachePolicy = kvCachePolicy
         self.maxPrefixKeyTokens = maxPrefixKeyTokens
+        self.metalGate = metalGate
     }
 
     public func unloadModel(name: String) async {
@@ -67,8 +70,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         loadingTasks[name]?.cancel()
         loadingTasks.removeValue(forKey: name)
         cachedConfig = nil
-        Stream.gpu.synchronize()
-        Memory.clearCache()
+        await metalGate.withAccess {
+            Stream.gpu.synchronize()
+            Memory.clearCache()
+        }
     }
 
     public func unloadAllModels(except name: String? = nil) async {
@@ -86,8 +91,10 @@ public actor MLXGenerationBackend: GenerationBackend {
             loadingTasks.removeValue(forKey: modelName)
         }
         cachedConfig = nil
-        Stream.gpu.synchronize()
-        Memory.clearCache()
+        await metalGate.withAccess {
+            Stream.gpu.synchronize()
+            Memory.clearCache()
+        }
     }
 
     public func preloadModel(at path: String, name: String) async throws {
@@ -154,8 +161,10 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         let mlxMessages = mapOpenAIChatToMLX(messages)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
-        let buildChat: @Sendable () -> [MLXLMCommon.Chat.Message] = { mlxMessages }
-        let buildTools: @Sendable () -> [[String: any Sendable]]? = { toolsSpec }
+        nonisolated(unsafe) let capturedMessages = mlxMessages
+        let capturedToolsSpec = toolsSpec
+        let buildChat: @Sendable () -> [MLXLMCommon.Chat.Message] = { capturedMessages }
+        let buildTools: @Sendable () -> [[String: any Sendable]]? = { capturedToolsSpec }
 
         let prefixTokens: [Int] = if !requestHasImages, parameters.cacheHint == nil {
             await (try? MLXGenerationEngine.tokenizeMessages(
@@ -230,6 +239,7 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         do {
             await progressTracker.prefillWillStart(tokenCount: 0)
+            await metalGate.enter()
             let (
                 rawStream,
                 tokenizer,
@@ -247,6 +257,14 @@ public actor MLXGenerationBackend: GenerationBackend {
                 existingCache: existingCache,
                 cachedTokens: cachedTokens
             )
+            let gatedGenerationTask = Task<Void, Never> {
+                await withTaskCancellationHandler {
+                    await generationTask.value
+                } onCancel: {
+                    generationTask.cancel()
+                }
+                await metalGate.exit()
+            }
             await progressTracker.prefillWillStart(tokenCount: promptTokens.count)
 
             if let sessionId = parameters.sessionId {
@@ -281,7 +299,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                         stopSequences: stopSeqs,
                         tools: tools,
                         promptTokenCount: promptTokens.count,
-                        generationTask: generationTask,
+                        generationTask: gatedGenerationTask,
                         progressTracker: progressTracker
                     ).asAsyncThrowingStream()
                 }
@@ -309,7 +327,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 stopSequences: stopSeqs,
                 tools: tools,
                 promptTokenCount: promptTokens.count,
-                generationTask: generationTask,
+                generationTask: gatedGenerationTask,
                 progressTracker: progressTracker
             ).asAsyncThrowingStream()
 
@@ -324,6 +342,7 @@ public actor MLXGenerationBackend: GenerationBackend {
 
             return events
         } catch {
+            await metalGate.exit()
             await progressTracker.prefillDidFinish()
             if existingCacheInfo.0 != nil {
                 invalidateCaches(sessionId: parameters.sessionId, modelName: modelName, prefixHash: extendedPrefixHash)
@@ -412,8 +431,10 @@ public actor MLXGenerationBackend: GenerationBackend {
                 lastUsedAt.removeValue(forKey: modelName)
             }
             cachedConfig = nil
-            Stream.gpu.synchronize()
-            Memory.clearCache()
+            await metalGate.withAccess {
+                Stream.gpu.synchronize()
+                Memory.clearCache()
+            }
         }
     }
 
@@ -439,8 +460,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         lastUsedAt.removeValue(forKey: name)
         idleEvictionTasks.removeValue(forKey: name)
         cachedConfig = nil
-        Stream.gpu.synchronize()
-        Memory.clearCache()
+        await metalGate.withAccess {
+            Stream.gpu.synchronize()
+            Memory.clearCache()
+        }
     }
 
     private func totalWeightsBytes() -> Int64 {
@@ -498,7 +521,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         ]
         let generation = GenerationParameters(temperature: 0, maxTokens: 1)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
+        nonisolated(unsafe) let capturedWarmupMessages = warmupMessages
+        let capturedToolsSpec = toolsSpec
 
+        await metalGate.enter()
         do {
             let (
                 stream,
@@ -510,8 +536,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 snapshotTokens
             ) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: entry.container,
-                buildChat: { warmupMessages },
-                buildToolsSpec: { toolsSpec },
+                buildChat: { capturedWarmupMessages },
+                buildToolsSpec: { capturedToolsSpec },
                 generation: generation,
                 runtime: runtimeConfig,
                 existingCache: nil,
@@ -524,6 +550,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             let tokensToStore = snapshotTokens ?? promptTokens
 
             guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
+                await metalGate.exit()
                 return
             }
 
@@ -539,6 +566,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                     "prefix cache stored model=\(modelName, privacy: .public) hash=\(hash, privacy: .public) tokens=\(tokensToStore.count)"
                 )
         } catch {}
+        await metalGate.exit()
     }
 
     private func invalidateCaches(sessionId: String?, modelName: String, prefixHash: String) {

@@ -1,125 +1,221 @@
-# LLMServerPlus — New Benchmark Baseline
+# LLMServerPlus Benchmark Baseline
 
-**Date:** 2026-04-05
-**Git commit:** `ea4c9e635c0507fa78bc377c2e783e8948ad6716`
-**Server:** Xcode build (`.build-xcode`), port 5801, `LLMServerPlusUI.app`
-**Hardware:** Apple Silicon (local MLX inference)
+This document describes the current benchmark harness and the expected artifact format for new baseline runs.
 
-This supersedes `BENCHMARK-BASELINE.md`. The old baseline used a different script
-(`ITER=2, WARMUP=1, MAXTOK=96`, single-turn isolation) and is not comparable to
-the results here.
+It supersedes earlier notes that referenced stale script flags or content-only SSE parsing.
 
----
+## Primary Harness
 
-## Methodology
+- `Scripts/benchmark/benchmark_models.py`
+- `Scripts/benchmark/run_bench.sh`
 
-**Script:** `Scripts/benchmark/benchmark_models.py`
-**Protocol:** 3-turn stateful conversation per session (growing context each turn)
-**Parameters:** `MAXTOK=300`, `CONCURRENCY=1`, `SESSIONS=1`
-**Metric notes:**
-- TTFT = time to first token (first streaming `content` delta received)
-- Total = wall time for the full response stream
-- chars/s = total output characters across all 3 turns / sum of total_ms × 1000
-- Turn 1 is always a cold start (model load from disk); turns 2–3 are warm
+The benchmark drives the real OpenAI-compatible endpoint and now supports:
 
-**Re-run command:**
+- 3-turn session-reuse benchmarking
+- stateless multi-pass benchmarking
+- concurrency sweeps
+- reasoning-aware SSE parsing via `delta.reasoning_content`
+- detection of JSON error payloads even when returned with HTTP 200
+- structured run metadata in the JSON artifact
+- named prompt profiles, including a large-system-prompt mode
+
+## Output Artifacts
+
+Each run writes:
+
+- `<prefix>.results.json`
+- `<prefix>.results.csv`
+
+The JSON artifact includes:
+
+- run metadata
+- per-turn results
+- per-model summaries
+
+Recommended artifact prefix pattern:
+
+- `results/<date>-<scenario>-<build>-<mode>`
+
+Example:
+
+- `results/2026-04-07-baseline-xcode-session`
+
+## Standard Benchmark Scenarios
+
+### Session-reuse baseline
+
+Use this to measure multi-turn cache reuse within a single conversation.
+
 ```bash
-cd Scripts/benchmark
-MAXTOK=300 CONCURRENCY=1 python3 benchmark_models.py \
-  --host http://127.0.0.1:5801 \
-  --output-prefix ../../results/llmserverplus-new-baseline-c1
+Scripts/benchmark/run_bench.sh
 ```
 
----
+Defaults:
 
-## Model Status
+- `PROMPT_PROFILE=default`
+- `CONCURRENCY=1`
+- `PASSES=1`
+- `INCLUDE_REASONING=1`
 
-| Model | Status | Notes |
-|---|---|---|
-| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | **Working** | Produces content normally |
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | **Working** | Produces content normally |
-| `mlx-community/Qwen3.5-27B-4bit` | **Working** | Produces content normally |
-| `mlx-community/Qwen3.5-27B-8bit` | **Working** | Produces content normally |
-| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | **Reasoning — not captured** | All tokens emitted as `reasoning_content`; `content` field is empty. TTFT unmeasurable. See note below. |
-| `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit` | **Reasoning — not captured** | Same as above. |
-| `mlx-community/gemma-4-26b-a4b-it-4bit` | **Unsupported** | Server returns `unsupportedModelType("gemma4")` — architecture not yet implemented in the MLX inference layer. |
-| `mlx-community/gemma-4-31b-it-4bit` | **Unsupported** | Same error as above. |
-| `prism-ml/Bonsai-8B-mlx-1bit` | **Unsupported** | Server returns error: 1-bit quantization not supported (supported: 2–8 bit). |
+### Large-system-prompt baseline
 
----
+Use this to stress prompt prefill and cache reuse under a backend-style system prompt.
 
-## Performance Results — Working Models
-
-### Summary (all 3 turns combined)
-
-| Model | Mean TTFT (ms) | Mean Total (ms) | p50 Total (ms) | p95 Total (ms) | chars/s |
-|---|---:|---:|---:|---:|---:|
-| GLM-4.7-Flash-MLX-6bit | 4,227 | 17,594 | 14,980 | 23,143 | 50.3 |
-| Qwen3.5-9B-MLX-4bit | 3,653 | 14,655 | 15,140 | 15,478 | 82.9 |
-| Qwen3.5-27B-4bit | 8,461 | 38,397 | 39,505 | 41,575 | 31.7 |
-| Qwen3.5-27B-8bit | 12,126 | 57,156 | 56,890 | 58,662 | 23.1 |
-
-### Per-turn breakdown
-
-| Model | Turn | TTFT (ms) | Total (ms) | Output chars |
-|---|---:|---:|---:|---:|
-| GLM-4.7-Flash-MLX-6bit | 1 (cold) | 10,061 | 23,143 | 1,372 |
-| GLM-4.7-Flash-MLX-6bit | 2 | 1,227 | 14,659 | 1,260 |
-| GLM-4.7-Flash-MLX-6bit | 3 | 1,395 | 14,980 | 1,281 |
-| Qwen3.5-9B-MLX-4bit | 1 (cold) | 3,516 | 13,346 | 1,214 |
-| Qwen3.5-9B-MLX-4bit | 2 | 3,975 | 15,478 | 1,199 |
-| Qwen3.5-9B-MLX-4bit | 3 | 3,468 | 15,140 | 1,382 |
-| Qwen3.5-27B-4bit | 1 (cold) | 6,538 | 34,111 | 1,226 |
-| Qwen3.5-27B-4bit | 2 | 10,156 | 41,575 | 1,300 |
-| Qwen3.5-27B-4bit | 3 | 8,690 | 39,505 | 1,204 |
-| Qwen3.5-27B-8bit | 1 (cold) | 16,602 | 58,662 | 1,244 |
-| Qwen3.5-27B-8bit | 2 | 10,511 | 56,890 | 1,352 |
-| Qwen3.5-27B-8bit | 3 | 9,266 | 55,916 | 1,324 |
-
-**Warm TTFT** (turns 2+3 only, excluding cold-start load):
-
-| Model | Warm TTFT avg (ms) |
-|---|---:|
-| GLM-4.7-Flash-MLX-6bit | 1,311 |
-| Qwen3.5-9B-MLX-4bit | 3,722 |
-| Qwen3.5-27B-4bit | 9,423 |
-| Qwen3.5-27B-8bit | 9,889 |
-
----
-
-## Notes on Non-Working Models
-
-### Phi-4 reasoning models (reasoning content not captured)
-
-`Phi-4-mini-reasoning-MLX-4bit` and `Phi-4-reasoning-plus-MLX-4bit` are chain-of-thought
-models that emit all tokens into a `reasoning_content` field. The server strips `<think>`
-tags from the `content` field and surfaces them as `reasoning_content` in the SSE stream.
-The benchmark script reads `delta.get("content", "")` only and records 0 chars.
-
-The models are functional — completion_tokens are non-zero and total_ms reflects real
-inference time — but the current benchmark script cannot measure their output or TTFT.
-A future revision of the benchmark script should capture `reasoning_content` for these models.
-
-### gemma4 models (unsupported architecture)
-
-`gemma-4-26b-a4b-it-4bit` and `gemma-4-31b-it-4bit` fail immediately with:
-```json
-{"error":{"message":"unsupportedModelType(\"gemma4\")","type":"server_error"}}
-```
-The `gemma4` architecture is not yet implemented in the MLX inference layer.
-The benchmark reports HTTP 200 with 0 chars because the error is returned as a
-valid (non-streaming) JSON body rather than an HTTP error code.
-
-### Bonsai-8B-mlx-1bit (1-bit quantization unsupported)
-
-Fails immediately with:
-```json
-{"error":{"message":"Model uses 1-bit quantization which is not supported by MLX (supported: 2, 3, 4, 5, 6, 8)","type":"server_error"}}
+```bash
+PROMPT_PROFILE=large-system \
+OUT_PREFIX="$PWD/results/llmserverplus-large-system-baseline" \
+Scripts/benchmark/run_bench.sh
 ```
 
----
+### Stateless two-pass prefix-cache check
 
-## Raw Artifacts
+Use this to test stateless prompt-prefix reuse across independent requests.
 
-- `results/llmserverplus-new-baseline-c1.results.json` — full per-turn data + per-model summaries
-- `results/llmserverplus-new-baseline-c1.results.csv` — same data in CSV form
+```bash
+STATELESS=1 \
+PASSES=2 \
+OUT_PREFIX="$PWD/results/llmserverplus-stateless-prefix" \
+Scripts/benchmark/run_bench.sh
+```
+
+## Notes On Interpretation
+
+- `ttft_ms` is the first emitted token of either `content` or `reasoning_content`.
+- `content_ttft_ms` is the first emitted answer token.
+- `reasoning_ttft_ms` is the first emitted reasoning token.
+- A turn is considered failed if the stream returns a structured error payload or produces no tokens.
+- Reasoning models should now be measurable without silently appearing to emit zero output.
+- Non-streaming JSON error bodies such as `unsupportedModelType(...)` are treated as failures, not successes.
+
+## Build Recommendation
+
+For live MLX inference, use the Xcode build path described in `README.md`.
+
+`swift build` is still the correct build for normal development and tests, but the benchmark baseline should be collected against the actual live-inference build you intend to compare in later optimization work.
+
+## Current Baseline
+
+**Date:** 2026-04-07  
+**Git commit:** `53dc2acd9ca40335993d367f73d110c8db6f9b1e`  
+**Hardware:** Apple M4 Pro, 64 GB unified memory  
+**Server config:** port 5801, models dir `/Volumes/EnvoyUltra/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`
+
+### Session-reuse baseline (`prompt_profile=default`)
+
+Artifact prefix:
+
+- `results/2026-04-07-baseline-session-c1`
+
+Models:
+
+- `mlx-community/Qwen3.5-9B-MLX-4bit`
+- `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
+- `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
+
+Per-model summary:
+
+| Model | Mean TTFT | Mean Total | Notes |
+|---|---:|---:|---|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,084 ms | 14,949 ms | Hybrid-cache model; prefix-cache delta `hits=6 misses=3` across the run |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,737 ms | 18,528 ms | Pure transformer baseline |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,100 ms | 6,031 ms | Reasoning stream now measured correctly |
+
+Reasoning-model observation:
+
+- `Phi-4-mini-reasoning-MLX-4bit` now records both answer and reasoning timing.
+- Turn 1: `content_ttft_ms=5133`, `reasoning_ttft_ms=7085`
+- Turn 2: `content_ttft_ms=5067`, `reasoning_ttft_ms=5542`
+- Turn 3: `content_ttft_ms=5099`, `reasoning_ttft_ms=5467`
+- Most emitted characters are reasoning characters, which the old harness failed to count.
+
+### Large-system-prompt baseline (`prompt_profile=large-system`)
+
+Artifact prefix:
+
+- `results/2026-04-07-baseline-large-system-c1`
+
+Models:
+
+- `mlx-community/Qwen3.5-9B-MLX-4bit`
+- `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
+
+Per-model summary:
+
+| Model | Mean TTFT | Mean Total | Notes |
+|---|---:|---:|---|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,644 ms | 17,271 ms | Larger prompt materially increases prefill cost |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,656 ms | 17,180 ms | Similar total latency, lower warm TTFT than Qwen |
+
+Large-prompt observation:
+
+- Qwen3.5-9B turn TTFTs were `5175 ms`, `5158 ms`, and `3599 ms`.
+- GLM turn TTFTs were `5130 ms`, `1450 ms`, and `1387 ms`.
+- Prefix-cache delta for the large-system run was `hits=4 misses=2`.
+
+### Baseline Takeaways
+
+- The revised harness is now suitable for evaluating future optimization work in `PLAN.md`.
+- Reasoning-aware models are no longer invisible to the benchmark.
+- The repo now has both a normal session baseline and a large-system-prompt baseline, which is the more relevant case for Osaurus-style cache and prefill optimization claims.
+
+## Post-MetalGate Recheck
+
+**Date:** 2026-04-07  
+**Runtime changes:** upstream `mlx-swift` moved to `main`, inference backend now serializes generation, prefix warmup, and teardown through `MetalGate`  
+**Important note:** the benchmark metadata still reports commit `53dc2acd9ca40335993d367f73d110c8db6f9b1e` because the benchmark ran from a dirty worktree before committing the runtime changes.
+
+Artifacts:
+
+- `results/2026-04-07-post-metalgate-session-isolated-c1`
+- `results/2026-04-07-post-metalgate-large-system-isolated-c1`
+
+These reruns were collected sequentially on an isolated benchmark server config to avoid cross-benchmark contention.
+
+### Session-reuse comparison (`prompt_profile=default`)
+
+| Model | Baseline TTFT | New TTFT | Delta | Baseline Total | New Total | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,084 ms | 3,357 ms | -727 ms (-17.8%) | 14,949 ms | 13,854 ms | -1,095 ms (-7.3%) |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,737 ms | 2,613 ms | -124 ms (-4.5%) | 18,528 ms | 17,006 ms | -1,522 ms (-8.2%) |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,100 ms | 5,101 ms | +1 ms (+0.0%) | 6,031 ms | 5,561 ms | -470 ms (-7.8%) |
+
+Session-reuse takeaway:
+
+- Qwen improved materially in both TTFT and total latency.
+- GLM improved modestly in TTFT and clearly in total latency.
+- Phi reasoning latency was effectively unchanged for TTFT, but total latency improved.
+- Prefix-cache delta remained `hits=6 misses=3`, matching the baseline hit pattern.
+
+### Large-system comparison (`prompt_profile=large-system`)
+
+| Model | Baseline TTFT | New TTFT | Delta | Baseline Total | New Total | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,644 ms | 4,543 ms | -101 ms (-2.2%) | 17,271 ms | 16,506 ms | -765 ms (-4.4%) |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,656 ms | 2,648 ms | -8 ms (-0.3%) | 17,180 ms | 16,341 ms | -838 ms (-4.9%) |
+
+Large-system takeaway:
+
+- Large-prompt TTFT was flat to slightly better.
+- Large-prompt total latency improved for both tested models.
+- Prefix-cache delta remained `hits=4 misses=2`, again matching baseline behavior.
+
+### Stateless two-pass follow-up (`prompt_profile=default`, `STATELESS=1`, `PASSES=2`)
+
+Artifact prefix:
+
+- `results/2026-04-07-post-metalgate-stateless-prefix-c1`
+
+Observed pass summaries:
+
+- Pass 1
+  - `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `3854 ms`, mean total `13839 ms`
+  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `2822 ms`, mean total `16819 ms`
+- Pass 2
+  - `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `3420 ms`, mean total `13658 ms`
+  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `1480 ms`, mean total `14467 ms`
+
+Stateless takeaway:
+
+- The second pass was faster, especially for GLM, but `/v1/diagnostics/cache` still reported `hits=0 misses=12 warmups=0` across the run.
+- So the current post-MetalGate gains are validated for live/session-reuse workloads, not yet for the stateless prefix-cache path.
+- This should be treated as a follow-up investigation rather than evidence of a completed stateless prefix-cache win.

@@ -209,6 +209,38 @@ swift test --filter LiveInferenceIntegrationTests
 LLMSERVERPLUS_ENABLE_REAL_MCP_TESTS=1 swift test --filter MCPIntegrationTests
 ```
 
+## Benchmarking
+
+The local inference benchmark harness lives under `Scripts/benchmark/`.
+
+Primary entry point:
+
+```bash
+Scripts/benchmark/run_bench.sh
+```
+
+Useful modes:
+
+```bash
+# Default 3-turn session-reuse benchmark
+Scripts/benchmark/run_bench.sh
+
+# Large-system-prompt benchmark
+PROMPT_PROFILE=large-system \
+OUT_PREFIX="$PWD/results/llmserverplus-large-system" \
+Scripts/benchmark/run_bench.sh
+
+# Stateless two-pass prefix-cache benchmark
+STATELESS=1 \
+PASSES=2 \
+OUT_PREFIX="$PWD/results/llmserverplus-stateless-prefix" \
+Scripts/benchmark/run_bench.sh
+```
+
+Artifacts are written as `<prefix>.results.json` and `<prefix>.results.csv`.
+
+For live MLX inference benchmarking, use the Xcode-built binary path described above rather than a plain `swift build` executable.
+
 ## License
 
 [MIT](LICENSE.md)

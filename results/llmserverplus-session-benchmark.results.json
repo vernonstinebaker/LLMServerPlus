@@ -1,0 +1,38 @@
+[
+  {
+    "model": "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+    "turn": 1,
+    "session_id": "bench-9366f18c-3863-4d02-8515-436faf17b5cf",
+    "success": true,
+    "status_code": 200,
+    "ttft_ms": 1916.8125421274453,
+    "total_ms": 6830.366083187982,
+    "output_chars": 1676,
+    "output_bytes": 1676,
+    "error": null
+  },
+  {
+    "model": "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+    "turn": 2,
+    "session_id": "bench-9366f18c-3863-4d02-8515-436faf17b5cf",
+    "success": true,
+    "status_code": 200,
+    "ttft_ms": 758.0292499624193,
+    "total_ms": 5662.083665840328,
+    "output_chars": 1350,
+    "output_bytes": 1350,
+    "error": null
+  },
+  {
+    "model": "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+    "turn": 3,
+    "session_id": "bench-9366f18c-3863-4d02-8515-436faf17b5cf",
+    "success": true,
+    "status_code": 200,
+    "ttft_ms": 680.5827498901635,
+    "total_ms": 5619.057709118351,
+    "output_chars": 1576,
+    "output_bytes": 1576,
+    "error": null
+  }
+]

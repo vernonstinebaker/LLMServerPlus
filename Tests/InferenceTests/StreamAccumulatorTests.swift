@@ -258,7 +258,8 @@ struct StreamAccumulatorTests {
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
-            tools: [tool]
+            tools: [tool],
+            toolCallFormat: .glm4
         )
         var invocation: (String, String)?
         for await event in events {
@@ -277,13 +278,38 @@ struct StreamAccumulatorTests {
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
-            tools: [tool]
+            tools: [tool],
+            toolCallFormat: .glm4
         )
         var tokenText = ""
         for await event in events {
             if case let .tokens(chunk) = event { tokenText += chunk }
         }
         #expect(tokenText.isEmpty)
+    }
+
+    @Test("XML function tool call emits toolInvocation")
+    func xmlFunctionToolCallEmitsInvocation() async {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "search_graph", parameters: .object([:])))
+        let xml = """
+        <tool_call><function=search_graph><parameter=query>
+        swift
+        </parameter></function></tool_call>
+        """
+        let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: [tool],
+            toolCallFormat: .xmlFunction
+        )
+        var invocation: (String, String)?
+        for await event in events {
+            if case let .toolInvocation(name, args) = event { invocation = (name, args) }
+        }
+        #expect(invocation?.0 == "search_graph")
+        #expect(invocation?.1.contains("swift") == true)
     }
 
     @Test("masking tool_call block emits toolInvocation on finish")

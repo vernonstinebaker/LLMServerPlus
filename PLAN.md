@@ -520,6 +520,39 @@ This is not primarily a TTFT optimization, but it may reduce correctness issues 
 1. Existing tool-call parsing tests must continue to pass.
 2. Add regression tests for models with different tool-call encodings if test fixtures are available.
 
+### Phase 5 Status (2026-04-07)
+
+Phase 5 was implemented as a narrow compatibility refactor against the already-adopted upstream MLX-LM tool-call APIs.
+
+Implemented surface:
+
+- `MLXGenerationEngine.prepareAndGenerate(...)` now propagates `context.configuration.toolCallFormat ?? .json`.
+- `MLXGenerationBackend` now passes the resolved `toolCallFormat` and tokenizer `toolsSpec` into `StreamAccumulator`.
+- `StreamAccumulator` now uses upstream `ToolCallProcessor` instead of the local `ToolDetection.swift` helper.
+- The old custom parser implementation and its dedicated tests were removed:
+  - `Sources/Inference/ToolDetection.swift`
+  - `Tests/InferenceTests/ToolDetectionTests.swift`
+- `StreamAccumulatorTests` now cover upstream-driven parsing for multiple formats, including `.glm4` and `.xmlFunction`.
+
+Behavioral outcome:
+
+- External server behavior was preserved.
+- The refactor reduces local parser maintenance and should automatically track additional model-family parser support as upstream MLX-LM expands `ToolCallProcessor`.
+- During implementation, a streaming-cancellation regression was exposed in `MLXService`.
+  - The service stream wrappers were updated so they stop relaying immediately when `continuation.yield(...)` reports `.terminated`.
+  - Targeted cancellation tests now pass again.
+
+Verification passed locally:
+
+- `swift build`
+- `swift test`
+- `swiftlint --strict`
+- `swiftformat --lint .`
+- `periphery scan`
+  - only the two pre-existing warnings remain:
+    - `Sources/Inference/ModelRuntime.swift:375` `_testEphemeralSessionIds()`
+    - `Sources/LLMServerPlusUI/App.swift:20` `_uiTestWindowManager`
+
 ## Phase 6 - Revisit Tokenizer Loader Choice
 
 Objective: verify whether Osaurus's tokenizer-loader changes matter for model compatibility or performance.

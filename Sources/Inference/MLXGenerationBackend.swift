@@ -249,6 +249,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 cache,
                 promptTokens,
                 generationTask,
+                toolCallFormat,
                 snapshotCache,
                 snapshotTokens
             ) = try await MLXGenerationEngine.prepareAndGenerate(
@@ -301,6 +302,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                         tokenizer: tokenizer,
                         stopSequences: stopSeqs,
                         tools: tools,
+                        toolCallFormat: toolCallFormat,
+                        toolsSpec: toolsSpec,
                         promptTokenCount: promptTokens.count,
                         generationTask: gatedGenerationTask,
                         progressTracker: progressTracker
@@ -329,6 +332,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 tokenizer: tokenizer,
                 stopSequences: stopSeqs,
                 tools: tools,
+                toolCallFormat: toolCallFormat,
+                toolsSpec: toolsSpec,
                 promptTokenCount: promptTokens.count,
                 generationTask: gatedGenerationTask,
                 progressTracker: progressTracker
@@ -540,6 +545,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 cache,
                 promptTokens,
                 generationTask,
+                _,
                 snapshotCache,
                 snapshotTokens
             ) = try await MLXGenerationEngine.prepareAndGenerate(

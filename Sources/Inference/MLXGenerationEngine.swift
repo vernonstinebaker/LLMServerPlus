@@ -24,6 +24,7 @@ public enum MLXGenerationEngine {
         let cache: CacheBox
         let promptTokens: [Int]
         let generationTask: Task<Void, Never>
+        let toolCallFormat: ToolCallFormat
         let snapshotCache: CacheBox?
         let snapshotTokens: [Int]?
 
@@ -33,6 +34,7 @@ public enum MLXGenerationEngine {
             cache: CacheBox,
             promptTokens: [Int],
             generationTask: Task<Void, Never>,
+            toolCallFormat: ToolCallFormat,
             snapshotCache: CacheBox?,
             snapshotTokens: [Int]?
         ) {
@@ -41,6 +43,7 @@ public enum MLXGenerationEngine {
             self.cache = cache
             self.promptTokens = promptTokens
             self.generationTask = generationTask
+            self.toolCallFormat = toolCallFormat
             self.snapshotCache = snapshotCache
             self.snapshotTokens = snapshotTokens
         }
@@ -139,6 +142,7 @@ public enum MLXGenerationEngine {
         [any KVCache],
         [Int],
         Task<Void, Never>,
+        ToolCallFormat,
         [any KVCache]?,
         [Int]?
     ) {
@@ -160,6 +164,7 @@ public enum MLXGenerationEngine {
                     tools: toolsSpec
                 )
                 let fullLMInput = try await context.processor.prepare(input: fullInput)
+                let toolCallFormat = context.configuration.toolCallFormat ?? .json
 
                 var contextWithEOS = context
                 contextWithEOS.configuration.extraEOSTokens = context.configuration.extraEOSTokens.union([
@@ -449,6 +454,7 @@ public enum MLXGenerationEngine {
                         cache: CacheBox(cache),
                         promptTokens: newPromptTokens,
                         generationTask: generationTask,
+                        toolCallFormat: toolCallFormat,
                         snapshotCache: CacheBox(snapshotCache),
                         snapshotTokens: snapshotTokens
                     )
@@ -486,6 +492,7 @@ public enum MLXGenerationEngine {
                     cache: CacheBox(cache),
                     promptTokens: newPromptTokens,
                     generationTask: generationTask,
+                    toolCallFormat: toolCallFormat,
                     snapshotCache: nil,
                     snapshotTokens: nil
                 )
@@ -497,6 +504,7 @@ public enum MLXGenerationEngine {
             result.cache.cache,
             result.promptTokens,
             result.generationTask,
+            result.toolCallFormat,
             result.snapshotCache?.cache,
             result.snapshotTokens
         )

@@ -12,7 +12,9 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     private let events: AsyncStream<TokenGeneration>
     private let tokenizer: any MLXLMCommon.Tokenizer
     private let stopSequences: [String]
-    private let tools: [OpenAIModels.ToolDefinition]?
+    private let hasTools: Bool
+    private let toolCallFormat: ToolCallFormat
+    private let toolsSpec: [[String: any Sendable]]?
     private let promptTokenCount: Int
     private let generationTask: Task<Void, Never>?
     private let progressTracker: any InferenceProgress
@@ -23,6 +25,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         tokenizer: any MLXLMCommon.Tokenizer,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
+        toolCallFormat: ToolCallFormat = .json,
+        toolsSpec: [[String: any Sendable]]? = nil,
         promptTokenCount: Int = 0,
         generationTask: Task<Void, Never>? = nil,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
@@ -33,6 +37,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             tokenizer: tokenizer,
             stopSequences: stopSequences,
             tools: tools,
+            toolCallFormat: toolCallFormat,
+            toolsSpec: toolsSpec,
             promptTokenCount: promptTokenCount,
             generationTask: generationTask,
             progressTracker: progressTracker,
@@ -58,7 +64,9 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             eventIterator: events.makeAsyncIterator(),
             tokenizer: tokenizer,
             stopSequences: stopSequences,
-            tools: tools,
+            hasTools: hasTools,
+            toolCallFormat: toolCallFormat,
+            toolsSpec: toolsSpec,
             promptTokenCount: promptTokenCount,
             generationTask: generationTask,
             progressTracker: progressTracker,
@@ -73,7 +81,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private var eventIterator: AsyncStream<TokenGeneration>.AsyncIterator
         private let tokenizer: any MLXLMCommon.Tokenizer
         private let stopSequences: [String]
-        private let tools: [OpenAIModels.ToolDefinition]?
+        private let processor: ToolCallProcessor?
         private let promptTokenCount: Int
         private let generationTask: Task<Void, Never>?
         private let progressTracker: any InferenceProgress
@@ -86,22 +94,19 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private var decodeContextIds: [Int] = []
         private var tokensSinceLastClear = 0
         private var stableDecodedSoFar = ""
-        private var braceDepth = 0
-        private var seenOpenBrace = false
         private var finished = false
-        private var isMaskingToolBlock = false
         private var pendingEvents: [ModelRuntimeEvent] = []
         private var reasoningDetector = ReasoningDetection()
 
         private let maxStopLength: Int
         private let checksStops: Bool
-        private let hasTools: Bool
-
         init(
             eventIterator: AsyncStream<TokenGeneration>.AsyncIterator,
             tokenizer: any MLXLMCommon.Tokenizer,
             stopSequences: [String],
-            tools: [OpenAIModels.ToolDefinition]?,
+            hasTools: Bool,
+            toolCallFormat: ToolCallFormat,
+            toolsSpec: [[String: any Sendable]]?,
             promptTokenCount: Int = 0,
             generationTask: Task<Void, Never>?,
             progressTracker: any InferenceProgress = NullInferenceProgress(),
@@ -110,14 +115,17 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             self.eventIterator = eventIterator
             self.tokenizer = tokenizer
             self.stopSequences = stopSequences
-            self.tools = tools
+            if hasTools {
+                processor = ToolCallProcessor(format: toolCallFormat, tools: toolsSpec)
+            } else {
+                processor = nil
+            }
             self.promptTokenCount = promptTokenCount
             self.generationTask = generationTask
             self.progressTracker = progressTracker
             self.clearCache = clearCache
             maxStopLength = stopSequences.map(\.count).max() ?? 0
             checksStops = !stopSequences.isEmpty
-            hasTools = !(tools?.isEmpty ?? true)
         }
 
         // swiftlint:disable:next cyclomatic_complexity
@@ -201,45 +209,39 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                     bufferStartOffset += removeCount
                 }
 
-                if hasTools {
-                    for character in token {
-                        if character == "{" {
-                            braceDepth += 1
-                            seenOpenBrace = true
-                        } else if character == "}" {
-                            braceDepth = Swift.max(0, braceDepth - 1)
+                if let processor {
+                    let visible = processor.processChunk(token)
+                    if let toolCall = processor.toolCalls.first {
+                        await progressTracker.prefillDidFinish()
+                        generationTask?.cancel()
+                        finished = true
+                        return .toolInvocation(
+                            name: toolCall.function.name,
+                            argsJSON: serializeArguments(toolCall.function.arguments)
+                        )
+                    }
+
+                    guard let visible, !visible.isEmpty else {
+                        continue
+                    }
+
+                    if checksStops {
+                        if let (event, needsFinish) = processWithStopCheck(token: visible) {
+                            if needsFinish { await progressTracker.prefillDidFinish() }
+                            if case let .tokens(text) = event {
+                                pendingEvents += reasoningDetector.feed(text).compactMap(\.runtimeEvent)
+                            } else {
+                                pendingEvents.append(event)
+                            }
+                            if !pendingEvents.isEmpty { return pendingEvents.removeFirst() }
                         }
+                        continue
                     }
 
-                    if rollingBuffer.contains("<tool_call>") {
-                        isMaskingToolBlock = true
-                    }
-
-                    if
-                        seenOpenBrace, braceDepth == 0,
-                        let tools,
-                        let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
-                    {
-                        await progressTracker.prefillDidFinish()
-                        generationTask?.cancel()
-                        finished = true
-                        return .toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1)
-                    }
-
-                    if
-                        rollingBuffer.contains("</tool_call>"),
-                        let tools,
-                        let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools)
-                    {
-                        await progressTracker.prefillDidFinish()
-                        generationTask?.cancel()
-                        finished = true
-                        return .toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1)
-                    }
-
-                    if braceDepth == 0 {
-                        seenOpenBrace = false
-                    }
+                    emittedCount += visible.count
+                    pendingEvents += reasoningDetector.feed(visible).compactMap(\.runtimeEvent)
+                    if !pendingEvents.isEmpty { return pendingEvents.removeFirst() }
+                    continue
                 }
 
                 if checksStops {
@@ -283,11 +285,16 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 generationTask?.cancel()
                 finished = true
 
-                if hasTools, let tools {
-                    let endIndex = stopRange.upperBound
-                    let bufferWithStop = String(rollingBuffer[rollingBuffer.startIndex ..< endIndex])
-                    if let toolInvocation = ToolDetection.detectInlineToolCall(in: bufferWithStop, tools: tools) {
-                        return (.toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1), true)
+                if let processor {
+                    processor.processEOS()
+                    if let toolCall = processor.toolCalls.first {
+                        return (
+                            .toolInvocation(
+                                name: toolCall.function.name,
+                                argsJSON: serializeArguments(toolCall.function.arguments)
+                            ),
+                            true
+                        )
                     }
                 }
 
@@ -302,23 +309,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 return nil
             }
 
-            var safeEnd = rollingBuffer.count - (maxStopLength - 1)
-            if hasTools {
-                if rollingBuffer.contains("<tool_call>") {
-                    isMaskingToolBlock = true
-                }
-
-                if
-                    isMaskingToolBlock,
-                    let toolCallRange = rollingBuffer.range(of: "<tool_call>")
-                {
-                    safeEnd = Swift.min(
-                        safeEnd,
-                        rollingBuffer.distance(from: rollingBuffer.startIndex, to: toolCallRange.lowerBound)
-                    )
-                }
-            }
-
+            let safeEnd = rollingBuffer.count - (maxStopLength - 1)
             let safeGlobalEnd = bufferStartOffset + safeEnd
             if
                 safeGlobalEnd > emittedCount,
@@ -352,31 +343,17 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 let yieldStart = Swift.max(emittedCount, bufferStartOffset)
                 let yieldEnd = bufferStartOffset + rollingBuffer.count
                 if let content = slice(globalStart: yieldStart, globalEnd: yieldEnd), !content.isEmpty {
-                    if isMaskingToolBlock, let tools {
-                        if let toolInvocation = ToolDetection.detectInlineToolCall(in: rollingBuffer, tools: tools) {
-                            pendingEvents.append(.toolInvocation(name: toolInvocation.0, argsJSON: toolInvocation.1))
-                        } else if
-                            let regex = try? NSRegularExpression(pattern: "(?s)<function=([^>]+)>"),
-                            let match = regex.firstMatch(
-                                in: content,
-                                range: NSRange(content.startIndex..., in: content)
-                            ),
-                            let nameRange = Range(match.range(at: 1), in: content)
-                        {
-                            let name = String(content[nameRange]).trimmingCharacters(in: .whitespacesAndNewlines)
-                            pendingEvents.append(.toolInvocation(
-                                name: name,
-                                argsJSON: "{\"error\":\"Incomplete tool call.\"}"
-                            ))
-                        } else {
-                            pendingEvents.append(.toolInvocation(
-                                name: "unknown",
-                                argsJSON: "{\"error\":\"Unrecoverable parser collapse.\"}"
-                            ))
-                        }
-                    } else {
-                        pendingEvents += reasoningDetector.feed(content).compactMap(\.runtimeEvent)
-                    }
+                    pendingEvents += reasoningDetector.feed(content).compactMap(\.runtimeEvent)
+                }
+            }
+
+            if let processor {
+                processor.processEOS()
+                if let toolCall = processor.toolCalls.first {
+                    pendingEvents.append(.toolInvocation(
+                        name: toolCall.function.name,
+                        argsJSON: serializeArguments(toolCall.function.arguments)
+                    ))
                 }
             }
 
@@ -433,6 +410,17 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             }
             return count
         }
+
+        private func serializeArguments(_ arguments: [String: MLXLMCommon.JSONValue]) -> String {
+            let anyDict = arguments.mapValues(\.anyValue)
+            guard
+                let data = try? JSONSerialization.data(withJSONObject: anyDict),
+                let json = String(data: data, encoding: .utf8) else
+            {
+                return "{}"
+            }
+            return json
+        }
     }
 
     private init(
@@ -440,6 +428,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         tokenizer: any MLXLMCommon.Tokenizer,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
+        toolCallFormat: ToolCallFormat = .json,
+        toolsSpec: [[String: any Sendable]]? = nil,
         promptTokenCount: Int = 0,
         generationTask: Task<Void, Never>?,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
@@ -448,7 +438,9 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         self.events = events
         self.tokenizer = tokenizer
         self.stopSequences = stopSequences
-        self.tools = tools
+        hasTools = !(tools?.isEmpty ?? true)
+        self.toolCallFormat = toolCallFormat
+        self.toolsSpec = toolsSpec
         self.promptTokenCount = promptTokenCount
         self.generationTask = generationTask
         self.progressTracker = progressTracker

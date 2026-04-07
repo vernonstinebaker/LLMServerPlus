@@ -18,7 +18,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
         maxCachedModels: Int = 1,
         maxPrefixCachesPerModel: Int = 2,
         maxPrefixKeyTokens: Int = 512,
-        kvCachePolicy: KVCachePolicy = .auto
+        kvCachePolicy: KVCachePolicy = .auto,
+        localTopP: Float? = nil,
+        localKVBits: Int? = nil,
+        localKVGroupSize: Int? = nil,
+        localQuantizedKVStart: Int? = nil,
+        localMaxKVSize: Int? = nil,
+        localPrefillStepSize: Int? = nil
     ) {
         self.discovery = discovery
         if let runtime {
@@ -31,7 +37,15 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 maxCachedModels: maxCachedModels,
                 maxPrefixCachesPerModel: maxPrefixCachesPerModel,
                 maxPrefixKeyTokens: maxPrefixKeyTokens,
-                kvCachePolicy: kvCachePolicy
+                kvCachePolicy: kvCachePolicy,
+                runtimeOverrides: .init(
+                    topP: localTopP,
+                    kvBits: localKVBits,
+                    kvGroup: localKVGroupSize,
+                    quantStart: localQuantizedKVStart,
+                    maxKV: localMaxKVSize,
+                    prefillStep: localPrefillStepSize
+                )
             )
             self.runtime = ModelRuntime(
                 generationBackend: backend,

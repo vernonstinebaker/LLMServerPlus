@@ -19,4 +19,6 @@ Current benchmark protocol highlights:
 - JSON error-body detection
 - structured metadata in benchmark artifacts
 
+For stateless 2-pass prefix-cache runs, the harness keeps the user-side transcript deterministic between passes, does not feed prior assistant outputs back into later stateless requests, and limits the replay to two turns so the run fits the default `maxPrefixCachesPerModel=2` retention budget.
+
 When a fresh baseline is collected, record the actual measured results in a dedicated benchmark note and point to the corresponding `results/*.json` and `results/*.csv` artifacts.

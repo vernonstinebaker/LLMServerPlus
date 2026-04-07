@@ -21,7 +21,36 @@ public struct RuntimeConfig: Sendable {
         self.prefillStep = prefillStep
     }
 
-    public static func snapshot(modelWeightsBytes: Int64, policy: KVCachePolicy = .auto) async -> RuntimeConfig {
+    public struct Overrides: Sendable {
+        public let topP: Float?
+        public let kvBits: Int?
+        public let kvGroup: Int?
+        public let quantStart: Int?
+        public let maxKV: Int?
+        public let prefillStep: Int?
+
+        public init(
+            topP: Float? = nil,
+            kvBits: Int? = nil,
+            kvGroup: Int? = nil,
+            quantStart: Int? = nil,
+            maxKV: Int? = nil,
+            prefillStep: Int? = nil
+        ) {
+            self.topP = topP
+            self.kvBits = kvBits
+            self.kvGroup = kvGroup
+            self.quantStart = quantStart
+            self.maxKV = maxKV
+            self.prefillStep = prefillStep
+        }
+    }
+
+    public static func snapshot(
+        modelWeightsBytes: Int64,
+        policy: KVCachePolicy = .auto,
+        overrides: Overrides = Overrides()
+    ) async -> RuntimeConfig {
         let systemRAM = Int64(ProcessInfo.processInfo.physicalMemory)
         let headroom = systemRAM - modelWeightsBytes
 
@@ -44,13 +73,22 @@ public struct RuntimeConfig: Sendable {
         default: (maxKV, prefillStep) = (65536, 4096)
         }
 
+        let resolvedKVBits = overrides.kvBits ?? kvBits
+        let resolvedQuantStart: Int = if let quantStart = overrides.quantStart {
+            quantStart
+        } else if overrides.kvBits != nil {
+            0
+        } else {
+            resolvedKVBits != nil ? 512 : 0
+        }
+
         return RuntimeConfig(
-            topP: 1.0,
-            kvBits: kvBits,
-            kvGroup: 64,
-            quantStart: kvBits != nil ? 512 : 0,
-            maxKV: maxKV,
-            prefillStep: prefillStep
+            topP: overrides.topP ?? 1.0,
+            kvBits: resolvedKVBits,
+            kvGroup: overrides.kvGroup ?? 64,
+            quantStart: resolvedQuantStart,
+            maxKV: overrides.maxKV ?? maxKV,
+            prefillStep: overrides.prefillStep ?? prefillStep
         )
     }
 

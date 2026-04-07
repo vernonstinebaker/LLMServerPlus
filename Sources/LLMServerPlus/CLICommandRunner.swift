@@ -125,7 +125,13 @@ enum CLICommandRunner {
                     maxCachedModels: newConfig.maxCachedModels,
                     maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
                     maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
-                    kvCachePolicy: newConfig.kvCachePolicy
+                    kvCachePolicy: newConfig.kvCachePolicy,
+                    localTopP: newConfig.localTopP,
+                    localKVBits: newConfig.localKVBits,
+                    localKVGroupSize: newConfig.localKVGroupSize,
+                    localQuantizedKVStart: newConfig.localQuantizedKVStart,
+                    localMaxKVSize: newConfig.localMaxKVSize,
+                    localPrefillStepSize: newConfig.localPrefillStepSize
                 )
                 let service: any ModelService = providers.isEmpty
                     ? localService
@@ -186,7 +192,13 @@ enum CLICommandRunner {
             maxCachedModels: config.maxCachedModels,
             maxPrefixCachesPerModel: config.maxPrefixCachesPerModel,
             maxPrefixKeyTokens: config.maxPrefixKeyTokens,
-            kvCachePolicy: config.kvCachePolicy
+            kvCachePolicy: config.kvCachePolicy,
+            localTopP: config.localTopP,
+            localKVBits: config.localKVBits,
+            localKVGroupSize: config.localKVGroupSize,
+            localQuantizedKVStart: config.localQuantizedKVStart,
+            localMaxKVSize: config.localMaxKVSize,
+            localPrefillStepSize: config.localPrefillStepSize
         )
         let providers = buildProviders(from: config)
         let service: any ModelService = providers.isEmpty
@@ -220,7 +232,13 @@ enum CLICommandRunner {
                 maxCachedModels: newConfig.maxCachedModels,
                 maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
                 maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
-                kvCachePolicy: newConfig.kvCachePolicy
+                kvCachePolicy: newConfig.kvCachePolicy,
+                localTopP: newConfig.localTopP,
+                localKVBits: newConfig.localKVBits,
+                localKVGroupSize: newConfig.localKVGroupSize,
+                localQuantizedKVStart: newConfig.localQuantizedKVStart,
+                localMaxKVSize: newConfig.localMaxKVSize,
+                localPrefillStepSize: newConfig.localPrefillStepSize
             )
             let newProviders = buildProviders(from: newConfig)
             return newProviders.isEmpty
@@ -240,7 +258,13 @@ enum CLICommandRunner {
                     maxCachedModels: newConfig.maxCachedModels,
                     maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
                     maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
-                    kvCachePolicy: newConfig.kvCachePolicy
+                    kvCachePolicy: newConfig.kvCachePolicy,
+                    localTopP: newConfig.localTopP,
+                    localKVBits: newConfig.localKVBits,
+                    localKVGroupSize: newConfig.localKVGroupSize,
+                    localQuantizedKVStart: newConfig.localQuantizedKVStart,
+                    localMaxKVSize: newConfig.localMaxKVSize,
+                    localPrefillStepSize: newConfig.localPrefillStepSize
                 )
                 return { await newLocalService.listModels() }
             }

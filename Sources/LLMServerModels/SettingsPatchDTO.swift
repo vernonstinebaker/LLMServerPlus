@@ -16,11 +16,18 @@ public struct SettingsPatchDTO: Codable {
     public var maxPrefixCachesPerModel: Int?
     public var maxPrefixKeyTokens: Int?
     public var kvCachePolicy: KVCachePolicy?
+    public var localTopP: Float??
+    public var localKVBits: Int??
+    public var localKVGroupSize: Int??
+    public var localQuantizedKVStart: Int??
+    public var localMaxKVSize: Int??
+    public var localPrefillStepSize: Int??
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
-             maxPrefixCachesPerModel, maxPrefixKeyTokens, kvCachePolicy
+             maxPrefixCachesPerModel, maxPrefixKeyTokens, kvCachePolicy,
+             localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize
     }
 
     public init(from decoder: Decoder) throws {
@@ -39,6 +46,36 @@ public struct SettingsPatchDTO: Codable {
         maxPrefixCachesPerModel = try c.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel)
         maxPrefixKeyTokens = try c.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens)
         kvCachePolicy = try c.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy)
+        if c.contains(.localTopP) {
+            localTopP = try c.decodeIfPresent(Float.self, forKey: .localTopP)
+        } else {
+            localTopP = nil
+        }
+        if c.contains(.localKVBits) {
+            localKVBits = try c.decodeIfPresent(Int.self, forKey: .localKVBits)
+        } else {
+            localKVBits = nil
+        }
+        if c.contains(.localKVGroupSize) {
+            localKVGroupSize = try c.decodeIfPresent(Int.self, forKey: .localKVGroupSize)
+        } else {
+            localKVGroupSize = nil
+        }
+        if c.contains(.localQuantizedKVStart) {
+            localQuantizedKVStart = try c.decodeIfPresent(Int.self, forKey: .localQuantizedKVStart)
+        } else {
+            localQuantizedKVStart = nil
+        }
+        if c.contains(.localMaxKVSize) {
+            localMaxKVSize = try c.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
+        } else {
+            localMaxKVSize = nil
+        }
+        if c.contains(.localPrefillStepSize) {
+            localPrefillStepSize = try c.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
+        } else {
+            localPrefillStepSize = nil
+        }
         if c.contains(.authToken) {
             authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
         } else {
@@ -62,6 +99,12 @@ public struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(maxPrefixCachesPerModel, forKey: .maxPrefixCachesPerModel)
         try c.encodeIfPresent(maxPrefixKeyTokens, forKey: .maxPrefixKeyTokens)
         try c.encodeIfPresent(kvCachePolicy, forKey: .kvCachePolicy)
+        try encode(localTopP, into: &c, forKey: .localTopP)
+        try encode(localKVBits, into: &c, forKey: .localKVBits)
+        try encode(localKVGroupSize, into: &c, forKey: .localKVGroupSize)
+        try encode(localQuantizedKVStart, into: &c, forKey: .localQuantizedKVStart)
+        try encode(localMaxKVSize, into: &c, forKey: .localMaxKVSize)
+        try encode(localPrefillStepSize, into: &c, forKey: .localPrefillStepSize)
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -80,7 +123,37 @@ public struct SettingsPatchDTO: Codable {
             maxInferenceQueueDepth: maxInferenceQueueDepth,
             maxPrefixCachesPerModel: maxPrefixCachesPerModel,
             maxPrefixKeyTokens: maxPrefixKeyTokens,
-            kvCachePolicy: kvCachePolicy
+            kvCachePolicy: kvCachePolicy,
+            localTopP: localTopP,
+            localKVBits: localKVBits,
+            localKVGroupSize: localKVGroupSize,
+            localQuantizedKVStart: localQuantizedKVStart,
+            localMaxKVSize: localMaxKVSize,
+            localPrefillStepSize: localPrefillStepSize
         )
+    }
+
+    private func encode(
+        _ value: Float??,
+        into container: inout KeyedEncodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) throws {
+        if let value {
+            try container.encode(value, forKey: key)
+        } else if value != nil {
+            try container.encodeNil(forKey: key)
+        }
+    }
+
+    private func encode(
+        _ value: Int??,
+        into container: inout KeyedEncodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) throws {
+        if let value {
+            try container.encode(value, forKey: key)
+        } else if value != nil {
+            try container.encodeNil(forKey: key)
+        }
     }
 }

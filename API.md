@@ -312,7 +312,13 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "maxInferenceQueueDepth": 10,
   "maxPrefixCachesPerModel": 2,
   "maxPrefixKeyTokens": 512,
-  "kvCachePolicy": "auto"
+  "kvCachePolicy": "auto",
+  "localTopP": null,
+  "localKVBits": null,
+  "localKVGroupSize": null,
+  "localQuantizedKVStart": null,
+  "localMaxKVSize": null,
+  "localPrefillStepSize": null
 }
 ```
 
@@ -325,6 +331,17 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 `maxPrefixKeyTokens`: Maximum number of conversation history tokens included in the prefix cache key (default `512`). Increasing this value allows longer conversation prefixes to be matched but increases tokenization overhead on each request. Set to `0` to disable token-based prefix matching and fall back to system-prompt-only keys.
 
 `kvCachePolicy`: KV-cache quantization policy. `"auto"` (default) applies 8-bit quantization when system RAM headroom is below 16 GB; `"int8"` always forces 8-bit quantization; `"none"` disables quantization regardless of available RAM.
+
+Advanced local runtime override fields are optional. When unset or `null`, the server keeps the existing auto-tuned behavior.
+
+- `localTopP`: Default local sampling `top_p` value.
+- `localKVBits`: Override KV-cache quantization bits.
+- `localKVGroupSize`: Override KV-cache quantization group size.
+- `localQuantizedKVStart`: Override the token index where quantized KV storage begins.
+- `localMaxKVSize`: Override the maximum KV-cache size.
+- `localPrefillStepSize`: Override the prefill chunk size used for long prompts.
+
+These fields affect local MLX inference only. They do not affect remote provider requests.
 
 ---
 

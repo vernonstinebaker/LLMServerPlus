@@ -570,12 +570,13 @@ async def benchmark_model_session(
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
     results: List[TurnResult] = []
+    effective_prompts = prompts[:2] if stateless else prompts
 
     async with httpx.AsyncClient(http2=False) as client:
-        for turn, prompt in enumerate(prompts, start=1):
+        for turn, prompt in enumerate(effective_prompts, start=1):
             slot_label = f"slot={concurrency_slot}" if concurrency_slot > 0 else ""
             print(
-                f"[{timestamp()}] starting {model} turn {turn}/3 {slot_label} session={session_id}",
+                f"[{timestamp()}] starting {model} turn {turn}/{len(effective_prompts)} {slot_label} session={session_id}",
                 flush=True,
             )
             messages.append({"role": "user", "content": prompt})
@@ -601,15 +602,16 @@ async def benchmark_model_session(
             ttft = f"{result.ttft_ms:.1f}ms" if result.ttft_ms is not None else "n/a"
             total = f"{result.total_ms:.1f}ms" if result.total_ms is not None else "n/a"
             print(
-                f"[{timestamp()}] finished {model} turn {turn}/3 {slot_label} {status} ttft={ttft} total={total} chars={result.output_chars}",
+                f"[{timestamp()}] finished {model} turn {turn}/{len(effective_prompts)} {slot_label} {status} ttft={ttft} total={total} chars={result.output_chars}",
                 flush=True,
             )
 
             if not result.success:
                 break
 
-            messages.append({"role": "assistant", "content": output})
-            if turn < len(prompts):
+            if not stateless:
+                messages.append({"role": "assistant", "content": output})
+            if turn < len(effective_prompts):
                 await asyncio.sleep(pause_seconds)
 
     return results

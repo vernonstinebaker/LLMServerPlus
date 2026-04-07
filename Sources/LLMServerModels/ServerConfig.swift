@@ -18,6 +18,12 @@ public struct ServerConfig: Codable, Sendable {
     public var maxPrefixCachesPerModel: Int
     public var maxPrefixKeyTokens: Int
     public var kvCachePolicy: KVCachePolicy
+    public var localTopP: Float?
+    public var localKVBits: Int?
+    public var localKVGroupSize: Int?
+    public var localQuantizedKVStart: Int?
+    public var localMaxKVSize: Int?
+    public var localPrefillStepSize: Int?
 
     public static let defaultPort = 5801
 
@@ -39,6 +45,12 @@ public struct ServerConfig: Codable, Sendable {
         case maxPrefixCachesPerModel
         case maxPrefixKeyTokens
         case kvCachePolicy
+        case localTopP
+        case localKVBits
+        case localKVGroupSize
+        case localQuantizedKVStart
+        case localMaxKVSize
+        case localPrefillStepSize
     }
 
     public static var defaultModelsDirectory: String {
@@ -79,7 +91,13 @@ public struct ServerConfig: Codable, Sendable {
         maxInferenceQueueDepth: Int = 10,
         maxPrefixCachesPerModel: Int = 2,
         maxPrefixKeyTokens: Int = 512,
-        kvCachePolicy: KVCachePolicy = .auto
+        kvCachePolicy: KVCachePolicy = .auto,
+        localTopP: Float? = nil,
+        localKVBits: Int? = nil,
+        localKVGroupSize: Int? = nil,
+        localQuantizedKVStart: Int? = nil,
+        localMaxKVSize: Int? = nil,
+        localPrefillStepSize: Int? = nil
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -98,6 +116,12 @@ public struct ServerConfig: Codable, Sendable {
         self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
         self.maxPrefixKeyTokens = maxPrefixKeyTokens
         self.kvCachePolicy = kvCachePolicy
+        self.localTopP = localTopP
+        self.localKVBits = localKVBits
+        self.localKVGroupSize = localKVGroupSize
+        self.localQuantizedKVStart = localQuantizedKVStart
+        self.localMaxKVSize = localMaxKVSize
+        self.localPrefillStepSize = localPrefillStepSize
     }
 
     public func with(
@@ -117,7 +141,13 @@ public struct ServerConfig: Codable, Sendable {
         maxInferenceQueueDepth: Int? = nil,
         maxPrefixCachesPerModel: Int? = nil,
         maxPrefixKeyTokens: Int? = nil,
-        kvCachePolicy: KVCachePolicy? = nil
+        kvCachePolicy: KVCachePolicy? = nil,
+        localTopP: Float?? = nil,
+        localKVBits: Int?? = nil,
+        localKVGroupSize: Int?? = nil,
+        localQuantizedKVStart: Int?? = nil,
+        localMaxKVSize: Int?? = nil,
+        localPrefillStepSize: Int?? = nil
     ) -> ServerConfig {
         ServerConfig(
             port: port ?? self.port,
@@ -136,7 +166,13 @@ public struct ServerConfig: Codable, Sendable {
             maxInferenceQueueDepth: maxInferenceQueueDepth ?? self.maxInferenceQueueDepth,
             maxPrefixCachesPerModel: maxPrefixCachesPerModel ?? self.maxPrefixCachesPerModel,
             maxPrefixKeyTokens: maxPrefixKeyTokens ?? self.maxPrefixKeyTokens,
-            kvCachePolicy: kvCachePolicy ?? self.kvCachePolicy
+            kvCachePolicy: kvCachePolicy ?? self.kvCachePolicy,
+            localTopP: localTopP ?? self.localTopP,
+            localKVBits: localKVBits ?? self.localKVBits,
+            localKVGroupSize: localKVGroupSize ?? self.localKVGroupSize,
+            localQuantizedKVStart: localQuantizedKVStart ?? self.localQuantizedKVStart,
+            localMaxKVSize: localMaxKVSize ?? self.localMaxKVSize,
+            localPrefillStepSize: localPrefillStepSize ?? self.localPrefillStepSize
         )
     }
 
@@ -169,6 +205,12 @@ public struct ServerConfig: Codable, Sendable {
             container.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens) ?? 512
         )
         kvCachePolicy = try container.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy) ?? .auto
+        localTopP = try container.decodeIfPresent(Float.self, forKey: .localTopP)
+        localKVBits = try container.decodeIfPresent(Int.self, forKey: .localKVBits)
+        localKVGroupSize = try container.decodeIfPresent(Int.self, forKey: .localKVGroupSize)
+        localQuantizedKVStart = try container.decodeIfPresent(Int.self, forKey: .localQuantizedKVStart)
+        localMaxKVSize = try container.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
+        localPrefillStepSize = try container.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
     }
 
     public var localHost: String {

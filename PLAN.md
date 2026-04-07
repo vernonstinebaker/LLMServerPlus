@@ -311,9 +311,11 @@ Interpretation:
   - large-system `hits=4 misses=2`
 - This validates keeping the upstream dependency move and the minimal `MetalGate` integration.
 - It does not yet validate adopting the Osaurus forked MLX dependencies, which remain runtime-unstable in `llmserverplus`.
-- A follow-up stateless two-pass prefix-cache benchmark did not yet show actual cache-hit reuse.
-  - The second pass was faster, but diagnostics still reported `hits=0 misses=12 warmups=0`.
-  - Treat stateless prefix-cache behavior as still unresolved and worth separate investigation.
+- A corrected stateless two-pass prefix-cache benchmark later confirmed stored-prefix reuse once the harness used stable two-turn prompts that fit the default `maxPrefixCachesPerModel=2` budget.
+  - pass 1 delta: `hits=0 misses=4`
+  - pass 2 delta: `hits=4 misses=0`
+  - combined hit rate: `50.0%`
+  - This means the earlier zero-hit result was a benchmark-design artifact, not evidence that the prefix-cache path was broken.
 
 ## Phase 2 - Add Metal Serialization Guardrails If Benchmarking Shows Stability Wins
 
@@ -382,6 +384,55 @@ Osaurus exposes these via `ServerConfiguration`. We should expose server-safe eq
 2. Add runtime-config unit tests for precedence behavior.
 3. Add settings integration tests if settings endpoints are affected.
 
+### Phase 3 Status (2026-04-07)
+
+Phase 3 was implemented and benchmarked on the isolated Xcode MLX benchmark server.
+
+Implemented surface:
+
+- `ServerConfig`, `SettingsDTO`, and `SettingsPatchDTO` now expose optional overrides for:
+  - `localTopP`
+  - `localKVBits`
+  - `localKVGroupSize`
+  - `localQuantizedKVStart`
+  - `localMaxKVSize`
+  - `localPrefillStepSize`
+- `RuntimeConfig.snapshot(...)` now merges explicit overrides with the existing auto-tuned defaults.
+- The `kvBits` / `quantStart` merge semantics were aligned with Osaurus behavior so an explicit `kvBits` without an explicit `quantStart` defaults `quantStart` to `0`.
+
+Verification passed locally:
+
+- `swift build`
+- `swift test`
+- `swiftlint --strict`
+- `swiftformat --lint .`
+
+Default benchmark results versus the post-MetalGate baseline were effectively neutral:
+
+- Session-reuse benchmark:
+  - `mlx-community/Qwen3.5-9B-MLX-4bit`
+    - mean TTFT `3436 ms` -> `3310 ms` (`-3.7%`)
+    - mean total `13884 ms` -> `13647 ms` (`-1.7%`)
+  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
+    - mean TTFT `2517 ms` -> `2621 ms` (`+4.1%`)
+    - mean total `16214 ms` -> `16476 ms` (`+1.6%`)
+  - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
+    - mean TTFT `5030 ms` -> `5083 ms` (`+1.1%`)
+    - mean total `5540 ms` -> `5456 ms` (`-1.5%`)
+- Large-system benchmark:
+  - `mlx-community/Qwen3.5-9B-MLX-4bit`
+    - mean TTFT `4532 ms` -> `4539 ms` (`+0.2%`)
+    - mean total `16493 ms` -> `16437 ms` (`-0.3%`)
+  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
+    - mean TTFT `2586 ms` -> `2624 ms` (`+1.5%`)
+    - mean total `16291 ms` -> `16403 ms` (`+0.7%`)
+
+Interpretation:
+
+- Phase 3 is worth keeping because it adds advanced local runtime tuning without changing defaults.
+- It should not be described as a further default-performance optimization.
+- One manual override profile showed small wins on this machine, but not enough evidence to replace auto tuning as the default.
+
 ## Phase 4 - Evaluate Wired Memory Support
 
 Objective: determine whether Osaurus's wired-memory policy improves generation stability or throughput enough to justify porting.
@@ -407,6 +458,42 @@ Osaurus uses `WiredSumPolicy` and `WiredMemoryTicket` around active generation. 
 ### Decision Rule
 
 - Keep only if measurable benefit exists and behavior remains stable.
+
+### Phase 4 Status (2026-04-07)
+
+The upstream APIs needed for a wired-memory prototype were available in the currently resolved dependencies, so a narrow port was implemented and benchmarked.
+
+Prototype shape:
+
+- per-model `WiredMemoryTicket` derived from loaded weight size
+- ticket passed into the local generation path
+- no broader runtime or cache architecture changes
+
+Benchmark result:
+
+- Session-reuse benchmark:
+  - `mlx-community/Qwen3.5-9B-MLX-4bit`
+    - mean TTFT `3436 ms` -> `3310 ms`
+    - mean total `13884 ms` -> `13647 ms`
+  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
+    - mean TTFT `2517 ms` -> `2621 ms`
+    - mean total `16214 ms` -> `16476 ms`
+  - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
+    - mean TTFT `5030 ms` -> `5083 ms`
+    - mean total `5540 ms` -> `5456 ms`
+- Large-system benchmark:
+  - `mlx-community/Qwen3.5-9B-MLX-4bit`
+    - mean TTFT `4532 ms` -> `4539 ms`
+    - mean total `16493 ms` -> `16437 ms`
+  - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
+    - mean TTFT `2586 ms` -> `2624 ms`
+    - mean total `16291 ms` -> `16403 ms`
+
+Interpretation:
+
+- The wired-memory prototype was stable but benchmark-neutral overall.
+- Small Qwen wins were offset by slight regressions on GLM and no broad improvement signal emerged.
+- Per the phase decision rule, the prototype should not be kept in `llmserverplus` at this time.
 
 ## Phase 5 - Move More Tool-Call Parsing Responsibility Into MLX-LM If Dependency Upgrade Makes It Safe
 

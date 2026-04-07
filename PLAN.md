@@ -579,6 +579,28 @@ This may affect:
 1. Add tokenizer/template regression tests where possible.
 2. Smoke-test with at least one model that previously had template/tool-call issues.
 
+### Phase 6 Status (2026-04-07)
+
+Phase 6 was evaluated and does not currently justify a code change.
+
+Observed result:
+
+- `llmserverplus` already uses a local `HuggingFaceTokenizerLoader`, but the implementation is already the same underlying pattern Osaurus adopted in `SwiftTransformersTokenizerLoader`:
+  - `AutoTokenizer.from(modelFolder:)` from `swift-transformers`
+  - bridged into `MLXLMCommon.Tokenizer`
+- The Osaurus loader and the current `llmserverplus` loader are functionally equivalent in the areas relevant to this phase:
+  - tokenizer loading from local model directories
+  - token encode/decode bridging
+  - chat-template application through the tokenizer bridge
+- `llmserverplus` currently preserves one useful compatibility detail that Osaurus's bridge does not explicitly add:
+  - `Tokenizers.TokenizerError.missingChatTemplate` is translated to `MLXLMCommon.TokenizerError.missingChatTemplate`
+
+Current conclusion:
+
+- No current model-compatibility issue in `llmserverplus` was traced to a tokenizer-loader difference.
+- Replacing or renaming the loader would be cosmetic churn rather than a justified compatibility fix.
+- Per the phase guidance, no loader rewrite or wholesale replacement should be landed at this time.
+
 ## Phase 7 - Add Benchmark-Backed Documentation
 
 Objective: document the real outcome, not assumed outcome.

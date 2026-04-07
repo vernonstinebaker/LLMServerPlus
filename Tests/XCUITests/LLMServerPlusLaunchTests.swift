@@ -1,6 +1,8 @@
 import XCTest
 
 final class LLMServerPlusLaunchTests: XCTestCase {
+    private let appBundleIdentifier = "ai.anomaly.LLMServerPlusUI"
+
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
@@ -8,7 +10,8 @@ final class LLMServerPlusLaunchTests: XCTestCase {
 
     @MainActor
     func testAppLaunchesWithoutCrashing() {
-        let app = XCUIApplication()
+        let app = XCUIApplication(bundleIdentifier: appBundleIdentifier)
+        app.launchArguments.append("--ui-testing")
         app.launch()
         defer { app.terminate() }
 
@@ -19,7 +22,11 @@ final class LLMServerPlusLaunchTests: XCTestCase {
     @MainActor
     func testAppLaunchPerformance() {
         measure(metrics: [XCTApplicationLaunchMetric()]) {
-            XCUIApplication().launch()
+            let app = XCUIApplication(bundleIdentifier: appBundleIdentifier)
+            app.launchArguments.append("--ui-testing")
+            app.terminate()
+            app.launch()
+            app.terminate()
         }
     }
 }

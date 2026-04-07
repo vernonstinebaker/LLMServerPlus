@@ -30,6 +30,16 @@ framework_path() {
   printf '%s\n' "$DERIVED_DATA_PATH/Build/Products/$CONFIGURATION/PackageFrameworks"
 }
 
+xctestrun_path() {
+  local matches=()
+  while IFS= read -r path; do
+    matches+=("$path")
+  done < <(compgen -G "$DERIVED_DATA_PATH/Build/Products/*.xctestrun")
+
+  [[ ${#matches[@]} -gt 0 ]] || { printf 'Missing xctestrun file under %s/Build/Products\n' "$DERIVED_DATA_PATH" >&2; exit 1; }
+  printf '%s\n' "${matches[0]}"
+}
+
 require_build_outputs() {
   local binary
   local frameworks
@@ -75,7 +85,8 @@ case "${1:-}" in
     LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test "$@"
     ;;
   test-xcui)
-    xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" test
+    xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation build-for-testing
+    xcodebuild -xctestrun "$(xctestrun_path)" -destination "$DESTINATION" test-without-building
     ;;
   *)
     usage >&2

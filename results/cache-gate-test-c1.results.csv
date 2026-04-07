@@ -1,0 +1,7 @@
+model,turn,session_id,concurrency_slot,success,status_code,ttft_ms,total_ms,output_chars,output_bytes,error
+lmstudio-community/GLM-4.7-Flash-MLX-6bit,1,bench-a2be1cda-cde8-4c3b-9374-4e69ea506f4f,0,True,200,9686.336624901742,18268.428165931255,863,863,
+lmstudio-community/GLM-4.7-Flash-MLX-6bit,2,bench-a2be1cda-cde8-4c3b-9374-4e69ea506f4f,0,True,200,1143.8657918479294,9687.546166824177,893,893,
+lmstudio-community/GLM-4.7-Flash-MLX-6bit,3,bench-a2be1cda-cde8-4c3b-9374-4e69ea506f4f,0,True,200,1593.0642918683589,10229.82499981299,779,779,
+lmstudio-community/GLM-4.7-Flash-MLX-6bit,1,bench-4d592341-c08f-485a-9383-0a9d8f6bf413,0,True,200,1044.3472920451313,9683.084124932066,828,828,
+lmstudio-community/GLM-4.7-Flash-MLX-6bit,2,bench-4d592341-c08f-485a-9383-0a9d8f6bf413,0,True,200,1207.1209580171853,9814.973416971043,849,849,
+lmstudio-community/GLM-4.7-Flash-MLX-6bit,3,bench-4d592341-c08f-485a-9383-0a9d8f6bf413,0,True,200,1572.4141660612077,10169.448457891122,871,871,

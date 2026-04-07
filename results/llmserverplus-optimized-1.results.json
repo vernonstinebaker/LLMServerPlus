@@ -1,0 +1,50 @@
+[
+  {
+    "model": "mlx-community/Qwen3.5-9B-MLX-4bit",
+    "turn": 1,
+    "session_id": "bench-3944faf4-b792-4e2d-b3b9-bbd4b7fd38c7",
+    "success": false,
+    "status_code": 200,
+    "ttft_ms": null,
+    "total_ms": 396.36599994264543,
+    "output_chars": 0,
+    "output_bytes": 0,
+    "error": "peer closed connection without sending complete message body (incomplete chunked read)"
+  },
+  {
+    "model": "mlx-community/Qwen3.5-27B-4bit",
+    "turn": 1,
+    "session_id": "bench-03a1ad6b-ccac-499b-84d8-c3e030699ec8",
+    "success": false,
+    "status_code": null,
+    "ttft_ms": null,
+    "total_ms": 0.5564168095588684,
+    "output_chars": 0,
+    "output_bytes": 0,
+    "error": "All connection attempts failed"
+  },
+  {
+    "model": "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+    "turn": 1,
+    "session_id": "bench-87d1c017-4c94-446c-aad5-55e9e0561994",
+    "success": false,
+    "status_code": null,
+    "ttft_ms": null,
+    "total_ms": 0.5001660902053118,
+    "output_chars": 0,
+    "output_bytes": 0,
+    "error": "All connection attempts failed"
+  },
+  {
+    "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+    "turn": 1,
+    "session_id": "bench-e24a1766-65d3-4891-bce8-9750570c2fe3",
+    "success": false,
+    "status_code": null,
+    "ttft_ms": null,
+    "total_ms": 0.4195410292595625,
+    "output_chars": 0,
+    "output_bytes": 0,
+    "error": "All connection attempts failed"
+  }
+]

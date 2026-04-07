@@ -142,6 +142,8 @@ public enum MLXGenerationEngine {
         [any KVCache]?,
         [Int]?
     ) {
+        nonisolated(unsafe) let capturedExistingCache = existingCache
+        let capturedCachedTokens = cachedTokens
         let result: ResultBox =
             try await container.perform { (context: MLXLMCommon.ModelContext) in
                 let chat = preprocessImages(in: buildChat())
@@ -183,7 +185,7 @@ public enum MLXGenerationEngine {
                 var effectiveInput = fullLMInput
 
                 if
-                    let existingCache, let cachedTokens,
+                    let existingCache = capturedExistingCache, let cachedTokens = capturedCachedTokens,
                     fullLMInput.image == nil,
                     fullLMInput.video == nil
                 {
@@ -236,7 +238,7 @@ public enum MLXGenerationEngine {
 
                 let canAttemptTwoPhase = fullLMInput.image == nil && fullLMInput.video == nil
                 let modelCacheIsNonTrimmable: Bool = {
-                    if let existingCache {
+                    if let existingCache = capturedExistingCache {
                         return !canTrimPromptCache(existingCache)
                     }
 
@@ -264,7 +266,7 @@ public enum MLXGenerationEngine {
                         modelCacheIsNonTrimmable: modelCacheIsNonTrimmable,
                         promptTokenCount: newPromptTokens.count,
                         stableTokenCount: stableTokenCount,
-                        hasExistingCache: existingCache != nil
+                        hasExistingCache: capturedExistingCache != nil
                     )
                 {
                     let currentOffset = effectiveCacheOffset(cache)

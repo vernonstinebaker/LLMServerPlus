@@ -1,0 +1,108 @@
+{
+  "turns": [
+    {
+      "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+      "turn": 1,
+      "session_id": "bench-a2be1cda-cde8-4c3b-9374-4e69ea506f4f",
+      "concurrency_slot": 0,
+      "success": true,
+      "status_code": 200,
+      "ttft_ms": 9686.336624901742,
+      "total_ms": 18268.428165931255,
+      "output_chars": 863,
+      "output_bytes": 863,
+      "error": null
+    },
+    {
+      "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+      "turn": 2,
+      "session_id": "bench-a2be1cda-cde8-4c3b-9374-4e69ea506f4f",
+      "concurrency_slot": 0,
+      "success": true,
+      "status_code": 200,
+      "ttft_ms": 1143.8657918479294,
+      "total_ms": 9687.546166824177,
+      "output_chars": 893,
+      "output_bytes": 893,
+      "error": null
+    },
+    {
+      "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+      "turn": 3,
+      "session_id": "bench-a2be1cda-cde8-4c3b-9374-4e69ea506f4f",
+      "concurrency_slot": 0,
+      "success": true,
+      "status_code": 200,
+      "ttft_ms": 1593.0642918683589,
+      "total_ms": 10229.82499981299,
+      "output_chars": 779,
+      "output_bytes": 779,
+      "error": null
+    },
+    {
+      "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+      "turn": 1,
+      "session_id": "bench-4d592341-c08f-485a-9383-0a9d8f6bf413",
+      "concurrency_slot": 0,
+      "success": true,
+      "status_code": 200,
+      "ttft_ms": 1044.3472920451313,
+      "total_ms": 9683.084124932066,
+      "output_chars": 828,
+      "output_bytes": 828,
+      "error": null
+    },
+    {
+      "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+      "turn": 2,
+      "session_id": "bench-4d592341-c08f-485a-9383-0a9d8f6bf413",
+      "concurrency_slot": 0,
+      "success": true,
+      "status_code": 200,
+      "ttft_ms": 1207.1209580171853,
+      "total_ms": 9814.973416971043,
+      "output_chars": 849,
+      "output_bytes": 849,
+      "error": null
+    },
+    {
+      "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+      "turn": 3,
+      "session_id": "bench-4d592341-c08f-485a-9383-0a9d8f6bf413",
+      "concurrency_slot": 0,
+      "success": true,
+      "status_code": 200,
+      "ttft_ms": 1572.4141660612077,
+      "total_ms": 10169.448457891122,
+      "output_chars": 871,
+      "output_bytes": 871,
+      "error": null
+    }
+  ],
+  "summaries": [
+    {
+      "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+      "concurrency": 1,
+      "sessions_succeeded": 1,
+      "sessions_total": 1,
+      "wall_seconds": 42.19710341608152,
+      "sessions_per_second": 0.02369830910286831,
+      "mean_ttft_ms": 4141.088902872677,
+      "mean_total_ms": 12728.599777522808,
+      "p50_total_ms": 10229.82499981299,
+      "p95_total_ms": 18268.428165931255
+    },
+    {
+      "model": "lmstudio-community/GLM-4.7-Flash-MLX-6bit",
+      "concurrency": 1,
+      "sessions_succeeded": 1,
+      "sessions_total": 1,
+      "wall_seconds": 33.67628216696903,
+      "sessions_per_second": 0.029694489286018567,
+      "mean_ttft_ms": 1274.6274720411748,
+      "mean_total_ms": 9889.168666598076,
+      "p50_total_ms": 9814.973416971043,
+      "p95_total_ms": 10169.448457891122
+    }
+  ]
+}

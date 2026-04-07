@@ -1,0 +1,13 @@
+model,turn,session_id,concurrency_slot,success,status_code,ttft_ms,total_ms,output_chars,output_bytes,error
+lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,1,bench-f850e4b4-fe80-4d25-9754-b503f6ea1c6f,0,True,200,,4921.299207955599,0,0,
+lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,2,bench-f850e4b4-fe80-4d25-9754-b503f6ea1c6f,0,True,200,,3758.775415830314,0,0,
+lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,3,bench-f850e4b4-fe80-4d25-9754-b503f6ea1c6f,0,True,200,,7871.003583073616,0,0,
+mlx-community/Qwen3.5-9B-MLX-4bit,1,bench-954b4a52-7b6b-4fba-984d-8da7777e96a3,0,True,200,3964.284917106852,14172.82291711308,817,817,
+mlx-community/Qwen3.5-9B-MLX-4bit,2,bench-954b4a52-7b6b-4fba-984d-8da7777e96a3,0,True,200,3417.463874910027,10345.359124941751,887,887,
+mlx-community/Qwen3.5-9B-MLX-4bit,3,bench-954b4a52-7b6b-4fba-984d-8da7777e96a3,0,True,200,5228.8287919946015,11771.626207977533,854,854,
+lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,1,bench-c4173da3-d915-40dc-9c6e-d8fe607a2004,0,True,200,,3343.1654169689864,0,0,
+lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,2,bench-c4173da3-d915-40dc-9c6e-d8fe607a2004,0,True,200,,3323.2429581694305,0,0,
+lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,3,bench-c4173da3-d915-40dc-9c6e-d8fe607a2004,0,True,200,,3357.077250024304,0,0,
+mlx-community/Qwen3.5-9B-MLX-4bit,1,bench-9a3e4038-661b-4771-9234-030ae18c4082,0,True,200,783.5611249320209,7164.583000121638,809,809,
+mlx-community/Qwen3.5-9B-MLX-4bit,2,bench-9a3e4038-661b-4771-9234-030ae18c4082,0,True,200,2966.7492089793086,9193.947583902627,799,799,
+mlx-community/Qwen3.5-9B-MLX-4bit,3,bench-9a3e4038-661b-4771-9234-030ae18c4082,0,True,200,5235.128875123337,13528.82954198867,805,805,

@@ -243,6 +243,10 @@ Artifacts are written as `<prefix>.results.json` and `<prefix>.results.csv`.
 
 For live MLX inference benchmarking, use the Xcode-built binary path described above rather than a plain `swift build` executable.
 
+Benchmark-backed summary of what actually improved and what did not:
+
+- `docs/local-inference-performance.md`
+
 ## License
 
 [MIT](LICENSE.md)

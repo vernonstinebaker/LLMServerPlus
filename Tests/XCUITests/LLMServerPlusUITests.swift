@@ -1,18 +1,27 @@
 import XCTest
 
 final class LLMServerPlusUITests: XCTestCase {
-    var app: XCUIApplication?
+    private let appBundleIdentifier = "ai.anomaly.LLMServerPlusUI"
+    private var app: XCUIApplication?
+
+    private var launchedApp: XCUIApplication {
+        guard let app else {
+            XCTFail("XCUIApplication was not configured in setUp()")
+            return XCUIApplication(bundleIdentifier: appBundleIdentifier)
+        }
+        return app
+    }
 
     override func setUp() {
         super.setUp()
         continueAfterFailure = false
-        app = XCUIApplication()
-        app.launchArguments.append("--ui-testing")
-        app.terminate()
+        app = XCUIApplication(bundleIdentifier: appBundleIdentifier)
+        app?.launchArguments.append("--ui-testing")
+        app?.terminate()
     }
 
     override func tearDown() {
-        app.terminate()
+        app?.terminate()
         app = nil
         super.tearDown()
     }
@@ -21,8 +30,8 @@ final class LLMServerPlusUITests: XCTestCase {
 
     @MainActor
     func testSettingsWindowOpensOnUITestingLaunch() {
-        app.launch()
-        let window = app.windows.firstMatch
+        launchedApp.launch()
+        let window = launchedApp.windows.firstMatch
         XCTAssertTrue(
             window.waitForExistence(timeout: 5),
             "Settings window should appear automatically when LLMSERVERPLUS_UI_TESTING=1"
@@ -31,22 +40,22 @@ final class LLMServerPlusUITests: XCTestCase {
 
     @MainActor
     func testSettingsWindowHasExpectedTitle() {
-        app.launch()
+        launchedApp.launch()
         XCTAssertTrue(
-            app.windows["LLMServerPlus Settings"].waitForExistence(timeout: 5),
+            launchedApp.windows["LLMServerPlus Settings"].waitForExistence(timeout: 5),
             "Settings window should have title 'LLMServerPlus Settings'"
         )
     }
 
     @MainActor
     func testSettingsSidebarHasAllTabs() {
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
 
-        let expectedTabs = ["Server", "Providers", "MCP", "Diagnostics", "Models", "Logs"]
+        let expectedTabs = ["Dashboard", "Server", "Providers", "MCP", "Models", "Insights"]
         for tabName in expectedTabs {
             XCTAssertTrue(
-                app.buttons[tabName].waitForExistence(timeout: 3),
+                launchedApp.buttons[tabName].waitForExistence(timeout: 3),
                 "Settings sidebar should have '\(tabName)' tab"
             )
         }
@@ -54,76 +63,78 @@ final class LLMServerPlusUITests: XCTestCase {
 
     @MainActor
     func testServerTabIsSelectedByDefault() {
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
 
         XCTAssertTrue(
-            app.staticTexts["Networking, storage, and security"].waitForExistence(timeout: 3),
-            "Server tab description should be visible when Server tab is selected by default"
+            launchedApp.staticTexts["Status overview"].waitForExistence(timeout: 3),
+            "Dashboard tab description should be visible when Dashboard is selected by default"
         )
     }
 
     @MainActor
     func testCanNavigateToProvidersTab() {
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
 
-        app.buttons["Providers"].click()
+        launchedApp.buttons["Providers"].click()
 
         XCTAssertTrue(
-            app.staticTexts["Remote provider connections and API credentials"].waitForExistence(timeout: 3),
+            launchedApp.staticTexts["Remote provider connections and API credentials"].waitForExistence(timeout: 3),
             "Providers tab description should appear after clicking Providers"
         )
     }
 
     @MainActor
     func testCanNavigateToModelsTab() {
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
 
-        app.buttons["Models"].click()
+        launchedApp.buttons["Models"].click()
 
         XCTAssertTrue(
-            app.staticTexts["Local MLX models in your models directory"].waitForExistence(timeout: 3),
+            launchedApp.staticTexts["Local MLX models in your models directory"].waitForExistence(timeout: 3),
             "Models tab description should appear after clicking Models"
         )
     }
 
     @MainActor
     func testCanNavigateToDiagnosticsTab() {
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
 
-        app.buttons["Diagnostics"].click()
+        launchedApp.buttons["Insights"].click()
 
         XCTAssertTrue(
-            app.staticTexts["Live health status for providers and MCP servers"].waitForExistence(timeout: 3),
-            "Diagnostics tab description should appear after clicking Diagnostics"
+            launchedApp.staticTexts["All API request history, searchable and filterable"].waitForExistence(timeout: 3),
+            "Insights tab description should appear after clicking Insights"
         )
     }
 
     @MainActor
     func testServerTabHasPortTextField() {
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
+
+        launchedApp.buttons["Server"].click()
 
         XCTAssertTrue(
-            app.textFields.firstMatch.waitForExistence(timeout: 3),
-            "Server tab should contain at least one text field (port)"
+            launchedApp.staticTexts["Port"].waitForExistence(timeout: 3),
+            "Server tab should expose the Port field"
         )
     }
 
     @MainActor
     func testSidebarCanBeCollapsed() {
-        app.launch()
-        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 5))
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
 
-        XCTAssertTrue(app.buttons["Server"].waitForExistence(timeout: 3))
+        XCTAssertTrue(launchedApp.buttons["Server"].waitForExistence(timeout: 3))
 
-        let collapseButton = app.buttons["sidebar.left"]
+        let collapseButton = launchedApp.buttons["sidebar.left"]
         if collapseButton.waitForExistence(timeout: 2) {
             collapseButton.click()
-            XCTAssertFalse(app.buttons["Server"].exists, "Tab labels should be hidden when sidebar is collapsed")
+            XCTAssertFalse(launchedApp.buttons["Server"].exists, "Tab labels should be hidden when sidebar is collapsed")
         }
     }
 }

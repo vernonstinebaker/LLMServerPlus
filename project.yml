@@ -110,8 +110,6 @@ targets:
     platform: macOS
     sources:
       - Tests/XCUITests
-    dependencies:
-      - target: LLMServerPlusUI
     settings:
       base:
         SWIFT_VERSION: "6.0"
@@ -121,7 +119,6 @@ targets:
         CODE_SIGNING_REQUIRED: YES
         BUNDLE_LOADER: ""
         PRODUCT_BUNDLE_IDENTIFIER: ai.anomaly.LLMServerPlusUITests
-        TEST_TARGET_NAME: LLMServerPlusUI
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:

@@ -3,6 +3,7 @@ import LLMServerModels
 import Providers
 import Testing
 
+@Suite(.serialized)
 struct LiveInferenceIntegrationTests {
     private var executablePath: String? {
         if let explicit = ProcessInfo.processInfo.environment["LLMSERVERPLUS_XCODE_BINARY"] {
@@ -115,13 +116,14 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18083
         let process = Process()
-        _ = try await startServer(
+        let outputPipe = try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
             port: serverPort
         )
         defer { stopServer(process) }
+        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
         request.httpMethod = "POST"
@@ -165,13 +167,14 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18084
         let process = Process()
-        _ = try await startServer(
+        let outputPipe = try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
             port: serverPort
         )
         defer { stopServer(process) }
+        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
         request.httpMethod = "POST"
@@ -200,13 +203,14 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18086
         let process = Process()
-        _ = try await startServer(
+        let outputPipe = try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
             port: serverPort
         )
         defer { stopServer(process) }
+        _ = outputPipe
 
         let sessionID = "live-session-reuse"
         let model = "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
@@ -229,7 +233,7 @@ struct LiveInferenceIntegrationTests {
             )
             let content = textContent(from: response.choices.first?.message.content)
             #expect(!content.isEmpty)
-            #expect(process.isRunning)
+            try await assertServerResponsive(port: serverPort)
         }
     }
 
@@ -241,13 +245,14 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18087
         let process = Process()
-        _ = try await startServer(
+        let outputPipe = try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
             port: serverPort
         )
         defer { stopServer(process) }
+        _ = outputPipe
 
         let sessionID = "live-hybrid-session"
         let model = "mlx-community/Qwen3.5-9B-MLX-4bit"
@@ -270,7 +275,7 @@ struct LiveInferenceIntegrationTests {
             )
             let content = textContent(from: response.choices.first?.message.content)
             #expect(!content.isEmpty)
-            #expect(process.isRunning)
+            try await assertServerResponsive(port: serverPort)
         }
     }
 
@@ -365,7 +370,7 @@ struct LiveInferenceIntegrationTests {
         try config.save(to: configDirectory.appendingPathComponent("config.json").path)
 
         let process = Process()
-        _ = try await startServer(
+        let outputPipe = try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
@@ -373,6 +378,7 @@ struct LiveInferenceIntegrationTests {
             extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
         )
         defer { stopServer(process) }
+        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:18085/v1/chat/completions")))
         request.httpMethod = "POST"
@@ -423,7 +429,7 @@ struct LiveInferenceIntegrationTests {
         try config.save(to: configDirectory.appendingPathComponent("config.json").path)
 
         let process = Process()
-        _ = try await startServer(
+        let outputPipe = try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
@@ -431,6 +437,7 @@ struct LiveInferenceIntegrationTests {
             extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
         )
         defer { stopServer(process) }
+        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
         request.httpMethod = "POST"
@@ -483,7 +490,7 @@ struct LiveInferenceIntegrationTests {
         try config.save(to: configDirectory.appendingPathComponent("config.json").path)
 
         let process = Process()
-        _ = try await startServer(
+        let outputPipe = try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
@@ -491,6 +498,7 @@ struct LiveInferenceIntegrationTests {
             extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
         )
         defer { stopServer(process) }
+        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
         request.httpMethod = "POST"
@@ -560,6 +568,13 @@ struct LiveInferenceIntegrationTests {
         let http = try #require(response as? HTTPURLResponse)
         #expect(http.statusCode == 200)
         return try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
+    }
+
+    private func assertServerResponsive(port: Int) async throws {
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/v1/models"))
+        let (_, response) = try await URLSession.shared.data(from: url)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
     }
 
     private func stopServer(_ process: Process) {

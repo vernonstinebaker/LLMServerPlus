@@ -153,89 +153,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         let id = "chatcmpl-\(UUID().uuidString.prefix(8))"
         let created = Int64(Date().timeIntervalSince1970)
         let model = request.model
-
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                continuation.yield(OpenAIModels.ChatCompletionChunk(
-                    id: id,
-                    created: created,
-                    model: model,
-                    choices: [OpenAIModels.ChunkChoice(
-                        index: 0,
-                        delta: OpenAIModels.Delta(role: "assistant"),
-                        finishReason: nil
-                    )]
-                ))
-
-                var toolName: String?
-                var toolArgs: String?
-                do {
-                    for try await event in eventStream {
-                        try Task.checkCancellation()
-                        switch event {
-                        case let .tokens(token):
-                            continuation.yield(OpenAIModels.ChatCompletionChunk(
-                                id: id,
-                                created: created,
-                                model: model,
-                                choices: [OpenAIModels.ChunkChoice(
-                                    index: 0,
-                                    delta: OpenAIModels.Delta(content: token),
-                                    finishReason: nil
-                                )]
-                            ))
-                        case .reasoning:
-                            break
-                        case let .toolInvocation(name, argsJSON):
-                            toolName = name
-                            toolArgs = argsJSON
-                            throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
-                        case let .usage(promptTokens, completionTokens, loopDetected):
-                            continuation.yield(OpenAIModels.ChatCompletionChunk(
-                                id: id,
-                                created: created,
-                                model: model,
-                                choices: [OpenAIModels.ChunkChoice(
-                                    index: 0,
-                                    delta: OpenAIModels.Delta(),
-                                    finishReason: "stop"
-                                )],
-                                usage: OpenAIModels.Usage(
-                                    promptTokens: promptTokens,
-                                    completionTokens: completionTokens,
-                                    totalTokens: promptTokens + completionTokens,
-                                    xLoopDetected: loopDetected ? true : nil
-                                )
-                            ))
-                        }
-                    }
-                    continuation.finish()
-                } catch is CancellationError {
-                    continuation.finish()
-                } catch let invocation as ServiceToolInvocation {
-                    let toolCallID = invocation.toolCallId ?? "call_\(UUID().uuidString.prefix(8))"
-                    let name = toolName ?? invocation.toolName
-                    let args = toolArgs ?? invocation.jsonArguments
-
-                    continuation.yield(OpenAIModels.ChatCompletionChunk(
-                        id: id,
-                        created: created,
-                        model: model,
-                        choices: [OpenAIModels.ChunkChoice(
-                            index: 0,
-                            delta: OpenAIModels.Delta(toolCalls: [
-                                .init(id: toolCallID, function: .init(name: name, arguments: args))
-                            ]),
-                            finishReason: "tool_calls"
-                        )]
-                    ))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { @Sendable _ in task.cancel() }
-        }
+        return makeChatChunkStream(eventStream: eventStream, id: id, created: created, model: model)
     }
 
     public func streamNormalizedEvents(request: OpenAIModels
@@ -260,31 +178,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             tools: request.tools ?? [],
             toolChoice: request.toolChoice?.runtimeChoice
         )
-
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    for try await event in eventStream {
-                        try Task.checkCancellation()
-                        if case let .usage(p, c, loopDetected) = event {
-                            continuation.yield(.usage(promptTokens: p, completionTokens: c, loopDetected: loopDetected))
-                        } else if let normalized = event.normalized {
-                            continuation.yield(normalized)
-                        }
-                    }
-                    continuation.yield(.finish(reason: "stop"))
-                    continuation.finish()
-                } catch is CancellationError {
-                    continuation.finish()
-                } catch let invocation as ServiceToolInvocation {
-                    continuation.yield(.toolInvocation(name: invocation.toolName, argsJSON: invocation.jsonArguments))
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { @Sendable _ in task.cancel() }
-        }
+        return makeNormalizedEventStream(eventStream: eventStream)
     }
 
     public func queueDepth() async -> Int {
@@ -344,6 +238,234 @@ public final class MLXService: ModelService, @unchecked Sendable {
         guard supported.contains(bits) else {
             throw MLXServiceError.unsupportedQuantization(bits)
         }
+    }
+
+    private func makeChatChunkStream(
+        eventStream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
+        id: String,
+        created: Int64,
+        model: String
+    ) -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                await forwardChatChunks(from: eventStream, to: continuation, id: id, created: created, model: model)
+            }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
+        }
+    }
+
+    private func forwardChatChunks(
+        from eventStream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
+        to continuation: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>.Continuation,
+        id: String,
+        created: Int64,
+        model: String
+    ) async {
+        guard yieldChatChunk(to: continuation, id: id, created: created, model: model, delta: .init(role: "assistant")) else {
+            return
+        }
+
+        var toolName: String?
+        var toolArgs: String?
+        do {
+            for try await event in eventStream {
+                try Task.checkCancellation()
+                guard
+                    handleChatEvent(
+                        event,
+                        continuation: continuation,
+                        id: id,
+                        created: created,
+                        model: model,
+                        toolName: &toolName,
+                        toolArgs: &toolArgs
+                    ) else
+                {
+                    if case .toolInvocation = event {
+                        throw ServiceToolInvocation(
+                            toolName: toolName ?? "unknown",
+                            jsonArguments: toolArgs ?? "{}"
+                        )
+                    }
+                    return
+                }
+            }
+            continuation.finish()
+        } catch is CancellationError {
+            continuation.finish()
+        } catch let invocation as ServiceToolInvocation {
+            guard
+                yieldToolInvocationChunk(
+                    invocation,
+                    to: continuation,
+                    id: id,
+                    created: created,
+                    model: model,
+                    toolName: toolName,
+                    toolArgs: toolArgs
+                ) else
+            {
+                return
+            }
+            continuation.finish()
+        } catch {
+            continuation.finish(throwing: error)
+        }
+    }
+
+    private func handleChatEvent(
+        _ event: ModelRuntimeEvent,
+        continuation: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>.Continuation,
+        id: String,
+        created: Int64,
+        model: String,
+        toolName: inout String?,
+        toolArgs: inout String?
+    ) -> Bool {
+        switch event {
+        case let .tokens(token):
+            return yieldChatChunk(
+                to: continuation,
+                id: id,
+                created: created,
+                model: model,
+                delta: .init(content: token)
+            )
+        case .reasoning:
+            return true
+        case let .toolInvocation(name, argsJSON):
+            toolName = name
+            toolArgs = argsJSON
+            return false
+        case let .usage(promptTokens, completionTokens, loopDetected):
+            let usage = OpenAIModels.Usage(
+                promptTokens: promptTokens,
+                completionTokens: completionTokens,
+                totalTokens: promptTokens + completionTokens,
+                xLoopDetected: loopDetected ? true : nil
+            )
+            return yieldChatChunk(
+                to: continuation,
+                id: id,
+                created: created,
+                model: model,
+                delta: .init(),
+                finishReason: "stop",
+                usage: usage
+            )
+        }
+    }
+
+    private func yieldToolInvocationChunk(
+        _ invocation: ServiceToolInvocation,
+        to continuation: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>.Continuation,
+        id: String,
+        created: Int64,
+        model: String,
+        toolName: String?,
+        toolArgs: String?
+    ) -> Bool {
+        let toolCallID = invocation.toolCallId ?? "call_\(UUID().uuidString.prefix(8))"
+        let name = toolName ?? invocation.toolName
+        let args = toolArgs ?? invocation.jsonArguments
+        return yieldChatChunk(
+            to: continuation,
+            id: id,
+            created: created,
+            model: model,
+            delta: .init(toolCalls: [.init(id: toolCallID, function: .init(name: name, arguments: args))]),
+            finishReason: "tool_calls"
+        )
+    }
+
+    private func yieldChatChunk(
+        to continuation: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>.Continuation,
+        id: String,
+        created: Int64,
+        model: String,
+        delta: OpenAIModels.Delta,
+        finishReason: String? = nil,
+        usage: OpenAIModels.Usage? = nil
+    ) -> Bool {
+        let chunk = OpenAIModels.ChatCompletionChunk(
+            id: id,
+            created: created,
+            model: model,
+            choices: [OpenAIModels.ChunkChoice(index: 0, delta: delta, finishReason: finishReason)],
+            usage: usage
+        )
+        if case .terminated = continuation.yield(chunk) {
+            return false
+        }
+        return true
+    }
+
+    private func makeNormalizedEventStream(
+        eventStream: AsyncThrowingStream<ModelRuntimeEvent, Error>
+    ) -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                await forwardNormalizedEvents(from: eventStream, to: continuation)
+            }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
+        }
+    }
+
+    private func forwardNormalizedEvents(
+        from eventStream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
+        to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
+    ) async {
+        do {
+            for try await event in eventStream {
+                try Task.checkCancellation()
+                guard yieldNormalizedEvent(from: event, to: continuation) else {
+                    return
+                }
+            }
+            guard yieldNormalizedEvent(.finish(reason: "stop"), to: continuation) else {
+                return
+            }
+            continuation.finish()
+        } catch is CancellationError {
+            continuation.finish()
+        } catch let invocation as ServiceToolInvocation {
+            guard
+                yieldNormalizedEvent(
+                    .toolInvocation(name: invocation.toolName, argsJSON: invocation.jsonArguments),
+                    to: continuation
+                ) else
+            {
+                return
+            }
+            continuation.finish()
+        } catch {
+            continuation.finish(throwing: error)
+        }
+    }
+
+    private func yieldNormalizedEvent(
+        from event: ModelRuntimeEvent,
+        to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
+    ) -> Bool {
+        switch event {
+        case let .usage(promptTokens, completionTokens, loopDetected):
+            yieldNormalizedEvent(
+                .usage(promptTokens: promptTokens, completionTokens: completionTokens, loopDetected: loopDetected),
+                to: continuation
+            )
+        default:
+            event.normalized.map { yieldNormalizedEvent($0, to: continuation) } ?? true
+        }
+    }
+
+    private func yieldNormalizedEvent(
+        _ event: NormalizedStreamEvent,
+        to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
+    ) -> Bool {
+        if case .terminated = continuation.yield(event) {
+            return false
+        }
+        return true
     }
 }
 

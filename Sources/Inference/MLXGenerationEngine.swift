@@ -300,7 +300,7 @@ public enum MLXGenerationEngine {
                         state: nil
                     )
 
-                    let arraysToEval = cache.flatMap { $0.state }
+                    let arraysToEval = cache.flatMap(\.state)
                     if !arraysToEval.isEmpty {
                         await Task.yield()
                         eval(arraysToEval)
@@ -406,7 +406,7 @@ public enum MLXGenerationEngine {
                                     cache: generationContext.cache.isEmpty ? nil : generationContext.cache
                                 )
 
-                                let stepArraysToEval = generationContext.cache.flatMap { $0.state }
+                                let stepArraysToEval = generationContext.cache.flatMap(\.state)
                                 if !stepArraysToEval.isEmpty {
                                     await Task.yield()
                                     eval(stepArraysToEval)
@@ -473,7 +473,7 @@ public enum MLXGenerationEngine {
                     )
                 }
 
-                let arraysToEval = cache.flatMap { $0.state }
+                let arraysToEval = cache.flatMap(\.state)
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)

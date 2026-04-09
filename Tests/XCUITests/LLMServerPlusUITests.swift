@@ -134,7 +134,10 @@ final class LLMServerPlusUITests: XCTestCase {
         let collapseButton = launchedApp.buttons["sidebar.left"]
         if collapseButton.waitForExistence(timeout: 2) {
             collapseButton.click()
-            XCTAssertFalse(launchedApp.buttons["Server"].exists, "Tab labels should be hidden when sidebar is collapsed")
+            XCTAssertFalse(
+                launchedApp.buttons["Server"].exists,
+                "Tab labels should be hidden when sidebar is collapsed"
+            )
         }
     }
 }

@@ -98,6 +98,14 @@ enum CLICommandRunner {
 
         case .stop:
             await stopServer()
+
+        case .mcpBridge:
+            do {
+                let config = loadConfig(port: nil, modelsDir: nil)
+                try await MCPBridgeCommand.run(config: config)
+            } catch {
+                print("Bridge error: \(error)")
+            }
         }
     }
 
@@ -280,6 +288,11 @@ enum CLICommandRunner {
             modelServiceFactory: modelServiceFactory,
             localModelListerFactory: localModelListerFactory,
             remoteModelListerFactory: remoteModelListerFactory,
+            mcpServiceFactory: { config in
+                config.mcpEnabled
+                    ? MCPServiceManager(configuredServers: config.mcpServers)
+                    : nil
+            },
             logFileURL: URL(fileURLWithPath: ServerConfig.configDirectory)
                 .appendingPathComponent("request-log.jsonl")
         )

@@ -17,6 +17,7 @@ struct ServerConfigTests {
         #expect(config.allowedOrigins == ["*"])
         #expect(config.trustLoopback == true)
         #expect(config.mcpEnabled == false)
+        #expect(config.mcpAutoExecute == false)
         #expect(config.mcpServers.isEmpty)
         #expect(config.maxConcurrentInferenceSlots == 1)
         #expect(config.maxInferenceQueueDepth == 10)
@@ -37,6 +38,7 @@ struct ServerConfigTests {
             allowedOrigins: ["https://example.com"],
             trustLoopback: false,
             mcpEnabled: true,
+            mcpAutoExecute: true,
             mcpServers: [.init(name: "playwright", transport: .streamableHTTP, url: "http://a Mac:8931/mcp")]
         )
         #expect(config.port == 8080)
@@ -45,6 +47,7 @@ struct ServerConfigTests {
         #expect(config.allowedOrigins == ["https://example.com"])
         #expect(config.trustLoopback == false)
         #expect(config.mcpEnabled == true)
+        #expect(config.mcpAutoExecute == true)
         #expect(config.mcpServers.count == 1)
     }
 
@@ -57,6 +60,7 @@ struct ServerConfigTests {
             allowedOrigins: ["*"],
             trustLoopback: true,
             mcpEnabled: true,
+            mcpAutoExecute: true,
             mcpServers: [.init(name: "webdav", transport: .stdio, command: "/Users/user/bin/webdav-mcp")],
             maxConcurrentInferenceSlots: 4,
             maxInferenceQueueDepth: 20,
@@ -74,6 +78,7 @@ struct ServerConfigTests {
         #expect(decoded.authToken == "tok")
         #expect(decoded.allowedOrigins == ["*"])
         #expect(decoded.mcpEnabled == true)
+        #expect(decoded.mcpAutoExecute == true)
         #expect(decoded.mcpServers.count == 1)
         #expect(decoded.maxConcurrentInferenceSlots == 4)
         #expect(decoded.maxInferenceQueueDepth == 20)

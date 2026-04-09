@@ -148,6 +148,53 @@ struct LLMServerReloadTests {
 
         try await server.stop()
     }
+
+    @Test("mcpServiceFactory is called by applyConfig when MCP enabled changes")
+    func mcpServiceFactoryCalledOnApplyConfig() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1", mcpEnabled: false)
+        let initialService = StubReloadModelService()
+        let initialMCPService: MCPServiceManager? = nil
+        let factoryCalled = ActorBool()
+        let factory: @Sendable (ServerConfig) async -> (any MCPService)? = { newConfig in
+            await factoryCalled.set(true)
+            return newConfig.mcpEnabled
+                ? MCPServiceManager(configuredServers: newConfig.mcpServers)
+                : nil
+        }
+        let server = LLMServer(
+            config: config,
+            modelService: initialService,
+            mcpService: initialMCPService,
+            mcpServiceFactory: factory,
+            persist: { _ in }
+        )
+        let boundPort = try await server.start()
+
+        let updatedConfig = ServerConfig(
+            port: boundPort,
+            listenHost: "127.0.0.1",
+            mcpEnabled: true,
+            mcpServers: [MCPServerConfig(name: "test-mcp", transport: .stdio, command: "echo")]
+        )
+        _ = try await server.applyConfig(updatedConfig)
+
+        let wasCalled = await factoryCalled.value
+        #expect(wasCalled, "mcpServiceFactory must be called when MCP enabled changes")
+        #expect(await server.currentMCPService != nil, "MCP service should be created when enabled")
+
+        // Test disabling MCP
+        let disabledConfig = ServerConfig(
+            port: boundPort,
+            listenHost: "127.0.0.1",
+            mcpEnabled: false,
+            mcpServers: [MCPServerConfig(name: "test-mcp", transport: .stdio, command: "echo")]
+        )
+        _ = try await server.applyConfig(disabledConfig)
+
+        #expect(await server.currentMCPService == nil, "MCP service should be nil when disabled")
+
+        try await server.stop()
+    }
 }
 
 private actor StubReloadModelService: ModelService, TaggedModelService {

@@ -11,9 +11,13 @@ public struct OpenAIHandler {
     }
 
     private let modelService: any ModelService
+    private let config: ServerConfig
+    private let mcpService: any MCPService
 
-    public init(modelService: any ModelService) {
+    public init(modelService: any ModelService, config: ServerConfig, mcpService: any MCPService) {
         self.modelService = modelService
+        self.config = config
+        self.mcpService = mcpService
     }
 
     public func handleModels() async -> String {
@@ -52,7 +56,13 @@ public struct OpenAIHandler {
         ]
 
         do {
-            let response = try await modelService.completeChat(request: request, priority: priority)
+            let response: OpenAIModels.ChatCompletionResponse
+            if config.mcpAutoExecute {
+                let loop = ToolExecutionLoop(modelService: modelService, mcpService: mcpService)
+                response = try await loop.run(request: request, priority: priority)
+            } else {
+                response = try await modelService.completeChat(request: request, priority: priority)
+            }
             let json = (try? JSONCoding.encodeString(response)) ?? "{}"
             return (.ok, json, backpressureHeaders)
         } catch SchedulerError.queueFull {
@@ -110,7 +120,17 @@ public struct OpenAIHandler {
             }
         }
 
-        if request.includeReasoning == true {
+        if config.mcpAutoExecute {
+            return await streamWithLoop(
+                request: request,
+                priority: priority,
+                writer: writer,
+                context: context,
+                eventLoop: eventLoop,
+                keepAliveTask: keepAliveTask,
+                isChannelActive: isChannelActive
+            )
+        } else if request.includeReasoning == true {
             return await streamNormalized(
                 request: request,
                 priority: priority,
@@ -322,6 +342,59 @@ public struct OpenAIHandler {
         let activeSlots = await modelService.activeSlotCount()
         let slotCapacity = await modelService.slotCapacity()
         return #"{"queue_depth":\#(queueDepth),"queue_capacity":\#(queueCapacity),"active_slots":\#(activeSlots),"slot_capacity":\#(slotCapacity)}"#
+    }
+
+    private func streamWithLoop(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority,
+        writer: SSEStream.BufferedWriter,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        keepAliveTask: Task<Void, Never>,
+        isChannelActive: @escaping @Sendable () async -> Bool
+    ) async -> StreamUsage {
+        let loop = ToolExecutionLoop(modelService: modelService, mcpService: mcpService)
+        let loopStream = loop.stream(request: request, priority: priority)
+        let id = "loop-\(UUID().uuidString.prefix(8))"
+        let created = Int64(Date().timeIntervalSince1970)
+        let model = request.model
+
+        var promptTokens: Int?
+        var completionTokens: Int?
+
+        do {
+            for try await event in loopStream {
+                keepAliveTask.cancel()
+                switch event {
+                case let .trace(text):
+                    let traceChunk = OpenAIModels.ChatCompletionChunk(
+                        id: id,
+                        created: created,
+                        model: model,
+                        choices: [.init(index: 0, delta: .init(content: text), finishReason: nil)]
+                    )
+                    if let json = try? JSONCoding.encodeString(traceChunk) {
+                        writer.writeChunk(json)
+                    }
+                case let .chunk(chunk):
+                    if let json = try? JSONCoding.encodeString(chunk) {
+                        writer.writeChunk(json)
+                    }
+                case let .finalTokens(p, c):
+                    promptTokens = p
+                    completionTokens = c
+                case .finalResponse:
+                    break
+                }
+            }
+        } catch {
+            keepAliveTask.cancel()
+            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+        }
+
+        keepAliveTask.cancel()
+        writer.writeDone()
+        return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
     }
 
     private func errorJSON(_ message: String) -> String {

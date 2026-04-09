@@ -49,10 +49,10 @@ public enum MCPTransportAdapter {
             )
         case .ok:
             writeSimpleJSON(status: .ok, headers: finalHeaders, body: "", cors: [], ctxBound: ctxBound, loop: loop)
-        case .data(let data, _):
+        case let .data(data, _):
             let bodyStr = String(data: data, encoding: .utf8) ?? ""
             writeSimpleJSON(status: .ok, headers: finalHeaders, body: bodyStr, cors: [], ctxBound: ctxBound, loop: loop)
-        case .error(let statusCode, _, _, _):
+        case let .error(statusCode, _, _, _):
             let code = HTTPResponseStatus(statusCode: statusCode)
             let bytes = response.bodyData ?? Data()
             let bodyStr = String(data: bytes, encoding: .utf8) ?? ""
@@ -64,7 +64,7 @@ public enum MCPTransportAdapter {
                 ctxBound: ctxBound,
                 loop: loop
             )
-        case .stream(let asyncStream, _):
+        case let .stream(asyncStream, _):
             writeStream(asyncStream: asyncStream, headers: finalHeaders, ctxBound: ctxBound, loop: loop)
         }
     }

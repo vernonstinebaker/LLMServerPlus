@@ -50,7 +50,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
         let getConfig: @Sendable () -> ServerConfig = { config }
 
-        openAIHandler = OpenAIHandler(modelService: modelService)
+        openAIHandler = OpenAIHandler(
+            modelService: modelService,
+            config: config,
+            mcpService: mcpService ?? NullMCPService()
+        )
         anthropicHandler = AnthropicHandler(modelService: modelService)
         geminiHandler = GeminiHandler(modelService: modelService)
         mcpHandler = MCPHandler(mcpService: mcpService ?? NullMCPService())

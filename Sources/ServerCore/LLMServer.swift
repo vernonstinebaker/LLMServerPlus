@@ -30,6 +30,7 @@ public actor LLMServer {
         modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)? = nil,
         localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
+        mcpServiceFactory: (@Sendable (ServerConfig) async -> (any MCPService)?)? = nil,
         persist: (@Sendable (ServerConfig) throws -> Void)? = nil,
         logFileURL: URL? = nil
     ) {
@@ -42,6 +43,7 @@ public actor LLMServer {
         self.modelServiceFactory = modelServiceFactory
         self.localModelListerFactory = localModelListerFactory
         self.remoteModelListerFactory = remoteModelListerFactory
+        self.mcpServiceFactory = mcpServiceFactory
         self.persist = persist ?? { try $0.save() }
         logStore = RequestLogStore(logFileURL: logFileURL)
     }
@@ -54,10 +56,16 @@ public actor LLMServer {
         config
     }
 
+    var currentMCPService: (any MCPService)? {
+        mcpService
+    }
+
     public var currentModelServiceTag: String {
         if let tagged = modelService as? TaggedModelService { return tagged.tag }
         return ""
     }
+
+    private let mcpServiceFactory: (@Sendable (ServerConfig) async -> (any MCPService)?)?
 
     public func applyReload(
         config newConfig: ServerConfig,
@@ -93,6 +101,26 @@ public actor LLMServer {
         try persist(config)
         if let factory = modelServiceFactory {
             modelService = await factory(config)
+        }
+        if let factory = mcpServiceFactory {
+            mcpService = try await factory(config)
+            // Ensure proxy server is started/stopped based on new MCP service
+            if let mcp = mcpService {
+                Task {
+                    do {
+                        try await mcp.startProxyServer()
+                    } catch {
+                        print("Failed to start MCP proxy server: \(error)")
+                    }
+                }
+            } else {
+                // Stop existing proxy if MCP service was disabled
+                if let currentMCPService = mcpService {
+                    Task {
+                        await currentMCPService.stopProxyServer()
+                    }
+                }
+            }
         }
         if let listerFactory = localModelListerFactory {
             localModelLister = await listerFactory(config)

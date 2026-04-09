@@ -96,4 +96,16 @@ struct RouterTests {
         #expect(Router.normalize("/v1/diagnostics/cache") == "/diagnostics/cache")
         #expect(Router.route(method: .POST, path: "/diagnostics/cache") == .notFound)
     }
+
+    @Test("GET /mcp/sse routes to v1MCPSse")
+    func routeMCPSse() {
+        #expect(Router.route(method: .GET, path: "/mcp/sse") == .v1MCPSse)
+        #expect(Router.route(method: .POST, path: "/mcp/sse") == .notFound)
+    }
+
+    @Test("POST /mcp/messages routes to v1MCPMessage")
+    func routeMCPMessage() {
+        #expect(Router.route(method: .POST, path: "/mcp/messages") == .v1MCPMessage)
+        #expect(Router.route(method: .GET, path: "/mcp/messages") == .notFound)
+    }
 }

@@ -10,6 +10,8 @@ public enum Router {
         case anthropicMessages
         case geminiGenerateContent(model: String)
         case geminiStreamGenerateContent(model: String)
+        case v1MCPSse
+        case v1MCPMessage
         case mcpHealth
         case mcpStatus
         case mcpTools
@@ -81,6 +83,10 @@ public enum Router {
             return .anthropicMessages
         case (.GET, "/mcp/health"):
             return .mcpHealth
+        case (.GET, "/mcp/sse"):
+            return .v1MCPSse
+        case (.POST, "/mcp/messages"):
+            return .v1MCPMessage
         case (.GET, "/mcp/status"):
             return .mcpStatus
         case (.GET, "/mcp/tools"):

@@ -1,6 +1,7 @@
 import Foundation
 import Inference
 import LLMServerModels
+import MCP
 @testable import ServerCore
 import Testing
 
@@ -206,8 +207,9 @@ private actor ConfigSpy {
 }
 
 private actor StubMCPService: MCPService {
-    func startStdioServer() async throws {}
-    func stopStdioServer() async {}
+    func startProxyServer() async throws {}
+    func stopProxyServer() async {}
+    func handleProxyRequest(method: String, path: String, headers: [String: String], body: Data?) async -> HTTPResponse? { nil }
     func refreshServers(_ servers: [MCPServerConfig]) async {}
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [

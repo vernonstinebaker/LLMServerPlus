@@ -23,6 +23,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private let modelsHandler: ModelsHandler
     private let mcpServersHandler: MCPServersHandler
     private let diagnosticsHandler: DiagnosticsHandler
+    private let mcpService: any MCPService
 
     init(
         modelService: any ModelService,
@@ -39,6 +40,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         self.config = config
         self.rateLimiter = rateLimiter
         self.logStore = logStore
+        self.mcpService = mcpService ?? NullMCPService()
         stateRef = NIOLoopBound(RequestState(), eventLoop: eventLoop)
 
         let throwingMutator: @Sendable (ServerConfig) async throws -> ServerConfig = configMutator ?? { c in c }
@@ -237,6 +239,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         if
             await handleMCPRoutes(
                 route,
+                head: head,
                 bodyData: bodyData,
                 ctxBound: ctxBound,
                 loop: loop,
@@ -611,6 +614,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
     private func handleMCPRoutes(
         _ route: Router.Route,
+        head: HTTPRequestHead,
         bodyData: Data?,
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
@@ -645,9 +649,17 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             let (status, body) = mcpHandler.handleHealth()
             sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
-        case .mcpStatus, .mcpTools, .mcpCall:
+        case .mcpStatus, .mcpTools, .mcpCall, .v1MCPSse, .v1MCPMessage:
             log.shouldLog = false
-            await dispatchMCPRoute(route, bodyData: bodyData, bound: ctxBound, loop: loop, cors: cors, log: &log)
+            await dispatchMCPRoute(
+                route,
+                head: head,
+                bodyData: bodyData,
+                bound: ctxBound,
+                loop: loop,
+                cors: cors,
+                log: &log
+            )
             return true
         default:
             return false
@@ -656,6 +668,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
     private func dispatchMCPRoute(
         _ route: Router.Route,
+        head: HTTPRequestHead,
         bodyData: Data?,
         bound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
@@ -675,6 +688,18 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
         let (code, json): (HTTPResponseStatus, String)
         switch route {
+        case .v1MCPSse, .v1MCPMessage:
+            await MCPTransportAdapter.handleRequest(
+                method: head.method,
+                path: head.uri,
+                headers: head.headers,
+                bodyData: bodyData,
+                mcpService: mcpService,
+                ctxBound: bound,
+                loop: loop,
+                corsHeaders: cors
+            )
+            return
         case .mcpStatus: (code, json) = await mcpHandler.handleStatus()
         case .mcpTools: (code, json) = await mcpHandler.handleListTools()
         case .mcpCall: (code, json) = await mcpHandler.handleCallTool(body: bodyData)

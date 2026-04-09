@@ -1,6 +1,7 @@
 import Foundation
 import Inference
 import LLMServerModels
+import MCP
 @testable import ServerCore
 import Testing
 
@@ -49,8 +50,9 @@ struct MCPHandlerTests {
 private actor StubMCPService: MCPService {
     private(set) var lastCall: (String, JSONValue?)?
 
-    func startStdioServer() async throws {}
-    func stopStdioServer() async {}
+    func startProxyServer() async throws {}
+    func stopProxyServer() async {}
+    func handleProxyRequest(method: String, path: String, headers: [String: String], body: Data?) async -> HTTPResponse? { nil }
     func refreshServers(_ servers: [MCPServerConfig]) async {}
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [.init(id: UUID(), name: "webdav", connected: true, toolCount: 1)])

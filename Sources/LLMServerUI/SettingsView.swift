@@ -495,14 +495,6 @@ public struct SettingsView: View {
                         description: "Expose configured MCP tools through the server endpoints.",
                         isOn: $viewModel.editableConfig.mcpEnabled
                     )
-                    if viewModel.editableConfig.mcpEnabled {
-                        SettingsDivider()
-                        SettingsToggle(
-                            title: "Auto-execute tool calls",
-                            description: "Run tool calls in an agentic loop without user confirmation.",
-                            isOn: $viewModel.editableConfig.mcpAutoExecute
-                        )
-                    }
                 }
                 .frame(maxWidth: .infinity)
             }

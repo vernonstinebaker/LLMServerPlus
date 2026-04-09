@@ -8,7 +8,6 @@ public struct OpenAIHandler {
     public struct StreamUsage: Sendable {
         public let promptTokens: Int?
         public let completionTokens: Int?
-        public let toolsExecuted: [String]
     }
 
     private let modelService: any ModelService
@@ -33,16 +32,13 @@ public struct OpenAIHandler {
     public func handleChatCompletionWithHeaders(
         body: Data?,
         priority: RequestPriority = .normal
-    ) async -> (status: HTTPResponseStatus, json: String, headers: [(
-        String,
-        String
-    )], toolsExecuted: [String]) {
+    ) async -> (status: HTTPResponseStatus, json: String, headers: [(String, String)]) {
         guard let body else {
-            return (.badRequest, errorJSON("Missing request body"), [], [])
+            return (.badRequest, errorJSON("Missing request body"), [])
         }
 
         guard let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
-            return (.badRequest, errorJSON("Invalid request body"), [], [])
+            return (.badRequest, errorJSON("Invalid request body"), [])
         }
 
         let queueDepth = await modelService.queueDepth()
@@ -57,29 +53,19 @@ public struct OpenAIHandler {
         ]
 
         do {
-            let response: OpenAIModels.ChatCompletionResponse
-            var toolsExecuted: [String] = []
-            if config.mcpAutoExecute {
-                let loop = ToolExecutionLoop(modelService: modelService, mcpService: mcpService)
-                let result = try await loop.run(request: request, priority: priority)
-                response = result.response
-                toolsExecuted = result.toolsExecuted
-            } else {
-                response = try await modelService.completeChat(request: request, priority: priority)
-            }
+            let response = try await modelService.completeChat(request: request, priority: priority)
             let json = (try? JSONCoding.encodeString(response)) ?? "{}"
-            return (.ok, json, backpressureHeaders, toolsExecuted)
+            return (.ok, json, backpressureHeaders)
         } catch SchedulerError.queueFull {
             let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
             let headers = backpressureHeaders + [("Retry-After", "\(retryAfterSeconds)")]
             return (
                 .tooManyRequests,
                 errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."),
-                headers,
-                []
+                headers
             )
         } catch {
-            return (.internalServerError, errorJSON(String(describing: error)), backpressureHeaders, [])
+            return (.internalServerError, errorJSON(String(describing: error)), backpressureHeaders)
         }
     }
 
@@ -97,7 +83,7 @@ public struct OpenAIHandler {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return StreamUsage(promptTokens: nil, completionTokens: nil, toolsExecuted: [])
+            return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
 
         let queueDepth = await modelService.queueDepth()
@@ -125,17 +111,7 @@ public struct OpenAIHandler {
             }
         }
 
-        if config.mcpAutoExecute {
-            return await streamWithLoop(
-                request: request,
-                priority: priority,
-                writer: writer,
-                context: context,
-                eventLoop: eventLoop,
-                keepAliveTask: keepAliveTask,
-                isChannelActive: isChannelActive
-            )
-        } else if request.includeReasoning == true {
+        if request.includeReasoning == true {
             return await streamNormalized(
                 request: request,
                 priority: priority,
@@ -183,12 +159,12 @@ public struct OpenAIHandler {
                 eventLoop: eventLoop
             )
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return StreamUsage(promptTokens: nil, completionTokens: nil, toolsExecuted: [])
+            return StreamUsage(promptTokens: nil, completionTokens: nil)
         } catch {
             keepAliveTask.cancel()
             SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return StreamUsage(promptTokens: nil, completionTokens: nil, toolsExecuted: [])
+            return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
 
         return await withTaskGroup(of: StreamUsage.self) { group in
@@ -215,7 +191,7 @@ public struct OpenAIHandler {
                     SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
                     SSEStream.writeDone(context: context, eventLoop: eventLoop)
                 }
-                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens, toolsExecuted: [])
+                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
             }
             group.addTask {
                 while !Task.isCancelled {
@@ -223,9 +199,9 @@ public struct OpenAIHandler {
                     guard !Task.isCancelled else { break }
                     if await !isChannelActive() { break }
                 }
-                return StreamUsage(promptTokens: nil, completionTokens: nil, toolsExecuted: [])
+                return StreamUsage(promptTokens: nil, completionTokens: nil)
             }
-            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil, toolsExecuted: [])
+            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil)
             group.cancelAll()
             return result
         }
@@ -247,7 +223,7 @@ public struct OpenAIHandler {
             keepAliveTask.cancel()
             SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return StreamUsage(promptTokens: nil, completionTokens: nil, toolsExecuted: [])
+            return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
 
         let id = "chatcmpl-\(UUID().uuidString.prefix(8))"
@@ -283,7 +259,7 @@ public struct OpenAIHandler {
                     SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
                     SSEStream.writeDone(context: context, eventLoop: eventLoop)
                 }
-                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens, toolsExecuted: [])
+                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
             }
             group.addTask {
                 while !Task.isCancelled {
@@ -291,9 +267,9 @@ public struct OpenAIHandler {
                     guard !Task.isCancelled else { break }
                     if await !isChannelActive() { break }
                 }
-                return StreamUsage(promptTokens: nil, completionTokens: nil, toolsExecuted: [])
+                return StreamUsage(promptTokens: nil, completionTokens: nil)
             }
-            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil, toolsExecuted: [])
+            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil)
             group.cancelAll()
             return result
         }
@@ -347,62 +323,6 @@ public struct OpenAIHandler {
         let activeSlots = await modelService.activeSlotCount()
         let slotCapacity = await modelService.slotCapacity()
         return #"{"queue_depth":\#(queueDepth),"queue_capacity":\#(queueCapacity),"active_slots":\#(activeSlots),"slot_capacity":\#(slotCapacity)}"#
-    }
-
-    private func streamWithLoop(
-        request: OpenAIModels.ChatCompletionRequest,
-        priority: RequestPriority,
-        writer: SSEStream.BufferedWriter,
-        context: NIOLoopBound<ChannelHandlerContext>,
-        eventLoop: EventLoop,
-        keepAliveTask: Task<Void, Never>,
-        isChannelActive: @escaping @Sendable () async -> Bool
-    ) async -> StreamUsage {
-        let loop = ToolExecutionLoop(modelService: modelService, mcpService: mcpService)
-        let loopStream = loop.stream(request: request, priority: priority)
-        let id = "loop-\(UUID().uuidString.prefix(8))"
-        let created = Int64(Date().timeIntervalSince1970)
-        let model = request.model
-
-        var promptTokens: Int?
-        var completionTokens: Int?
-        var executedTools: [String] = []
-
-        do {
-            for try await event in loopStream {
-                keepAliveTask.cancel()
-                switch event {
-                case let .trace(text):
-                    let traceChunk = OpenAIModels.ChatCompletionChunk(
-                        id: id,
-                        created: created,
-                        model: model,
-                        choices: [.init(index: 0, delta: .init(content: text), finishReason: nil)]
-                    )
-                    if let json = try? JSONCoding.encodeString(traceChunk) {
-                        writer.writeChunk(json)
-                    }
-                case let .chunk(chunk):
-                    if let json = try? JSONCoding.encodeString(chunk) {
-                        writer.writeChunk(json)
-                    }
-                case let .finalTokens(p, c):
-                    promptTokens = p
-                    completionTokens = c
-                case .finalResponse:
-                    break
-                case let .toolCalled(name):
-                    executedTools.append(name)
-                }
-            }
-        } catch {
-            keepAliveTask.cancel()
-            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
-        }
-
-        keepAliveTask.cancel()
-        writer.writeDone()
-        return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens, toolsExecuted: executedTools)
     }
 
     private func errorJSON(_ message: String) -> String {

@@ -196,31 +196,6 @@ struct SettingsHandlerTests {
         #expect(received?.localTopP == nil)
         #expect(received?.localKVBits == nil)
     }
-
-    @Test("GET settings includes mcpAutoExecute")
-    func getSettingsIncludesMCPAutoExecute() async {
-        let config = ServerConfig(mcpEnabled: true, mcpAutoExecute: true)
-        let handler = SettingsHandler(currentConfig: { config }, mutate: { _ in config })
-        let (status, body) = await handler.handleGet()
-        #expect(status.code == 200)
-        #expect(body.contains("mcpAutoExecute"))
-    }
-
-    @Test("PATCH settings updates mcpAutoExecute")
-    func patchSettingsUpdatesMCPAutoExecute() async {
-        let config = ServerConfig(mcpEnabled: true, mcpAutoExecute: false)
-        let spy = ConfigSpy()
-        let handler = SettingsHandler(currentConfig: { config }, mutate: { new in
-            await spy.record(new)
-            return new
-        })
-        let patch = #"{"mcpAutoExecute":true}"#
-        let (status, _) = await handler.handlePatch(body: patch.data(using: .utf8))
-        #expect(status.code == 200)
-        let received = await spy.received
-        #expect(received?.mcpAutoExecute == true)
-        #expect(received?.mcpEnabled == true)
-    }
 }
 
 private actor ConfigSpy {

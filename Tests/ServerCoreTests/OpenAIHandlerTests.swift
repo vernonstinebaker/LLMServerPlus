@@ -15,7 +15,7 @@ struct OpenAIHandlerTests {
             config: ServerConfig(),
             mcpService: NullMCPService()
         )
-        let (status, json, _, _) = await handler.handleChatCompletionWithHeaders(body: nil, priority: .normal)
+        let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: nil, priority: .normal)
         #expect(status.code == 400)
         #expect(json.contains("Missing request body"))
     }
@@ -27,7 +27,7 @@ struct OpenAIHandlerTests {
             config: ServerConfig(),
             mcpService: NullMCPService()
         )
-        let (status, _, _, _) = await handler.handleChatCompletionWithHeaders(body: Data("{}".utf8), priority: .normal)
+        let (status, _, _) = await handler.handleChatCompletionWithHeaders(body: Data("{}".utf8), priority: .normal)
         #expect(status.code == 400)
     }
 
@@ -36,7 +36,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService()
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (status, json, _, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 200)
         #expect(json.contains("Hello!"))
     }
@@ -46,7 +46,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(shouldThrow: .generic)
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (status, _, _, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (status, _, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 500)
     }
 
@@ -57,7 +57,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(shouldThrow: .queueFull)
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (status, json, _, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 429)
         #expect(json.contains("queue"))
     }
@@ -67,7 +67,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(shouldThrow: .queueFull)
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (status, _, headers, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (status, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 429)
         let retryAfter = headers.first(where: { $0.0.lowercased() == "retry-after" })
         #expect(retryAfter != nil)
@@ -83,7 +83,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(queueDepth: 3, activeSlots: 2)
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (_, _, headers, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let queueDepthHeader = headers.first(where: { $0.0 == "X-Queue-Depth" })
         #expect(queueDepthHeader?.1 == "3")
     }
@@ -93,7 +93,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(queueDepth: 0, activeSlots: 1)
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (_, _, headers, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let activeSlotsHeader = headers.first(where: { $0.0 == "X-Active-Slots" })
         #expect(activeSlotsHeader?.1 == "1")
     }
@@ -103,7 +103,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(shouldThrow: .queueFull, queueDepth: 10, activeSlots: 4)
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (_, _, headers, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let queueDepthHeader = headers.first(where: { $0.0 == "X-Queue-Depth" })
         #expect(queueDepthHeader?.1 == "10")
     }
@@ -113,7 +113,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(queueCapacity: 20, slotCapacity: 4)
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (_, _, headers, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let header = headers.first(where: { $0.0 == "X-Queue-Max" })
         #expect(header?.1 == "20")
     }
@@ -123,7 +123,7 @@ struct OpenAIHandlerTests {
         let service = MockOpenAIModelService(queueCapacity: 20, slotCapacity: 4)
         let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
         let body = try makeRequestBody()
-        let (_, _, headers, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let header = headers.first(where: { $0.0 == "X-Max-Slots" })
         #expect(header?.1 == "4")
     }

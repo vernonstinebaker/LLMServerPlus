@@ -30,7 +30,7 @@ struct ToolExecutionLoopTests {
         ])
         let loop = Self.makeLoop(model: model)
         let result = try await loop.run(request: makeRequest(), priority: .normal)
-        #expect(result.choices.first?.message.content?.textValue == "Hello, world!")
+        #expect(result.response.choices.first?.message.content?.textValue == "Hello, world!")
         #expect(model.calledCount == 1)
     }
 
@@ -43,7 +43,7 @@ struct ToolExecutionLoopTests {
         ])
         let loop = Self.makeLoop(model: model, mcp: mcp)
         let result = try await loop.run(request: makeRequest(), priority: .normal)
-        #expect(result.choices.first?.message.content?.textValue == "Today is 2026-04-09.")
+        #expect(result.response.choices.first?.message.content?.textValue == "Today is 2026-04-09.")
         #expect(model.calledCount == 2)
         #expect(await mcp.calledTools == ["date_today"])
     }
@@ -54,7 +54,7 @@ struct ToolExecutionLoopTests {
         let model = StubLoopModel(responses: Array(repeating: .toolCall(name: "loop_forever", args: "{}"), count: 10))
         let loop = Self.makeLoop(model: model, mcp: mcp, maxIterations: 3)
         let result = try await loop.run(request: makeRequest(), priority: .normal)
-        let text = result.choices.first?.message.content?.textValue ?? ""
+        let text = result.response.choices.first?.message.content?.textValue ?? ""
         #expect(text.contains("limit reached"))
         #expect(model.calledCount == 3)
     }
@@ -68,7 +68,7 @@ struct ToolExecutionLoopTests {
         ])
         let loop = Self.makeLoop(model: model, mcp: mcp, maxCompletionTokens: 8000)
         let result = try await loop.run(request: makeRequest(), priority: .normal)
-        let reason = result.choices.first?.finishReason
+        let reason = result.response.choices.first?.finishReason
         #expect(reason == "length")
         #expect(model.calledCount == 2)
     }
@@ -82,8 +82,29 @@ struct ToolExecutionLoopTests {
         ])
         let loop = Self.makeLoop(model: model, mcp: mcp)
         let result = try await loop.run(request: makeRequest(), priority: .normal)
-        #expect(result.usage?.completionTokens == 150)
-        #expect(result.usage?.promptTokens == 200)
+        #expect(result.response.usage?.completionTokens == 150)
+        #expect(result.response.usage?.promptTokens == 200)
+    }
+
+    @Test("run() reports toolsExecuted for each tool invocation")
+    func runReportsToolsExecuted() async throws {
+        let mcp = StubLoopMCPService(tools: ["search", "lookup"], result: "ok")
+        let model = StubLoopModel(responses: [
+            .toolCall(name: "search", args: "{}"),
+            .toolCall(name: "lookup", args: "{}"),
+            .text("done")
+        ])
+        let loop = Self.makeLoop(model: model, mcp: mcp)
+        let result = try await loop.run(request: makeRequest(), priority: .normal)
+        #expect(result.toolsExecuted == ["search", "lookup"])
+    }
+
+    @Test("run() returns empty toolsExecuted when no tools called")
+    func runReturnsEmptyToolsExecutedWithNoTools() async throws {
+        let model = StubLoopModel(responses: [.text("plain answer")])
+        let loop = Self.makeLoop(model: model)
+        let result = try await loop.run(request: makeRequest(), priority: .normal)
+        #expect(result.toolsExecuted.isEmpty)
     }
 
     // MARK: - Streaming path
@@ -104,7 +125,7 @@ struct ToolExecutionLoopTests {
             switch event {
             case let .trace(t): traceTexts.append(t)
             case let .chunk(c): contentChunks.append(c.choices.first?.delta.content ?? "")
-            case .finalTokens, .finalResponse: break
+            case .finalTokens, .finalResponse, .toolCalled: break
             }
         }
 
@@ -124,6 +145,22 @@ struct ToolExecutionLoopTests {
             if case .finalTokens = event { didGetFinalTokens = true }
         }
         #expect(didGetFinalTokens)
+    }
+
+    @Test("stream() emits toolCalled events for each tool invocation")
+    func streamEmitsToolCalledEvents() async throws {
+        let mcp = StubLoopMCPService(tools: ["find_files"], result: "file.txt")
+        let model = StubLoopModel(responses: [
+            .toolCall(name: "find_files", args: "{}"),
+            .text("Found file.txt")
+        ])
+        let loop = Self.makeLoop(model: model, mcp: mcp)
+
+        var toolCalledNames: [String] = []
+        for try await event in loop.stream(request: makeRequest(), priority: .normal) {
+            if case let .toolCalled(name) = event { toolCalledNames.append(name) }
+        }
+        #expect(toolCalledNames == ["find_files"])
     }
 
     // MARK: - Helpers

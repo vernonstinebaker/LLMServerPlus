@@ -102,32 +102,49 @@ struct LogEntryRow: View {
     }()
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(String(entry.statusCode))
-                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                .foregroundStyle(statusColor)
-                .frame(width: 36, alignment: .trailing)
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                Text(String(entry.statusCode))
+                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                    .foregroundStyle(statusColor)
+                    .frame(width: 36, alignment: .trailing)
 
-            Text(entry.method)
-                .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                .foregroundStyle(.secondary)
-                .frame(width: 44, alignment: .leading)
+                Text(entry.method)
+                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, alignment: .leading)
 
-            Text(entry.path)
-                .font(.system(size: 12, design: .monospaced))
-                .lineLimit(1)
-                .truncationMode(.middle)
+                Text(entry.path)
+                    .font(.system(size: 12, design: .monospaced))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
 
-            Spacer()
+                Spacer()
 
-            Text(String(format: "%.0f ms", entry.durationMs))
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.secondary)
+                Text(String(format: "%.0f ms", entry.durationMs))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.secondary)
 
-            Text(Self.timeFormatter.string(from: entry.timestamp))
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.tertiary)
-                .frame(width: 60, alignment: .trailing)
+                Text(Self.timeFormatter.string(from: entry.timestamp))
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 60, alignment: .trailing)
+            }
+            if let toolCalls = entry.toolCalls, !toolCalls.isEmpty {
+                HStack(spacing: 4) {
+                    Spacer().frame(width: 80)
+                    ForEach(toolCalls, id: \.self) { tool in
+                        Text(tool)
+                            .font(.system(size: 9, weight: .medium, design: .monospaced))
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 2)
+                            .background(Color.accentColor.opacity(0.12))
+                            .foregroundStyle(Color.accentColor)
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
+                    Spacer()
+                }
+            }
         }
         .padding(.vertical, 5)
     }

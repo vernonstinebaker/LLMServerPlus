@@ -274,7 +274,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             if let sessionId = parameters.sessionId {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
-                let arraysToEval = cacheToStore.flatMap(\.state)
+                let arraysToEval = cacheToStore.flatMap { $0.state }
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)
@@ -309,7 +309,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                         progressTracker: progressTracker
                     ).asAsyncThrowingStream()
                 }
-                let arraysToEval = cacheToStore.flatMap(\.state)
+                let arraysToEval = cacheToStore.flatMap { $0.state }
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)
@@ -394,9 +394,9 @@ public actor MLXGenerationBackend: GenerationBackend {
             let url = URL(fileURLWithPath: modelPath)
             let isVLM = isVisionModel(at: url)
             let container: ModelContainer = if isVLM {
-                try await VLMModelFactory.shared.loadContainer(from: url, using: HuggingFaceTokenizerLoader())
+                try await VLMModelFactory.shared.loadContainer(configuration: .init(directory: url))
             } else {
-                try await loadModelContainer(from: url, using: HuggingFaceTokenizerLoader())
+                try await loadModelContainer(directory: url)
             }
             let weightsSizeBytes = computeWeightsSizeBytes(at: url)
             return ModelEntry(
@@ -554,11 +554,11 @@ public actor MLXGenerationBackend: GenerationBackend {
                 buildToolsSpec: { capturedToolsSpec },
                 generation: generation,
                 runtime: runtimeConfig,
-                existingCache: nil,
-                cachedTokens: nil
+                existingCache: Optional<[any KVCache]>.none,
+                cachedTokens: Optional<[Int]>.none
             )
             for await _ in stream {}
-            _ = await generationTask.value
+            await generationTask.value
 
             let cacheToStore = snapshotCache ?? cache
             let tokensToStore = snapshotTokens ?? promptTokens
@@ -568,7 +568,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 return
             }
 
-            let arraysToEval = cacheToStore.flatMap(\.state)
+            let arraysToEval = cacheToStore.flatMap { $0.state }
             if !arraysToEval.isEmpty {
                 await Task.yield()
                 eval(arraysToEval)

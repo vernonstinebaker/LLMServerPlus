@@ -4,6 +4,7 @@ import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import OSLog
+import Tokenizers
 
 public func effectiveCacheOffset(_ cache: [any KVCache]) -> Int {
     for layer in cache {
@@ -20,7 +21,7 @@ public enum MLXGenerationEngine {
     private static let maxImageSize = CGSize(width: 1024, height: 1024)
     private final class ResultBox: @unchecked Sendable {
         let stream: AsyncStream<MLXLMCommon.TokenGeneration>
-        let tokenizer: any MLXLMCommon.Tokenizer
+        let tokenizer: any Tokenizers.Tokenizer
         let cache: CacheBox
         let promptTokens: [Int]
         let generationTask: Task<Void, Never>
@@ -30,7 +31,7 @@ public enum MLXGenerationEngine {
 
         init(
             stream: AsyncStream<MLXLMCommon.TokenGeneration>,
-            tokenizer: any MLXLMCommon.Tokenizer,
+            tokenizer: any Tokenizers.Tokenizer,
             cache: CacheBox,
             promptTokens: [Int],
             generationTask: Task<Void, Never>,
@@ -138,7 +139,7 @@ public enum MLXGenerationEngine {
         cachedTokens: [Int]?
     ) async throws -> (
         AsyncStream<MLXLMCommon.TokenGeneration>,
-        any MLXLMCommon.Tokenizer,
+        any Tokenizers.Tokenizer,
         [any KVCache],
         [Int],
         Task<Void, Never>,
@@ -299,7 +300,7 @@ public enum MLXGenerationEngine {
                         state: nil
                     )
 
-                    let arraysToEval = cache.flatMap(\.state)
+                    let arraysToEval = cache.flatMap { $0.state }
                     if !arraysToEval.isEmpty {
                         await Task.yield()
                         eval(arraysToEval)
@@ -328,7 +329,7 @@ public enum MLXGenerationEngine {
                     final class GenerationContext: @unchecked Sendable {
                         let model: any LanguageModel
                         let cache: [any KVCache]
-                        let tokenizer: any MLXLMCommon.Tokenizer
+                        let tokenizer: any Tokenizers.Tokenizer
                         let stopTokenIDs: Set<Int>
                         var processor: (any LogitProcessor)?
                         let sampler: any LogitSampler
@@ -338,7 +339,7 @@ public enum MLXGenerationEngine {
                         init(
                             model: any LanguageModel,
                             cache: [any KVCache],
-                            tokenizer: any MLXLMCommon.Tokenizer,
+                            tokenizer: any Tokenizers.Tokenizer,
                             stopTokenIDs: Set<Int>,
                             processor: (any LogitProcessor)?,
                             sampler: any LogitSampler,
@@ -405,7 +406,7 @@ public enum MLXGenerationEngine {
                                     cache: generationContext.cache.isEmpty ? nil : generationContext.cache
                                 )
 
-                                let stepArraysToEval = generationContext.cache.flatMap(\.state)
+                                let stepArraysToEval = generationContext.cache.flatMap { $0.state }
                                 if !stepArraysToEval.isEmpty {
                                     await Task.yield()
                                     eval(stepArraysToEval)
@@ -472,7 +473,7 @@ public enum MLXGenerationEngine {
                     )
                 }
 
-                let arraysToEval = cache.flatMap(\.state)
+                let arraysToEval = cache.flatMap { $0.state }
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)

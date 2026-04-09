@@ -86,7 +86,10 @@ private final class StubTokenizer: Tokenizers.Tokenizer, @unchecked Sendable {
         []
     }
 
-    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: Tokenizers.ChatTemplateArgument) throws -> [Int] {
+    func applyChatTemplate(
+        messages: [Tokenizers.Message],
+        chatTemplate: Tokenizers.ChatTemplateArgument
+    ) throws -> [Int] {
         []
     }
 

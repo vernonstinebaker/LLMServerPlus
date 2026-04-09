@@ -204,11 +204,45 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         let requestStart = Date()
 
         if await handleSystemRoutes(route, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) { return log }
-        if await handleChatRoutes(route, head: head, bodyData: bodyData, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log, requestStart: requestStart) { return log }
-        if await handleSettingsRoutes(route, bodyData: bodyData, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) { return log }
-        if await handleProviderRoutes(route, bodyData: bodyData, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) { return log }
+        if
+            await handleChatRoutes(
+                route,
+                head: head,
+                bodyData: bodyData,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: corsHeaders,
+                log: &log,
+                requestStart: requestStart
+            ) { return log }
+        if
+            await handleSettingsRoutes(
+                route,
+                bodyData: bodyData,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: corsHeaders,
+                log: &log
+            ) { return log }
+        if
+            await handleProviderRoutes(
+                route,
+                bodyData: bodyData,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: corsHeaders,
+                log: &log
+            ) { return log }
         if await handleModelsRoutes(route, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) { return log }
-        if await handleMCPRoutes(route, bodyData: bodyData, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) { return log }
+        if
+            await handleMCPRoutes(
+                route,
+                bodyData: bodyData,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: corsHeaders,
+                log: &log
+            ) { return log }
 
         log.status = .notFound
         loop.execute {
@@ -243,12 +277,19 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             return true
         case .health:
             log.shouldLog = false
-            sendJSON(status: .ok, body: #"{"status":"healthy","name":"llmserverplus"}"#, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: .ok,
+                body: #"{"status":"healthy","name":"llmserverplus"}"#,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound
+            )
             return true
         case .log:
             log.shouldLog = false
             let entries = await logStore?.allEntries() ?? []
-            let json = (try? String(data: JSONCoding.encode(RequestLogResponse(entries: entries)), encoding: .utf8)) ?? #"{"entries":[]}"#
+            let json = (try? String(data: JSONCoding.encode(RequestLogResponse(entries: entries)), encoding: .utf8)) ??
+                #"{"entries":[]}"#
             sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
         case .logClear:
@@ -294,10 +335,25 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     ) async -> Bool {
         switch route {
         case .chatCompletions:
-            await handleOpenAIChatRoute(head: head, bodyData: bodyData, ctxBound: ctxBound, loop: loop, cors: cors, log: &log, requestStart: requestStart)
+            await handleOpenAIChatRoute(
+                head: head,
+                bodyData: bodyData,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: cors,
+                log: &log,
+                requestStart: requestStart
+            )
             return true
         case .anthropicMessages:
-            await handleAnthropicChatRoute(bodyData: bodyData, ctxBound: ctxBound, loop: loop, cors: cors, log: &log, requestStart: requestStart)
+            await handleAnthropicChatRoute(
+                bodyData: bodyData,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: cors,
+                log: &log,
+                requestStart: requestStart
+            )
             return true
         case let .geminiGenerateContent(model):
             let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(model: model, body: bodyData)
@@ -305,11 +361,22 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             loop.execute {
                 let ctx = ctxBound.value
                 guard ctx.channel.isActive else { return }
-                self.writeResponse(context: ctx, status: status, headers: cors + [("Content-Type", "application/json")] + extraHeaders, body: json)
+                self.writeResponse(
+                    context: ctx,
+                    status: status,
+                    headers: cors + [("Content-Type", "application/json")] + extraHeaders,
+                    body: json
+                )
             }
             return true
         case let .geminiStreamGenerateContent(model):
-            await geminiHandler.handleStreamGenerateContent(model: model, body: bodyData, context: ctxBound, eventLoop: loop, corsHeaders: cors)
+            await geminiHandler.handleStreamGenerateContent(
+                model: model,
+                body: bodyData,
+                context: ctxBound,
+                eventLoop: loop,
+                corsHeaders: cors
+            )
             loop.execute { ctxBound.value.close(promise: nil) }
             return true
         default:
@@ -341,9 +408,17 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             }
             loop.execute { ctxBound.value.close(promise: nil) }
         } else {
-            let (status, json, extraHeaders) = await openAIHandler.handleChatCompletionWithHeaders(body: bodyData, priority: priority)
+            let (status, json, extraHeaders) = await openAIHandler.handleChatCompletionWithHeaders(
+                body: bodyData,
+                priority: priority
+            )
             log.status = status
-            if let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data) {
+            if
+                let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(
+                    OpenAIModels.ChatCompletionResponse.self,
+                    from: data
+                )
+            {
                 log.model = resp.model
                 log.promptTokens = resp.usage?.promptTokens
                 log.completionTokens = resp.usage?.completionTokens
@@ -356,7 +431,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             loop.execute {
                 let ctx = ctxBound.value
                 guard ctx.channel.isActive else { return }
-                self.writeResponse(context: ctx, status: status, headers: cors + [("Content-Type", "application/json")] + extraHeaders, body: json)
+                self.writeResponse(
+                    context: ctx,
+                    status: status,
+                    headers: cors + [("Content-Type", "application/json")] + extraHeaders,
+                    body: json
+                )
             }
         }
     }
@@ -372,12 +452,22 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         let req = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0) }
         log.model = req?.model
         if req?.stream == true {
-            await anthropicHandler.handleMessagesStream(body: bodyData, context: ctxBound, eventLoop: loop, corsHeaders: cors)
+            await anthropicHandler.handleMessagesStream(
+                body: bodyData,
+                context: ctxBound,
+                eventLoop: loop,
+                corsHeaders: cors
+            )
             loop.execute { ctxBound.value.close(promise: nil) }
         } else {
             let (status, json, extraHeaders) = await anthropicHandler.handleMessages(body: bodyData)
             log.status = status
-            if let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: data) {
+            if
+                let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(
+                    AnthropicModels.MessagesResponse.self,
+                    from: data
+                )
+            {
                 log.promptTokens = resp.usage.inputTokens
                 log.completionTokens = resp.usage.outputTokens
                 log.finishReason = resp.stopReason
@@ -389,7 +479,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             loop.execute {
                 let ctx = ctxBound.value
                 guard ctx.channel.isActive else { return }
-                self.writeResponse(context: ctx, status: status, headers: cors + [("Content-Type", "application/json")] + extraHeaders, body: json)
+                self.writeResponse(
+                    context: ctx,
+                    status: status,
+                    headers: cors + [("Content-Type", "application/json")] + extraHeaders,
+                    body: json
+                )
             }
         }
     }
@@ -558,7 +653,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             return false
         }
     }
-
 
     private func dispatchMCPRoute(
         _ route: Router.Route,

@@ -274,7 +274,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             if let sessionId = parameters.sessionId {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
-                let arraysToEval = cacheToStore.flatMap { $0.state }
+                let arraysToEval = cacheToStore.flatMap(\.state)
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)
@@ -309,7 +309,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                         progressTracker: progressTracker
                     ).asAsyncThrowingStream()
                 }
-                let arraysToEval = cacheToStore.flatMap { $0.state }
+                let arraysToEval = cacheToStore.flatMap(\.state)
                 if !arraysToEval.isEmpty {
                     await Task.yield()
                     eval(arraysToEval)
@@ -554,8 +554,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 buildToolsSpec: { capturedToolsSpec },
                 generation: generation,
                 runtime: runtimeConfig,
-                existingCache: Optional<[any KVCache]>.none,
-                cachedTokens: Optional<[Int]>.none
+                existingCache: [any KVCache]?.none,
+                cachedTokens: [Int]?.none
             )
             for await _ in stream {}
             await generationTask.value
@@ -568,7 +568,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 return
             }
 
-            let arraysToEval = cacheToStore.flatMap { $0.state }
+            let arraysToEval = cacheToStore.flatMap(\.state)
             if !arraysToEval.isEmpty {
                 await Task.yield()
                 eval(arraysToEval)

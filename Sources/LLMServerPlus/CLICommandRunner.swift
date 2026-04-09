@@ -214,11 +214,6 @@ enum CLICommandRunner {
 
         if let mcpService {
             await mcpService.refreshServers(config.mcpServers)
-            do {
-                try await mcpService.startStdioServer()
-            } catch {
-                os_log(.error, "MCP stdio server failed to start: %{public}@", error.localizedDescription)
-            }
         }
 
         let modelServiceFactory: @Sendable (ServerConfig) async -> any ModelService = { newConfig in

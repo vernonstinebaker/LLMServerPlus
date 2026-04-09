@@ -52,7 +52,15 @@ private actor StubMCPService: MCPService {
 
     func startProxyServer() async throws {}
     func stopProxyServer() async {}
-    func handleProxyRequest(method: String, path: String, headers: [String: String], body: Data?) async -> HTTPResponse? { nil }
+    func handleProxyRequest(
+        method: String,
+        path: String,
+        headers: [String: String],
+        body: Data?
+    ) async -> HTTPResponse? {
+        nil
+    }
+
     func refreshServers(_ servers: [MCPServerConfig]) async {}
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [.init(id: UUID(), name: "webdav", connected: true, toolCount: 1)])

@@ -24,6 +24,7 @@ public enum CLI {
         case stop
         case reload
         case help
+        case mcpBridge
     }
 
     // swiftlint:disable:next cyclomatic_complexity
@@ -183,6 +184,9 @@ public enum CLI {
         case "reload":
             return .reload
 
+        case "mcp-bridge":
+            return .mcpBridge
+
         case "help", "--help", "-h":
             return .help
 
@@ -212,6 +216,7 @@ public enum CLI {
       status                  Check server status
       stop                    Stop the running server
       reload                  Reload config in the running server (SIGHUP)
+      mcp-bridge              Stdio bridge to the local daemon's MCP endpoints
       help                    Show this help
 
     Serve Options:

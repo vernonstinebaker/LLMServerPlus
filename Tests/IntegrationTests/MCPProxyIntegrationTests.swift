@@ -56,8 +56,8 @@ struct MCPProxyIntegrationTests {
             "params": [
                 "protocolVersion": "2024-11-05",
                 "capabilities": [:] as [String: Any],
-                "clientInfo": ["name": "test", "version": "1.0"],
-            ] as [String: Any],
+                "clientInfo": ["name": "test", "version": "1.0"]
+            ] as [String: Any]
         ]
         let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
         #expect(response.statusCode == 200)
@@ -84,8 +84,8 @@ struct MCPProxyIntegrationTests {
             "params": [
                 "protocolVersion": "2024-11-05",
                 "capabilities": [:] as [String: Any],
-                "clientInfo": ["name": "test", "version": "1.0"],
-            ] as [String: Any],
+                "clientInfo": ["name": "test", "version": "1.0"]
+            ] as [String: Any]
         ]
         let (_, initResponse) = try await mcpPost(port: port, path: "/mcp/messages", body: initBody)
         #expect(initResponse.statusCode == 200)
@@ -95,7 +95,7 @@ struct MCPProxyIntegrationTests {
             "jsonrpc": "2.0",
             "id": "2",
             "method": "tools/list",
-            "params": [:] as [String: Any],
+            "params": [:] as [String: Any]
         ]
         let (listData, listResponse) = try await mcpPost(port: port, path: "/mcp/messages", body: listBody)
         #expect(listResponse.statusCode == 200)
@@ -120,8 +120,8 @@ struct MCPProxyIntegrationTests {
             "params": [
                 "protocolVersion": "2024-11-05",
                 "capabilities": [:] as [String: Any],
-                "clientInfo": ["name": "test", "version": "1.0"],
-            ] as [String: Any],
+                "clientInfo": ["name": "test", "version": "1.0"]
+            ] as [String: Any]
         ]
         let (_, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
         #expect(response.statusCode == 404)
@@ -174,7 +174,7 @@ private final actor StubProxyMCPService: MCPService {
                         name: "echo_stub",
                         description: "Echoes input",
                         inputSchema: .object(["type": .string("object")])
-                    ),
+                    )
                 ])
             }
             return .init(tools: [])
@@ -207,8 +207,14 @@ private final actor StubProxyMCPService: MCPService {
     }
 
     func refreshServers(_: [MCPServerConfig]) async {}
-    func status() async throws -> MCPStatusResponse { MCPStatusResponse(servers: []) }
-    func listTools() async throws -> MCPToolsResponse { MCPToolsResponse(servers: [], tools: []) }
+    func status() async throws -> MCPStatusResponse {
+        MCPStatusResponse(servers: [])
+    }
+
+    func listTools() async throws -> MCPToolsResponse {
+        MCPToolsResponse(servers: [], tools: [])
+    }
+
     func listToolsForServer(_: String) async throws -> MCPServerSummary {
         throw MCPServiceError.invalidConfiguration("stub")
     }
@@ -219,7 +225,9 @@ private final actor StubProxyMCPService: MCPService {
 }
 
 private struct ProxyTestModelService: ModelService {
-    func listModels() async -> [ModelInfo] { [] }
+    func listModels() async -> [ModelInfo] {
+        []
+    }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
         OpenAIModels.ChatCompletionResponse(

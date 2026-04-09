@@ -7,7 +7,7 @@
 - **Unified Host**: The main `llmserverplus` process hosts both the OpenAI API and the MCP proxy.
 - **Dual Capabilities**:
   1. **[IMPLEMENTED]** A full MCP Server Proxy (`/mcp/messages`) acting as an Aggregator for local tools (Vikunja, WebDAV, etc.).
-  2. **[NEXT]** A Server-Side Agentic Loop on the `/v1/chat/completions` endpoint for "dumb" clients like OpenCat.
+  2. **[DONE]** A Server-Side Agentic Loop on the `/v1/chat/completions` endpoint for "dumb" clients like OpenCat.
 - **Opt-In Safety**: All features toggleable via config. Strict token circuit-breakers to prevent OOM.
 
 ---
@@ -20,6 +20,7 @@
 #### Phase 2: Stdio CLI Bridge (Bridge for Claude Desktop)
 - Native MCP clients like Claude Desktop only connect via standard I/O (stdio). They cannot connect directly to our HTTP/SSE endpoints via their config files.
 - **Goal:** Implement a lightweight `llmserverplus mcp-bridge` CLI command. When run, it takes `stdin` and forwards it via HTTP POST to our local daemon's `/mcp/messages` endpoint, and pipes the daemon's responses back out to `stdout`. This allows Claude Desktop to use `llmserverplus` as its sole unified toolbox.
+- **Status:** **DONE** (`Sources/LLMServerCLI/MCPBridgeCommand.swift`, commit `11d1f4ee`).
 
 #### Phase 3: Server-Side Agentic Loop (Making OpenCat Work)
 - **The Problem:** OpenCat speaks standard OpenAI `/v1/chat/completions`. It understands text, not MCP. To let OpenCat use tools like `vikunja`, the server must handle the back-and-forth reasoning loop internally.
@@ -34,6 +35,7 @@
     `> 🛠️ **Calling Tool:** vikunja_create_task...`
     `> ✅ **Success**`
     `(Final LLM response text)`
+- **Status:** **DONE** (`Sources/ServerCore/ToolExecutionLoop.swift`, commit `11d1f4ee`).
 
 #### Phase 4: Observability & Release
 - Add structured logging for agentic reasoning steps in the menubar app.

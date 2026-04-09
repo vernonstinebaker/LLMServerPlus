@@ -164,6 +164,9 @@ public actor LLMServer {
     }
 
     public func stop() async throws {
+        if let mcp = mcpService {
+            await mcp.stopProxyServer()
+        }
         if let ch = channel {
             try? await ch.close()
         }

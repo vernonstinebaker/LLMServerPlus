@@ -8,6 +8,11 @@ public protocol MCPService: Sendable {
     func listTools() async throws -> MCPToolsResponse
     func listToolsForServer(_ name: String) async throws -> MCPServerSummary
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse
+
+    // Proxy Methods
+    func startProxyServer() async throws
+    func stopProxyServer() async
+    func handleProxyRequest(method: String, path: String, headers: [String: String], body: Data?) async -> HTTPResponse?
 }
 
 public final actor MCPServiceManager: MCPService {
@@ -51,6 +56,10 @@ public final actor MCPServiceManager: MCPService {
     private var connections: [UUID: ClientConnection] = [:]
     private var toolsByName: [String: RegisteredTool] = [:]
 
+    private var proxyTransport: StatelessHTTPServerTransport?
+    private var proxyServer: Server?
+    private var proxyServerTask: Task<Void, Never>?
+
     public init(
         configuredServers: [MCPServerConfig] = [],
         connectTimeout: Duration = .seconds(10)
@@ -58,6 +67,68 @@ public final actor MCPServiceManager: MCPService {
         self.connectTimeout = connectTimeout
         self.configuredServers = configuredServers
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
+    }
+
+    public func startProxyServer() async throws {
+        guard proxyServer == nil else { return }
+
+        let transport = StatelessHTTPServerTransport()
+        let server = Server(
+            name: "LLMServerPlus MCP Proxy",
+            version: "0.1.0",
+            capabilities: .init(tools: .init(listChanged: true))
+        )
+
+        await server.withMethodHandler(ListTools.self) { _ in
+            let response = await self.currentToolsForMCP()
+            return .init(tools: response)
+        }
+
+        await server.withMethodHandler(CallTool.self) { params in
+            do {
+                let arguments = params.arguments.map { Self.valueObjectToJSONValue(.object($0)) }
+                let response = try await self.callTool(name: params.name, arguments: arguments)
+                return .init(content: response.content.map(Self.toMCPContent), isError: response.isError)
+            } catch {
+                return .init(
+                    content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)],
+                    isError: true
+                )
+            }
+        }
+
+        proxyServerTask = Task.detached(priority: .userInitiated) {
+            do {
+                try await server.start(transport: transport)
+                await server.waitUntilCompleted()
+            } catch {}
+        }
+
+        proxyServer = server
+        proxyTransport = transport
+    }
+
+    public func stopProxyServer() async {
+        proxyServerTask?.cancel()
+        proxyServerTask = nil
+        if let proxyServer {
+            await proxyServer.stop()
+        }
+        proxyServer = nil
+        proxyTransport = nil
+    }
+
+    public func handleProxyRequest(
+        method: String,
+        path: String,
+        headers: [String: String],
+        body: Data?
+    ) async -> HTTPResponse? {
+        guard let transport = proxyTransport else {
+            return .error(statusCode: 503, MCPError.internalError("Proxy transport not initialized"))
+        }
+        let request = HTTPRequest(method: method, headers: headers, body: body, path: path)
+        return await transport.handleRequest(request)
     }
 
     public func refreshServers(_ servers: [MCPServerConfig]) async {

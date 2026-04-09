@@ -214,6 +214,7 @@ enum CLICommandRunner {
 
         if let mcpService {
             await mcpService.refreshServers(config.mcpServers)
+            try? await mcpService.startProxyServer()
         }
 
         let modelServiceFactory: @Sendable (ServerConfig) async -> any ModelService = { newConfig in

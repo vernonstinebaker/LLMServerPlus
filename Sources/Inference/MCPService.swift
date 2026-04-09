@@ -3,8 +3,6 @@ import LLMServerModels
 import MCP
 
 public protocol MCPService: Sendable {
-    func startStdioServer() async throws
-    func stopStdioServer() async
     func refreshServers(_ servers: [MCPServerConfig]) async
     func status() async throws -> MCPStatusResponse
     func listTools() async throws -> MCPToolsResponse
@@ -53,9 +51,6 @@ public final actor MCPServiceManager: MCPService {
     private var connections: [UUID: ClientConnection] = [:]
     private var toolsByName: [String: RegisteredTool] = [:]
 
-    private var stdioServer: Server?
-    private var stdioServerTask: Task<Void, Never>?
-
     public init(
         configuredServers: [MCPServerConfig] = [],
         connectTimeout: Duration = .seconds(10)
@@ -63,53 +58,6 @@ public final actor MCPServiceManager: MCPService {
         self.connectTimeout = connectTimeout
         self.configuredServers = configuredServers
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
-    }
-
-    public func startStdioServer() async throws {
-        guard stdioServer == nil else {
-            return
-        }
-
-        let server = Server(
-            name: "LLMServerPlus MCP",
-            version: "0.1.0",
-            capabilities: .init(tools: .init(listChanged: true))
-        )
-
-        await server.withMethodHandler(ListTools.self) { _ in
-            let response = await self.currentToolsForMCP()
-            return .init(tools: response)
-        }
-
-        await server.withMethodHandler(CallTool.self) { params in
-            do {
-                let arguments = params.arguments.map { Self.valueObjectToJSONValue(.object($0)) }
-                let response = try await self.callTool(name: params.name, arguments: arguments)
-                return .init(content: response.content.map(Self.toMCPContent), isError: response.isError)
-            } catch {
-                return .init(
-                    content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)],
-                    isError: true
-                )
-            }
-        }
-
-        stdioServerTask = Task.detached(priority: .userInitiated) {
-            do {
-                try await server.start(transport: StdioTransport())
-                await server.waitUntilCompleted()
-            } catch {}
-        }
-        stdioServer = server
-    }
-
-    public func stopStdioServer() async {
-        stdioServerTask?.cancel()
-        stdioServerTask = nil
-        if let stdioServer {
-            await stdioServer.stop()
-        }
-        stdioServer = nil
     }
 
     public func refreshServers(_ servers: [MCPServerConfig]) async {

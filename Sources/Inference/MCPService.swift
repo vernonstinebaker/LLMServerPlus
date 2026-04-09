@@ -105,7 +105,10 @@ public final actor MCPServiceManager: MCPService {
             await server.waitUntilCompleted()
         }
 
-        let request = HTTPRequest(method: method, headers: headers, body: body, path: path)
+        var normalizedHeaders = headers
+        normalizedHeaders.removeValue(forKey: "accept")
+        normalizedHeaders["Accept"] = "application/json"
+        let request = HTTPRequest(method: method, headers: normalizedHeaders, body: body, path: path)
         return await transport.handleRequest(request)
     }
 

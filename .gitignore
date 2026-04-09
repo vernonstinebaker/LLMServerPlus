@@ -4,6 +4,7 @@
 .deriveddata*/
 .DS_Store
 .swiftpm/
+Package.resolved
 default.profraw
 *.profraw
 *.profdata

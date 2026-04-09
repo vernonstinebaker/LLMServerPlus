@@ -40,7 +40,7 @@ jobs:
         run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
 
       - name: Build
-        run: swift build
+        run: swift package update && swift build
 
       - name: Test
         run: swift test
@@ -57,6 +57,9 @@ jobs:
 
       - name: Install Periphery
         run: brew install periphery
+
+      - name: Refresh Dependencies
+        run: swift package update
 
       - name: Scan for unused code
         run: periphery scan --format xcode

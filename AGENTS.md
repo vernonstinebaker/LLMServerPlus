@@ -14,7 +14,7 @@ LLMServerPlus is a focused macOS application that serves local MLX models and pr
 
 **Authoritative API reference:** See `API.md`
 
-**Scope:** Local model serving + remote provider proxying. No agents, memory, sandbox, plugins, voice, or other agentic features.
+**Scope:** Local model serving + remote provider proxying. Supports server-side agentic loops for MCP tools, but no built-in memory, sandbox, voice, or self-hosted non-MCP plugins.
 
 ## Definition of Done
 

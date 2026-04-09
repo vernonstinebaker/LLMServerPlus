@@ -8,6 +8,12 @@ public struct ToolExecutionLoop: Sendable {
         case chunk(OpenAIModels.ChatCompletionChunk)
         case finalResponse(OpenAIModels.ChatCompletionResponse)
         case finalTokens(prompt: Int, completion: Int)
+        case toolCalled(String)
+    }
+
+    public struct LoopResult: Sendable {
+        public let response: OpenAIModels.ChatCompletionResponse
+        public let toolsExecuted: [String]
     }
 
     public struct Config: Sendable {
@@ -33,11 +39,12 @@ public struct ToolExecutionLoop: Sendable {
     public func run(
         request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
-    ) async throws -> OpenAIModels.ChatCompletionResponse {
+    ) async throws -> LoopResult {
         let tools = try await buildToolDefinitions()
         var messages = request.messages
         var totalPromptTokens = 0
         var totalCompletionTokens = 0
+        var executedTools: [String] = []
 
         for _ in 0 ..< config.maxIterations {
             let loopRequest = OpenAIModels.ChatCompletionRequest(
@@ -65,34 +72,41 @@ public struct ToolExecutionLoop: Sendable {
             guard let choice = response.choices.first else { break }
 
             if totalCompletionTokens >= config.maxCompletionTokensPerLoop {
-                return makeResponse(
-                    id: response.id,
-                    model: response.model,
-                    messages: messages,
-                    text: choice.message.content?.textValue ?? "",
-                    promptTokens: totalPromptTokens,
-                    completionTokens: totalCompletionTokens,
-                    finishReason: "length"
+                return LoopResult(
+                    response: makeResponse(
+                        id: response.id,
+                        model: response.model,
+                        messages: messages,
+                        text: choice.message.content?.textValue ?? "",
+                        promptTokens: totalPromptTokens,
+                        completionTokens: totalCompletionTokens,
+                        finishReason: "length"
+                    ),
+                    toolsExecuted: executedTools
                 )
             }
 
             guard let toolCalls = choice.message.toolCalls, !toolCalls.isEmpty else {
-                return OpenAIModels.ChatCompletionResponse(
-                    id: response.id,
-                    created: response.created,
-                    model: response.model,
-                    choices: response.choices,
-                    usage: OpenAIModels.Usage(
-                        promptTokens: totalPromptTokens,
-                        completionTokens: totalCompletionTokens,
-                        totalTokens: totalPromptTokens + totalCompletionTokens
-                    )
+                return LoopResult(
+                    response: OpenAIModels.ChatCompletionResponse(
+                        id: response.id,
+                        created: response.created,
+                        model: response.model,
+                        choices: response.choices,
+                        usage: OpenAIModels.Usage(
+                            promptTokens: totalPromptTokens,
+                            completionTokens: totalCompletionTokens,
+                            totalTokens: totalPromptTokens + totalCompletionTokens
+                        )
+                    ),
+                    toolsExecuted: executedTools
                 )
             }
 
             messages.append(choice.message)
 
             for call in toolCalls {
+                executedTools.append(call.function.name)
                 let resultText = await executeToolCall(call)
                 messages.append(OpenAIModels.ChatMessage(
                     role: "tool",
@@ -102,14 +116,17 @@ public struct ToolExecutionLoop: Sendable {
             }
         }
 
-        return makeResponse(
-            id: "loop-exceeded",
-            model: request.model,
-            messages: messages,
-            text: "Tool execution loop limit reached (\(config.maxIterations) iterations).",
-            promptTokens: totalPromptTokens,
-            completionTokens: totalCompletionTokens,
-            finishReason: "stop"
+        return LoopResult(
+            response: makeResponse(
+                id: "loop-exceeded",
+                model: request.model,
+                messages: messages,
+                text: "Tool execution loop limit reached (\(config.maxIterations) iterations).",
+                promptTokens: totalPromptTokens,
+                completionTokens: totalCompletionTokens,
+                finishReason: "stop"
+            ),
+            toolsExecuted: executedTools
         )
     }
 
@@ -200,6 +217,7 @@ public struct ToolExecutionLoop: Sendable {
                         for call in accumulatedToolCalls {
                             let traceName = call.function.name
                             continuation.yield(.trace("> 🛠️ **Calling:** `\(traceName)`…\n"))
+                            continuation.yield(.toolCalled(traceName))
                             let resultText = await executeToolCall(call)
                             continuation.yield(.trace("> ✅ **Done**\n\n"))
                             messages.append(OpenAIModels.ChatMessage(

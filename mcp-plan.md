@@ -40,6 +40,7 @@
 #### Phase 4: Observability & Release
 - Add structured logging for agentic reasoning steps in the menubar app.
 - Documentation updates for connecting OpenCat and Claude Desktop.
+- **Status:** **DONE** (`Sources/ServerCore/ToolExecutionLoop.swift`, `Sources/ServerCore/OpenAIHandler.swift`, `Sources/ServerCore/RequestHandler.swift`, `Sources/LLMServerModels/RequestLogEntry.swift`, `Sources/LLMServerUI/InsightsViews.swift`). Tool calls are recorded in the request log and surfaced as badges in the Insights view.
 
 ---
 

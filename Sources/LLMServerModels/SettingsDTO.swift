@@ -8,7 +8,6 @@ public struct SettingsDTO: Codable {
     public var trustLoopback: Bool
     public var listenHost: String
     public var mcpEnabled: Bool
-    public var mcpAutoExecute: Bool
     public var logLevel: LogLevel
     public var modelIdleTimeoutSeconds: Int
     public var maxCachedModels: Int
@@ -22,7 +21,7 @@ public struct SettingsDTO: Codable {
     public var localPrefillStepSize: Int?
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, mcpAutoExecute,
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize
@@ -36,7 +35,6 @@ public struct SettingsDTO: Codable {
         trustLoopback = config.trustLoopback
         listenHost = config.listenHost
         mcpEnabled = config.mcpEnabled
-        mcpAutoExecute = config.mcpAutoExecute
         logLevel = config.logLevel
         modelIdleTimeoutSeconds = config.modelIdleTimeoutSeconds
         maxCachedModels = config.maxCachedModels
@@ -59,7 +57,6 @@ public struct SettingsDTO: Codable {
         trustLoopback = try c.decode(Bool.self, forKey: .trustLoopback)
         listenHost = try c.decode(String.self, forKey: .listenHost)
         mcpEnabled = try c.decode(Bool.self, forKey: .mcpEnabled)
-        mcpAutoExecute = try c.decodeIfPresent(Bool.self, forKey: .mcpAutoExecute) ?? false
         logLevel = try c.decode(LogLevel.self, forKey: .logLevel)
         let defaults = ServerConfig()
         modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? defaults
@@ -86,7 +83,6 @@ public struct SettingsDTO: Codable {
             trustLoopback: trustLoopback,
             listenHost: listenHost,
             mcpEnabled: mcpEnabled,
-            mcpAutoExecute: mcpAutoExecute,
             logLevel: logLevel,
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
             maxCachedModels: maxCachedModels,

@@ -8,7 +8,6 @@ public struct SettingsPatchDTO: Codable {
     public var trustLoopback: Bool?
     public var listenHost: String?
     public var mcpEnabled: Bool?
-    public var mcpAutoExecute: Bool?
     public var logLevel: LogLevel?
     public var modelIdleTimeoutSeconds: Int?
     public var maxCachedModels: Int?
@@ -25,7 +24,7 @@ public struct SettingsPatchDTO: Codable {
     public var localPrefillStepSize: Int??
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled, mcpAutoExecute,
+        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              maxPrefixCachesPerModel, maxPrefixKeyTokens, kvCachePolicy,
@@ -40,7 +39,6 @@ public struct SettingsPatchDTO: Codable {
         trustLoopback = try c.decodeIfPresent(Bool.self, forKey: .trustLoopback)
         listenHost = try c.decodeIfPresent(String.self, forKey: .listenHost)
         mcpEnabled = try c.decodeIfPresent(Bool.self, forKey: .mcpEnabled)
-        mcpAutoExecute = try c.decodeIfPresent(Bool.self, forKey: .mcpAutoExecute)
         logLevel = try c.decodeIfPresent(LogLevel.self, forKey: .logLevel)
         modelIdleTimeoutSeconds = try c.decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds)
         maxCachedModels = try c.decodeIfPresent(Int.self, forKey: .maxCachedModels)
@@ -94,7 +92,6 @@ public struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(trustLoopback, forKey: .trustLoopback)
         try c.encodeIfPresent(listenHost, forKey: .listenHost)
         try c.encodeIfPresent(mcpEnabled, forKey: .mcpEnabled)
-        try c.encodeIfPresent(mcpAutoExecute, forKey: .mcpAutoExecute)
         try c.encodeIfPresent(logLevel, forKey: .logLevel)
         try c.encodeIfPresent(modelIdleTimeoutSeconds, forKey: .modelIdleTimeoutSeconds)
         try c.encodeIfPresent(maxCachedModels, forKey: .maxCachedModels)
@@ -120,7 +117,6 @@ public struct SettingsPatchDTO: Codable {
             trustLoopback: trustLoopback,
             listenHost: listenHost,
             mcpEnabled: mcpEnabled,
-            mcpAutoExecute: mcpAutoExecute,
             logLevel: logLevel,
             modelIdleTimeoutSeconds: modelIdleTimeoutSeconds,
             maxCachedModels: maxCachedModels,

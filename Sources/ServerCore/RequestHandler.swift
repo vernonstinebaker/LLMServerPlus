@@ -178,8 +178,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                         promptTokens: logContext.promptTokens,
                         completionTokens: logContext.completionTokens,
                         tokensPerSecond: logContext.tokensPerSecond,
-                        finishReason: logContext.finishReason,
-                        toolCalls: logContext.toolCalls
+                        finishReason: logContext.finishReason
                     )
                     await store.append(entry)
                 }
@@ -196,7 +195,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var completionTokens: Int?
         var tokensPerSecond: Double?
         var finishReason: String?
-        var toolCalls: [String]?
         var shouldLog: Bool = true
     }
 
@@ -411,19 +409,17 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             )
             log.promptTokens = streamUsage.promptTokens
             log.completionTokens = streamUsage.completionTokens
-            log.toolCalls = streamUsage.toolsExecuted.isEmpty ? nil : streamUsage.toolsExecuted
             if let ct = streamUsage.completionTokens, ct > 0 {
                 let d = Date().timeIntervalSince(requestStart)
                 if d > 0 { log.tokensPerSecond = Double(ct) / d }
             }
             loop.execute { ctxBound.value.close(promise: nil) }
         } else {
-            let (status, json, extraHeaders, toolsExecuted) = await openAIHandler.handleChatCompletionWithHeaders(
+            let (status, json, extraHeaders) = await openAIHandler.handleChatCompletionWithHeaders(
                 body: bodyData,
                 priority: priority
             )
             log.status = status
-            log.toolCalls = toolsExecuted.isEmpty ? nil : toolsExecuted
             if
                 let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(
                     OpenAIModels.ChatCompletionResponse.self,

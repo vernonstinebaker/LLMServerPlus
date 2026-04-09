@@ -8,7 +8,6 @@ public struct ServerConfig: Codable, Sendable {
     public var trustLoopback: Bool
     public var listenHost: String
     public var mcpEnabled: Bool
-    public var mcpAutoExecute: Bool
     public var mcpServers: [MCPServerConfig]
     public var providers: [RemoteProviderConfig]
     public var logLevel: LogLevel
@@ -36,7 +35,6 @@ public struct ServerConfig: Codable, Sendable {
         case trustLoopback
         case listenHost
         case mcpEnabled
-        case mcpAutoExecute
         case mcpServers = "mcp_servers"
         case providers
         case logLevel
@@ -84,7 +82,6 @@ public struct ServerConfig: Codable, Sendable {
         trustLoopback: Bool = true,
         listenHost: String = "127.0.0.1",
         mcpEnabled: Bool = false,
-        mcpAutoExecute: Bool = false,
         mcpServers: [MCPServerConfig] = [],
         providers: [RemoteProviderConfig] = [],
         logLevel: LogLevel = .info,
@@ -109,7 +106,6 @@ public struct ServerConfig: Codable, Sendable {
         self.trustLoopback = trustLoopback
         self.listenHost = listenHost
         self.mcpEnabled = mcpEnabled
-        self.mcpAutoExecute = mcpAutoExecute
         self.mcpServers = mcpServers
         self.providers = providers
         self.logLevel = logLevel
@@ -136,7 +132,6 @@ public struct ServerConfig: Codable, Sendable {
         trustLoopback: Bool? = nil,
         listenHost: String? = nil,
         mcpEnabled: Bool? = nil,
-        mcpAutoExecute: Bool? = nil,
         mcpServers: [MCPServerConfig]? = nil,
         providers: [RemoteProviderConfig]? = nil,
         logLevel: LogLevel? = nil,
@@ -162,7 +157,6 @@ public struct ServerConfig: Codable, Sendable {
             trustLoopback: trustLoopback ?? self.trustLoopback,
             listenHost: listenHost ?? self.listenHost,
             mcpEnabled: mcpEnabled ?? self.mcpEnabled,
-            mcpAutoExecute: mcpAutoExecute ?? self.mcpAutoExecute,
             mcpServers: mcpServers ?? self.mcpServers,
             providers: providers ?? self.providers,
             logLevel: logLevel ?? self.logLevel,
@@ -192,7 +186,6 @@ public struct ServerConfig: Codable, Sendable {
         trustLoopback = try container.decodeIfPresent(Bool.self, forKey: .trustLoopback) ?? true
         listenHost = try container.decodeIfPresent(String.self, forKey: .listenHost) ?? "127.0.0.1"
         mcpEnabled = try container.decodeIfPresent(Bool.self, forKey: .mcpEnabled) ?? false
-        mcpAutoExecute = try container.decodeIfPresent(Bool.self, forKey: .mcpAutoExecute) ?? false
         mcpServers = try container.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? []
         providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
         logLevel = try container.decodeIfPresent(LogLevel.self, forKey: .logLevel) ?? .info

@@ -130,21 +130,6 @@ struct LogEntryRow: View {
                     .foregroundStyle(.tertiary)
                     .frame(width: 60, alignment: .trailing)
             }
-            if let toolCalls = entry.toolCalls, !toolCalls.isEmpty {
-                HStack(spacing: 4) {
-                    Spacer().frame(width: 80)
-                    ForEach(toolCalls, id: \.self) { tool in
-                        Text(tool)
-                            .font(.system(size: 9, weight: .medium, design: .monospaced))
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 2)
-                            .background(Color.accentColor.opacity(0.12))
-                            .foregroundStyle(Color.accentColor)
-                            .clipShape(RoundedRectangle(cornerRadius: 3))
-                    }
-                    Spacer()
-                }
-            }
         }
         .padding(.vertical, 5)
     }

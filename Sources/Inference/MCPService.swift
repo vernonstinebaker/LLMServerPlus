@@ -56,10 +56,6 @@ public final actor MCPServiceManager: MCPService {
     private var connections: [UUID: ClientConnection] = [:]
     private var toolsByName: [String: RegisteredTool] = [:]
 
-    private var proxyTransport: StatelessHTTPServerTransport?
-    private var proxyServer: Server?
-    private var proxyServerTask: Task<Void, Never>?
-
     public init(
         configuredServers: [MCPServerConfig] = [],
         connectTimeout: Duration = .seconds(10)
@@ -69,9 +65,16 @@ public final actor MCPServiceManager: MCPService {
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
     }
 
-    public func startProxyServer() async throws {
-        guard proxyServer == nil else { return }
+    public func startProxyServer() async throws {}
 
+    public func stopProxyServer() async {}
+
+    public func handleProxyRequest(
+        method: String,
+        path: String,
+        headers: [String: String],
+        body: Data?
+    ) async -> HTTPResponse? {
         let transport = StatelessHTTPServerTransport()
         let server = Server(
             name: "LLMServerPlus MCP Proxy",
@@ -97,36 +100,11 @@ public final actor MCPServiceManager: MCPService {
             }
         }
 
-        proxyServerTask = Task.detached(priority: .userInitiated) {
-            do {
-                try await server.start(transport: transport)
-                await server.waitUntilCompleted()
-            } catch {}
+        Task.detached(priority: .userInitiated) {
+            try? await server.start(transport: transport)
+            await server.waitUntilCompleted()
         }
 
-        proxyServer = server
-        proxyTransport = transport
-    }
-
-    public func stopProxyServer() async {
-        proxyServerTask?.cancel()
-        proxyServerTask = nil
-        if let proxyServer {
-            await proxyServer.stop()
-        }
-        proxyServer = nil
-        proxyTransport = nil
-    }
-
-    public func handleProxyRequest(
-        method: String,
-        path: String,
-        headers: [String: String],
-        body: Data?
-    ) async -> HTTPResponse? {
-        guard let transport = proxyTransport else {
-            return .error(statusCode: 503, MCPError.internalError("Proxy transport not initialized"))
-        }
         let request = HTTPRequest(method: method, headers: headers, body: body, path: path)
         return await transport.handleRequest(request)
     }

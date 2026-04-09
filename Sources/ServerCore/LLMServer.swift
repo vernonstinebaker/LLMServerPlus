@@ -103,7 +103,7 @@ public actor LLMServer {
             modelService = await factory(config)
         }
         if let factory = mcpServiceFactory {
-            mcpService = try await factory(config)
+            mcpService = await factory(config)
             // Ensure proxy server is started/stopped based on new MCP service
             if let mcp = mcpService {
                 Task {

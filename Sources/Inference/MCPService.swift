@@ -345,9 +345,19 @@ public final actor MCPServiceManager: MCPService {
             Tool(
                 name: tool.prefixedName,
                 description: tool.description,
-                inputSchema: Self.jsonValueToMCPValue(tool.inputSchema)
+                inputSchema: Self.jsonValueToMCPValue(Self.normalizedInputSchema(tool.inputSchema))
             )
         }
+    }
+
+    private static func normalizedInputSchema(_ schema: JSONValue) -> JSONValue {
+        guard case var .object(obj) = schema else {
+            return .object(["type": .string("object")])
+        }
+        if obj["type"] == nil {
+            obj["type"] = .string("object")
+        }
+        return .object(obj)
     }
 
     private func currentServerSummaries() -> [MCPServerSummary] {

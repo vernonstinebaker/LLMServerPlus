@@ -17,7 +17,13 @@ struct RuntimeConfigTests {
     func makeParametersUsesConfig() {
         let config = RuntimeConfig(topP: 0.9, kvBits: 8, kvGroup: 64, quantStart: 256, maxKV: 8192, prefillStep: 1024)
 
-        let parameters = config.makeParameters(temperature: 0.4, maxTokens: 123, repetitionPenalty: 1.1)
+        let parameters = config.makeParameters(
+            temperature: 0.4,
+            maxTokens: 123,
+            topK: 27,
+            minP: 0.12,
+            repetitionPenalty: 1.1
+        )
 
         #expect(parameters.maxTokens == 123)
         #expect(parameters.maxKVSize == 8192)
@@ -26,6 +32,8 @@ struct RuntimeConfigTests {
         #expect(parameters.quantizedKVStart == 256)
         #expect(parameters.temperature == 0.4)
         #expect(parameters.topP == 0.9)
+        #expect(parameters.topK == 27)
+        #expect(parameters.minP == 0.12)
         #expect(parameters.prefillStepSize == 1024)
         #expect(parameters.repetitionPenalty == 1.1)
     }

@@ -35,6 +35,7 @@ public enum AnthropicFormatMapper {
             stream: stream,
             temperature: request.temperature,
             topP: request.topP,
+            topK: request.topK,
             stopSequences: request.stop
         )
     }
@@ -118,6 +119,7 @@ public enum AnthropicFormatMapper {
             maxTokens: req.maxTokens,
             temperature: req.temperature,
             topP: req.topP,
+            topK: req.topK,
             stop: req.stopSequences,
             tools: openAITools,
             toolChoice: openAIToolChoice

@@ -77,6 +77,28 @@ struct MLXServiceTests {
         #expect(generation?.sessionId == "bench-session")
     }
 
+    @Test("sampling overrides are propagated into runtime generation parameters")
+    func samplingOverridesPropagation() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            topP: 0.88,
+            topK: 31,
+            minP: 0.14
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.topPOverride == 0.88)
+        #expect(generation?.topKOverride == 31)
+        #expect(generation?.minPOverride == 0.14)
+    }
+
     @Test("MLXService accepts maxConcurrentInferenceSlots parameter")
     func acceptsConcurrencyParameter() async {
         let service = MLXService(modelsDirectory: "/tmp", maxConcurrentInferenceSlots: 4)

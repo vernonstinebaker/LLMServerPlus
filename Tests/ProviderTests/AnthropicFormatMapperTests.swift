@@ -17,6 +17,7 @@ struct AnthropicFormatMapperTests {
             maxTokens: 512,
             temperature: 0.5,
             topP: 0.9,
+            topK: 19,
             stop: ["STOP"]
         )
 
@@ -26,6 +27,7 @@ struct AnthropicFormatMapperTests {
         #expect(result.maxTokens == 512)
         #expect(result.temperature == 0.5)
         #expect(result.topP == 0.9)
+        #expect(result.topK == 19)
         #expect(result.stopSequences == ["STOP"])
         #expect(result.stream == false)
 
@@ -146,7 +148,8 @@ struct AnthropicFormatMapperTests {
             maxTokens: 256,
             messages: [.init(role: "user", content: .text("Hi"))],
             system: .text("You are helpful."),
-            temperature: 0.7
+            temperature: 0.7,
+            topK: 41
         )
 
         let result = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
@@ -154,6 +157,7 @@ struct AnthropicFormatMapperTests {
         #expect(result.model == "claude-sonnet-4-5")
         #expect(result.maxTokens == 256)
         #expect(result.temperature == 0.7)
+        #expect(result.topK == 41)
         #expect(result.messages.count == 2)
         #expect(result.messages[0].role == "system")
         if case let .text(text) = result.messages[0].content {

@@ -8,6 +8,8 @@ public enum OpenAIModels {
         public let maxTokens: Int?
         public let temperature: Double?
         public let topP: Double?
+        public let topK: Int?
+        public let minP: Double?
         public let stream: Bool?
         public let stop: [String]?
         public let tools: [ToolDefinition]?
@@ -20,6 +22,8 @@ public enum OpenAIModels {
             case maxTokens = "max_tokens"
             case sessionId = "session_id"
             case topP = "top_p"
+            case topK = "top_k"
+            case minP = "min_p"
             case toolChoice = "tool_choice"
             case responseFormat = "response_format"
             case includeReasoning = "include_reasoning"
@@ -33,6 +37,8 @@ public enum OpenAIModels {
             maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens)
             temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
             topP = try container.decodeIfPresent(Double.self, forKey: .topP)
+            topK = try container.decodeIfPresent(Int.self, forKey: .topK)
+            minP = try container.decodeIfPresent(Double.self, forKey: .minP)
             stream = try container.decodeIfPresent(Bool.self, forKey: .stream)
             tools = try container.decodeIfPresent([ToolDefinition].self, forKey: .tools)
             toolChoice = try container.decodeIfPresent(ToolChoice.self, forKey: .toolChoice)
@@ -55,6 +61,8 @@ public enum OpenAIModels {
             maxTokens: Int? = nil,
             temperature: Double? = nil,
             topP: Double? = nil,
+            topK: Int? = nil,
+            minP: Double? = nil,
             stream: Bool? = nil,
             stop: [String]? = nil,
             tools: [ToolDefinition]? = nil,
@@ -68,6 +76,8 @@ public enum OpenAIModels {
             self.maxTokens = maxTokens
             self.temperature = temperature
             self.topP = topP
+            self.topK = topK
+            self.minP = minP
             self.stream = stream
             self.stop = stop
             self.tools = tools

@@ -112,6 +112,8 @@ private struct ProviderAdapter: ModelService {
             maxTokens: request.maxTokens,
             temperature: request.temperature,
             topP: request.topP,
+            topK: request.topK,
+            minP: request.minP,
             stream: request.stream,
             stop: request.stop,
             tools: request.tools,

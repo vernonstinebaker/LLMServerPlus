@@ -72,6 +72,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             temperature: Float(request.temperature ?? 0.7),
             maxTokens: request.maxTokens ?? 2048,
             topPOverride: request.topP.map(Float.init),
+            topKOverride: request.topK,
+            minPOverride: request.minP.map(Float.init),
             sessionId: request.sessionId
         )
 
@@ -143,6 +145,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 temperature: Float(request.temperature ?? 0.7),
                 maxTokens: request.maxTokens ?? 2048,
                 topPOverride: request.topP.map(Float.init),
+                topKOverride: request.topK,
+                minPOverride: request.minP.map(Float.init),
                 sessionId: request.sessionId
             ),
             stopSequences: request.stop ?? [],
@@ -172,6 +176,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 temperature: Float(request.temperature ?? 0.7),
                 maxTokens: request.maxTokens ?? 2048,
                 topPOverride: request.topP.map(Float.init),
+                topKOverride: request.topK,
+                minPOverride: request.minP.map(Float.init),
                 sessionId: request.sessionId
             ),
             stopSequences: request.stop ?? [],

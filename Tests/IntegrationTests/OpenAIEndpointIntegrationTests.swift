@@ -149,6 +149,36 @@ struct OpenAIEndpointIntegrationTests {
         let lastRequest = await service.lastRequest
         #expect(lastRequest?.sessionId == "bench-session")
     }
+
+    @Test("chat completions endpoint forwards top_k and min_p")
+    func chatCompletionsForwardSamplingOverrides() async throws {
+        let service = EndpointModelService(models: [])
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let body = Data("""
+        {
+          "model": "mlx-community/test-model",
+          "messages": [{"role": "user", "content": "Hi"}],
+          "top_k": 29,
+          "min_p": 0.18
+        }
+        """.utf8)
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+
+        #expect(http.statusCode == 200)
+        let lastRequest = await service.lastRequest
+        #expect(lastRequest?.topK == 29)
+        #expect(lastRequest?.minP == 0.18)
+    }
 }
 
 private actor EndpointModelService: ModelService {

@@ -126,6 +126,25 @@ struct AnthropicHandlerTests {
         #expect(received?.maxTokens == 512)
     }
 
+    @Test("handleMessages passes top_k through and does not invent min_p")
+    func handleMessagesForwardsTopKOnly() async throws {
+        let service = MockHandlerModelService()
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 512,
+            messages: [.init(role: "user", content: .text("Hi"))],
+            topK: 21
+        )
+        let body = try JSONCoding.encode(request)
+        _ = await handler.handleMessages(body: body)
+
+        let received = await service.lastRequest
+        #expect(received?.topK == 21)
+        #expect(received?.minP == nil)
+    }
+
     // MARK: - Tool forwarding
 
     @Test("handleMessages translates Anthropic tools to OpenAI tools")

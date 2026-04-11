@@ -307,6 +307,8 @@ public actor ModelRuntime {
                 temperature: pending.parameters.temperature,
                 maxTokens: pending.parameters.maxTokens,
                 topPOverride: pending.parameters.topPOverride,
+                topKOverride: pending.parameters.topKOverride,
+                minPOverride: pending.parameters.minPOverride,
                 repetitionPenalty: pending.parameters.repetitionPenalty,
                 sessionId: ephemeralId,
                 cacheHint: pending.parameters.cacheHint,

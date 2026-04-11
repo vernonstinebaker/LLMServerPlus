@@ -11,7 +11,9 @@ struct OpenAIModelsTests {
             "messages": [{"role": "user", "content": "Hello"}],
             "session_id": "bench-session",
             "max_tokens": 100,
-            "stream": true
+            "stream": true,
+            "top_k": 24,
+            "min_p": 0.15
         }
         """.utf8)
         let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
@@ -21,6 +23,8 @@ struct OpenAIModelsTests {
         #expect(req.sessionId == "bench-session")
         #expect(req.maxTokens == 100)
         #expect(req.stream == true)
+        #expect(req.topK == 24)
+        #expect(req.minP == 0.15)
     }
 
     @Test("ChatCompletionRequest decodes string stop and JSON schema parameters")
@@ -167,6 +171,8 @@ struct OpenAIModelsTests {
             model: "gpt-4o",
             messages: [.init(role: "user", content: .text("Hello"))],
             sessionId: "session-123",
+            topK: 32,
+            minP: 0.2,
             tools: [.init(function: .init(name: "lookup", parameters: .object([:])))],
             toolChoice: .specific(.init(function: .init(name: "lookup")))
         )
@@ -180,5 +186,7 @@ struct OpenAIModelsTests {
             Issue.record("Expected specific tool choice")
         }
         #expect(decoded.sessionId == "session-123")
+        #expect(decoded.topK == 32)
+        #expect(decoded.minP == 0.2)
     }
 }

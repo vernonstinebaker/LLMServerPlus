@@ -55,6 +55,8 @@ public struct GenerationParameters: Sendable {
     public let temperature: Float?
     public let maxTokens: Int
     public let topPOverride: Float?
+    public let topKOverride: Int?
+    public let minPOverride: Float?
     public let repetitionPenalty: Float?
     public let sessionId: String?
     public let cacheHint: String?
@@ -64,6 +66,8 @@ public struct GenerationParameters: Sendable {
         temperature: Float?,
         maxTokens: Int,
         topPOverride: Float? = nil,
+        topKOverride: Int? = nil,
+        minPOverride: Float? = nil,
         repetitionPenalty: Float? = nil,
         sessionId: String? = nil,
         cacheHint: String? = nil,
@@ -72,6 +76,8 @@ public struct GenerationParameters: Sendable {
         self.temperature = temperature
         self.maxTokens = maxTokens
         self.topPOverride = topPOverride
+        self.topKOverride = topKOverride
+        self.minPOverride = minPOverride
         self.repetitionPenalty = repetitionPenalty
         self.sessionId = sessionId
         self.cacheHint = cacheHint

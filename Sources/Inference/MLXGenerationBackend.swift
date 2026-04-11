@@ -363,6 +363,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                         temperature: parameters.temperature,
                         maxTokens: parameters.maxTokens,
                         topPOverride: parameters.topPOverride,
+                        topKOverride: parameters.topKOverride,
+                        minPOverride: parameters.minPOverride,
                         repetitionPenalty: parameters.repetitionPenalty,
                         sessionId: parameters.sessionId,
                         cacheHint: parameters.cacheHint,

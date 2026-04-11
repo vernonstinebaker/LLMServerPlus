@@ -157,6 +157,8 @@ public enum MLXGenerationEngine {
                     temperature: generation.temperature ?? 0.7,
                     maxTokens: generation.maxTokens,
                     topP: generation.topPOverride,
+                    topK: generation.topKOverride,
+                    minP: generation.minPOverride,
                     repetitionPenalty: generation.repetitionPenalty
                 )
                 let fullInput = MLXLMCommon.UserInput(

@@ -129,10 +129,41 @@ struct AnthropicEndpointIntegrationTests {
         #expect(body.contains("tool_use"))
         #expect(body.contains("message_stop"))
     }
+
+    @Test("messages endpoint forwards anthropic top_k")
+    func messagesEndpointForwardsTopK() async throws {
+        let service = AnthropicEndpointModelService()
+        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let body = Data("""
+        {
+          "model": "mlx-community/test-model",
+          "max_tokens": 32,
+          "top_k": 23,
+          "messages": [{"role": "user", "content": "Hello"}]
+        }
+        """.utf8)
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+
+        #expect(http.statusCode == 200)
+        let lastRequest = await service.lastRequest
+        #expect(lastRequest?.topK == 23)
+        #expect(lastRequest?.minP == nil)
+    }
 }
 
 private actor AnthropicEndpointModelService: ModelService {
     let respondWithToolCalls: Bool
+    private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
 
     init(respondWithToolCalls: Bool = false) {
         self.respondWithToolCalls = respondWithToolCalls
@@ -143,6 +174,7 @@ private actor AnthropicEndpointModelService: ModelService {
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        lastRequest = request
         if respondWithToolCalls {
             return OpenAIModels.ChatCompletionResponse(
                 id: "anthropic-tool-response",
@@ -178,6 +210,7 @@ private actor AnthropicEndpointModelService: ModelService {
     func streamChat(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
+        lastRequest = request
         if respondWithToolCalls {
             return AsyncThrowingStream { continuation in
                 continuation.yield(.init(

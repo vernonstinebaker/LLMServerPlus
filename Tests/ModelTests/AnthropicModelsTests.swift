@@ -9,6 +9,7 @@ struct AnthropicModelsTests {
         {
             "model": "claude-sonnet-4-20250514",
             "max_tokens": 1024,
+            "top_k": 17,
             "messages": [{"role": "user", "content": "Hello"}]
         }
         """.utf8)
@@ -16,6 +17,7 @@ struct AnthropicModelsTests {
         #expect(req.model == "claude-sonnet-4-20250514")
         #expect(req.maxTokens == 1024)
         #expect(req.messages.count == 1)
+        #expect(req.topK == 17)
     }
 
     @Test("MessagesRequest with system string")

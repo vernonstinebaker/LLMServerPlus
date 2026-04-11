@@ -46,6 +46,8 @@ Every change must include appropriate tests:
 - MCP: client → server → tool call → response
 - Server lifecycle: start → bind → accept request → stop
 
+For API surface changes, request/response mapping changes, or routing changes, add endpoint-level integration or E2E coverage unless there is a concrete reason not to.
+
 **UI Tests** (required for SwiftUI views):
 - Onboarding flow: first launch → directory selection → completion → persistence
 - Menu bar: status item presence, start/stop toggle, status indicator

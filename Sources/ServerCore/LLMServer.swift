@@ -72,13 +72,23 @@ public actor LLMServer {
         mcpService newMCPService: (any MCPService)?,
         modelService newModelService: (any ModelService)? = nil,
         remoteModelLister newRemoteModelLister: (@Sendable () async -> [ModelInfo])? = nil
-    ) {
+    ) async {
         let preservedPort = channel?.localAddress?.port ?? config.port
         let preservedHost = config.listenHost
+        let previousMCPService = mcpService
         config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
         if let svc = newModelService { modelService = svc }
-        mcpService = newMCPService
         if let lister = newRemoteModelLister { remoteModelLister = lister }
+
+        if let previousMCPService, !Self.isSameMCPService(previousMCPService, newMCPService) {
+            await previousMCPService.stopProxyServer()
+        }
+
+        mcpService = newMCPService
+
+        if let newMCPService, !Self.isSameMCPService(previousMCPService, newMCPService) {
+            try? await newMCPService.startProxyServer()
+        }
     }
 
     func currentHandlerDependencies()
@@ -97,28 +107,26 @@ public actor LLMServer {
     public func applyConfig(_ newConfig: ServerConfig) async throws -> ServerConfig {
         let preservedPort = channel?.localAddress?.port ?? config.port
         let preservedHost = config.listenHost
+        let previousMCPService = mcpService
         config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
         try persist(config)
         if let factory = modelServiceFactory {
             modelService = await factory(config)
         }
         if let factory = mcpServiceFactory {
-            mcpService = await factory(config)
-            // Ensure proxy server is started/stopped based on new MCP service
-            if let mcp = mcpService {
-                Task {
-                    do {
-                        try await mcp.startProxyServer()
-                    } catch {
-                        print("Failed to start MCP proxy server: \(error)")
-                    }
-                }
-            } else {
-                // Stop existing proxy if MCP service was disabled
-                if let currentMCPService = mcpService {
-                    Task {
-                        await currentMCPService.stopProxyServer()
-                    }
+            let rebuiltMCPService = await factory(config)
+
+            if let previousMCPService, !Self.isSameMCPService(previousMCPService, rebuiltMCPService) {
+                await previousMCPService.stopProxyServer()
+            }
+
+            mcpService = rebuiltMCPService
+
+            if let rebuiltMCPService, !Self.isSameMCPService(previousMCPService, rebuiltMCPService) {
+                do {
+                    try await rebuiltMCPService.startProxyServer()
+                } catch {
+                    print("Failed to start MCP proxy server: \(error)")
                 }
             }
         }
@@ -207,6 +215,14 @@ public actor LLMServer {
 
     public var isRunning: Bool {
         channel?.isActive ?? false
+    }
+
+    private static func isSameMCPService(
+        _ lhs: (any MCPService)?,
+        _ rhs: (any MCPService)?
+    ) -> Bool {
+        guard let lhs, let rhs else { return false }
+        return ObjectIdentifier(lhs as AnyObject) == ObjectIdentifier(rhs as AnyObject)
     }
 }
 

@@ -1,6 +1,7 @@
 import Foundation
-import Inference
+@testable import Inference
 import LLMServerModels
+import MCP
 @testable import ServerCore
 import Testing
 
@@ -55,6 +56,28 @@ struct LLMServerReloadTests {
         let configAfter = await server.currentConfig
         #expect(configAfter.port == boundPort)
         #expect(configAfter.listenHost == "127.0.0.1")
+
+        try await server.stop()
+    }
+
+    @Test("applyReload stops the previous MCP service before replacing it")
+    func applyReloadStopsPreviousMCPService() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1", mcpEnabled: true)
+        let initialService = StubReloadModelService()
+        let previousMCPService = StubReloadMCPService()
+        let replacementMCPService = StubReloadMCPService()
+        let server = LLMServer(
+            config: config,
+            modelService: initialService,
+            mcpService: previousMCPService
+        )
+        let boundPort = try await server.start()
+
+        let updatedConfig = ServerConfig(port: boundPort, listenHost: "127.0.0.1", mcpEnabled: true)
+        await server.applyReload(config: updatedConfig, mcpService: replacementMCPService)
+
+        #expect(await previousMCPService.stopCount == 1)
+        #expect(await replacementMCPService.startCount == 1)
 
         try await server.stop()
     }
@@ -195,6 +218,31 @@ struct LLMServerReloadTests {
 
         try await server.stop()
     }
+
+    @Test("applyConfig stops the previous MCP service when MCP is disabled")
+    func applyConfigStopsPreviousMCPServiceWhenDisabled() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1", mcpEnabled: true)
+        let initialService = StubReloadModelService()
+        let initialMCPService = StubReloadMCPService()
+        let server = LLMServer(
+            config: config,
+            modelService: initialService,
+            mcpService: initialMCPService,
+            mcpServiceFactory: { newConfig in
+                newConfig.mcpEnabled ? StubReloadMCPService() : nil
+            },
+            persist: { _ in }
+        )
+        let boundPort = try await server.start()
+
+        let disabledConfig = ServerConfig(port: boundPort, listenHost: "127.0.0.1", mcpEnabled: false)
+        _ = try await server.applyConfig(disabledConfig)
+
+        #expect(await initialMCPService.stopCount == 1)
+        #expect(await server.currentMCPService == nil)
+
+        try await server.stop()
+    }
 }
 
 private actor StubReloadModelService: ModelService, TaggedModelService {
@@ -260,6 +308,46 @@ private actor StubReloadModelService: ModelService, TaggedModelService {
         -> AsyncThrowingStream<NormalizedStreamEvent, Error>
     {
         throw StubReloadError.notImplemented
+    }
+}
+
+private actor StubReloadMCPService: MCPService {
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+
+    func refreshServers(_: [MCPServerConfig]) async {}
+
+    func status() async throws -> MCPStatusResponse {
+        MCPStatusResponse(servers: [])
+    }
+
+    func listTools() async throws -> MCPToolsResponse {
+        MCPToolsResponse(servers: [], tools: [])
+    }
+
+    func listToolsForServer(_: String) async throws -> MCPServerSummary {
+        MCPServerSummary(id: UUID(), name: "stub", connected: false, toolCount: 0, lastError: nil, tools: [])
+    }
+
+    func callTool(name _: String, arguments _: JSONValue?) async throws -> MCPCallResponse {
+        MCPCallResponse(content: [], isError: false)
+    }
+
+    func startProxyServer() async throws {
+        startCount += 1
+    }
+
+    func stopProxyServer() async {
+        stopCount += 1
+    }
+
+    func handleProxyRequest(
+        method _: String,
+        path _: String,
+        headers _: [String: String],
+        body _: Data?
+    ) async -> HTTPResponse? {
+        nil
     }
 }
 

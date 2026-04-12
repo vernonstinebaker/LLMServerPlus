@@ -1,6 +1,7 @@
 import Foundation
 import Inference
 import LLMServerModels
+import MCP
 import Testing
 
 struct MCPServiceTests {
@@ -133,6 +134,49 @@ struct MCPServiceTests {
         #expect(!summary.connected)
         #expect(summary.lastError != nil)
         #expect(summary.lastError?.contains("sleep-cmd") == true)
+    }
+
+    @Test("failed tool listing disconnects stdio process before retry")
+    func failedToolListingDisconnectsSTDIOProcessBeforeRetry() async throws {
+        let scriptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mcp-fail-list-tools-\(UUID().uuidString).sh")
+        let script = [
+            "#!/bin/zsh",
+            "read line",
+            "printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{},\"serverInfo\":{\"name\":\"fail-list-tools\",\"version\":\"1.0.0\"}}}'",
+            "read line",
+            "printf '%s\\n' '{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"code\":-32601,\"message\":\"tools/list not supported\"}}'",
+            "sleep 30"
+        ].joined(separator: "\n")
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let server = MCPServerConfig(
+            name: "fail-list-tools",
+            transport: .stdio,
+            command: scriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            connectTimeout: .milliseconds(500)
+        )
+
+        _ = try await manager.status()
+        try await Task.sleep(for: .milliseconds(100))
+        let firstSnapshot = try await manager.status()
+        try await Task.sleep(for: .milliseconds(100))
+        let secondSnapshot = try await manager.status()
+
+        let firstSummary = try #require(firstSnapshot.servers.first)
+        let secondSummary = try #require(secondSnapshot.servers.first)
+        #expect(!firstSummary.connected)
+        #expect(!secondSummary.connected)
+        #expect(firstSummary.lastError != nil)
+        #expect(secondSummary.lastError != nil)
+
+        await manager.stopProxyServer()
     }
 }
 

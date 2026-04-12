@@ -67,7 +67,10 @@ public final actor MCPServiceManager: MCPService {
 
     public func startProxyServer() async throws {}
 
-    public func stopProxyServer() async {}
+    public func stopProxyServer() async {
+        await disconnectAllConnections()
+        states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
+    }
 
     public func handleProxyRequest(
         method: String,
@@ -113,15 +116,20 @@ public final actor MCPServiceManager: MCPService {
     }
 
     public func refreshServers(_ servers: [MCPServerConfig]) async {
-        let previousConnections = connections
-        for (_, connection) in previousConnections {
-            await connection.disconnect()
-        }
+        await disconnectAllConnections()
 
         configuredServers = servers
         states = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, MCPServerState(id: $0.id)) })
+    }
+
+    private func disconnectAllConnections() async {
+        let previousConnections = connections
         connections.removeAll()
         toolsByName.removeAll()
+
+        for (_, connection) in previousConnections {
+            await connection.disconnect()
+        }
     }
 
     private func recordConnectionError(_ error: Error, for server: MCPServerConfig) {
@@ -223,32 +231,36 @@ public final actor MCPServiceManager: MCPService {
         )
 
         let connection = try await makeConnection(server)
-        connections[server.id] = connection
+        do {
+            let listed = try await connection.client.listTools()
+            let registeredTools = listed.tools.map { tool in
+                RegisteredTool(
+                    serverID: server.id,
+                    serverName: server.name,
+                    prefixedName: server.prefixedToolName(for: tool.name),
+                    originalName: tool.name,
+                    description: tool.description,
+                    inputSchema: Self.valueObjectToJSONValue(tool.inputSchema)
+                )
+            }
 
-        let listed = try await connection.client.listTools()
-        let registeredTools = listed.tools.map { tool in
-            RegisteredTool(
-                serverID: server.id,
-                serverName: server.name,
-                prefixedName: server.prefixedToolName(for: tool.name),
-                originalName: tool.name,
-                description: tool.description,
-                inputSchema: Self.valueObjectToJSONValue(tool.inputSchema)
+            connections[server.id] = connection
+            for tool in registeredTools {
+                toolsByName[tool.prefixedName] = tool
+            }
+
+            states[server.id] = MCPServerState(
+                id: server.id,
+                isConnected: true,
+                isConnecting: false,
+                toolCount: registeredTools.count,
+                toolNames: registeredTools.map(\.prefixedName),
+                lastError: nil
             )
+        } catch {
+            await connection.disconnect()
+            throw error
         }
-
-        for tool in registeredTools {
-            toolsByName[tool.prefixedName] = tool
-        }
-
-        states[server.id] = MCPServerState(
-            id: server.id,
-            isConnected: true,
-            isConnecting: false,
-            toolCount: registeredTools.count,
-            toolNames: registeredTools.map(\.prefixedName),
-            lastError: nil
-        )
     }
 
     private func ensureAutoConnectedServersAreConnected() async {
@@ -268,6 +280,41 @@ public final actor MCPServiceManager: MCPService {
             try await connect(server)
         } catch {
             recordConnectionError(error, for: server)
+            throw error
+        }
+    }
+
+    private func connectSTDIOClient(
+        _ client: Client,
+        transport: StdioTransport,
+        serverName: String
+    ) async throws -> Initialize.Result {
+        let (stream, continuation) = AsyncThrowingStream<Initialize.Result, Error>.makeStream()
+        let connectTask = Task {
+            do {
+                let result = try await client.connect(transport: transport)
+                continuation.yield(result)
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        let timeoutTask = Task {
+            try? await Task.sleep(for: connectTimeout)
+            continuation.finish(throwing: MCPServiceError.connectionTimeout(serverName))
+        }
+
+        var iterator = stream.makeAsyncIterator()
+        do {
+            guard let result = try await iterator.next() else {
+                throw MCPServiceError.connectionTimeout(serverName)
+            }
+            connectTask.cancel()
+            timeoutTask.cancel()
+            return result
+        } catch {
+            connectTask.cancel()
+            timeoutTask.cancel()
             throw error
         }
     }
@@ -298,16 +345,7 @@ public final actor MCPServiceManager: MCPService {
                 output: .init(rawValue: stdinPipe.fileHandleForWriting.fileDescriptor)
             )
             do {
-                _ = try await withThrowingTaskGroup(of: Initialize.Result.self) { group in
-                    group.addTask { try await client.connect(transport: transport) }
-                    group.addTask {
-                        try await Task.sleep(for: self.connectTimeout)
-                        throw MCPServiceError.connectionTimeout(server.name)
-                    }
-                    let result = try await group.next()!
-                    group.cancelAll()
-                    return result
-                }
+                _ = try await connectSTDIOClient(client, transport: transport, serverName: server.name)
             } catch {
                 await client.disconnect()
                 if process.isRunning {

@@ -29,6 +29,26 @@ public struct MCPServerFormSheet: View {
     @Environment(\.dismiss)
     private var dismiss
 
+    private static func initialURL(for server: MCPServerConfig?) -> String {
+        server?.url ?? ""
+    }
+
+    private static func initialToolPrefix(for server: MCPServerConfig?) -> String {
+        server?.toolPrefix ?? ""
+    }
+
+    private static func initialEnvEntries(for server: MCPServerConfig?) -> [EnvEntry] {
+        (server?.environment ?? [:]).sorted { $0.key < $1.key }.map { EnvEntry(key: $0.key, value: $0.value) }
+    }
+
+    private static func initialHeaderEntries(for server: MCPServerConfig?) -> [EnvEntry] {
+        (server?.headers ?? [:]).sorted { $0.key < $1.key }.map { EnvEntry(key: $0.key, value: $0.value) }
+    }
+
+    private static func initialEnabled(for server: MCPServerConfig?) -> Bool {
+        server?.enabled ?? true
+    }
+
     private static func initialCommand(for server: MCPServerConfig?) -> String {
         guard let server, server.transport == .stdio else { return server?.command ?? "" }
         if server.arguments.isEmpty {
@@ -126,17 +146,11 @@ public struct MCPServerFormSheet: View {
         _transport = State(initialValue: editing?.transport ?? .stdio)
         _command = State(initialValue: Self.initialCommand(for: editing))
         _argumentEntries = State(initialValue: Self.initialArguments(for: editing))
-        _url = State(initialValue: editing?.url ?? "")
-        _toolPrefix = State(initialValue: editing?.toolPrefix ?? "")
-        let existingEnv = (editing?.environment ?? [:]).sorted { $0.key < $1.key }.map {
-            EnvEntry(key: $0.key, value: $0.value)
-        }
-        _envEntries = State(initialValue: existingEnv)
-        let existingHeaders = (editing?.headers ?? [:]).sorted { $0.key < $1.key }.map {
-            EnvEntry(key: $0.key, value: $0.value)
-        }
-        _headerEntries = State(initialValue: existingHeaders)
-        _enabled = State(initialValue: editing?.enabled ?? true)
+        _url = State(initialValue: Self.initialURL(for: editing))
+        _toolPrefix = State(initialValue: Self.initialToolPrefix(for: editing))
+        _envEntries = State(initialValue: Self.initialEnvEntries(for: editing))
+        _headerEntries = State(initialValue: Self.initialHeaderEntries(for: editing))
+        _enabled = State(initialValue: Self.initialEnabled(for: editing))
     }
 
     private var isValid: Bool {
@@ -171,6 +185,7 @@ public struct MCPServerFormSheet: View {
                         VStack(alignment: .leading, spacing: 12) {
                             SettingsField(label: "Name") {
                                 StyledSettingsTextField(text: $name, placeholder: "server-name")
+                                    .accessibilityIdentifier("mcp.sheet.name")
                             }
                             SettingsField(label: "Transport") {
                                 Picker("", selection: $transport) {
@@ -198,6 +213,7 @@ public struct MCPServerFormSheet: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 SettingsField(label: "Command") {
                                     StyledSettingsTextField(text: $command, placeholder: "~/bin/server-name")
+                                        .accessibilityIdentifier("mcp.sheet.command")
                                 }
 
                                 ForEach($argumentEntries) { $entry in
@@ -238,6 +254,7 @@ public struct MCPServerFormSheet: View {
                             VStack(alignment: .leading, spacing: 12) {
                                 SettingsField(label: "URL") {
                                     StyledSettingsTextField(text: $url, placeholder: "http://host:8931/mcp")
+                                        .accessibilityIdentifier("mcp.sheet.url")
                                 }
 
                                 ForEach($headerEntries) { $entry in
@@ -268,6 +285,7 @@ public struct MCPServerFormSheet: View {
                         VStack(alignment: .leading, spacing: 12) {
                             SettingsField(label: "Tool Prefix") {
                                 StyledSettingsTextField(text: $toolPrefix, placeholder: toolPrefixPlaceholder)
+                                    .accessibilityIdentifier("mcp.sheet.toolPrefix")
                             }
 
                             ForEach($envEntries) { $entry in
@@ -339,5 +357,21 @@ public struct MCPServerFormSheet: View {
             }
         }
         .frame(width: 480)
+        .onAppear { syncFromEditing() }
+        .onChange(of: editing?.id) { _, _ in syncFromEditing() }
+    }
+
+    private func syncFromEditing() {
+        name = editing?.name ?? ""
+        transport = editing?.transport ?? .stdio
+        command = Self.initialCommand(for: editing)
+        argumentEntries = Self.initialArguments(for: editing)
+        url = Self.initialURL(for: editing)
+        toolPrefix = Self.initialToolPrefix(for: editing)
+        envEntries = Self.initialEnvEntries(for: editing)
+        headerEntries = Self.initialHeaderEntries(for: editing)
+        enabled = Self.initialEnabled(for: editing)
+        saveError = nil
+        isSaving = false
     }
 }

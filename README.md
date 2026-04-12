@@ -139,6 +139,8 @@ Once configured, provider models appear in `GET /v1/models` as `<provider>/<mode
 
 LLMServerPlus can connect to external MCP servers so their tools are surfaced through the main API.
 
+For stdio servers, store the executable path in `command` and pass each CLI token separately in `arguments` rather than packing a shell string.
+
 ```bash
 llmserverplus mcp add-stdio webdav ~/bin/webdav-mcp \
   --env WEBDAV_URL=http://orangepi:8080/remote.php/dav/files/bot/ \

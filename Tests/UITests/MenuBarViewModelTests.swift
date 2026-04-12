@@ -290,6 +290,120 @@ struct MenuBarViewModelTests {
         #expect(viewModel.effectiveMCPState == .unknown)
     }
 
+    @Test("refreshMCPDiagnostics reloads externally updated config")
+    func refreshMCPDiagnosticsReloadsExternalConfig() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/models"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        try store.saveConfig(ServerConfig(
+            port: ServerConfig.defaultPort,
+            modelsDirectory: "/models",
+            mcpEnabled: true,
+            mcpServers: [
+                MCPServerConfig(
+                    name: "lightpanda-mcp",
+                    transport: .stdio,
+                    command: "/Users/user/bin/lightpanda-mcp",
+                    arguments: ["mcp"]
+                )
+            ]
+        ))
+
+        await viewModel.refreshMCPDiagnostics()
+
+        #expect(viewModel.config.mcpServers.map(\.name) == ["lightpanda-mcp"])
+    }
+
+    @Test("refreshMCPDiagnostics uses injected MCP details when available")
+    func refreshMCPDiagnosticsUsesInjectedMCPDetails() async {
+        let config = ServerConfig(
+            port: ServerConfig.defaultPort,
+            modelsDirectory: "/models",
+            mcpEnabled: true,
+            mcpServers: [
+                MCPServerConfig(
+                    name: "lightpanda-mcp",
+                    transport: .stdio,
+                    command: "/Users/user/bin/lightpanda-mcp"
+                )
+            ]
+        )
+        let store = InMemoryAppStateStore(config: config, launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in
+                RuntimeDiagnostics(
+                    endpointReachable: false,
+                    mcpState: .healthy,
+                    mcpDetails: [MCPServerDiagnostic(
+                        name: "lightpanda-mcp",
+                        connected: true,
+                        toolCount: 2,
+                        lastError: nil,
+                        tools: [
+                            MCPToolDescriptor(
+                                name: "lightpanda_mcp_navigate",
+                                description: "Navigate to a page",
+                                inputSchema: .object([:])
+                            )
+                        ]
+                    )]
+                )
+            }
+        )
+
+        await viewModel.refreshMCPDiagnostics()
+
+        #expect(viewModel.mcpState == .healthy)
+        #expect(viewModel.mcpDiagnostics.first?.name == "lightpanda-mcp")
+        #expect(viewModel.mcpDiagnostics.first?.tools.first?.name == "lightpanda_mcp_navigate")
+    }
+
+    @Test("refreshDiagnostics preserves unsaved edits while reloading external config")
+    func refreshDiagnosticsPreservesUnsavedEdits() async throws {
+        let initialConfig = ServerConfig(port: 5801, modelsDirectory: "/models")
+        let store = InMemoryAppStateStore(
+            config: initialConfig,
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { config in
+                RuntimeDiagnostics(
+                    endpointReachable: true,
+                    mcpState: config.mcpServers.isEmpty ? .unavailable : .healthy
+                )
+            }
+        )
+
+        viewModel.editableConfig.modelsDirectory = "/unsaved-local-edit"
+        try store.saveConfig(initialConfig.with(
+            mcpEnabled: true,
+            mcpServers: [
+                MCPServerConfig(
+                    name: "lightpanda-mcp",
+                    transport: .stdio,
+                    command: "/Users/user/bin/lightpanda-mcp",
+                    arguments: ["mcp"]
+                )
+            ]
+        ))
+
+        await viewModel.refreshDiagnostics()
+
+        #expect(viewModel.config.mcpServers.map(\.name) == ["lightpanda-mcp"])
+        #expect(viewModel.editableConfig.modelsDirectory == "/unsaved-local-edit")
+    }
+
     @Test("configured providers report as unknown until diagnostics run")
     func configuredProvidersDefaultToUnknownState() {
         let store = InMemoryAppStateStore(

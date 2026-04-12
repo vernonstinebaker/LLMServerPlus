@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 
 final class LLMServerPlusUITests: XCTestCase {
@@ -17,6 +18,59 @@ final class LLMServerPlusUITests: XCTestCase {
         continueAfterFailure = false
         app = XCUIApplication(bundleIdentifier: appBundleIdentifier)
         app?.launchArguments.append("--ui-testing")
+        let configRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("llmserverplus-ui-tests-\(UUID().uuidString)", isDirectory: true)
+        let configDir = configRoot.appendingPathComponent("config", isDirectory: true)
+        try? FileManager.default.createDirectory(at: configDir, withIntermediateDirectories: true)
+        let configPath = configDir.appendingPathComponent("config.json")
+        let configJSON = """
+        {
+          "port": 5801,
+          "modelsDirectory": "/tmp/models",
+          "allowedOrigins": ["*"],
+          "trustLoopback": true,
+          "listenHost": "127.0.0.1",
+          "mcpEnabled": true,
+          "mcp_servers": [
+            {
+              "id": "11111111-1111-1111-1111-111111111111",
+              "name": "lightpanda-mcp",
+              "enabled": true,
+              "transport": "stdio",
+              "command": "/Users/user/bin/lightpanda-mcp",
+              "arguments": ["mcp"],
+              "environment": {},
+              "headers": {},
+              "autoConnect": true,
+              "toolPrefix": "lightpanda_mcp",
+              "toolCallTimeoutSeconds": 45
+            }
+          ],
+          "providers": [],
+          "logLevel": "info",
+          "modelIdleTimeoutSeconds": 600,
+          "maxCachedModels": 2,
+          "maxConcurrentInferenceSlots": 1,
+          "maxInferenceQueueDepth": 10,
+          "maxPrefixCachesPerModel": 2,
+          "maxPrefixKeyTokens": 512,
+          "kvCachePolicy": "auto"
+        }
+        """
+        try? configJSON.data(using: .utf8)?.write(to: configPath)
+        app?.launchEnvironment["LLMSERVERPLUS_UI_TEST_MCP_DETAILS"] = """
+        [{
+          "name":"lightpanda-mcp",
+          "connected":true,
+          "toolCount":2,
+          "lastError":null,
+          "tools":[
+            {"name":"lightpanda_mcp_navigate","description":"Navigate to a page","inputSchema":{"type":"object"}},
+            {"name":"lightpanda_mcp_screenshot","description":"Capture a screenshot","inputSchema":{"type":"object"}}
+          ]
+        }]
+        """
+        app?.launchEnvironment["LLMSERVERPLUS_CONFIG_DIR"] = configDir.path
         app?.terminate()
     }
 
@@ -96,6 +150,55 @@ final class LLMServerPlusUITests: XCTestCase {
             launchedApp.staticTexts["Local MLX models in your models directory"].waitForExistence(timeout: 3),
             "Models tab description should appear after clicking Models"
         )
+    }
+
+    @MainActor
+    func testFirstMCPEditSheetOpensPopulated() {
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
+
+        launchedApp.buttons["MCP"].click()
+        XCTAssertTrue(
+            launchedApp.staticTexts["Connected MCP servers and bridge routing"].waitForExistence(timeout: 3)
+        )
+
+        let editButton = launchedApp.buttons["mcp.server.edit.lightpanda-mcp"]
+        XCTAssertTrue(editButton.waitForExistence(timeout: 3))
+        editButton.click()
+
+        let nameField = launchedApp.textFields["mcp.sheet.name"]
+        let commandField = launchedApp.textFields["mcp.sheet.command"]
+        let toolPrefixField = launchedApp.textFields["mcp.sheet.toolPrefix"]
+
+        XCTAssertTrue(nameField.waitForExistence(timeout: 3))
+        XCTAssertEqual(nameField.value as? String, "lightpanda-mcp")
+        XCTAssertEqual(commandField.value as? String, "/Users/user/bin/lightpanda-mcp")
+        XCTAssertEqual(toolPrefixField.value as? String, "lightpanda_mcp")
+    }
+
+    @MainActor
+    func testMCPDisclosureShowsTools() {
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
+
+        launchedApp.buttons["MCP"].click()
+        let disclosureButton = launchedApp.buttons["mcp.server.disclosure.lightpanda-mcp"]
+        XCTAssertTrue(disclosureButton.waitForExistence(timeout: 3))
+        disclosureButton.click()
+
+        let navigateTool = launchedApp.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@",
+            "mcp.server.tool.lightpanda-mcp.lightpanda_mcp_navigate",
+            "lightpanda_mcp_navigate"
+        )).firstMatch
+        let screenshotTool = launchedApp.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ OR label == %@",
+            "mcp.server.tool.lightpanda-mcp.lightpanda_mcp_screenshot",
+            "lightpanda_mcp_screenshot"
+        )).firstMatch
+
+        XCTAssertTrue(navigateTool.waitForExistence(timeout: 3))
+        XCTAssertTrue(screenshotTool.waitForExistence(timeout: 3))
     }
 
     @MainActor

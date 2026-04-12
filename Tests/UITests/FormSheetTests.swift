@@ -48,6 +48,29 @@ struct MCPServerFormSheetTests {
         )
         _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _, _ in }
     }
+
+    @Test("MCPServerFormSheet can be recreated for a different edit target")
+    func createForDifferentEditTargets() {
+        let first = MCPServerConfig(
+            name: "webdav",
+            enabled: true,
+            transport: .stdio,
+            command: "/usr/local/bin/webdav-mcp",
+            arguments: ["serve"],
+            toolPrefix: "webdav"
+        )
+        let second = MCPServerConfig(
+            name: "lightpanda-mcp",
+            enabled: true,
+            transport: .stdio,
+            command: "/Users/user/bin/lightpanda-mcp",
+            arguments: ["mcp"],
+            toolPrefix: "lightpanda_mcp"
+        )
+
+        _ = MCPServerFormSheet(editing: first) { _, _, _, _, _, _, _, _, _ in }
+        _ = MCPServerFormSheet(editing: second) { _, _, _, _, _, _, _, _, _ in }
+    }
 }
 
 @MainActor

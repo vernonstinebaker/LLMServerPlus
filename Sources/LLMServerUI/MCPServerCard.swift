@@ -17,6 +17,10 @@ struct MCPServerCard: View {
         diagnostic?.tools ?? []
     }
 
+    private var toolCount: Int {
+        diagnostic?.toolCount ?? tools.count
+    }
+
     private var detailText: String {
         if server.transport == .stdio {
             let command = server.command ?? ""
@@ -61,12 +65,12 @@ struct MCPServerCard: View {
                     }
                 }
                 Spacer(minLength: 8)
-                if !tools.isEmpty {
+                if toolCount > 0 {
                     Button {
                         withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
                     } label: {
                         HStack(spacing: 3) {
-                            Text("\(tools.count)")
+                            Text("\(toolCount)")
                                 .font(.system(size: 10, weight: .semibold, design: .monospaced))
                                 .foregroundStyle(.secondary)
                             Image(systemName: "chevron.right")
@@ -79,8 +83,9 @@ struct MCPServerCard: View {
                         .padding(.vertical, 3)
                         .background(Capsule().fill(Color.primary.opacity(0.06)))
                     }
+                    .accessibilityIdentifier("mcp.server.disclosure.\(server.name)")
                     .buttonStyle(.plain)
-                    .help("\(tools.count) tools")
+                    .help("\(toolCount) tools")
                 }
                 if let onEdit {
                     Button { onEdit() } label: {
@@ -88,6 +93,7 @@ struct MCPServerCard: View {
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
                     }
+                    .accessibilityIdentifier("mcp.server.edit.\(server.name)")
                     .buttonStyle(.plain)
                     .help("Edit")
                 }
@@ -96,6 +102,7 @@ struct MCPServerCard: View {
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
+                .accessibilityIdentifier("mcp.server.delete.\(server.name)")
                 .buttonStyle(.plain)
                 .help("Remove")
             }
@@ -113,6 +120,7 @@ struct MCPServerCard: View {
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(tool.name)
                                     .font(.system(size: 11, weight: .medium, design: .monospaced))
+                                    .accessibilityIdentifier("mcp.server.tool.\(server.name).\(tool.name)")
                                 if let desc = tool.description, !desc.isEmpty {
                                     Text(desc)
                                         .font(.system(size: 10))

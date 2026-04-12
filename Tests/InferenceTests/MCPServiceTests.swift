@@ -105,6 +105,49 @@ struct MCPServiceTests {
         #expect(summary.tools?.isEmpty == true)
     }
 
+    @Test("listTools includes fallback tool descriptors from stored state")
+    func listToolsIncludesFallbackDescriptorsFromState() async throws {
+        let server = MCPServerConfig(name: "lightpanda-mcp", transport: .stdio, command: "/bin/echo")
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            initialStates: [
+                server.id: MCPServerState(
+                    id: server.id,
+                    isConnected: true,
+                    toolCount: 2,
+                    toolNames: ["lightpanda_mcp_navigate", "lightpanda_mcp_screenshot"]
+                )
+            ]
+        )
+
+        let response = try await manager.listTools()
+
+        #expect(response.servers.first?.toolCount == 2)
+        #expect(response.servers.first?.tools?.map(\.name) == ["lightpanda_mcp_navigate", "lightpanda_mcp_screenshot"])
+        #expect(response.tools.map(\.name) == ["lightpanda_mcp_navigate", "lightpanda_mcp_screenshot"])
+    }
+
+    @Test("listToolsForServer includes fallback tool descriptors from stored state")
+    func listToolsForServerIncludesFallbackDescriptorsFromState() async throws {
+        let server = MCPServerConfig(name: "lightpanda-mcp", transport: .stdio, command: "/bin/echo")
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            initialStates: [
+                server.id: MCPServerState(
+                    id: server.id,
+                    isConnected: true,
+                    toolCount: 2,
+                    toolNames: ["lightpanda_mcp_navigate", "lightpanda_mcp_screenshot"]
+                )
+            ]
+        )
+
+        let summary = try await manager.listToolsForServer("lightpanda-mcp")
+
+        #expect(summary.toolCount == 2)
+        #expect(summary.tools?.map(\.name) == ["lightpanda_mcp_navigate", "lightpanda_mcp_screenshot"])
+    }
+
     @Test("listToolsForServer throws for unknown server name")
     func listToolsForServerThrowsForUnknown() async throws {
         let manager = MCPServiceManager(configuredServers: [])

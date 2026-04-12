@@ -89,6 +89,10 @@ public struct SettingsView: View {
             switch selectedTab {
             case .dashboard, .providers, .insights:
                 viewModel.startDiagnosticsPolling()
+                Task {
+                    await viewModel.refreshDiagnostics()
+                    viewModel.scanModels()
+                }
             case .mcp:
                 Task { await viewModel.refreshMCPDiagnostics() }
             default:
@@ -289,6 +293,16 @@ public struct SettingsView: View {
             .padding(.horizontal, 24)
             .padding(.top, 20)
             .padding(.bottom, 24)
+        }
+        .refreshable {
+            switch selectedTab {
+            case .providers:
+                await viewModel.refreshProviderDiagnostics()
+            case .mcp:
+                await viewModel.refreshMCPDiagnostics()
+            default:
+                break
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

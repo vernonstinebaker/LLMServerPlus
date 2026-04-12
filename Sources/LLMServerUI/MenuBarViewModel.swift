@@ -119,6 +119,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func refreshDiagnostics() async {
+        reloadPersistedConfig()
         let diagnostics = await diagnosticsProvider(config)
         endpointReachable = diagnostics.endpointReachable
         providerState = diagnostics.providerState
@@ -130,6 +131,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func refreshProviderDiagnostics() async {
+        reloadPersistedConfig()
         await refreshEndpointReachability()
         guard endpointReachable else {
             providerState = config.providers.isEmpty ? .unavailable : .unhealthy
@@ -145,9 +147,18 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func refreshMCPDiagnostics() async {
+        reloadPersistedConfig()
+        let diagnostics = await diagnosticsProvider(config)
+        if !diagnostics.mcpDetails.isEmpty || config.mcpServers.isEmpty {
+            mcpState = diagnostics.mcpState
+            mcpDiagnostics = diagnostics.mcpDetails
+            lastDiagnosticsRefreshDate = Date()
+            return
+        }
         let md = await Self.loadMCPDiagnostics(config: config)
         mcpState = Self.aggregateMCPState(md)
         mcpDiagnostics = md
+        lastDiagnosticsRefreshDate = Date()
     }
 
     public func refreshEndpointReachability() async {
@@ -407,6 +418,16 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
+    private func reloadPersistedConfig() {
+        let previousConfig = config
+        guard let loadedConfig = try? store.loadConfig() else { return }
+        guard Self.configData(loadedConfig) != Self.configData(previousConfig) else { return }
+        config = loadedConfig
+        if Self.configData(editableConfig) == Self.configData(previousConfig) {
+            editableConfig = loadedConfig
+        }
+    }
+
     private func applyMutation(_ updated: ServerConfig) async throws -> ServerConfig {
         try store.saveConfig(updated)
         if endpointReachable, let mutator = configMutator {
@@ -619,6 +640,10 @@ public final class MenuBarViewModel: ObservableObject {
         if diagnostics.allSatisfy({ $0.state == .healthy }) { return .healthy }
         if diagnostics.contains(where: { $0.state == .healthy }) { return .degraded }
         return .unhealthy
+    }
+
+    private nonisolated static func configData(_ config: ServerConfig) -> Data? {
+        try? JSONCoding.encode(config)
     }
 
     private nonisolated static func aggregateMCPState(_ diagnostics: [MCPServerDiagnostic]) -> ServiceIndicatorState {

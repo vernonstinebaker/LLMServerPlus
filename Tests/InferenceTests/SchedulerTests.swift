@@ -527,10 +527,13 @@ struct SchedulerEphemeralSessionTests {
         await spy.releaseAll()
         _ = try await collectAll(stream)
 
-        let remaining = await runtime._testEphemeralSessionIds()
+        let invalidated = await spy.waitForInvalidation()
+        let rawSession = await spy.recordedSessions[id]
+        let outerSession = try #require(rawSession)
+        let expectedSession = try #require(outerSession)
         #expect(
-            remaining.isEmpty,
-            "ephemeralSessionIds must be empty after slot finishes normally; found: \(remaining)"
+            invalidated == expectedSession,
+            "ephemeral session must be invalidated after slot finishes normally"
         )
         _ = id
     }
@@ -557,8 +560,8 @@ struct SchedulerEphemeralSessionTests {
         await spy.releaseAll()
         try? await t.value
 
-        let remaining = await runtime._testEphemeralSessionIds()
-        #expect(remaining.isEmpty, "ephemeralSessionIds must be empty after cancelAllGenerations; found: \(remaining)")
+        let invalidated = await spy.waitForInvalidation()
+        #expect(!invalidated.isEmpty, "cancelAllGenerations must invalidate the ephemeral session")
     }
 
     @Test("promoted queued request gets a distinct ephemeral ID from the first slot")

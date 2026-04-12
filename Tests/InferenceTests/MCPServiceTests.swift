@@ -136,6 +136,37 @@ struct MCPServiceTests {
         #expect(summary.lastError?.contains("sleep-cmd") == true)
     }
 
+    @Test("connection timeout tears down hanging stdio subprocess")
+    func timeoutDisconnectsHangingSTDIOProcess() async throws {
+        let marker = UUID().uuidString
+        let scriptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mcp-timeout-hang-\(marker).sh")
+        let script = [
+            "#!/bin/zsh",
+            "exec -a mcp-timeout-hang-\(marker) /bin/sleep 30"
+        ].joined(separator: "\n")
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let server = MCPServerConfig(
+            name: "timeout-cleanup",
+            transport: .stdio,
+            command: scriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            connectTimeout: .milliseconds(200)
+        )
+
+        _ = try await manager.status()
+
+        try await Task.sleep(for: .milliseconds(100))
+        let processIDs = try runningProcessIDs(matching: marker)
+        #expect(processIDs.isEmpty)
+    }
+
     @Test("failed tool listing disconnects stdio process before retry")
     func failedToolListingDisconnectsSTDIOProcessBeforeRetry() async throws {
         let scriptURL = FileManager.default.temporaryDirectory
@@ -178,6 +209,29 @@ struct MCPServiceTests {
 
         await manager.stopProxyServer()
     }
+}
+
+private func runningProcessIDs(matching term: String) throws -> [Int] {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+    process.arguments = ["-f", term]
+
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = Pipe()
+
+    try process.run()
+    process.waitUntilExit()
+
+    guard process.terminationStatus == 0 else {
+        return []
+    }
+
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    let text = String(bytes: data, encoding: .utf8) ?? ""
+    return text
+        .split(separator: "\n")
+        .compactMap { Int($0) }
 }
 
 private struct StubModelService: ModelService {

@@ -289,34 +289,40 @@ public final actor MCPServiceManager: MCPService {
         transport: StdioTransport,
         serverName: String
     ) async throws -> Initialize.Result {
-        let (stream, continuation) = AsyncThrowingStream<Initialize.Result, Error>.makeStream()
-        let connectTask = Task {
-            do {
-                let result = try await client.connect(transport: transport)
-                continuation.yield(result)
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
+        let result = await withTaskGroup(of: Result<Initialize.Result, Error>.self) { group in
+            group.addTask {
+                do {
+                    let result = try await client.connect(transport: transport)
+                    return .success(result)
+                } catch {
+                    return .failure(error)
+                }
             }
-        }
-        let timeoutTask = Task {
-            try? await Task.sleep(for: connectTimeout)
-            continuation.finish(throwing: MCPServiceError.connectionTimeout(serverName))
+
+            group.addTask {
+                do {
+                    try await Task.sleep(for: self.connectTimeout)
+                    return .failure(MCPServiceError.connectionTimeout(serverName))
+                } catch {
+                    return .failure(error)
+                }
+            }
+
+            guard let firstResult = await group.next() else {
+                return Result<Initialize.Result, Error>.failure(MCPServiceError.connectionTimeout(serverName))
+            }
+
+            group.cancelAll()
+
+            if case .failure = firstResult {
+                await client.disconnect()
+                while await group.next() != nil {}
+            }
+
+            return firstResult
         }
 
-        var iterator = stream.makeAsyncIterator()
-        do {
-            guard let result = try await iterator.next() else {
-                throw MCPServiceError.connectionTimeout(serverName)
-            }
-            connectTask.cancel()
-            timeoutTask.cancel()
-            return result
-        } catch {
-            connectTask.cancel()
-            timeoutTask.cancel()
-            throw error
-        }
+        return try result.get()
     }
 
     private func makeConnection(_ server: MCPServerConfig) async throws -> ClientConnection {

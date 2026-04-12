@@ -249,6 +249,10 @@ Benchmark-backed summary of what actually improved and what did not:
 
 - `docs/local-inference-performance.md`
 
+## Releases
+
+- `docs/releases/v0.5.3.md`
+
 ## License
 
 [MIT](LICENSE.md)

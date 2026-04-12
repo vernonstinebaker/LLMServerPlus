@@ -27,6 +27,12 @@ public struct MCPServerFormSheet: View {
     @Environment(\.dismiss)
     private var dismiss
 
+    private static func commandLineDisplayText(for server: MCPServerConfig?) -> String {
+        guard let server, server.transport == .stdio else { return server?.command ?? "" }
+        let parts = [server.command].compactMap(\.self) + server.arguments
+        return parts.joined(separator: " ")
+    }
+
     public init(
         editing: MCPServerConfig?,
         onSave: @escaping (
@@ -44,7 +50,7 @@ public struct MCPServerFormSheet: View {
         self.onSave = onSave
         _name = State(initialValue: editing?.name ?? "")
         _transport = State(initialValue: editing?.transport ?? .stdio)
-        _command = State(initialValue: editing?.command ?? "")
+        _command = State(initialValue: Self.commandLineDisplayText(for: editing))
         _url = State(initialValue: editing?.url ?? "")
         _toolPrefix = State(initialValue: editing?.toolPrefix ?? "")
         let existingEnv = (editing?.environment ?? [:]).sorted { $0.key < $1.key }.map {

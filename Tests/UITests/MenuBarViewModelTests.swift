@@ -175,6 +175,30 @@ struct MenuBarViewModelTests {
         #expect(try (store.loadConfig().mcpServers).isEmpty)
     }
 
+    @Test("upsertMCPServer splits stdio command line into executable and arguments")
+    func mcpSTDIOCommandLineIsSplit() async throws {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        try await viewModel.upsertMCPServer(
+            name: "lightpanda-mcp",
+            transport: .stdio,
+            command: "~/bin/lightpanda-mcp mcp --log-level debug",
+            url: "",
+            toolPrefix: "",
+            environment: [:],
+            enabled: true
+        )
+
+        let saved = try #require(store.loadConfig().mcpServers.first { $0.name == "lightpanda-mcp" })
+        #expect(saved.command?.hasSuffix("/bin/lightpanda-mcp") == true)
+        #expect(saved.arguments == ["mcp", "--log-level", "debug"])
+    }
+
     @Test("upsertMCPServer persists headers for HTTP transport")
     func mcpHTTPHeadersPersisted() async throws {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))

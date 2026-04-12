@@ -167,6 +167,22 @@ struct MCPServiceTests {
         #expect(processIDs.isEmpty)
     }
 
+    @Test("legacy stdio command string is split into executable and arguments")
+    func legacySTDIOCommandStringStillConnects() async throws {
+        let server = MCPServerConfig(
+            name: "lightpanda-legacy",
+            transport: .stdio,
+            command: "/Users/vds/bin/lightpanda-mcp mcp",
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(configuredServers: [server])
+
+        let summary = try await manager.listToolsForServer("lightpanda-legacy")
+
+        #expect(summary.connected)
+        #expect(summary.toolCount > 0)
+    }
+
     @Test("failed tool listing disconnects stdio process before retry")
     func failedToolListingDisconnectsSTDIOProcessBeforeRetry() async throws {
         let scriptURL = FileManager.default.temporaryDirectory

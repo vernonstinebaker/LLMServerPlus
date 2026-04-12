@@ -90,6 +90,7 @@ struct MenuBarViewModelTests {
             name: "webdav",
             transport: .stdio,
             command: "~/bin/webdav-mcp",
+            arguments: [],
             url: "",
             toolPrefix: "",
             environment: [:],
@@ -162,6 +163,7 @@ struct MenuBarViewModelTests {
             name: "webdav",
             transport: .stdio,
             command: "~/bin/webdav-mcp",
+            arguments: [],
             url: "",
             toolPrefix: "",
             environment: [:],
@@ -175,8 +177,8 @@ struct MenuBarViewModelTests {
         #expect(try (store.loadConfig().mcpServers).isEmpty)
     }
 
-    @Test("upsertMCPServer splits stdio command line into executable and arguments")
-    func mcpSTDIOCommandLineIsSplit() async throws {
+    @Test("upsertMCPServer persists explicit stdio arguments")
+    func mcpSTDIOArgumentsPersist() async throws {
         let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
         let viewModel = MenuBarViewModel(
             store: store,
@@ -187,7 +189,8 @@ struct MenuBarViewModelTests {
         try await viewModel.upsertMCPServer(
             name: "lightpanda-mcp",
             transport: .stdio,
-            command: "~/bin/lightpanda-mcp mcp --log-level debug",
+            command: "~/bin/lightpanda-mcp",
+            arguments: ["mcp", "--log-level", "debug"],
             url: "",
             toolPrefix: "",
             environment: [:],
@@ -212,6 +215,7 @@ struct MenuBarViewModelTests {
             name: "remote",
             transport: .streamableHTTP,
             command: "",
+            arguments: [],
             url: "http://host:9000/mcp",
             toolPrefix: "",
             environment: [:],

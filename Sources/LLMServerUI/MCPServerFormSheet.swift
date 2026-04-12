@@ -7,6 +7,7 @@ public struct MCPServerFormSheet: View {
         String,
         MCPServerConfig.Transport,
         String,
+        [String],
         String,
         String,
         [String: String],
@@ -17,6 +18,7 @@ public struct MCPServerFormSheet: View {
     @State private var name: String
     @State private var transport: MCPServerConfig.Transport
     @State private var command: String
+    @State private var argumentEntries: [EnvEntry]
     @State private var url: String
     @State private var toolPrefix: String
     @State private var envEntries: [EnvEntry]
@@ -27,10 +29,81 @@ public struct MCPServerFormSheet: View {
     @Environment(\.dismiss)
     private var dismiss
 
-    private static func commandLineDisplayText(for server: MCPServerConfig?) -> String {
+    private static func initialCommand(for server: MCPServerConfig?) -> String {
         guard let server, server.transport == .stdio else { return server?.command ?? "" }
-        let parts = [server.command].compactMap(\.self) + server.arguments
-        return parts.joined(separator: " ")
+        if server.arguments.isEmpty {
+            let parts = splitCommandLine(server.command ?? "")
+            if let executable = parts.first {
+                return executable
+            }
+        }
+        return server.command ?? ""
+    }
+
+    private static func initialArguments(for server: MCPServerConfig?) -> [EnvEntry] {
+        guard let server, server.transport == .stdio else { return [] }
+        if !server.arguments.isEmpty {
+            return server.arguments.map { EnvEntry(key: "", value: $0) }
+        }
+        return parseLegacyArguments(from: server.command)
+    }
+
+    private static func parseLegacyArguments(from command: String?) -> [EnvEntry] {
+        guard let command, command.contains(" ") else { return [] }
+        let parts = splitCommandLine(command)
+        guard parts.count > 1 else { return [] }
+        return Array(parts.dropFirst()).map { EnvEntry(key: "", value: $0) }
+    }
+
+    private static func splitCommandLine(_ input: String) -> [String] {
+        var parts: [String] = []
+        var current = ""
+        var quote: Character?
+        var escaping = false
+
+        for character in input {
+            if escaping {
+                current.append(character)
+                escaping = false
+                continue
+            }
+
+            if character == "\\" {
+                escaping = true
+                continue
+            }
+
+            if let activeQuote = quote {
+                if character == activeQuote {
+                    quote = nil
+                } else {
+                    current.append(character)
+                }
+                continue
+            }
+
+            switch character {
+            case "\"", "'":
+                quote = character
+            case " ", "\t", "\n":
+                finishToken(&current, into: &parts)
+            default:
+                current.append(character)
+            }
+        }
+
+        if escaping {
+            current.append("\\")
+        }
+
+        finishToken(&current, into: &parts)
+        return parts
+    }
+
+    private static func finishToken(_ current: inout String, into parts: inout [String]) {
+        guard !current.isEmpty else { return }
+        parts.append(current)
+        current.removeAll(keepingCapacity: true)
     }
 
     public init(
@@ -39,6 +112,7 @@ public struct MCPServerFormSheet: View {
             String,
             MCPServerConfig.Transport,
             String,
+            [String],
             String,
             String,
             [String: String],
@@ -50,7 +124,8 @@ public struct MCPServerFormSheet: View {
         self.onSave = onSave
         _name = State(initialValue: editing?.name ?? "")
         _transport = State(initialValue: editing?.transport ?? .stdio)
-        _command = State(initialValue: Self.commandLineDisplayText(for: editing))
+        _command = State(initialValue: Self.initialCommand(for: editing))
+        _argumentEntries = State(initialValue: Self.initialArguments(for: editing))
         _url = State(initialValue: editing?.url ?? "")
         _toolPrefix = State(initialValue: editing?.toolPrefix ?? "")
         let existingEnv = (editing?.environment ?? [:]).sorted { $0.key < $1.key }.map {
@@ -82,6 +157,10 @@ public struct MCPServerFormSheet: View {
 
     private var headersDict: [String: String] {
         Dictionary(uniqueKeysWithValues: headerEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
+    }
+
+    private var argumentsList: [String] {
+        argumentEntries.map(\.value).map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
     }
 
     public var body: some View {
@@ -116,8 +195,42 @@ public struct MCPServerFormSheet: View {
 
                     if transport == .stdio {
                         SettingsSubsection(label: "Stdio") {
-                            SettingsField(label: "Command") {
-                                StyledSettingsTextField(text: $command, placeholder: "~/bin/server-name")
+                            VStack(alignment: .leading, spacing: 12) {
+                                SettingsField(label: "Command") {
+                                    StyledSettingsTextField(text: $command, placeholder: "~/bin/server-name")
+                                }
+
+                                ForEach($argumentEntries) { $entry in
+                                    HStack(spacing: 8) {
+                                        TextField(
+                                            "",
+                                            text: $entry.value,
+                                            prompt: Text("argument").foregroundStyle(.tertiary)
+                                        )
+                                        .textFieldStyle(.plain)
+                                        .font(.system(size: 13))
+                                        .padding(.horizontal, 10)
+                                        .padding(.vertical, 9)
+                                        .background { InputSurface(cornerRadius: 10) }
+                                        .autocorrectionDisabled()
+
+                                        Button {
+                                            argumentEntries.removeAll { $0.id == entry.id }
+                                        } label: {
+                                            Image(systemName: "minus.circle.fill")
+                                                .foregroundStyle(.red)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+
+                                Button {
+                                    argumentEntries.append(EnvEntry(key: "", value: ""))
+                                } label: {
+                                    Label("Add Argument", systemImage: "plus.circle")
+                                }
+                                .buttonStyle(.plain)
+                                .foregroundStyle(Color.accentColor)
                             }
                         }
                     } else {
@@ -207,6 +320,7 @@ public struct MCPServerFormSheet: View {
                                     name,
                                     transport,
                                     command,
+                                    argumentsList,
                                     url,
                                     toolPrefix,
                                     envDict,

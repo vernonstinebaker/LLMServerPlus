@@ -56,7 +56,6 @@ public struct SettingsView: View {
     @State private var insightsSortAscending: Bool = false
     @State private var showProviderSheet = false
     @State private var editingProvider: RemoteProviderConfig?
-    @State private var showMCPSheet = false
     @State private var editingMCPServer: MCPServerConfig?
     @State private var showQuitMenubarConfirm = false
     @State private var showQuitAllConfirm = false
@@ -684,7 +683,6 @@ public struct SettingsView: View {
                                 diagnostic: viewModel.mcpDiagnostics.first(where: { $0.name == server.name }),
                                 onEdit: {
                                     editingMCPServer = server
-                                    showMCPSheet = true
                                 },
                                 onRemove: {
                                     Task { try? await viewModel.removeMCPServer(name: server.name) }
@@ -694,8 +692,7 @@ public struct SettingsView: View {
                     }
                     HStack {
                         Button {
-                            editingMCPServer = nil
-                            showMCPSheet = true
+                            editingMCPServer = MCPServerConfig(name: "", transport: .stdio)
                         } label: {
                             Label("Add MCP Server", systemImage: "plus")
                         }
@@ -706,13 +703,16 @@ public struct SettingsView: View {
                 }
             }
         }
-        .sheet(isPresented: $showMCPSheet) {
-            MCPServerFormSheet(editing: editingMCPServer) { name, transport, command, url, toolPrefix, environment, headers, enabled in
+        .sheet(item: $editingMCPServer) { server in
+            let editingServer = server.name.isEmpty ? nil : server
+            let editingName = server.name.isEmpty ? nil : server.name
+            MCPServerFormSheet(editing: editingServer) { name, transport, command, arguments, url, toolPrefix, environment, headers, enabled in
                 try await viewModel.upsertMCPServer(
-                    editingName: editingMCPServer?.name,
+                    editingName: editingName,
                     name: name,
                     transport: transport,
                     command: command,
+                    arguments: arguments,
                     url: url,
                     toolPrefix: toolPrefix,
                     environment: environment,

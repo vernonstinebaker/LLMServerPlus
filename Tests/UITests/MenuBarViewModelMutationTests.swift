@@ -207,6 +207,7 @@ struct MenuBarViewModelMutationTests {
                 name: "",
                 transport: .stdio,
                 command: "~/bin/tool",
+                arguments: [],
                 url: "",
                 toolPrefix: "",
                 environment: [:],

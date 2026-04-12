@@ -305,6 +305,7 @@ public final class MenuBarViewModel: ObservableObject {
         name: String,
         transport: MCPServerConfig.Transport,
         command: String,
+        arguments: [String],
         url: String,
         toolPrefix: String,
         environment: [String: String],
@@ -322,16 +323,12 @@ public final class MenuBarViewModel: ObservableObject {
             guard !command.isEmpty else {
                 throw MenuBarViewModelError.invalidMCPServer
             }
-            let parsedCommand = Self.parseCommandLine(command)
-            guard let executable = parsedCommand.first else {
-                throw MenuBarViewModelError.invalidMCPServer
-            }
             server = MCPServerConfig(
                 name: name,
                 enabled: enabled,
                 transport: .stdio,
-                command: (executable as NSString).expandingTildeInPath,
-                arguments: Array(parsedCommand.dropFirst()),
+                command: (command as NSString).expandingTildeInPath,
+                arguments: arguments,
                 environment: filteredEnv,
                 toolPrefix: toolPrefix.isEmpty ? nil : toolPrefix
             )
@@ -357,57 +354,6 @@ public final class MenuBarViewModel: ObservableObject {
         editableConfig = editableConfig.with(mcpEnabled: result.mcpEnabled, mcpServers: result.mcpServers)
         lastError = nil
         scheduleDiagnosticsRefresh()
-    }
-
-    private static func parseCommandLine(_ input: String) -> [String] {
-        var parts: [String] = []
-        var current = ""
-        var quote: Character?
-        var escaping = false
-
-        for character in input {
-            if escaping {
-                current.append(character)
-                escaping = false
-                continue
-            }
-
-            if character == "\\" {
-                escaping = true
-                continue
-            }
-
-            if let activeQuote = quote {
-                if character == activeQuote {
-                    quote = nil
-                } else {
-                    current.append(character)
-                }
-                continue
-            }
-
-            switch character {
-            case "\"", "'":
-                quote = character
-            case " ", "\t", "\n":
-                Self.finishCommandLineToken(&current, into: &parts)
-            default:
-                current.append(character)
-            }
-        }
-
-        if escaping {
-            current.append("\\")
-        }
-
-        Self.finishCommandLineToken(&current, into: &parts)
-        return parts
-    }
-
-    private static func finishCommandLineToken(_ current: inout String, into parts: inout [String]) {
-        guard !current.isEmpty else { return }
-        parts.append(current)
-        current.removeAll(keepingCapacity: true)
     }
 
     public func removeMCPServer(name: String) async throws {

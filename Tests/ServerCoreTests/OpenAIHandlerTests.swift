@@ -11,9 +11,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion with nil body returns 400")
     func handleChatCompletionNilBody() async {
         let handler = OpenAIHandler(
-            modelService: MockOpenAIModelService(),
-            config: ServerConfig(),
-            mcpService: NullMCPService()
+            modelService: MockOpenAIModelService()
         )
         let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: nil, priority: .normal)
         #expect(status.code == 400)
@@ -23,9 +21,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion with invalid body returns 400")
     func handleChatCompletionInvalidBody() async {
         let handler = OpenAIHandler(
-            modelService: MockOpenAIModelService(),
-            config: ServerConfig(),
-            mcpService: NullMCPService()
+            modelService: MockOpenAIModelService()
         )
         let (status, _, _) = await handler.handleChatCompletionWithHeaders(body: Data("{}".utf8), priority: .normal)
         #expect(status.code == 400)
@@ -34,7 +30,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion success returns 200")
     func handleChatCompletionSuccess() async throws {
         let service = MockOpenAIModelService()
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 200)
@@ -44,7 +40,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion propagates generic errors as 500")
     func handleChatCompletionGenericError() async throws {
         let service = MockOpenAIModelService(shouldThrow: .generic)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (status, _, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 500)
@@ -55,7 +51,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion returns 429 when queue is full")
     func handleChatCompletionQueueFull() async throws {
         let service = MockOpenAIModelService(shouldThrow: .queueFull)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 429)
@@ -65,7 +61,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion 429 includes Retry-After header")
     func handleChatCompletionQueueFullRetryAfter() async throws {
         let service = MockOpenAIModelService(shouldThrow: .queueFull)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (status, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         #expect(status.code == 429)
@@ -81,7 +77,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion success includes X-Queue-Depth header")
     func handleChatCompletionSuccessQueueDepthHeader() async throws {
         let service = MockOpenAIModelService(queueDepth: 3, activeSlots: 2)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let queueDepthHeader = headers.first(where: { $0.0 == "X-Queue-Depth" })
@@ -91,7 +87,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion success includes X-Active-Slots header")
     func handleChatCompletionSuccessActiveSlotsHeader() async throws {
         let service = MockOpenAIModelService(queueDepth: 0, activeSlots: 1)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let activeSlotsHeader = headers.first(where: { $0.0 == "X-Active-Slots" })
@@ -101,7 +97,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion 429 includes X-Queue-Depth header")
     func handleChatCompletionQueueFullDepthHeader() async throws {
         let service = MockOpenAIModelService(shouldThrow: .queueFull, queueDepth: 10, activeSlots: 4)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let queueDepthHeader = headers.first(where: { $0.0 == "X-Queue-Depth" })
@@ -111,7 +107,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion success includes X-Queue-Max header")
     func handleChatCompletionSuccessQueueMaxHeader() async throws {
         let service = MockOpenAIModelService(queueCapacity: 20, slotCapacity: 4)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let header = headers.first(where: { $0.0 == "X-Queue-Max" })
@@ -121,7 +117,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion success includes X-Max-Slots header")
     func handleChatCompletionSuccessMaxSlotsHeader() async throws {
         let service = MockOpenAIModelService(queueCapacity: 20, slotCapacity: 4)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         let (_, _, headers) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let header = headers.first(where: { $0.0 == "X-Max-Slots" })
@@ -133,7 +129,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion passes high priority to service")
     func handleChatCompletionPassesHighPriority() async throws {
         let service = MockOpenAIModelService()
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         _ = await handler.handleChatCompletionWithHeaders(body: body, priority: .high)
         let received = await service.lastPriority
@@ -143,7 +139,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion passes low priority to service")
     func handleChatCompletionPassesLowPriority() async throws {
         let service = MockOpenAIModelService()
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         _ = await handler.handleChatCompletionWithHeaders(body: body, priority: .low)
         let received = await service.lastPriority
@@ -153,7 +149,7 @@ struct OpenAIHandlerTests {
     @Test("handleChatCompletion defaults to normal priority when no priority supplied")
     func handleChatCompletionDefaultsPriority() async throws {
         let service = MockOpenAIModelService()
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         let body = try makeRequestBody()
         _ = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
         let received = await service.lastPriority
@@ -279,7 +275,7 @@ struct OpenAIHandlerTests {
     @Test("default streamChat produces only delta.content chunks")
     func defaultStreamChatProducesContentOnlyChunks() async throws {
         let service = MockOpenAIModelService(streamChunkCount: 3)
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         _ = try makeRequestBody()
         let stream = try await service.streamChat(request: .init(
             model: "test-model",
@@ -304,7 +300,7 @@ struct OpenAIHandlerTests {
     @Test("normalizedEventToChunk reasoning event encodes reasoning_content, not content")
     func normalizedEventToChunkReasoningEncodesReasoningContent() throws {
         let service = MockOpenAIModelService()
-        let handler = OpenAIHandler(modelService: service, config: ServerConfig(), mcpService: NullMCPService())
+        let handler = OpenAIHandler(modelService: service)
         _ = handler
         let delta = OpenAIModels.Delta(role: nil, content: nil, reasoningContent: "let me think", toolCalls: nil)
         let chunk = OpenAIModels.ChatCompletionChunk(

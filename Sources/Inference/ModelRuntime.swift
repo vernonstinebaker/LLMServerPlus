@@ -371,11 +371,3 @@ extension ModelRuntime: ModelRuntimeServing {
         await generationBackend.prefixCacheStats()
     }
 }
-
-#if DEBUG
-    extension ModelRuntime {
-        func _testEphemeralSessionIds() -> [String: String] {
-            ephemeralSessionIds
-        }
-    }
-#endif

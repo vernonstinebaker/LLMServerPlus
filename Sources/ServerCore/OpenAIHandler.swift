@@ -11,13 +11,9 @@ public struct OpenAIHandler {
     }
 
     private let modelService: any ModelService
-    private let config: ServerConfig
-    private let mcpService: any MCPService
 
-    public init(modelService: any ModelService, config: ServerConfig, mcpService: any MCPService) {
+    public init(modelService: any ModelService) {
         self.modelService = modelService
-        self.config = config
-        self.mcpService = mcpService
     }
 
     public func handleModels() async -> String {

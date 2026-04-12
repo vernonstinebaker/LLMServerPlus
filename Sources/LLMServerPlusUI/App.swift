@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import LLMServerModels
 import LLMServerUI
 import SwiftUI
 
@@ -17,9 +18,8 @@ struct LLMServerPlusApp: App {
             env["XCInjectBundleInto"] != nil
     }
 
-    private static var _uiTestWindowManager: WindowManager?
-
     init() {
+        let env = ProcessInfo.processInfo.environment
         if !Self.isUITesting {
             NSApplication.shared.setActivationPolicy(.accessory)
         } else {
@@ -29,14 +29,22 @@ struct LLMServerPlusApp: App {
                 queue: .main
             ) { _ in
                 MainActor.assumeIsolated {
+                    let mcpDetails: [MCPServerDiagnostic] = if
+                        let raw = env["LLMSERVERPLUS_UI_TEST_MCP_DETAILS"]?.data(using: .utf8)
+                    {
+                        ((try? JSONCoding.decode([UITestMCPDiagnostic].self, from: raw)) ?? []).map {
+                            $0.runtimeValue()
+                        }
+                    } else {
+                        []
+                    }
                     let wm = WindowManager()
                     let vm = MenuBarViewModel(
                         quitAction: { NSApplication.shared.terminate(nil) },
-                        diagnosticsProvider: { _ in RuntimeDiagnostics() },
+                        diagnosticsProvider: { _ in RuntimeDiagnostics(mcpDetails: mcpDetails) },
                         configMutator: { config in config }
                     )
                     wm.showSettings(viewModel: vm)
-                    Self._uiTestWindowManager = wm
                 }
             }
         }
@@ -56,5 +64,23 @@ struct LLMServerPlusApp: App {
             .help("LLMServerPlus")
         }
         .menuBarExtraStyle(.window)
+    }
+}
+
+private struct UITestMCPDiagnostic: Codable {
+    let name: String
+    let connected: Bool
+    let toolCount: Int
+    let lastError: String?
+    let tools: [MCPToolDescriptor]
+
+    func runtimeValue() -> MCPServerDiagnostic {
+        MCPServerDiagnostic(
+            name: name,
+            connected: connected,
+            toolCount: toolCount,
+            lastError: lastError,
+            tools: tools
+        )
     }
 }

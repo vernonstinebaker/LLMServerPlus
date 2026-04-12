@@ -203,7 +203,8 @@ struct LLMServerReloadTests {
 
         let wasCalled = await factoryCalled.value
         #expect(wasCalled, "mcpServiceFactory must be called when MCP enabled changes")
-        #expect(await server.currentMCPService != nil, "MCP service should be created when enabled")
+        let enabledHealth = try await fetchMCPServerHealth(serverName: "test-mcp", port: boundPort)
+        #expect(enabledHealth.statusCode == 200, "MCP service should be created when enabled")
 
         // Test disabling MCP
         let disabledConfig = ServerConfig(
@@ -214,7 +215,8 @@ struct LLMServerReloadTests {
         )
         _ = try await server.applyConfig(disabledConfig)
 
-        #expect(await server.currentMCPService == nil, "MCP service should be nil when disabled")
+        let disabledHealth = try await fetchMCPServerHealth(serverName: "test-mcp", port: boundPort)
+        #expect(disabledHealth.statusCode == 404, "MCP service should be nil when disabled")
 
         try await server.stop()
     }
@@ -239,10 +241,17 @@ struct LLMServerReloadTests {
         _ = try await server.applyConfig(disabledConfig)
 
         #expect(await initialMCPService.stopCount == 1)
-        #expect(await server.currentMCPService == nil)
+        let disabledHealth = try await fetchMCPServerHealth(serverName: "test-mcp", port: boundPort)
+        #expect(disabledHealth.statusCode == 404)
 
         try await server.stop()
     }
+}
+
+private func fetchMCPServerHealth(serverName: String, port: Int) async throws -> HTTPURLResponse {
+    let url = URL(string: "http://127.0.0.1:\(port)/mcp/servers/\(serverName)/health")!
+    let (_, response) = try await URLSession.shared.data(from: url)
+    return try #require(response as? HTTPURLResponse)
 }
 
 private actor StubReloadModelService: ModelService, TaggedModelService {

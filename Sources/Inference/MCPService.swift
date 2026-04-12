@@ -65,6 +65,18 @@ public final actor MCPServiceManager: MCPService {
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
     }
 
+    public init(
+        configuredServers: [MCPServerConfig],
+        connectTimeout: Duration = .seconds(10),
+        initialStates: [UUID: MCPServerState]
+    ) {
+        self.connectTimeout = connectTimeout
+        self.configuredServers = configuredServers
+        states = Dictionary(uniqueKeysWithValues: configuredServers.map {
+            ($0.id, initialStates[$0.id] ?? MCPServerState(id: $0.id))
+        })
+    }
+
     public func startProxyServer() async throws {}
 
     public func stopProxyServer() async {
@@ -148,9 +160,11 @@ public final actor MCPServiceManager: MCPService {
 
         let summaries = currentServerSummaries()
 
-        let tools = toolsByName.values.sorted { $0.prefixedName < $1.prefixedName }.map {
-            MCPToolDescriptor(name: $0.prefixedName, description: $0.description, inputSchema: $0.inputSchema)
-        }
+        let tools = Dictionary(uniqueKeysWithValues: summaries
+            .flatMap { $0.tools ?? [] }
+            .map { ($0.name, $0) })
+            .values
+            .sorted { $0.name < $1.name }
         return MCPToolsResponse(servers: summaries, tools: tools)
     }
 
@@ -162,10 +176,7 @@ public final actor MCPServiceManager: MCPService {
         try? await connectIfNeeded(server)
 
         let state = states[server.id] ?? MCPServerState(id: server.id)
-        let serverTools = toolsByName.values
-            .filter { $0.serverID == server.id }
-            .sorted { $0.prefixedName < $1.prefixedName }
-            .map { MCPToolDescriptor(name: $0.prefixedName, description: $0.description, inputSchema: $0.inputSchema) }
+        let serverTools = toolDescriptors(for: server, state: state)
 
         return MCPServerSummary(
             id: server.id,
@@ -460,6 +471,20 @@ public final actor MCPServiceManager: MCPService {
         return .object(obj)
     }
 
+    private func toolDescriptors(for server: MCPServerConfig, state: MCPServerState) -> [MCPToolDescriptor] {
+        let registeredTools = toolsByName.values
+            .filter { $0.serverID == server.id }
+            .sorted { $0.prefixedName < $1.prefixedName }
+            .map { MCPToolDescriptor(name: $0.prefixedName, description: $0.description, inputSchema: $0.inputSchema) }
+        if !registeredTools.isEmpty {
+            return registeredTools
+        }
+
+        return state.toolNames.sorted().map {
+            MCPToolDescriptor(name: $0, description: nil, inputSchema: .object(["type": .string("object")]))
+        }
+    }
+
     private func currentServerSummaries() -> [MCPServerSummary] {
         configuredServers.map { server in
             let state = states[server.id] ?? MCPServerState(id: server.id)
@@ -468,7 +493,8 @@ public final actor MCPServiceManager: MCPService {
                 name: server.name,
                 connected: state.isConnected,
                 toolCount: state.toolCount,
-                lastError: state.lastError
+                lastError: state.lastError,
+                tools: toolDescriptors(for: server, state: state)
             )
         }
     }

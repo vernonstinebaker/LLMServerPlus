@@ -56,10 +56,6 @@ public actor LLMServer {
         config
     }
 
-    var currentMCPService: (any MCPService)? {
-        mcpService
-    }
-
     public var currentModelServiceTag: String {
         if let tagged = modelService as? TaggedModelService { return tagged.tag }
         return ""

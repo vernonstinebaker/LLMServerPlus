@@ -144,12 +144,7 @@ enum CLICommandRunner {
                 let service: any ModelService = providers.isEmpty
                     ? localService
                     : ModelServiceRouter(localService: localService, providers: providers)
-                let mcpService: MCPServiceManager? = newConfig.mcpEnabled
-                    ? MCPServiceManager(configuredServers: newConfig.mcpServers)
-                    : nil
-                if let mcpService {
-                    await mcpService.refreshServers(newConfig.mcpServers)
-                }
+                let mcpService = buildMCPService(from: newConfig)
                 await server.applyReload(
                     config: newConfig,
                     mcpService: mcpService,
@@ -212,16 +207,13 @@ enum CLICommandRunner {
         let service: any ModelService = providers.isEmpty
             ? localService
             : ModelServiceRouter(localService: localService, providers: providers)
-        let mcpService: MCPServiceManager? = config.mcpEnabled
-            ? MCPServiceManager(configuredServers: config.mcpServers)
-            : nil
+        let mcpService = buildMCPService(from: config)
 
         if !providers.isEmpty {
             print("Remote providers: \(providers.keys.sorted().joined(separator: ", "))")
         }
 
         if let mcpService {
-            await mcpService.refreshServers(config.mcpServers)
             try? await mcpService.startProxyServer()
         }
 
@@ -289,9 +281,7 @@ enum CLICommandRunner {
             localModelListerFactory: localModelListerFactory,
             remoteModelListerFactory: remoteModelListerFactory,
             mcpServiceFactory: { config in
-                config.mcpEnabled
-                    ? MCPServiceManager(configuredServers: config.mcpServers)
-                    : nil
+                buildMCPService(from: config)
             },
             logFileURL: URL(fileURLWithPath: ServerConfig.configDirectory)
                 .appendingPathComponent("request-log.jsonl")
@@ -330,6 +320,39 @@ enum CLICommandRunner {
             result[providerConfig.name] = ProviderRegistry.make(config: providerConfig, apiKey: apiKey)
         }
         return result
+    }
+
+    private static func buildMCPService(from config: ServerConfig) -> MCPServiceManager? {
+        guard config.mcpEnabled else { return nil }
+        let initialStates = loadTestMCPInitialStates()
+        if initialStates.isEmpty {
+            return MCPServiceManager(configuredServers: config.mcpServers)
+        }
+        return MCPServiceManager(configuredServers: config.mcpServers, initialStates: initialStates)
+    }
+
+    private static func loadTestMCPInitialStates() -> [UUID: MCPServerState] {
+        let environment = ProcessInfo.processInfo.environment
+        guard
+            let raw = environment["LLMSERVERPLUS_TEST_MCP_SUMMARIES"],
+            let data = raw.data(using: .utf8),
+            let summaries = try? JSONCoding.decode([MCPServerSummary].self, from: data) else
+        {
+            return [:]
+        }
+
+        return Dictionary(uniqueKeysWithValues: summaries.map { summary in
+            (
+                summary.id,
+                MCPServerState(
+                    id: summary.id,
+                    isConnected: summary.connected,
+                    toolCount: summary.toolCount,
+                    toolNames: summary.tools?.map(\.name) ?? [],
+                    lastError: summary.lastError
+                )
+            )
+        })
     }
 
     static func showStatus() async {

@@ -17,6 +17,21 @@ struct MCPServerCard: View {
         diagnostic?.tools ?? []
     }
 
+    private var detailText: String {
+        if server.transport == .stdio {
+            let command = server.command ?? ""
+            let arguments = server.arguments.joined(separator: " ")
+            if command.isEmpty {
+                return arguments
+            }
+            if arguments.isEmpty {
+                return command
+            }
+            return "\(command) \(arguments)"
+        }
+        return server.url ?? ""
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -36,9 +51,8 @@ struct MCPServerCard: View {
                             ServiceDot(state: state)
                         }
                     }
-                    let detail = server.transport == .stdio ? (server.command ?? "") : (server.url ?? "")
-                    if !detail.isEmpty {
-                        Text(detail)
+                    if !detailText.isEmpty {
+                        Text(detailText)
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)

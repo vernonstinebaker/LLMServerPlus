@@ -332,11 +332,16 @@ public final actor MCPServiceManager: MCPService {
             guard let command = server.command, !command.isEmpty else {
                 throw MCPServiceError.invalidConfiguration("Missing stdio command for \(server.name)")
             }
-            let executablePath = (command as NSString).expandingTildeInPath
+            let commandParts = server.arguments.isEmpty ? Self.splitLegacyCommandLine(command) : [command]
+            guard let executable = commandParts.first, !executable.isEmpty else {
+                throw MCPServiceError.invalidConfiguration("Missing stdio command for \(server.name)")
+            }
+            let executablePath = (executable as NSString).expandingTildeInPath
+            let arguments = server.arguments.isEmpty ? Array(commandParts.dropFirst()) : server.arguments
 
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executablePath)
-            process.arguments = server.arguments
+            process.arguments = arguments
             process.environment = ProcessInfo.processInfo.environment.merging(server.environment) { _, new in new }
 
             let stdinPipe = Pipe()
@@ -382,6 +387,57 @@ public final actor MCPServiceManager: MCPService {
             _ = try await client.connect(transport: transport)
             return .http(transport, client)
         }
+    }
+
+    private static func splitLegacyCommandLine(_ input: String) -> [String] {
+        var parts: [String] = []
+        var current = ""
+        var quote: Character?
+        var escaping = false
+
+        for character in input {
+            if escaping {
+                current.append(character)
+                escaping = false
+                continue
+            }
+
+            if character == "\\" {
+                escaping = true
+                continue
+            }
+
+            if let activeQuote = quote {
+                if character == activeQuote {
+                    quote = nil
+                } else {
+                    current.append(character)
+                }
+                continue
+            }
+
+            switch character {
+            case "\"", "'":
+                quote = character
+            case " ", "\t", "\n":
+                Self.finishLegacyCommandToken(&current, into: &parts)
+            default:
+                current.append(character)
+            }
+        }
+
+        if escaping {
+            current.append("\\")
+        }
+
+        Self.finishLegacyCommandToken(&current, into: &parts)
+        return parts
+    }
+
+    private static func finishLegacyCommandToken(_ current: inout String, into parts: inout [String]) {
+        guard !current.isEmpty else { return }
+        parts.append(current)
+        current.removeAll(keepingCapacity: true)
     }
 
     private func currentToolsForMCP() async -> [Tool] {

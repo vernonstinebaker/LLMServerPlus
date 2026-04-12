@@ -8,7 +8,7 @@ import Testing
 struct MCPServerFormSheetTests {
     @Test("MCPServerFormSheet can be created in add mode")
     func createInAddMode() {
-        _ = MCPServerFormSheet(editing: nil) { _, _, _, _, _, _, _, _ in }
+        _ = MCPServerFormSheet(editing: nil) { _, _, _, _, _, _, _, _, _ in }
     }
 
     @Test("MCPServerFormSheet can be created in edit mode")
@@ -20,7 +20,7 @@ struct MCPServerFormSheetTests {
             command: "/usr/local/bin/webdav-mcp",
             toolPrefix: "webdav"
         )
-        _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _ in }
+        _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _, _ in }
     }
 
     @Test("MCPServerFormSheet can be created in stdio edit mode with arguments")
@@ -33,7 +33,7 @@ struct MCPServerFormSheetTests {
             arguments: ["mcp"],
             toolPrefix: "lightpanda_mcp"
         )
-        _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _ in }
+        _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _, _ in }
     }
 
     @Test("MCPServerFormSheet can be created in HTTP edit mode with headers")
@@ -46,7 +46,7 @@ struct MCPServerFormSheetTests {
             headers: ["Authorization": "Bearer token"],
             toolPrefix: "remote"
         )
-        _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _ in }
+        _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _, _ in }
     }
 }
 

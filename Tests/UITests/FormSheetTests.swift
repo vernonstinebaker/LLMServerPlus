@@ -23,6 +23,19 @@ struct MCPServerFormSheetTests {
         _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _ in }
     }
 
+    @Test("MCPServerFormSheet can be created in stdio edit mode with arguments")
+    func createInSTDIOEditModeWithArguments() {
+        let config = MCPServerConfig(
+            name: "lightpanda-mcp",
+            enabled: true,
+            transport: .stdio,
+            command: "/Users/vds/bin/lightpanda-mcp",
+            arguments: ["mcp"],
+            toolPrefix: "lightpanda_mcp"
+        )
+        _ = MCPServerFormSheet(editing: config) { _, _, _, _, _, _, _, _ in }
+    }
+
     @Test("MCPServerFormSheet can be created in HTTP edit mode with headers")
     func createInHTTPEditMode() {
         let config = MCPServerConfig(

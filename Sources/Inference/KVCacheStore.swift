@@ -318,56 +318,7 @@ public struct KVCacheStore {
     }
 
     public static func deepCopyCache(_ source: [any KVCache]) -> [any KVCache] {
-        source.map { layer in
-            switch layer {
-            case let src as ChunkedKVCache:
-                let dst = ChunkedKVCache()
-                dst.state = src.state
-                dst.metaState = src.metaState
-                return dst
-
-            case let src as KVCacheSimple:
-                let dst = KVCacheSimple()
-                let state = src.state
-                if !state.isEmpty {
-                    dst.state = state
-                }
-                return dst
-
-            case let src as RotatingKVCache:
-                let meta = src.metaState
-                let maxSize = meta.count >= 2 ? (Int(meta[1]) ?? 4096) : 4096
-                let dst = RotatingKVCache(maxSize: maxSize)
-                let state = src.state
-                if !state.isEmpty {
-                    dst.state = state
-                }
-                dst.metaState = meta
-                return dst
-
-            case let src as QuantizedKVCache:
-                let dst = QuantizedKVCache()
-                dst.state = src.state
-                dst.metaState = src.metaState
-                return dst
-
-            case let src as MambaCache:
-                let dst = MambaCache()
-                dst.state = src.state
-                return dst
-
-            case let src as ArraysCache:
-                let state = src.state
-                let dst = ArraysCache(size: state.count)
-                dst.state = state
-                return dst
-
-            default:
-                let dst = KVCacheSimple()
-                dst.state = layer.state
-                return dst
-            }
-        }
+        source.map { $0.copy() }
     }
 
     #if DEBUG

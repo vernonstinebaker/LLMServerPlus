@@ -112,10 +112,21 @@ struct ReasoningDetectionTests {
         #expect(result == [.content("Hello world")])
     }
 
+    @Test("reasoning tokens stream before close tag arrives")
+    func reasoningStreamsBeforeCloseTag() {
+        var parser = ReasoningDetection()
+        var seen: [ReasoningSegment] = []
+        seen += parser.feed("<think>")
+        seen += parser.feed("Hello World!")
+        let hasReasoning = seen.contains { if case .reasoning = $0 { true } else { false } }
+        #expect(hasReasoning)
+    }
+
     @Test("reasoning content split across many fragments")
     func reasoningContentSplitAcrossFragments() {
         let result = segments(["<think>", "part1", " part2", "</think>"])
-        #expect(result == [.reasoning("part1 part2")])
+        let text = result.compactMap { if case let .reasoning(r) = $0 { r } else { nil } }.joined()
+        #expect(text == "part1 part2")
     }
 
     @Test("tag-like text that resolves to unknown tag is flushed as content")

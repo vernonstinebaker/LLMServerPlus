@@ -110,7 +110,7 @@ public enum SSEStream {
         public init(
             context: NIOLoopBound<ChannelHandlerContext>,
             eventLoop: any EventLoop,
-            flushThresholdBytes: Int = 2048,
+            flushThresholdBytes: Int = 1,
             emitBody: ((ByteBuffer) -> Void)? = nil
         ) {
             self.context = context
@@ -122,7 +122,7 @@ public enum SSEStream {
         }
 
         public init(
-            flushThresholdBytes: Int = 2048,
+            flushThresholdBytes: Int = 1,
             emitBody: (@Sendable (ByteBuffer) -> Void)?
         ) {
             context = nil

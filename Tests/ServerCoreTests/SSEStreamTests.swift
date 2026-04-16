@@ -56,6 +56,25 @@ struct SSEStreamTests {
         #expect(text.contains("data: {\"n\":2}\n\n"))
     }
 
+    @Test("buffered writer default params flush each small chunk immediately")
+    func bufferedWriterDefaultFlushesEachChunk() {
+        final class Collector: @unchecked Sendable {
+            var texts: [String] = []
+            func add(_ buf: ByteBuffer) {
+                texts.append(String(buffer: buf))
+            }
+        }
+        let collector = Collector()
+        let writer = SSEStream.BufferedWriter(emitBody: { buf in collector.add(buf) })
+        writer.writeChunk("{\"a\":1}")
+        #expect(collector.texts.count == 1)
+        writer.writeChunk("{\"b\":2}")
+        #expect(collector.texts.count == 2)
+        let joined = collector.texts.joined()
+        #expect(joined.contains("data: {\"a\":1}\n\n"))
+        #expect(joined.contains("data: {\"b\":2}\n\n"))
+    }
+
     @Test("writeComment formats SSE comment line correctly")
     func writeCommentFormat() async throws {
         let collector = ByteCollector()

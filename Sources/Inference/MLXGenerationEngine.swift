@@ -4,7 +4,6 @@ import MLX
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import OSLog
-import Tokenizers
 
 public func effectiveCacheOffset(_ cache: [any KVCache]) -> Int {
     for layer in cache {
@@ -21,7 +20,7 @@ public enum MLXGenerationEngine {
     private static let maxImageSize = CGSize(width: 1024, height: 1024)
     private final class ResultBox: @unchecked Sendable {
         let stream: AsyncStream<MLXLMCommon.TokenGeneration>
-        let tokenizer: any Tokenizers.Tokenizer
+        let tokenizer: any Tokenizer
         let cache: CacheBox
         let promptTokens: [Int]
         let generationTask: Task<Void, Never>
@@ -31,7 +30,7 @@ public enum MLXGenerationEngine {
 
         init(
             stream: AsyncStream<MLXLMCommon.TokenGeneration>,
-            tokenizer: any Tokenizers.Tokenizer,
+            tokenizer: any Tokenizer,
             cache: CacheBox,
             promptTokens: [Int],
             generationTask: Task<Void, Never>,
@@ -139,7 +138,7 @@ public enum MLXGenerationEngine {
         cachedTokens: [Int]?
     ) async throws -> (
         AsyncStream<MLXLMCommon.TokenGeneration>,
-        any Tokenizers.Tokenizer,
+        any Tokenizer,
         [any KVCache],
         [Int],
         Task<Void, Never>,
@@ -331,7 +330,7 @@ public enum MLXGenerationEngine {
                     final class GenerationContext: @unchecked Sendable {
                         let model: any LanguageModel
                         let cache: [any KVCache]
-                        let tokenizer: any Tokenizers.Tokenizer
+                        let tokenizer: any Tokenizer
                         let stopTokenIDs: Set<Int>
                         var processor: (any LogitProcessor)?
                         let sampler: any LogitSampler
@@ -341,7 +340,7 @@ public enum MLXGenerationEngine {
                         init(
                             model: any LanguageModel,
                             cache: [any KVCache],
-                            tokenizer: any Tokenizers.Tokenizer,
+                            tokenizer: any Tokenizer,
                             stopTokenIDs: Set<Int>,
                             processor: (any LogitProcessor)?,
                             sampler: any LogitSampler,

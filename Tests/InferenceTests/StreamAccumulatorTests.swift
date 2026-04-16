@@ -3,31 +3,22 @@ import Inference
 import LLMServerModels
 import MLXLMCommon
 import Testing
-import Tokenizers
 
-private final class StubTokenizer: Tokenizers.Tokenizer, @unchecked Sendable {
+private final class StubTokenizer: MLXLMCommon.Tokenizer, @unchecked Sendable {
     private let decodeMap: [String: String]
 
     init(decodeMap: [String: String] = [:]) {
         self.decodeMap = decodeMap
     }
 
-    func tokenize(text: String) -> [String] {
-        text.map(String.init)
-    }
-
-    func encode(text: String) -> [Int] {
-        encode(text: text, addSpecialTokens: true)
-    }
-
     func encode(text: String, addSpecialTokens: Bool) -> [Int] {
         text.unicodeScalars.map { Int($0.value) }
     }
 
-    func decode(tokens: [Int], skipSpecialTokens: Bool) -> String {
-        let key = tokens.map(String.init).joined(separator: ",")
+    func decode(tokenIds: [Int], skipSpecialTokens: Bool) -> String {
+        let key = tokenIds.map(String.init).joined(separator: ",")
         if let mapped = decodeMap[key] { return mapped }
-        return tokens.map { id in
+        return tokenIds.map { id in
             guard id >= 32, id <= 126, let scalar = Unicode.Scalar(id) else { return " " }
             return String(scalar)
         }.joined()
@@ -46,15 +37,7 @@ private final class StubTokenizer: Tokenizers.Tokenizer, @unchecked Sendable {
         nil
     }
 
-    var bosTokenId: Int? {
-        nil
-    }
-
     var eosToken: String? {
-        nil
-    }
-
-    var eosTokenId: Int? {
         nil
     }
 
@@ -62,59 +45,9 @@ private final class StubTokenizer: Tokenizers.Tokenizer, @unchecked Sendable {
         nil
     }
 
-    var unknownTokenId: Int? {
-        nil
-    }
-
-    var fuseUnknownTokens: Bool {
-        false
-    }
-
-    func applyChatTemplate(messages: [Tokenizers.Message]) throws -> [Int] {
-        []
-    }
-
-    func applyChatTemplate(messages: [Tokenizers.Message], tools: [Tokenizers.ToolSpec]?) throws -> [Int] {
-        []
-    }
-
     func applyChatTemplate(
-        messages: [Tokenizers.Message],
-        tools: [Tokenizers.ToolSpec]?,
-        additionalContext: [String: any Sendable]?
-    ) throws -> [Int] {
-        []
-    }
-
-    func applyChatTemplate(
-        messages: [Tokenizers.Message],
-        chatTemplate: Tokenizers.ChatTemplateArgument
-    ) throws -> [Int] {
-        []
-    }
-
-    func applyChatTemplate(messages: [Tokenizers.Message], chatTemplate: String) throws -> [Int] {
-        []
-    }
-
-    func applyChatTemplate(
-        messages: [Tokenizers.Message],
-        chatTemplate: Tokenizers.ChatTemplateArgument?,
-        addGenerationPrompt: Bool,
-        truncation: Bool,
-        maxLength: Int?,
-        tools: [Tokenizers.ToolSpec]?
-    ) throws -> [Int] {
-        []
-    }
-
-    func applyChatTemplate(
-        messages: [Tokenizers.Message],
-        chatTemplate: Tokenizers.ChatTemplateArgument?,
-        addGenerationPrompt: Bool,
-        truncation: Bool,
-        maxLength: Int?,
-        tools: [Tokenizers.ToolSpec]?,
+        messages: [[String: any Sendable]],
+        tools: [[String: any Sendable]]?,
         additionalContext: [String: any Sendable]?
     ) throws -> [Int] {
         []

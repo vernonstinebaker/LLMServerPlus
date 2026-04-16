@@ -2,7 +2,6 @@ import Foundation
 import LLMServerModels
 import MLX
 import MLXLMCommon
-import Tokenizers
 
 public struct StreamAccumulator: AsyncSequence, Sendable {
     public typealias Element = ModelRuntimeEvent
@@ -11,7 +10,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     static let cacheClearInterval = 32
 
     private let events: AsyncStream<TokenGeneration>
-    private let tokenizer: any Tokenizers.Tokenizer
+    private let tokenizer: any Tokenizer
     private let stopSequences: [String]
     private let hasTools: Bool
     private let toolCallFormat: ToolCallFormat
@@ -23,7 +22,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
     public static func accumulate(
         events: AsyncStream<TokenGeneration>,
-        tokenizer: any Tokenizers.Tokenizer,
+        tokenizer: any Tokenizer,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
         toolCallFormat: ToolCallFormat = .json,
@@ -80,7 +79,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private static let loopWindowSize = 32
 
         private var eventIterator: AsyncStream<TokenGeneration>.AsyncIterator
-        private let tokenizer: any Tokenizers.Tokenizer
+        private let tokenizer: any Tokenizer
         private let stopSequences: [String]
         private let processor: ToolCallProcessor?
         private let promptTokenCount: Int
@@ -103,7 +102,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private let checksStops: Bool
         init(
             eventIterator: AsyncStream<TokenGeneration>.AsyncIterator,
-            tokenizer: any Tokenizers.Tokenizer,
+            tokenizer: any Tokenizer,
             stopSequences: [String],
             hasTools: Bool,
             toolCallFormat: ToolCallFormat,
@@ -179,8 +178,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 }
 
                 let contextWithNew = decodeContextIds + [tokenId]
-                let decodedWithNew = tokenizer.decode(tokens: contextWithNew)
-                let contextDecoded = decodeContextIds.isEmpty ? "" : tokenizer.decode(tokens: decodeContextIds)
+                let decodedWithNew = tokenizer.decode(tokenIds: contextWithNew)
+                let contextDecoded = decodeContextIds.isEmpty ? "" : tokenizer.decode(tokenIds: decodeContextIds)
                 let stableContext = trimReplacementTail(contextDecoded)
                 let stableDecoded = trimReplacementTail(decodedWithNew)
                 let token = delta(from: stableContext, to: stableDecoded)
@@ -426,7 +425,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
     private init(
         events: AsyncStream<TokenGeneration>,
-        tokenizer: any Tokenizers.Tokenizer,
+        tokenizer: any Tokenizer,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition]?,
         toolCallFormat: ToolCallFormat = .json,

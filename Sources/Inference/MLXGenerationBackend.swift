@@ -1,7 +1,9 @@
 import CoreImage
 import Foundation
+import HuggingFace
 import LLMServerModels
 import MLX
+import MLXHuggingFace
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
@@ -396,9 +398,9 @@ public actor MLXGenerationBackend: GenerationBackend {
             let url = URL(fileURLWithPath: modelPath)
             let isVLM = isVisionModel(at: url)
             let container: ModelContainer = if isVLM {
-                try await VLMModelFactory.shared.loadContainer(configuration: .init(directory: url))
+                try await VLMModelFactory.shared.loadContainer(from: url, using: #huggingFaceTokenizerLoader())
             } else {
-                try await loadModelContainer(directory: url)
+                try await loadModelContainer(from: url, using: #huggingFaceTokenizerLoader())
             }
             let weightsSizeBytes = computeWeightsSizeBytes(at: url)
             return ModelEntry(

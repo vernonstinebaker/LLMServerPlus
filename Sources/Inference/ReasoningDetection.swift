@@ -20,12 +20,14 @@ public struct ReasoningDetection: Sendable {
     private enum State {
         case text
         case inTag(accumulated: String)
-        case inReasoning(tag: String, accumulated: String)
-        case inCloseTag(tag: String, reasoningAccumulated: String, tagAccumulated: String)
+        case inReasoning(tag: String)
+        case inCloseTag(tag: String, tagAccumulated: String)
     }
 
     private var state: State = .text
     private var contentBuffer = ""
+    private var reasoningBuffer = ""
+    private var hasStreamedReasoningForCurrentBlock = false
 
     public init() {}
 
@@ -37,6 +39,9 @@ public struct ReasoningDetection: Sendable {
         if case .text = state {
             result += drainContent()
         }
+        if case .inReasoning = state {
+            result += drainReasoning()
+        }
         return result
     }
 
@@ -47,12 +52,14 @@ public struct ReasoningDetection: Sendable {
             break
         case let .inTag(accumulated):
             contentBuffer += accumulated
-        case let .inReasoning(_, accumulated):
+        case .inReasoning:
             result += drainContent()
-            result.append(.reasoning(accumulated))
-        case let .inCloseTag(_, reasoningAccumulated, tagAccumulated):
+            result += drainReasoning()
+            hasStreamedReasoningForCurrentBlock = false
+        case let .inCloseTag(_, tagAccumulated):
             result += drainContent()
-            result.append(.reasoning(reasoningAccumulated))
+            result += drainReasoning()
+            hasStreamedReasoningForCurrentBlock = false
             contentBuffer += tagAccumulated
         }
         state = .text
@@ -75,7 +82,8 @@ public struct ReasoningDetection: Sendable {
                 let tagName = parsedTagName(next)
                 if let tag = tagName, Self.allowedTags.contains(tag) {
                     result += drainContent()
-                    state = .inReasoning(tag: tag, accumulated: "")
+                    hasStreamedReasoningForCurrentBlock = false
+                    state = .inReasoning(tag: tag)
                 } else {
                     contentBuffer += next
                     state = .text
@@ -90,18 +98,17 @@ public struct ReasoningDetection: Sendable {
                 state = .inTag(accumulated: next)
             }
 
-        case let .inReasoning(tag, accumulated):
+        case let .inReasoning(tag):
             if char == "<" {
-                state = .inCloseTag(tag: tag, reasoningAccumulated: accumulated, tagAccumulated: "<")
+                state = .inCloseTag(tag: tag, tagAccumulated: "<")
             } else {
-                state = .inReasoning(tag: tag, accumulated: accumulated + String(char))
+                reasoningBuffer.append(char)
             }
 
-        case let .inCloseTag(tag, reasoningAccumulated, tagAccumulated):
+        case let .inCloseTag(tag, tagAccumulated):
             processCloseTag(
                 char: char,
                 tag: tag,
-                reasoningAccumulated: reasoningAccumulated,
                 tagAccumulated: tagAccumulated,
                 into: &result
             )
@@ -111,7 +118,6 @@ public struct ReasoningDetection: Sendable {
     private mutating func processCloseTag(
         char: Character,
         tag: String,
-        reasoningAccumulated: String,
         tagAccumulated: String,
         into result: inout [ReasoningSegment]
     ) {
@@ -122,34 +128,38 @@ public struct ReasoningDetection: Sendable {
                 let resolvedName = parsedCloseTagName(next)
                 if resolvedName == tag {
                     result += drainContent()
-                    result.append(.reasoning(reasoningAccumulated))
+                    let drained = drainReasoning()
+                    if drained.isEmpty, !hasStreamedReasoningForCurrentBlock {
+                        result.append(.reasoning(""))
+                    } else {
+                        result += drained
+                    }
+                    hasStreamedReasoningForCurrentBlock = false
                     state = .text
                 } else {
                     result += drainContent()
-                    result.append(.reasoning(reasoningAccumulated))
+                    result += drainReasoning()
                     contentBuffer += next
                     state = .text
                 }
             } else {
                 result += drainContent()
-                result.append(.reasoning(reasoningAccumulated))
+                result += drainReasoning()
                 contentBuffer += next
                 state = .text
             }
         } else if char == "<" {
-            state = .inCloseTag(
-                tag: tag,
-                reasoningAccumulated: reasoningAccumulated + tagAccumulated,
-                tagAccumulated: "<"
-            )
+            reasoningBuffer += tagAccumulated
+            state = .inCloseTag(tag: tag, tagAccumulated: "<")
         } else if !couldBeCloseTagPrefix(next, expectedTag: tag) {
             if couldBeAnyAllowedCloseTagPrefix(next) {
-                state = .inCloseTag(tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: next)
+                state = .inCloseTag(tag: tag, tagAccumulated: next)
             } else {
-                state = .inReasoning(tag: tag, accumulated: reasoningAccumulated + next)
+                reasoningBuffer += next
+                state = .inReasoning(tag: tag)
             }
         } else {
-            state = .inCloseTag(tag: tag, reasoningAccumulated: reasoningAccumulated, tagAccumulated: next)
+            state = .inCloseTag(tag: tag, tagAccumulated: next)
         }
     }
 
@@ -158,6 +168,14 @@ public struct ReasoningDetection: Sendable {
         let s = contentBuffer
         contentBuffer = ""
         return [.content(s)]
+    }
+
+    private mutating func drainReasoning() -> [ReasoningSegment] {
+        guard !reasoningBuffer.isEmpty else { return [] }
+        let s = reasoningBuffer
+        reasoningBuffer = ""
+        hasStreamedReasoningForCurrentBlock = true
+        return [.reasoning(s)]
     }
 
     private func parsedTagName(_ tag: String) -> String? {

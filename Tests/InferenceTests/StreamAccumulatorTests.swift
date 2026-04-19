@@ -532,6 +532,46 @@ struct StreamAccumulatorTests {
         }
         #expect(loopDetectedFlag == false)
     }
+
+    @Test("logprobs are emitted once per token when side channel is provided")
+    func logprobsEmittedFromSideChannel() async {
+        let channel = LogprobSideChannel()
+        channel.append(TokenLogprobData(token: "H", logprob: -0.5, topLogprobs: []))
+        channel.append(TokenLogprobData(token: "I", logprob: -1.0, topLogprobs: []))
+        let stream = makeTokenStream([.token(72), .token(73)])
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil,
+            logprobChannel: channel
+        )
+        var logprobData: [TokenLogprobData] = []
+        for await event in events {
+            if case let .tokenLogprobs(data) = event { logprobData.append(data) }
+        }
+        #expect(logprobData.count == 2)
+        #expect(logprobData[0].token == "H")
+        #expect(logprobData[0].logprob == -0.5)
+        #expect(logprobData[1].token == "I")
+        #expect(logprobData[1].logprob == -1.0)
+    }
+
+    @Test("logprobs are not emitted when no side channel is provided")
+    func logprobsNotEmittedWithoutSideChannel() async {
+        let stream = makeTokenStream([.token(72), .token(73)])
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: [],
+            tools: nil
+        )
+        var logprobEvents: [TokenLogprobData] = []
+        for await event in events {
+            if case let .tokenLogprobs(data) = event { logprobEvents.append(data) }
+        }
+        #expect(logprobEvents.isEmpty)
+    }
 }
 
 private final class LockedCounter: @unchecked Sendable {

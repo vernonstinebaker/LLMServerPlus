@@ -20,6 +20,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     private let generationTask: Task<Void, Never>?
     private let progressTracker: any InferenceProgress
     private let clearCache: @Sendable () -> Void
+    private let logprobChannel: LogprobSideChannel?
 
     public static func accumulate(
         events: AsyncStream<TokenGeneration>,
@@ -32,7 +33,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         cachedTokenCount: Int = 0,
         generationTask: Task<Void, Never>? = nil,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
-        clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
+        clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() },
+        logprobChannel: LogprobSideChannel? = nil
     ) -> StreamAccumulator {
         StreamAccumulator(
             events: events,
@@ -45,7 +47,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             cachedTokenCount: cachedTokenCount,
             generationTask: generationTask,
             progressTracker: progressTracker,
-            clearCache: clearCache
+            clearCache: clearCache,
+            logprobChannel: logprobChannel
         )
     }
 
@@ -74,7 +77,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             cachedTokenCount: cachedTokenCount,
             generationTask: generationTask,
             progressTracker: progressTracker,
-            clearCache: clearCache
+            clearCache: clearCache,
+            logprobChannel: logprobChannel
         )
     }
 
@@ -101,6 +105,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private var finished = false
         private var pendingEvents: [ModelRuntimeEvent] = []
         private var reasoningDetector = ReasoningDetection()
+        private let logprobChannel: LogprobSideChannel?
 
         private let maxStopLength: Int
         private let checksStops: Bool
@@ -116,7 +121,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             cachedTokenCount: Int = 0,
             generationTask: Task<Void, Never>?,
             progressTracker: any InferenceProgress = NullInferenceProgress(),
-            clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
+            clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() },
+            logprobChannel: LogprobSideChannel? = nil
         ) {
             self.eventIterator = eventIterator
             self.tokenizer = tokenizer
@@ -131,6 +137,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             self.generationTask = generationTask
             self.progressTracker = progressTracker
             self.clearCache = clearCache
+            self.logprobChannel = logprobChannel
             maxStopLength = stopSequences.map(\.count).max() ?? 0
             checksStops = !stopSequences.isEmpty
         }
@@ -173,6 +180,10 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 }
 
                 generatedTokenIds.append(tokenId)
+
+                if let data = logprobChannel?[generatedTokenIds.count - 1] {
+                    pendingEvents.append(.tokenLogprobs(data))
+                }
 
                 let window = Self.loopWindowSize
                 if generatedTokenIds.count >= 2 * window {
@@ -442,7 +453,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         cachedTokenCount: Int = 0,
         generationTask: Task<Void, Never>?,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
-        clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
+        clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() },
+        logprobChannel: LogprobSideChannel? = nil
     ) {
         self.events = events
         self.tokenizer = tokenizer
@@ -455,5 +467,6 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         self.generationTask = generationTask
         self.progressTracker = progressTracker
         self.clearCache = clearCache
+        self.logprobChannel = logprobChannel
     }
 }

@@ -241,6 +241,7 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         nonisolated(unsafe) let existingCache = existingCacheInfo.0
         let cachedTokens = existingCacheInfo.1
+        let logprobChannel: LogprobSideChannel? = parameters.topLogprobs.map { _ in LogprobSideChannel() }
 
         let draftEntry: ModelEntry? = if
             let draftPath = parameters.draftModelPath,
@@ -273,7 +274,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 existingCache: existingCache,
                 cachedTokens: cachedTokens,
                 draftContainer: draftEntry?.container,
-                numDraftTokens: parameters.numDraftTokens
+                numDraftTokens: parameters.numDraftTokens,
+                logprobChannel: logprobChannel
             )
             let gatedGenerationTask = Task<Void, Never> {
                 await withTaskCancellationHandler {
@@ -321,7 +323,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                         promptTokenCount: promptTokens.count,
                         cachedTokenCount: cachedTokenCount,
                         generationTask: gatedGenerationTask,
-                        progressTracker: progressTracker
+                        progressTracker: progressTracker,
+                        logprobChannel: logprobChannel
                     ).asAsyncThrowingStream()
                 }
                 let arraysToEval = cacheToStore.flatMap(\.state)
@@ -352,7 +355,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 promptTokenCount: promptTokens.count,
                 cachedTokenCount: cachedTokenCount,
                 generationTask: gatedGenerationTask,
-                progressTracker: progressTracker
+                progressTracker: progressTracker,
+                logprobChannel: logprobChannel
             ).asAsyncThrowingStream()
 
             if existingCacheInfo.0 != nil {
@@ -389,7 +393,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                         priority: parameters.priority,
                         draftModelId: parameters.draftModelId,
                         draftModelPath: parameters.draftModelPath,
-                        numDraftTokens: parameters.numDraftTokens
+                        numDraftTokens: parameters.numDraftTokens,
+                        topLogprobs: parameters.topLogprobs
                     ),
                     stopSequences: stopSequences,
                     tools: tools,

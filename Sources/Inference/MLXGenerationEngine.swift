@@ -130,6 +130,32 @@ public enum MLXGenerationEngine {
         }
     }
 
+    private static func computeTokenLogprob(
+        logits: MLXArray,
+        sampledTokenId: Int,
+        k: Int,
+        tokenizer: any Tokenizer
+    ) -> TokenLogprobData {
+        let m = max(logits, keepDims: true)
+        let shifted = logits - m
+        let lse = log(sum(exp(shifted), keepDims: true))
+        let logProbs = shifted - lse
+        eval(logProbs)
+        let sampledLogprob = logProbs[sampledTokenId].item(Float.self)
+        let topIndices = argSort(0 - logProbs, axis: -1).asArray(Int.self).prefix(k)
+        let topEntries = topIndices.map { id in
+            LogprobEntry(
+                token: tokenizer.decode(tokenIds: [id]),
+                logprob: logProbs[id].item(Float.self)
+            )
+        }
+        return TokenLogprobData(
+            token: tokenizer.decode(tokenIds: [sampledTokenId]),
+            logprob: sampledLogprob,
+            topLogprobs: Array(topEntries)
+        )
+    }
+
     // swiftlint:disable:next cyclomatic_complexity
     public static func prepareAndGenerate(
         container: ModelContainer,
@@ -140,7 +166,8 @@ public enum MLXGenerationEngine {
         existingCache: [any KVCache]?,
         cachedTokens: [Int]?,
         draftContainer: ModelContainer? = nil,
-        numDraftTokens: Int = 2
+        numDraftTokens: Int = 2,
+        logprobChannel: LogprobSideChannel? = nil
     ) async throws -> (
         AsyncStream<MLXLMCommon.TokenGeneration>,
         any Tokenizer,
@@ -382,6 +409,23 @@ public enum MLXGenerationEngine {
 
                     let (stream, continuation) = AsyncStream<MLXLMCommon.TokenGeneration>.makeStream()
                     signposter.endInterval("prefill", prefillState)
+
+                    let capturedLogprobChannel = logprobChannel
+                    let capturedTopLogprobs = generation.topLogprobs
+                    let firstTokenIsStopForLogprob =
+                        firstToken == contextWithEOS.tokenizer.unknownTokenId
+                            || stopTokenIDs.contains(firstToken)
+                    if !firstTokenIsStopForLogprob, let k = capturedTopLogprobs {
+                        capturedLogprobChannel?.append(
+                            computeTokenLogprob(
+                                logits: generationLogits,
+                                sampledTokenId: firstToken,
+                                k: k,
+                                tokenizer: contextWithEOS.tokenizer
+                            )
+                        )
+                    }
+
                     let generationTask = Task {
                         let generationStart = Date.timeIntervalSinceReferenceDate
                         var generationTokenCount = 0
@@ -436,6 +480,17 @@ public enum MLXGenerationEngine {
                                 if isStop {
                                     stopReason = .stop
                                     break
+                                }
+
+                                if let k = capturedTopLogprobs {
+                                    capturedLogprobChannel?.append(
+                                        MLXGenerationEngine.computeTokenLogprob(
+                                            logits: nextLogits,
+                                            sampledTokenId: nextToken,
+                                            k: k,
+                                            tokenizer: generationContext.tokenizer
+                                        )
+                                    )
                                 }
 
                                 continuation.yield(.token(nextToken))

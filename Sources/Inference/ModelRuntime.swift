@@ -88,6 +88,7 @@ public actor ModelRuntime {
         var completionTokens = 0
         var cachedTokens = 0
         var loopDetected = false
+        var logprobs: [TokenLogprobData] = []
         let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
@@ -111,6 +112,8 @@ public actor ModelRuntime {
                 loopDetected = loop
             case let .toolInvocation(name, argsJSON):
                 throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
+            case let .tokenLogprobs(data):
+                logprobs.append(data)
             }
         }
 
@@ -119,7 +122,8 @@ public actor ModelRuntime {
             promptTokens: promptTokens,
             completionTokens: completionTokens,
             cachedTokens: cachedTokens,
-            loopDetected: loopDetected
+            loopDetected: loopDetected,
+            logprobs: logprobs
         )
     }
 
@@ -183,6 +187,8 @@ public actor ModelRuntime {
                                 jsonArguments: argsJSON
                             ))
                             return
+                        case .tokenLogprobs:
+                            break
                         }
                     }
                     continuation.finish()
@@ -317,7 +323,11 @@ public actor ModelRuntime {
                 frequencyPenalty: pending.parameters.frequencyPenalty,
                 sessionId: ephemeralId,
                 cacheHint: pending.parameters.cacheHint,
-                priority: pending.parameters.priority
+                priority: pending.parameters.priority,
+                draftModelId: pending.parameters.draftModelId,
+                draftModelPath: pending.parameters.draftModelPath,
+                numDraftTokens: pending.parameters.numDraftTokens,
+                topLogprobs: pending.parameters.topLogprobs
             )
         } else {
             effectiveParameters = pending.parameters

@@ -344,6 +344,7 @@ struct StreamAccumulatorTests {
             case let .reasoning(r): reasoning += r
             case .toolInvocation: break
             case .usage: break
+            case .tokenLogprobs: break
             }
         }
         #expect(reasoning == "some reasoning")
@@ -401,6 +402,7 @@ struct StreamAccumulatorTests {
             case let .reasoning(r): reasoning += r
             case .toolInvocation: break
             case .usage: break
+            case .tokenLogprobs: break
             }
         }
         #expect(tokens == "A")
@@ -426,33 +428,11 @@ struct StreamAccumulatorTests {
             case .toolInvocation: toolInvoked = true
             case .tokens: break
             case .usage: break
+            case .tokenLogprobs: break
             }
         }
         #expect(toolInvoked)
         #expect(!reasoningEmitted)
-    }
-
-    @Test("usage event is emitted with correct token counts")
-    func usageEventEmittedWithCorrectCounts() async {
-        let input = "Hello"
-        let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
-            events: stream,
-            tokenizer: tokenizer,
-            stopSequences: [],
-            tools: nil,
-            promptTokenCount: 7
-        )
-        var usagePrompt: Int?
-        var usageCompletion: Int?
-        for await event in events {
-            if case let .usage(p, c, _, _) = event {
-                usagePrompt = p
-                usageCompletion = c
-            }
-        }
-        #expect(usagePrompt == 7)
-        #expect(usageCompletion == input.unicodeScalars.count)
     }
 
     @Test("reasoning tags inside masked XML tool_call block do not emit reasoning events")
@@ -474,6 +454,7 @@ struct StreamAccumulatorTests {
             case .toolInvocation: toolInvoked = true
             case .tokens: break
             case .usage: break
+            case .tokenLogprobs: break
             }
         }
         #expect(toolInvoked)

@@ -937,6 +937,111 @@ struct MLXServiceTests {
         #expect(generation?.numDraftTokens == 2)
     }
 
+    @Test("topLogprobs is propagated into runtime generation parameters")
+    func topLogprobsPropagation() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            topLogprobs: 5
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.topLogprobs == 5)
+    }
+
+    @Test("topLogprobs is nil when absent from request")
+    func topLogprobsNilWhenAbsent() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.topLogprobs == nil)
+    }
+
+    @Test("completeChat populates Choice.logprobs from tokenLogprobs events")
+    func completeChatPopulatesChoiceLogprobs() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokenLogprobs(TokenLogprobData(
+                    token: "Hello",
+                    logprob: -0.5,
+                    topLogprobs: [
+                        LogprobEntry(token: "Hello", logprob: -0.5),
+                        LogprobEntry(token: "Hi", logprob: -1.2),
+                    ]
+                )))
+                continuation.yield(.tokens("Hello"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 1))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let response = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            logprobs: true,
+            topLogprobs: 2
+        ))
+
+        #expect(response.choices.first?.logprobs?.content?.count == 1)
+        #expect(response.choices.first?.logprobs?.content?.first?.token == "Hello")
+        #expect(response.choices.first?.logprobs?.content?.first?.topLogprobs.count == 2)
+    }
+
+    @Test("streamChat populates ChunkChoice.logprobs from tokenLogprobs events")
+    func streamChatPopulatesChunkChoiceLogprobs() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokenLogprobs(TokenLogprobData(
+                    token: "Hello",
+                    logprob: -0.5,
+                    topLogprobs: [LogprobEntry(token: "Hello", logprob: -0.5)]
+                )))
+                continuation.yield(.tokens("Hello"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 1))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            logprobs: true,
+            topLogprobs: 1
+        ))
+
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
+
+        let logprobChunk = chunks.first(where: { $0.choices.first?.logprobs != nil })
+        #expect(logprobChunk != nil)
+        #expect(logprobChunk?.choices.first?.logprobs?.content?.first?.token == "Hello")
+    }
+
     private func makeModelRoot(configJSON: String = "{}") throws -> String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)
@@ -1025,6 +1130,7 @@ private actor StubRuntime: ModelRuntimeServing {
             var completionTokens = 0
             var cachedTokens = 0
             var loopDetected = false
+            var logprobs: [TokenLogprobData] = []
             for try await event in factory() {
                 switch event {
                 case let .tokens(t): text += t
@@ -1036,6 +1142,8 @@ private actor StubRuntime: ModelRuntimeServing {
                     loopDetected = loop
                 case let .toolInvocation(name, argsJSON):
                     throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
+                case let .tokenLogprobs(data):
+                    logprobs.append(data)
                 }
             }
             return UsageResult(
@@ -1043,7 +1151,8 @@ private actor StubRuntime: ModelRuntimeServing {
                 promptTokens: promptTokens,
                 completionTokens: completionTokens,
                 cachedTokens: cachedTokens,
-                loopDetected: loopDetected
+                loopDetected: loopDetected,
+                logprobs: logprobs
             )
         }
         switch response {

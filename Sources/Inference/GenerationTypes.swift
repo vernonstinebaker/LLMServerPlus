@@ -66,6 +66,7 @@ public struct GenerationParameters: Sendable {
     public let draftModelId: String?
     public let draftModelPath: String?
     public let numDraftTokens: Int
+    public let topLogprobs: Int?
 
     public init(
         temperature: Float?,
@@ -81,7 +82,8 @@ public struct GenerationParameters: Sendable {
         priority: RequestPriority = .normal,
         draftModelId: String? = nil,
         draftModelPath: String? = nil,
-        numDraftTokens: Int = 2
+        numDraftTokens: Int = 2,
+        topLogprobs: Int? = nil
     ) {
         self.temperature = temperature
         self.maxTokens = maxTokens
@@ -97,6 +99,44 @@ public struct GenerationParameters: Sendable {
         self.draftModelId = draftModelId
         self.draftModelPath = draftModelPath
         self.numDraftTokens = numDraftTokens
+        self.topLogprobs = topLogprobs
+    }
+}
+
+public struct LogprobEntry: Sendable, Equatable {
+    public let token: String
+    public let logprob: Float
+
+    public init(token: String, logprob: Float) {
+        self.token = token
+        self.logprob = logprob
+    }
+}
+
+public struct TokenLogprobData: Sendable, Equatable {
+    public let token: String
+    public let logprob: Float
+    public let topLogprobs: [LogprobEntry]
+
+    public init(token: String, logprob: Float, topLogprobs: [LogprobEntry]) {
+        self.token = token
+        self.logprob = logprob
+        self.topLogprobs = topLogprobs
+    }
+}
+
+public final class LogprobSideChannel: @unchecked Sendable {
+    private let lock = NSLock()
+    private var entries: [TokenLogprobData] = []
+
+    public init() {}
+
+    public func append(_ entry: TokenLogprobData) {
+        lock.withLock { entries.append(entry) }
+    }
+
+    public subscript(index: Int) -> TokenLogprobData? {
+        lock.withLock { index < entries.count ? entries[index] : nil }
     }
 }
 
@@ -149,6 +189,7 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
     case reasoning(String)
     case toolInvocation(name: String, argsJSON: String)
     case usage(promptTokens: Int, completionTokens: Int, cachedTokens: Int = 0, loopDetected: Bool = false)
+    case tokenLogprobs(TokenLogprobData)
 
     public var normalized: NormalizedStreamEvent? {
         switch self {
@@ -160,6 +201,8 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
             .toolInvocation(name: name, argsJSON: argsJSON)
         case let .usage(p, c, cached, loopDetected):
             .usage(promptTokens: p, completionTokens: c, cachedTokens: cached, loopDetected: loopDetected)
+        case .tokenLogprobs:
+            nil
         }
     }
 }
@@ -170,19 +213,22 @@ public struct UsageResult: Sendable {
     public let completionTokens: Int
     public let cachedTokens: Int
     public let loopDetected: Bool
+    public let logprobs: [TokenLogprobData]
 
     public init(
         text: String,
         promptTokens: Int,
         completionTokens: Int,
         cachedTokens: Int = 0,
-        loopDetected: Bool = false
+        loopDetected: Bool = false,
+        logprobs: [TokenLogprobData] = []
     ) {
         self.text = text
         self.promptTokens = promptTokens
         self.completionTokens = completionTokens
         self.cachedTokens = cachedTokens
         self.loopDetected = loopDetected
+        self.logprobs = logprobs
     }
 }
 

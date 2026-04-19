@@ -75,6 +75,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             topKOverride: request.topK,
             minPOverride: request.minP.map(Float.init),
             repetitionPenalty: request.repetitionPenalty.map(Float.init),
+            presencePenalty: request.presencePenalty.map(Float.init),
+            frequencyPenalty: request.frequencyPenalty.map(Float.init),
             sessionId: request.sessionId
         )
 
@@ -149,6 +151,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 topKOverride: request.topK,
                 minPOverride: request.minP.map(Float.init),
                 repetitionPenalty: request.repetitionPenalty.map(Float.init),
+                presencePenalty: request.presencePenalty.map(Float.init),
+                frequencyPenalty: request.frequencyPenalty.map(Float.init),
                 sessionId: request.sessionId
             ),
             stopSequences: request.stop ?? [],
@@ -181,6 +185,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 topKOverride: request.topK,
                 minPOverride: request.minP.map(Float.init),
                 repetitionPenalty: request.repetitionPenalty.map(Float.init),
+                presencePenalty: request.presencePenalty.map(Float.init),
+                frequencyPenalty: request.frequencyPenalty.map(Float.init),
                 sessionId: request.sessionId
             ),
             stopSequences: request.stop ?? [],

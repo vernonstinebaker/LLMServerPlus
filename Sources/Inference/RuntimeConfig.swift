@@ -98,7 +98,9 @@ public struct RuntimeConfig: Sendable {
         topP: Float? = nil,
         topK: Int? = nil,
         minP: Float? = nil,
-        repetitionPenalty: Float? = nil
+        repetitionPenalty: Float? = nil,
+        presencePenalty: Float? = nil,
+        frequencyPenalty: Float? = nil
     ) -> MLXLMCommon.GenerateParameters {
         var p = MLXLMCommon.GenerateParameters(
             maxTokens: maxTokens,
@@ -111,7 +113,9 @@ public struct RuntimeConfig: Sendable {
             topK: topK ?? 0,
             minP: minP ?? 0,
             repetitionPenalty: repetitionPenalty,
-            repetitionContextSize: 20
+            repetitionContextSize: 20,
+            presencePenalty: presencePenalty,
+            frequencyPenalty: frequencyPenalty
         )
         p.prefillStepSize = prefillStep
         return p

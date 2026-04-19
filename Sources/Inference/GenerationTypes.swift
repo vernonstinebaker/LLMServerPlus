@@ -58,6 +58,8 @@ public struct GenerationParameters: Sendable {
     public let topKOverride: Int?
     public let minPOverride: Float?
     public let repetitionPenalty: Float?
+    public let presencePenalty: Float?
+    public let frequencyPenalty: Float?
     public let sessionId: String?
     public let cacheHint: String?
     public let priority: RequestPriority
@@ -69,6 +71,8 @@ public struct GenerationParameters: Sendable {
         topKOverride: Int? = nil,
         minPOverride: Float? = nil,
         repetitionPenalty: Float? = nil,
+        presencePenalty: Float? = nil,
+        frequencyPenalty: Float? = nil,
         sessionId: String? = nil,
         cacheHint: String? = nil,
         priority: RequestPriority = .normal
@@ -79,6 +83,8 @@ public struct GenerationParameters: Sendable {
         self.topKOverride = topKOverride
         self.minPOverride = minPOverride
         self.repetitionPenalty = repetitionPenalty
+        self.presencePenalty = presencePenalty
+        self.frequencyPenalty = frequencyPenalty
         self.sessionId = sessionId
         self.cacheHint = cacheHint
         self.priority = priority

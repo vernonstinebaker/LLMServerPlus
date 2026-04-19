@@ -17,6 +17,8 @@ public enum OpenAIModels {
         public let responseFormat: ResponseFormat?
         public let includeReasoning: Bool?
         public let repetitionPenalty: Double?
+        public let presencePenalty: Double?
+        public let frequencyPenalty: Double?
 
         private enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, stop, tools
@@ -29,6 +31,8 @@ public enum OpenAIModels {
             case responseFormat = "response_format"
             case includeReasoning = "include_reasoning"
             case repetitionPenalty = "repetition_penalty"
+            case presencePenalty = "presence_penalty"
+            case frequencyPenalty = "frequency_penalty"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -47,6 +51,8 @@ public enum OpenAIModels {
             responseFormat = try container.decodeIfPresent(ResponseFormat.self, forKey: .responseFormat)
             includeReasoning = try container.decodeIfPresent(Bool.self, forKey: .includeReasoning)
             repetitionPenalty = try container.decodeIfPresent(Double.self, forKey: .repetitionPenalty)
+            presencePenalty = try container.decodeIfPresent(Double.self, forKey: .presencePenalty)
+            frequencyPenalty = try container.decodeIfPresent(Double.self, forKey: .frequencyPenalty)
 
             if let stops = try? container.decode([String].self, forKey: .stop) {
                 stop = stops
@@ -72,7 +78,9 @@ public enum OpenAIModels {
             toolChoice: ToolChoice? = nil,
             responseFormat: ResponseFormat? = nil,
             includeReasoning: Bool? = nil,
-            repetitionPenalty: Double? = nil
+            repetitionPenalty: Double? = nil,
+            presencePenalty: Double? = nil,
+            frequencyPenalty: Double? = nil
         ) {
             self.model = model
             self.messages = messages
@@ -89,6 +97,8 @@ public enum OpenAIModels {
             self.responseFormat = responseFormat
             self.includeReasoning = includeReasoning
             self.repetitionPenalty = repetitionPenalty
+            self.presencePenalty = presencePenalty
+            self.frequencyPenalty = frequencyPenalty
         }
     }
 

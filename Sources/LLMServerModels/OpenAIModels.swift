@@ -16,6 +16,7 @@ public enum OpenAIModels {
         public let toolChoice: ToolChoice?
         public let responseFormat: ResponseFormat?
         public let includeReasoning: Bool?
+        public let repetitionPenalty: Double?
 
         private enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, stop, tools
@@ -27,6 +28,7 @@ public enum OpenAIModels {
             case toolChoice = "tool_choice"
             case responseFormat = "response_format"
             case includeReasoning = "include_reasoning"
+            case repetitionPenalty = "repetition_penalty"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -44,6 +46,7 @@ public enum OpenAIModels {
             toolChoice = try container.decodeIfPresent(ToolChoice.self, forKey: .toolChoice)
             responseFormat = try container.decodeIfPresent(ResponseFormat.self, forKey: .responseFormat)
             includeReasoning = try container.decodeIfPresent(Bool.self, forKey: .includeReasoning)
+            repetitionPenalty = try container.decodeIfPresent(Double.self, forKey: .repetitionPenalty)
 
             if let stops = try? container.decode([String].self, forKey: .stop) {
                 stop = stops
@@ -68,7 +71,8 @@ public enum OpenAIModels {
             tools: [ToolDefinition]? = nil,
             toolChoice: ToolChoice? = nil,
             responseFormat: ResponseFormat? = nil,
-            includeReasoning: Bool? = nil
+            includeReasoning: Bool? = nil,
+            repetitionPenalty: Double? = nil
         ) {
             self.model = model
             self.messages = messages
@@ -84,6 +88,7 @@ public enum OpenAIModels {
             self.toolChoice = toolChoice
             self.responseFormat = responseFormat
             self.includeReasoning = includeReasoning
+            self.repetitionPenalty = repetitionPenalty
         }
     }
 

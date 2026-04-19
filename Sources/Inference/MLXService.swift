@@ -77,7 +77,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
             repetitionPenalty: request.repetitionPenalty.map(Float.init),
             presencePenalty: request.presencePenalty.map(Float.init),
             frequencyPenalty: request.frequencyPenalty.map(Float.init),
-            sessionId: request.sessionId
+            sessionId: request.sessionId,
+            draftModelId: request.draftModel,
+            draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
+            numDraftTokens: request.numDraftTokens ?? 2
         )
 
         do {
@@ -154,7 +157,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 repetitionPenalty: request.repetitionPenalty.map(Float.init),
                 presencePenalty: request.presencePenalty.map(Float.init),
                 frequencyPenalty: request.frequencyPenalty.map(Float.init),
-                sessionId: request.sessionId
+                sessionId: request.sessionId,
+                draftModelId: request.draftModel,
+                draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
+                numDraftTokens: request.numDraftTokens ?? 2
             ),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
@@ -188,7 +194,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 repetitionPenalty: request.repetitionPenalty.map(Float.init),
                 presencePenalty: request.presencePenalty.map(Float.init),
                 frequencyPenalty: request.frequencyPenalty.map(Float.init),
-                sessionId: request.sessionId
+                sessionId: request.sessionId,
+                draftModelId: request.draftModel,
+                draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
+                numDraftTokens: request.numDraftTokens ?? 2
             ),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],

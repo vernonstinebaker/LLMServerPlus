@@ -63,6 +63,9 @@ public struct GenerationParameters: Sendable {
     public let sessionId: String?
     public let cacheHint: String?
     public let priority: RequestPriority
+    public let draftModelId: String?
+    public let draftModelPath: String?
+    public let numDraftTokens: Int
 
     public init(
         temperature: Float?,
@@ -75,7 +78,10 @@ public struct GenerationParameters: Sendable {
         frequencyPenalty: Float? = nil,
         sessionId: String? = nil,
         cacheHint: String? = nil,
-        priority: RequestPriority = .normal
+        priority: RequestPriority = .normal,
+        draftModelId: String? = nil,
+        draftModelPath: String? = nil,
+        numDraftTokens: Int = 2
     ) {
         self.temperature = temperature
         self.maxTokens = maxTokens
@@ -88,6 +94,9 @@ public struct GenerationParameters: Sendable {
         self.sessionId = sessionId
         self.cacheHint = cacheHint
         self.priority = priority
+        self.draftModelId = draftModelId
+        self.draftModelPath = draftModelPath
+        self.numDraftTokens = numDraftTokens
     }
 }
 

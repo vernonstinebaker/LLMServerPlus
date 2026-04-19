@@ -842,6 +842,101 @@ struct MLXServiceTests {
         #expect(usageChunk?.usage?.promptTokensDetails?.cachedTokens == 7)
     }
 
+    @Test("draftModelId is propagated from request into runtime generation parameters")
+    func draftModelIdPropagatedFromRequest() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftModel: "org/draft"
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftModelId == "org/draft")
+    }
+
+    @Test("draftModelPath is nil when draft model does not exist on disk")
+    func draftModelPathNilWhenDraftModelNotOnDisk() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftModel: "org/nonexistent-draft"
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftModelPath == nil)
+    }
+
+    @Test("draftModelPath is resolved when draft model exists on disk")
+    func draftModelPathResolvedWhenDraftModelExistsOnDisk() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let draftDir = URL(fileURLWithPath: root).appendingPathComponent("org/draft", isDirectory: true)
+        try FileManager.default.createDirectory(at: draftDir, withIntermediateDirectories: true)
+        try "{}".write(to: draftDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+        try Data().write(to: draftDir.appendingPathComponent("tokenizer.json"))
+        try Data().write(to: draftDir.appendingPathComponent("model.safetensors"))
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftModel: "org/draft"
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftModelPath != nil)
+    }
+
+    @Test("numDraftTokens is propagated from request into runtime generation parameters")
+    func numDraftTokensPropagatedFromRequest() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            numDraftTokens: 4
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.numDraftTokens == 4)
+    }
+
+    @Test("numDraftTokens defaults to 2 when absent from request")
+    func numDraftTokensDefaultsTo2WhenAbsent() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.numDraftTokens == 2)
+    }
+
     private func makeModelRoot(configJSON: String = "{}") throws -> String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)

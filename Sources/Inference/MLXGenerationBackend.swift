@@ -242,6 +242,15 @@ public actor MLXGenerationBackend: GenerationBackend {
         nonisolated(unsafe) let existingCache = existingCacheInfo.0
         let cachedTokens = existingCacheInfo.1
 
+        let draftEntry: ModelEntry? = if
+            let draftPath = parameters.draftModelPath,
+            let draftId = parameters.draftModelId
+        {
+            try? await loadContainer(modelPath: draftPath, name: draftId)
+        } else {
+            nil
+        }
+
         do {
             await progressTracker.prefillWillStart(tokenCount: 0)
             await metalGate.enter()
@@ -262,7 +271,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                 generation: parameters,
                 runtime: runtimeConfig,
                 existingCache: existingCache,
-                cachedTokens: cachedTokens
+                cachedTokens: cachedTokens,
+                draftContainer: draftEntry?.container,
+                numDraftTokens: parameters.numDraftTokens
             )
             let gatedGenerationTask = Task<Void, Never> {
                 await withTaskCancellationHandler {
@@ -300,18 +311,18 @@ public actor MLXGenerationBackend: GenerationBackend {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
                 guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
-                return StreamAccumulator.accumulate(
-                    events: rawStream,
-                    tokenizer: tokenizer,
-                    stopSequences: stopSeqs,
-                    tools: tools,
-                    toolCallFormat: toolCallFormat,
-                    toolsSpec: toolsSpec,
-                    promptTokenCount: promptTokens.count,
-                    cachedTokenCount: cachedTokenCount,
-                    generationTask: gatedGenerationTask,
-                    progressTracker: progressTracker
-                ).asAsyncThrowingStream()
+                    return StreamAccumulator.accumulate(
+                        events: rawStream,
+                        tokenizer: tokenizer,
+                        stopSequences: stopSeqs,
+                        tools: tools,
+                        toolCallFormat: toolCallFormat,
+                        toolsSpec: toolsSpec,
+                        promptTokenCount: promptTokens.count,
+                        cachedTokenCount: cachedTokenCount,
+                        generationTask: gatedGenerationTask,
+                        progressTracker: progressTracker
+                    ).asAsyncThrowingStream()
                 }
                 let arraysToEval = cacheToStore.flatMap(\.state)
                 if !arraysToEval.isEmpty {
@@ -375,7 +386,10 @@ public actor MLXGenerationBackend: GenerationBackend {
                         frequencyPenalty: parameters.frequencyPenalty,
                         sessionId: parameters.sessionId,
                         cacheHint: parameters.cacheHint,
-                        priority: parameters.priority
+                        priority: parameters.priority,
+                        draftModelId: parameters.draftModelId,
+                        draftModelPath: parameters.draftModelPath,
+                        numDraftTokens: parameters.numDraftTokens
                     ),
                     stopSequences: stopSequences,
                     tools: tools,

@@ -253,6 +253,45 @@ struct OpenAIModelsTests {
         #expect(decoded.promptTokensDetails?.cachedTokens == 7)
     }
 
+    @Test("ChatCompletionRequest decodes draft_model")
+    func chatCompletionRequestDecodesDraftModel() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "draft_model": "org/draft"
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.draftModel == "org/draft")
+    }
+
+    @Test("ChatCompletionRequest decodes num_draft_tokens")
+    func chatCompletionRequestDecodesNumDraftTokens() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "num_draft_tokens": 4
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.numDraftTokens == 4)
+    }
+
+    @Test("ChatCompletionRequest draft fields are nil by default")
+    func chatCompletionRequestDraftFieldsNilByDefault() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}]
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.draftModel == nil)
+        #expect(req.numDraftTokens == nil)
+    }
+
     @Test("ToolChoice specific variant round-trip")
     func toolChoiceSpecificRoundTrip() throws {
         let request = OpenAIModels.ChatCompletionRequest(

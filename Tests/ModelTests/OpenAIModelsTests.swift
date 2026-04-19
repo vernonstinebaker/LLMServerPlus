@@ -165,6 +165,31 @@ struct OpenAIModelsTests {
         }
     }
 
+    @Test("ChatCompletionRequest decodes repetition_penalty")
+    func decodeRepetitionPenalty() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "repetition_penalty": 1.3
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.repetitionPenalty == 1.3)
+    }
+
+    @Test("ChatCompletionRequest repetition_penalty absent by default")
+    func repetitionPenaltyAbsentByDefault() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}]
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.repetitionPenalty == nil)
+    }
+
     @Test("ToolChoice specific variant round-trip")
     func toolChoiceSpecificRoundTrip() throws {
         let request = OpenAIModels.ChatCompletionRequest(

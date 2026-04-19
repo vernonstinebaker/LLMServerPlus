@@ -178,6 +178,41 @@ struct MLXServiceTests {
         _ = try await s2
     }
 
+    @Test("repetitionPenalty is propagated into runtime generation parameters")
+    func repetitionPenaltyPropagation() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            repetitionPenalty: 1.3
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.repetitionPenalty == 1.3)
+    }
+
+    @Test("repetitionPenalty nil when absent from request")
+    func repetitionPenaltyNilWhenAbsent() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.repetitionPenalty == nil)
+    }
+
     @Test("completeChat with default (non-concurrent) MLXService returns a response")
     func completeChatNonConcurrentRegression() async throws {
         let root = try makeModelRoot()

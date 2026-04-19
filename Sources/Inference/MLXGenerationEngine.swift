@@ -158,7 +158,9 @@ public enum MLXGenerationEngine {
                     topP: generation.topPOverride,
                     topK: generation.topKOverride,
                     minP: generation.minPOverride,
-                    repetitionPenalty: generation.repetitionPenalty
+                    repetitionPenalty: generation.repetitionPenalty,
+                    presencePenalty: generation.presencePenalty,
+                    frequencyPenalty: generation.frequencyPenalty
                 )
                 let fullInput = MLXLMCommon.UserInput(
                     chat: chat,

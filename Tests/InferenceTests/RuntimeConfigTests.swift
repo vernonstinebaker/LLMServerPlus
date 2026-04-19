@@ -96,6 +96,21 @@ struct RuntimeConfigTests {
         #expect(config.quantStart == 512)
     }
 
+    @Test("makeParameters carries presence and frequency penalty")
+    func makeParametersCarriesPenalties() {
+        let config = RuntimeConfig(topP: 1.0, kvBits: nil, kvGroup: 64, quantStart: 0, maxKV: nil, prefillStep: 512)
+
+        let parameters = config.makeParameters(
+            temperature: 0.7,
+            maxTokens: 100,
+            presencePenalty: 0.6,
+            frequencyPenalty: 0.4
+        )
+
+        #expect(parameters.presencePenalty == 0.6)
+        #expect(parameters.frequencyPenalty == 0.4)
+    }
+
     @Test("explicit kvBits without quantStart uses zero quant start")
     func explicitKvBitsDefaultsQuantStartToZero() async {
         let config = await RuntimeConfig.snapshot(

@@ -190,6 +190,34 @@ struct OpenAIModelsTests {
         #expect(req.repetitionPenalty == nil)
     }
 
+    @Test("ChatCompletionRequest decodes presence_penalty and frequency_penalty")
+    func decodePenalties() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "presence_penalty": 0.6,
+            "frequency_penalty": 0.4
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.presencePenalty == 0.6)
+        #expect(req.frequencyPenalty == 0.4)
+    }
+
+    @Test("ChatCompletionRequest presence_penalty and frequency_penalty absent by default")
+    func penaltiesAbsentByDefault() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}]
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.presencePenalty == nil)
+        #expect(req.frequencyPenalty == nil)
+    }
+
     @Test("ToolChoice specific variant round-trip")
     func toolChoiceSpecificRoundTrip() throws {
         let request = OpenAIModels.ChatCompletionRequest(

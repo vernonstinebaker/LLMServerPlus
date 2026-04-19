@@ -21,9 +21,11 @@ public enum OpenAIModels {
         public let frequencyPenalty: Double?
         public let draftModel: String?
         public let numDraftTokens: Int?
+        public let logprobs: Bool?
+        public let topLogprobs: Int?
 
         private enum CodingKeys: String, CodingKey {
-            case model, messages, temperature, stream, stop, tools
+            case model, messages, temperature, stream, stop, tools, logprobs
             case maxTokens = "max_tokens"
             case sessionId = "session_id"
             case topP = "top_p"
@@ -37,6 +39,7 @@ public enum OpenAIModels {
             case frequencyPenalty = "frequency_penalty"
             case draftModel = "draft_model"
             case numDraftTokens = "num_draft_tokens"
+            case topLogprobs = "top_logprobs"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -59,6 +62,8 @@ public enum OpenAIModels {
             frequencyPenalty = try container.decodeIfPresent(Double.self, forKey: .frequencyPenalty)
             draftModel = try container.decodeIfPresent(String.self, forKey: .draftModel)
             numDraftTokens = try container.decodeIfPresent(Int.self, forKey: .numDraftTokens)
+            logprobs = try container.decodeIfPresent(Bool.self, forKey: .logprobs)
+            topLogprobs = try container.decodeIfPresent(Int.self, forKey: .topLogprobs)
 
             if let stops = try? container.decode([String].self, forKey: .stop) {
                 stop = stops
@@ -88,7 +93,9 @@ public enum OpenAIModels {
             presencePenalty: Double? = nil,
             frequencyPenalty: Double? = nil,
             draftModel: String? = nil,
-            numDraftTokens: Int? = nil
+            numDraftTokens: Int? = nil,
+            logprobs: Bool? = nil,
+            topLogprobs: Int? = nil
         ) {
             self.model = model
             self.messages = messages
@@ -109,6 +116,8 @@ public enum OpenAIModels {
             self.frequencyPenalty = frequencyPenalty
             self.draftModel = draftModel
             self.numDraftTokens = numDraftTokens
+            self.logprobs = logprobs
+            self.topLogprobs = topLogprobs
         }
     }
 
@@ -289,6 +298,45 @@ public enum OpenAIModels {
         }
     }
 
+    public struct TopLogprob: Codable, Sendable {
+        public let token: String
+        public let logprob: Float
+        public let bytes: [Int]?
+
+        public init(token: String, logprob: Float, bytes: [Int]? = nil) {
+            self.token = token
+            self.logprob = logprob
+            self.bytes = bytes
+        }
+    }
+
+    public struct TokenLogprob: Codable, Sendable {
+        public let token: String
+        public let logprob: Float
+        public let bytes: [Int]?
+        public let topLogprobs: [TopLogprob]
+
+        private enum CodingKeys: String, CodingKey {
+            case token, logprob, bytes
+            case topLogprobs = "top_logprobs"
+        }
+
+        public init(token: String, logprob: Float, bytes: [Int]? = nil, topLogprobs: [TopLogprob]) {
+            self.token = token
+            self.logprob = logprob
+            self.bytes = bytes
+            self.topLogprobs = topLogprobs
+        }
+    }
+
+    public struct ChoiceLogprobs: Codable, Sendable {
+        public let content: [TokenLogprob]?
+
+        public init(content: [TokenLogprob]? = nil) {
+            self.content = content
+        }
+    }
+
     public struct ChatCompletionResponse: Codable, Sendable {
         public let id: String
         public let object: String
@@ -318,16 +366,18 @@ public enum OpenAIModels {
         public let index: Int
         public let message: ChatMessage
         public let finishReason: String?
+        public let logprobs: ChoiceLogprobs?
 
         private enum CodingKeys: String, CodingKey {
-            case index, message
+            case index, message, logprobs
             case finishReason = "finish_reason"
         }
 
-        public init(index: Int, message: ChatMessage, finishReason: String? = nil) {
+        public init(index: Int, message: ChatMessage, finishReason: String? = nil, logprobs: ChoiceLogprobs? = nil) {
             self.index = index
             self.message = message
             self.finishReason = finishReason
+            self.logprobs = logprobs
         }
     }
 
@@ -415,16 +465,18 @@ public enum OpenAIModels {
         public let index: Int
         public let delta: Delta
         public let finishReason: String?
+        public let logprobs: ChoiceLogprobs?
 
         private enum CodingKeys: String, CodingKey {
-            case index, delta
+            case index, delta, logprobs
             case finishReason = "finish_reason"
         }
 
-        public init(index: Int, delta: Delta, finishReason: String? = nil) {
+        public init(index: Int, delta: Delta, finishReason: String? = nil, logprobs: ChoiceLogprobs? = nil) {
             self.index = index
             self.delta = delta
             self.finishReason = finishReason
+            self.logprobs = logprobs
         }
     }
 

@@ -292,6 +292,104 @@ struct OpenAIModelsTests {
         #expect(req.numDraftTokens == nil)
     }
 
+    @Test("ChatCompletionRequest decodes logprobs and top_logprobs")
+    func chatCompletionRequestDecodesLogprobsAndTopLogprobs() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "logprobs": true,
+            "top_logprobs": 5
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.logprobs == true)
+        #expect(req.topLogprobs == 5)
+    }
+
+    @Test("ChatCompletionRequest logprobs and top_logprobs absent by default")
+    func chatCompletionRequestLogprobsAbsentByDefault() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}]
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.logprobs == nil)
+        #expect(req.topLogprobs == nil)
+    }
+
+    @Test("TopLogprob encode/decode round-trip")
+    func topLogprobRoundTrip() throws {
+        let top = OpenAIModels.TopLogprob(token: "Hello", logprob: -0.5, bytes: [72, 101, 108, 108, 111])
+        let data = try JSONCoding.encode(top)
+        let decoded = try JSONCoding.decode(OpenAIModels.TopLogprob.self, from: data)
+        #expect(decoded.token == "Hello")
+        #expect(decoded.logprob == -0.5)
+        #expect(decoded.bytes == [72, 101, 108, 108, 111])
+    }
+
+    @Test("TokenLogprob encode/decode round-trip")
+    func tokenLogprobRoundTrip() throws {
+        let token = OpenAIModels.TokenLogprob(
+            token: "Hello",
+            logprob: -0.5,
+            bytes: nil,
+            topLogprobs: [OpenAIModels.TopLogprob(token: "Hello", logprob: -0.5, bytes: nil)]
+        )
+        let data = try JSONCoding.encode(token)
+        let decoded = try JSONCoding.decode(OpenAIModels.TokenLogprob.self, from: data)
+        #expect(decoded.token == "Hello")
+        #expect(decoded.logprob == -0.5)
+        #expect(decoded.bytes == nil)
+        #expect(decoded.topLogprobs.count == 1)
+        #expect(decoded.topLogprobs.first?.token == "Hello")
+    }
+
+    @Test("ChoiceLogprobs encode/decode round-trip")
+    func choiceLogprobsRoundTrip() throws {
+        let cl = OpenAIModels.ChoiceLogprobs(content: [
+            OpenAIModels.TokenLogprob(token: "Hi", logprob: -0.3, bytes: nil, topLogprobs: [])
+        ])
+        let data = try JSONCoding.encode(cl)
+        let decoded = try JSONCoding.decode(OpenAIModels.ChoiceLogprobs.self, from: data)
+        #expect(decoded.content?.count == 1)
+        #expect(decoded.content?.first?.token == "Hi")
+    }
+
+    @Test("Choice with logprobs round-trip")
+    func choiceWithLogprobsRoundTrip() throws {
+        let choice = OpenAIModels.Choice(
+            index: 0,
+            message: OpenAIModels.ChatMessage(role: "assistant", content: .text("Hi")),
+            finishReason: "stop",
+            logprobs: OpenAIModels.ChoiceLogprobs(content: [
+                OpenAIModels.TokenLogprob(token: "Hi", logprob: -0.3, bytes: nil, topLogprobs: [])
+            ])
+        )
+        let data = try JSONCoding.encode(choice)
+        let decoded = try JSONCoding.decode(OpenAIModels.Choice.self, from: data)
+        #expect(decoded.logprobs?.content?.count == 1)
+        #expect(decoded.logprobs?.content?.first?.token == "Hi")
+    }
+
+    @Test("ChunkChoice with logprobs round-trip")
+    func chunkChoiceWithLogprobsRoundTrip() throws {
+        let choice = OpenAIModels.ChunkChoice(
+            index: 0,
+            delta: OpenAIModels.Delta(content: "Hi"),
+            finishReason: nil,
+            logprobs: OpenAIModels.ChoiceLogprobs(content: [
+                OpenAIModels.TokenLogprob(token: "Hi", logprob: -0.3, bytes: nil, topLogprobs: [])
+            ])
+        )
+        let data = try JSONCoding.encode(choice)
+        let decoded = try JSONCoding.decode(OpenAIModels.ChunkChoice.self, from: data)
+        #expect(decoded.logprobs?.content?.count == 1)
+        #expect(decoded.logprobs?.content?.first?.token == "Hi")
+    }
+
     @Test("ToolChoice specific variant round-trip")
     func toolChoiceSpecificRoundTrip() throws {
         let request = OpenAIModels.ChatCompletionRequest(

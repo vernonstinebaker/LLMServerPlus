@@ -80,7 +80,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             sessionId: request.sessionId,
             draftModelId: request.draftModel,
             draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
-            numDraftTokens: request.numDraftTokens ?? 2
+            numDraftTokens: request.numDraftTokens ?? 2,
+            topLogprobs: request.topLogprobs
         )
 
         do {
@@ -94,6 +95,18 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 toolChoice: request.toolChoice?.runtimeChoice
             )
 
+            let choiceLogprobs: OpenAIModels.ChoiceLogprobs? = result.logprobs.isEmpty ? nil :
+                OpenAIModels.ChoiceLogprobs(content: result.logprobs.map { data in
+                    OpenAIModels.TokenLogprob(
+                        token: data.token,
+                        logprob: data.logprob,
+                        bytes: nil,
+                        topLogprobs: data.topLogprobs.map { e in
+                            OpenAIModels.TopLogprob(token: e.token, logprob: e.logprob)
+                        }
+                    )
+                })
+
             return OpenAIModels.ChatCompletionResponse(
                 id: "chatcmpl-\(UUID().uuidString.prefix(8))",
                 created: Int64(Date().timeIntervalSince1970),
@@ -101,7 +114,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 choices: [OpenAIModels.Choice(
                     index: 0,
                     message: OpenAIModels.ChatMessage(role: "assistant", content: .text(result.text)),
-                    finishReason: "stop"
+                    finishReason: "stop",
+                    logprobs: choiceLogprobs
                 )],
                 usage: OpenAIModels.Usage(
                     promptTokens: result.promptTokens,
@@ -160,7 +174,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 sessionId: request.sessionId,
                 draftModelId: request.draftModel,
                 draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
-                numDraftTokens: request.numDraftTokens ?? 2
+                numDraftTokens: request.numDraftTokens ?? 2,
+                topLogprobs: request.topLogprobs
             ),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
@@ -197,7 +212,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 sessionId: request.sessionId,
                 draftModelId: request.draftModel,
                 draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
-                numDraftTokens: request.numDraftTokens ?? 2
+                numDraftTokens: request.numDraftTokens ?? 2,
+                topLogprobs: request.topLogprobs
             ),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
@@ -292,6 +308,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
         var toolName: String?
         var toolArgs: String?
+        var pendingLogprobs: [TokenLogprobData] = []
         do {
             for try await event in eventStream {
                 try Task.checkCancellation()
@@ -303,7 +320,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                         created: created,
                         model: model,
                         toolName: &toolName,
-                        toolArgs: &toolArgs
+                        toolArgs: &toolArgs,
+                        pendingLogprobs: &pendingLogprobs
                     ) else
                 {
                     if case .toolInvocation = event {
@@ -345,16 +363,19 @@ public final class MLXService: ModelService, @unchecked Sendable {
         created: Int64,
         model: String,
         toolName: inout String?,
-        toolArgs: inout String?
+        toolArgs: inout String?,
+        pendingLogprobs: inout [TokenLogprobData]
     ) -> Bool {
         switch event {
         case let .tokens(token):
+            let logprobs = pendingLogprobs.isEmpty ? nil : buildChoiceLogprobs(from: &pendingLogprobs)
             return yieldChatChunk(
                 to: continuation,
                 id: id,
                 created: created,
                 model: model,
-                delta: .init(content: token)
+                delta: .init(content: token),
+                logprobs: logprobs
             )
         case .reasoning:
             return true
@@ -379,6 +400,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 finishReason: "stop",
                 usage: usage
             )
+        case let .tokenLogprobs(data):
+            pendingLogprobs.append(data)
+            return true
         }
     }
 
@@ -404,6 +428,21 @@ public final class MLXService: ModelService, @unchecked Sendable {
         )
     }
 
+    private func buildChoiceLogprobs(from pending: inout [TokenLogprobData]) -> OpenAIModels.ChoiceLogprobs {
+        let content = pending.map { data in
+            OpenAIModels.TokenLogprob(
+                token: data.token,
+                logprob: data.logprob,
+                bytes: nil,
+                topLogprobs: data.topLogprobs.map { e in
+                    OpenAIModels.TopLogprob(token: e.token, logprob: e.logprob)
+                }
+            )
+        }
+        pending.removeAll()
+        return OpenAIModels.ChoiceLogprobs(content: content)
+    }
+
     private func yieldChatChunk(
         to continuation: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>.Continuation,
         id: String,
@@ -411,13 +450,14 @@ public final class MLXService: ModelService, @unchecked Sendable {
         model: String,
         delta: OpenAIModels.Delta,
         finishReason: String? = nil,
-        usage: OpenAIModels.Usage? = nil
+        usage: OpenAIModels.Usage? = nil,
+        logprobs: OpenAIModels.ChoiceLogprobs? = nil
     ) -> Bool {
         let chunk = OpenAIModels.ChatCompletionChunk(
             id: id,
             created: created,
             model: model,
-            choices: [OpenAIModels.ChunkChoice(index: 0, delta: delta, finishReason: finishReason)],
+            choices: [OpenAIModels.ChunkChoice(index: 0, delta: delta, finishReason: finishReason, logprobs: logprobs)],
             usage: usage
         )
         if case .terminated = continuation.yield(chunk) {

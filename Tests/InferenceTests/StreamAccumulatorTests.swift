@@ -446,7 +446,7 @@ struct StreamAccumulatorTests {
         var usagePrompt: Int?
         var usageCompletion: Int?
         for await event in events {
-            if case let .usage(p, c, _) = event {
+            if case let .usage(p, c, _, _) = event {
                 usagePrompt = p
                 usageCompletion = c
             }
@@ -499,7 +499,7 @@ struct StreamAccumulatorTests {
         )
         var generatedCount = 0
         for await event in events {
-            if case let .usage(_, completion, _) = event {
+            if case let .usage(_, completion, _, _) = event {
                 generatedCount = completion
             }
         }
@@ -525,7 +525,7 @@ struct StreamAccumulatorTests {
         )
         var loopDetectedFlag: Bool?
         for await event in events {
-            if case let .usage(_, _, loopDetected) = event {
+            if case let .usage(_, _, _, loopDetected) = event {
                 loopDetectedFlag = loopDetected
             }
         }
@@ -545,7 +545,7 @@ struct StreamAccumulatorTests {
         )
         var loopDetectedFlag: Bool?
         for await event in events {
-            if case let .usage(_, _, loopDetected) = event {
+            if case let .usage(_, _, _, loopDetected) = event {
                 loopDetectedFlag = loopDetected
             }
         }

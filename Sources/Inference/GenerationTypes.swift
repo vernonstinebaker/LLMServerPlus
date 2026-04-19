@@ -139,7 +139,7 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
     case tokens(String)
     case reasoning(String)
     case toolInvocation(name: String, argsJSON: String)
-    case usage(promptTokens: Int, completionTokens: Int, loopDetected: Bool = false)
+    case usage(promptTokens: Int, completionTokens: Int, cachedTokens: Int = 0, loopDetected: Bool = false)
 
     public var normalized: NormalizedStreamEvent? {
         switch self {
@@ -149,8 +149,8 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
             .reasoning(text)
         case let .toolInvocation(name, argsJSON):
             .toolInvocation(name: name, argsJSON: argsJSON)
-        case let .usage(p, c, loopDetected):
-            .usage(promptTokens: p, completionTokens: c, loopDetected: loopDetected)
+        case let .usage(p, c, cached, loopDetected):
+            .usage(promptTokens: p, completionTokens: c, cachedTokens: cached, loopDetected: loopDetected)
         }
     }
 }
@@ -159,12 +159,20 @@ public struct UsageResult: Sendable {
     public let text: String
     public let promptTokens: Int
     public let completionTokens: Int
+    public let cachedTokens: Int
     public let loopDetected: Bool
 
-    public init(text: String, promptTokens: Int, completionTokens: Int, loopDetected: Bool = false) {
+    public init(
+        text: String,
+        promptTokens: Int,
+        completionTokens: Int,
+        cachedTokens: Int = 0,
+        loopDetected: Bool = false
+    ) {
         self.text = text
         self.promptTokens = promptTokens
         self.completionTokens = completionTokens
+        self.cachedTokens = cachedTokens
         self.loopDetected = loopDetected
     }
 }

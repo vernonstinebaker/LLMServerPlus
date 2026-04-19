@@ -104,7 +104,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     promptTokens: result.promptTokens,
                     completionTokens: result.completionTokens,
                     totalTokens: result.promptTokens + result.completionTokens,
-                    xLoopDetected: result.loopDetected ? true : nil
+                    xLoopDetected: result.loopDetected ? true : nil,
+                    promptTokensDetails: result.cachedTokens > 0 ? .init(cachedTokens: result.cachedTokens) : nil
                 )
             )
         } catch let invocation as ServiceToolInvocation {
@@ -352,12 +353,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
             toolName = name
             toolArgs = argsJSON
             return false
-        case let .usage(promptTokens, completionTokens, loopDetected):
+        case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
             let usage = OpenAIModels.Usage(
                 promptTokens: promptTokens,
                 completionTokens: completionTokens,
                 totalTokens: promptTokens + completionTokens,
-                xLoopDetected: loopDetected ? true : nil
+                xLoopDetected: loopDetected ? true : nil,
+                promptTokensDetails: cachedTokens > 0 ? .init(cachedTokens: cachedTokens) : nil
             )
             return yieldChatChunk(
                 to: continuation,
@@ -463,9 +465,14 @@ public final class MLXService: ModelService, @unchecked Sendable {
         to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
     ) -> Bool {
         switch event {
-        case let .usage(promptTokens, completionTokens, loopDetected):
+        case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
             yieldNormalizedEvent(
-                .usage(promptTokens: promptTokens, completionTokens: completionTokens, loopDetected: loopDetected),
+                .usage(
+                    promptTokens: promptTokens,
+                    completionTokens: completionTokens,
+                    cachedTokens: cachedTokens,
+                    loopDetected: loopDetected
+                ),
                 to: continuation
             )
         default:

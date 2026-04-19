@@ -138,7 +138,9 @@ public enum MLXGenerationEngine {
         generation: GenerationParameters,
         runtime: RuntimeConfig,
         existingCache: [any KVCache]?,
-        cachedTokens: [Int]?
+        cachedTokens: [Int]?,
+        draftContainer: ModelContainer? = nil,
+        numDraftTokens: Int = 2
     ) async throws -> (
         AsyncStream<MLXLMCommon.TokenGeneration>,
         any Tokenizer,
@@ -470,6 +472,47 @@ public enum MLXGenerationEngine {
                         snapshotTokens: snapshotTokens,
                         cachedTokenCount: capturedCommonPrefix
                     )
+                }
+
+                if let draftContainer, !modelCacheIsNonTrimmable {
+                    let capturedNumDraftTokens = numDraftTokens
+                    nonisolated(unsafe) let capturedFullLMInput = fullLMInput
+                    nonisolated(unsafe) let capturedContextWithEOS = contextWithEOS
+                    let speculativeResult: ResultBox = try await draftContainer.perform { draftContext in
+                        let speculativeStream = try MLXLMCommon.generateTokens(
+                            input: capturedFullLMInput,
+                            cache: nil,
+                            parameters: parameters,
+                            context: capturedContextWithEOS,
+                            draftModel: draftContext.model,
+                            numDraftTokens: capturedNumDraftTokens
+                        )
+                        let (proxyStream, proxyContinuation) = AsyncStream<MLXLMCommon.TokenGeneration>.makeStream()
+                        let forwardingTask = Task<Void, Never> {
+                            for await event in speculativeStream {
+                                if Task.isCancelled { break }
+                                proxyContinuation.yield(event)
+                            }
+                            proxyContinuation.finish()
+                        }
+                        proxyContinuation.onTermination = { @Sendable _ in forwardingTask.cancel() }
+                        signposter.endInterval("prefill", prefillState)
+                        return ResultBox(
+                            stream: proxyStream,
+                            tokenizer: capturedContextWithEOS.tokenizer,
+                            cache: CacheBox(makePromptCache(
+                                model: capturedContextWithEOS.model,
+                                parameters: parameters
+                            )),
+                            promptTokens: newPromptTokens,
+                            generationTask: forwardingTask,
+                            toolCallFormat: toolCallFormat,
+                            snapshotCache: nil,
+                            snapshotTokens: nil,
+                            cachedTokenCount: 0
+                        )
+                    }
+                    return speculativeResult
                 }
 
                 // TokenIterator.convertToToken already slices to last-position logits

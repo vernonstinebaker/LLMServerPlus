@@ -19,6 +19,8 @@ public enum OpenAIModels {
         public let repetitionPenalty: Double?
         public let presencePenalty: Double?
         public let frequencyPenalty: Double?
+        public let draftModel: String?
+        public let numDraftTokens: Int?
 
         private enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, stop, tools
@@ -33,6 +35,8 @@ public enum OpenAIModels {
             case repetitionPenalty = "repetition_penalty"
             case presencePenalty = "presence_penalty"
             case frequencyPenalty = "frequency_penalty"
+            case draftModel = "draft_model"
+            case numDraftTokens = "num_draft_tokens"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -53,6 +57,8 @@ public enum OpenAIModels {
             repetitionPenalty = try container.decodeIfPresent(Double.self, forKey: .repetitionPenalty)
             presencePenalty = try container.decodeIfPresent(Double.self, forKey: .presencePenalty)
             frequencyPenalty = try container.decodeIfPresent(Double.self, forKey: .frequencyPenalty)
+            draftModel = try container.decodeIfPresent(String.self, forKey: .draftModel)
+            numDraftTokens = try container.decodeIfPresent(Int.self, forKey: .numDraftTokens)
 
             if let stops = try? container.decode([String].self, forKey: .stop) {
                 stop = stops
@@ -80,7 +86,9 @@ public enum OpenAIModels {
             includeReasoning: Bool? = nil,
             repetitionPenalty: Double? = nil,
             presencePenalty: Double? = nil,
-            frequencyPenalty: Double? = nil
+            frequencyPenalty: Double? = nil,
+            draftModel: String? = nil,
+            numDraftTokens: Int? = nil
         ) {
             self.model = model
             self.messages = messages
@@ -99,6 +107,8 @@ public enum OpenAIModels {
             self.repetitionPenalty = repetitionPenalty
             self.presencePenalty = presencePenalty
             self.frequencyPenalty = frequencyPenalty
+            self.draftModel = draftModel
+            self.numDraftTokens = numDraftTokens
         }
     }
 

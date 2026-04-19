@@ -253,7 +253,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 generationTask,
                 toolCallFormat,
                 snapshotCache,
-                snapshotTokens
+                snapshotTokens,
+                cachedTokenCount
             ) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: entry.container,
                 buildChat: buildChat,
@@ -299,17 +300,18 @@ public actor MLXGenerationBackend: GenerationBackend {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
                 guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
-                    return StreamAccumulator.accumulate(
-                        events: rawStream,
-                        tokenizer: tokenizer,
-                        stopSequences: stopSeqs,
-                        tools: tools,
-                        toolCallFormat: toolCallFormat,
-                        toolsSpec: toolsSpec,
-                        promptTokenCount: promptTokens.count,
-                        generationTask: gatedGenerationTask,
-                        progressTracker: progressTracker
-                    ).asAsyncThrowingStream()
+                return StreamAccumulator.accumulate(
+                    events: rawStream,
+                    tokenizer: tokenizer,
+                    stopSequences: stopSeqs,
+                    tools: tools,
+                    toolCallFormat: toolCallFormat,
+                    toolsSpec: toolsSpec,
+                    promptTokenCount: promptTokens.count,
+                    cachedTokenCount: cachedTokenCount,
+                    generationTask: gatedGenerationTask,
+                    progressTracker: progressTracker
+                ).asAsyncThrowingStream()
                 }
                 let arraysToEval = cacheToStore.flatMap(\.state)
                 if !arraysToEval.isEmpty {
@@ -337,6 +339,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 toolCallFormat: toolCallFormat,
                 toolsSpec: toolsSpec,
                 promptTokenCount: promptTokens.count,
+                cachedTokenCount: cachedTokenCount,
                 generationTask: gatedGenerationTask,
                 progressTracker: progressTracker
             ).asAsyncThrowingStream()
@@ -368,6 +371,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                         topKOverride: parameters.topKOverride,
                         minPOverride: parameters.minPOverride,
                         repetitionPenalty: parameters.repetitionPenalty,
+                        presencePenalty: parameters.presencePenalty,
+                        frequencyPenalty: parameters.frequencyPenalty,
                         sessionId: parameters.sessionId,
                         cacheHint: parameters.cacheHint,
                         priority: parameters.priority
@@ -551,7 +556,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 generationTask,
                 _,
                 snapshotCache,
-                snapshotTokens
+                snapshotTokens,
+                _
             ) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: entry.container,
                 buildChat: { capturedWarmupMessages },

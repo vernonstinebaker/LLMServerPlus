@@ -322,23 +322,44 @@ public enum OpenAIModels {
     }
 
     public struct Usage: Codable, Sendable {
+        public struct PromptTokensDetails: Codable, Sendable {
+            public let cachedTokens: Int
+
+            private enum CodingKeys: String, CodingKey {
+                case cachedTokens = "cached_tokens"
+            }
+
+            public init(cachedTokens: Int) {
+                self.cachedTokens = cachedTokens
+            }
+        }
+
         public let promptTokens: Int
         public let completionTokens: Int
         public let totalTokens: Int
         public let xLoopDetected: Bool?
+        public let promptTokensDetails: PromptTokensDetails?
 
         private enum CodingKeys: String, CodingKey {
             case promptTokens = "prompt_tokens"
             case completionTokens = "completion_tokens"
             case totalTokens = "total_tokens"
             case xLoopDetected = "x_loop_detected"
+            case promptTokensDetails = "prompt_tokens_details"
         }
 
-        public init(promptTokens: Int, completionTokens: Int, totalTokens: Int, xLoopDetected: Bool? = nil) {
+        public init(
+            promptTokens: Int,
+            completionTokens: Int,
+            totalTokens: Int,
+            xLoopDetected: Bool? = nil,
+            promptTokensDetails: PromptTokensDetails? = nil
+        ) {
             self.promptTokens = promptTokens
             self.completionTokens = completionTokens
             self.totalTokens = totalTokens
             self.xLoopDetected = xLoopDetected
+            self.promptTokensDetails = promptTokensDetails
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -347,6 +368,7 @@ public enum OpenAIModels {
             try container.encode(completionTokens, forKey: .completionTokens)
             try container.encode(totalTokens, forKey: .totalTokens)
             try container.encodeIfPresent(xLoopDetected, forKey: .xLoopDetected)
+            try container.encodeIfPresent(promptTokensDetails, forKey: .promptTokensDetails)
         }
     }
 

@@ -86,6 +86,7 @@ public actor ModelRuntime {
         var accumulated = ""
         var promptTokens = 0
         var completionTokens = 0
+        var cachedTokens = 0
         var loopDetected = false
         let events = try await scheduleGeneration(
             modelPath: modelPath,
@@ -103,9 +104,10 @@ public actor ModelRuntime {
                 accumulated += text
             case .reasoning:
                 break
-            case let .usage(p, c, loop):
+            case let .usage(p, c, cached, loop):
                 promptTokens = p
                 completionTokens = c
+                cachedTokens = cached
                 loopDetected = loop
             case let .toolInvocation(name, argsJSON):
                 throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
@@ -116,6 +118,7 @@ public actor ModelRuntime {
             text: accumulated,
             promptTokens: promptTokens,
             completionTokens: completionTokens,
+            cachedTokens: cachedTokens,
             loopDetected: loopDetected
         )
     }
@@ -310,6 +313,8 @@ public actor ModelRuntime {
                 topKOverride: pending.parameters.topKOverride,
                 minPOverride: pending.parameters.minPOverride,
                 repetitionPenalty: pending.parameters.repetitionPenalty,
+                presencePenalty: pending.parameters.presencePenalty,
+                frequencyPenalty: pending.parameters.frequencyPenalty,
                 sessionId: ephemeralId,
                 cacheHint: pending.parameters.cacheHint,
                 priority: pending.parameters.priority

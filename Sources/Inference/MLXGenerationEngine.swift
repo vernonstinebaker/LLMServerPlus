@@ -27,6 +27,7 @@ public enum MLXGenerationEngine {
         let toolCallFormat: ToolCallFormat
         let snapshotCache: CacheBox?
         let snapshotTokens: [Int]?
+        let cachedTokenCount: Int
 
         init(
             stream: AsyncStream<MLXLMCommon.TokenGeneration>,
@@ -36,7 +37,8 @@ public enum MLXGenerationEngine {
             generationTask: Task<Void, Never>,
             toolCallFormat: ToolCallFormat,
             snapshotCache: CacheBox?,
-            snapshotTokens: [Int]?
+            snapshotTokens: [Int]?,
+            cachedTokenCount: Int = 0
         ) {
             self.stream = stream
             self.tokenizer = tokenizer
@@ -46,6 +48,7 @@ public enum MLXGenerationEngine {
             self.toolCallFormat = toolCallFormat
             self.snapshotCache = snapshotCache
             self.snapshotTokens = snapshotTokens
+            self.cachedTokenCount = cachedTokenCount
         }
     }
 
@@ -144,7 +147,8 @@ public enum MLXGenerationEngine {
         Task<Void, Never>,
         ToolCallFormat,
         [any KVCache]?,
-        [Int]?
+        [Int]?,
+        Int
     ) {
         nonisolated(unsafe) let capturedExistingCache = existingCache
         let capturedCachedTokens = cachedTokens
@@ -192,6 +196,7 @@ public enum MLXGenerationEngine {
 
                 var cache: [any KVCache]
                 var effectiveInput = fullLMInput
+                var capturedCommonPrefix = 0
 
                 if
                     let existingCache = capturedExistingCache, let cachedTokens = capturedCachedTokens,
@@ -241,6 +246,8 @@ public enum MLXGenerationEngine {
                             video: fullLMInput.video
                         )
                     }
+
+                    capturedCommonPrefix = commonPrefixLength
                 } else {
                     cache = makePromptCache(model: context.model, parameters: parameters)
                 }
@@ -460,7 +467,8 @@ public enum MLXGenerationEngine {
                         generationTask: generationTask,
                         toolCallFormat: toolCallFormat,
                         snapshotCache: CacheBox(snapshotCache),
-                        snapshotTokens: snapshotTokens
+                        snapshotTokens: snapshotTokens,
+                        cachedTokenCount: capturedCommonPrefix
                     )
                 }
 
@@ -498,7 +506,8 @@ public enum MLXGenerationEngine {
                     generationTask: generationTask,
                     toolCallFormat: toolCallFormat,
                     snapshotCache: nil,
-                    snapshotTokens: nil
+                    snapshotTokens: nil,
+                    cachedTokenCount: capturedCommonPrefix
                 )
             }
 
@@ -510,7 +519,8 @@ public enum MLXGenerationEngine {
             result.generationTask,
             result.toolCallFormat,
             result.snapshotCache?.cache,
-            result.snapshotTokens
+            result.snapshotTokens,
+            result.cachedTokenCount
         )
     }
 }

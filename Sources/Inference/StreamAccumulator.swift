@@ -16,6 +16,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     private let toolCallFormat: ToolCallFormat
     private let toolsSpec: [[String: any Sendable]]?
     private let promptTokenCount: Int
+    private let cachedTokenCount: Int
     private let generationTask: Task<Void, Never>?
     private let progressTracker: any InferenceProgress
     private let clearCache: @Sendable () -> Void
@@ -28,6 +29,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         toolCallFormat: ToolCallFormat = .json,
         toolsSpec: [[String: any Sendable]]? = nil,
         promptTokenCount: Int = 0,
+        cachedTokenCount: Int = 0,
         generationTask: Task<Void, Never>? = nil,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
         clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
@@ -40,6 +42,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             toolCallFormat: toolCallFormat,
             toolsSpec: toolsSpec,
             promptTokenCount: promptTokenCount,
+            cachedTokenCount: cachedTokenCount,
             generationTask: generationTask,
             progressTracker: progressTracker,
             clearCache: clearCache
@@ -68,6 +71,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             toolCallFormat: toolCallFormat,
             toolsSpec: toolsSpec,
             promptTokenCount: promptTokenCount,
+            cachedTokenCount: cachedTokenCount,
             generationTask: generationTask,
             progressTracker: progressTracker,
             clearCache: clearCache
@@ -100,6 +104,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
         private let maxStopLength: Int
         private let checksStops: Bool
+        private let cachedTokenCount: Int
         init(
             eventIterator: AsyncStream<TokenGeneration>.AsyncIterator,
             tokenizer: any Tokenizer,
@@ -108,6 +113,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             toolCallFormat: ToolCallFormat,
             toolsSpec: [[String: any Sendable]]?,
             promptTokenCount: Int = 0,
+            cachedTokenCount: Int = 0,
             generationTask: Task<Void, Never>?,
             progressTracker: any InferenceProgress = NullInferenceProgress(),
             clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
@@ -121,6 +127,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
                 processor = nil
             }
             self.promptTokenCount = promptTokenCount
+            self.cachedTokenCount = cachedTokenCount
             self.generationTask = generationTask
             self.progressTracker = progressTracker
             self.clearCache = clearCache
@@ -362,6 +369,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             pendingEvents.append(.usage(
                 promptTokens: promptTokenCount,
                 completionTokens: generatedTokenIds.count,
+                cachedTokens: cachedTokenCount,
                 loopDetected: loopDetected
             ))
 
@@ -431,6 +439,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         toolCallFormat: ToolCallFormat = .json,
         toolsSpec: [[String: any Sendable]]? = nil,
         promptTokenCount: Int = 0,
+        cachedTokenCount: Int = 0,
         generationTask: Task<Void, Never>?,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
         clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() }
@@ -442,6 +451,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         self.toolCallFormat = toolCallFormat
         self.toolsSpec = toolsSpec
         self.promptTokenCount = promptTokenCount
+        self.cachedTokenCount = cachedTokenCount
         self.generationTask = generationTask
         self.progressTracker = progressTracker
         self.clearCache = clearCache

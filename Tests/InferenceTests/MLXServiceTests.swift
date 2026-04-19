@@ -662,7 +662,7 @@ struct MLXServiceTests {
 
         var loopDetected: Bool?
         for try await event in stream {
-            if case let .usage(_, _, flag) = event {
+            if case let .usage(_, _, _, flag) = event {
                 loopDetected = flag
             }
         }
@@ -797,6 +797,51 @@ struct MLXServiceTests {
         #expect(events.contains(.content("The answer is 42.")))
     }
 
+    @Test("completeChat reports cached_tokens in prompt_tokens_details")
+    func completeChatReportsCachedTokens() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("result"))
+                continuation.yield(.usage(promptTokens: 10, completionTokens: 3, cachedTokens: 7))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+        let response = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hello"))]
+        ))
+        #expect(response.usage?.promptTokensDetails?.cachedTokens == 7)
+    }
+
+    @Test("streamChat reports cached_tokens in usage chunk")
+    func streamChatReportsCachedTokens() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("result"))
+                continuation.yield(.usage(promptTokens: 10, completionTokens: 3, cachedTokens: 7))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hello"))]
+        ))
+        var usageChunk: OpenAIModels.ChatCompletionChunk?
+        for try await chunk in stream where chunk.usage != nil {
+            usageChunk = chunk
+        }
+        #expect(usageChunk?.usage?.promptTokensDetails?.cachedTokens == 7)
+    }
+
     private func makeModelRoot(configJSON: String = "{}") throws -> String {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let modelDir = root.appendingPathComponent("org/model", isDirectory: true)
@@ -883,14 +928,16 @@ private actor StubRuntime: ModelRuntimeServing {
             var text = ""
             var promptTokens = 0
             var completionTokens = 0
+            var cachedTokens = 0
             var loopDetected = false
             for try await event in factory() {
                 switch event {
                 case let .tokens(t): text += t
                 case .reasoning: break
-                case let .usage(p, c, loop):
+                case let .usage(p, c, cached, loop):
                     promptTokens = p
                     completionTokens = c
+                    cachedTokens = cached
                     loopDetected = loop
                 case let .toolInvocation(name, argsJSON):
                     throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
@@ -900,6 +947,7 @@ private actor StubRuntime: ModelRuntimeServing {
                 text: text,
                 promptTokens: promptTokens,
                 completionTokens: completionTokens,
+                cachedTokens: cachedTokens,
                 loopDetected: loopDetected
             )
         }

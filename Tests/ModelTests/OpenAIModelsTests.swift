@@ -218,6 +218,41 @@ struct OpenAIModelsTests {
         #expect(req.frequencyPenalty == nil)
     }
 
+    @Test("Usage includes prompt_tokens_details when cachedTokens > 0")
+    func usageIncludesPromptTokensDetailsWhenCached() throws {
+        let usage = OpenAIModels.Usage(
+            promptTokens: 10,
+            completionTokens: 5,
+            totalTokens: 15,
+            promptTokensDetails: .init(cachedTokens: 7)
+        )
+        let data = try JSONCoding.encode(usage)
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(json.contains("\"prompt_tokens_details\""))
+        #expect(json.contains("\"cached_tokens\":7"))
+    }
+
+    @Test("Usage omits prompt_tokens_details when nil")
+    func usageOmitsPromptTokensDetailsWhenNil() throws {
+        let usage = OpenAIModels.Usage(promptTokens: 10, completionTokens: 5, totalTokens: 15)
+        let data = try JSONCoding.encode(usage)
+        let json = try #require(String(data: data, encoding: .utf8))
+        #expect(!json.contains("prompt_tokens_details"))
+    }
+
+    @Test("Usage with prompt_tokens_details round-trips")
+    func usageWithPromptTokensDetailsRoundTrips() throws {
+        let usage = OpenAIModels.Usage(
+            promptTokens: 10,
+            completionTokens: 5,
+            totalTokens: 15,
+            promptTokensDetails: .init(cachedTokens: 7)
+        )
+        let data = try JSONCoding.encode(usage)
+        let decoded = try JSONCoding.decode(OpenAIModels.Usage.self, from: data)
+        #expect(decoded.promptTokensDetails?.cachedTokens == 7)
+    }
+
     @Test("ToolChoice specific variant round-trip")
     func toolChoiceSpecificRoundTrip() throws {
         let request = OpenAIModels.ChatCompletionRequest(

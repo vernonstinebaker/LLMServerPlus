@@ -984,7 +984,7 @@ struct MLXServiceTests {
                     logprob: -0.5,
                     topLogprobs: [
                         LogprobEntry(token: "Hello", logprob: -0.5),
-                        LogprobEntry(token: "Hi", logprob: -1.2),
+                        LogprobEntry(token: "Hi", logprob: -1.2)
                     ]
                 )))
                 continuation.yield(.tokens("Hello"))

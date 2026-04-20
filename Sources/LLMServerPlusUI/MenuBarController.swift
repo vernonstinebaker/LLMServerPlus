@@ -113,7 +113,16 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                     environment: env
                 )
                 try Task.checkCancellation()
-                await runtime.install(handle)
+                await runtime.install(handle, onUnexpectedTermination: { [weak self] in
+                    Task { @MainActor [weak self] in
+                        guard
+                            let self,
+                            !viewModel.isBusy,
+                            !viewModel.needsOnboarding else { return }
+                        try? await Task.sleep(for: .seconds(1))
+                        startServerFromUI()
+                    }
+                })
                 await viewModel.refreshDiagnostics()
                 if viewModel.endpointReachable {
                     try? await viewModel.saveSettings()
@@ -197,14 +206,32 @@ private final class ActionBox {
 
 private actor ManagedRuntimeController {
     private var handle: DetachedServerHandle?
+    private var watchTask: Task<Void, Never>?
 
-    func install(_ handle: DetachedServerHandle) {
+    func install(_ handle: DetachedServerHandle, onUnexpectedTermination: @escaping @Sendable () -> Void) {
+        watchTask?.cancel()
         self.handle = handle
+        watchTask = Task { [weak self] in
+            await handle.waitForTermination()
+            guard let self else { return }
+            let wasUnexpected = await consumeHandleIfPresent()
+            if wasUnexpected {
+                onUnexpectedTermination()
+            }
+        }
     }
 
     func stop() async {
-        guard let handle else { return }
-        await handle.stop()
-        self.handle = nil
+        watchTask?.cancel()
+        watchTask = nil
+        guard let h = handle else { return }
+        handle = nil
+        await h.stop()
+    }
+
+    private func consumeHandleIfPresent() -> Bool {
+        guard handle != nil else { return false }
+        handle = nil
+        return true
     }
 }

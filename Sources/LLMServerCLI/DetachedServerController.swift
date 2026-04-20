@@ -5,14 +5,24 @@ import os.log
 public struct DetachedServerHandle: Sendable {
     public let config: ServerConfig
     private let stopClosure: @Sendable () async -> Void
+    private let waitForTerminationClosure: @Sendable () async -> Void
 
-    public init(config: ServerConfig, stop: @escaping @Sendable () async -> Void) {
+    public init(
+        config: ServerConfig,
+        stop: @escaping @Sendable () async -> Void,
+        waitForTermination: @escaping @Sendable () async -> Void = {}
+    ) {
         self.config = config
         stopClosure = stop
+        waitForTerminationClosure = waitForTermination
     }
 
     public func stop() async {
         await stopClosure()
+    }
+
+    public func waitForTermination() async {
+        await waitForTerminationClosure()
     }
 }
 
@@ -28,6 +38,11 @@ public enum DetachedServerController {
         process.environment = environment
         configureLogging(for: process)
 
+        let (terminationStream, terminationContinuation) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in
+            terminationContinuation.finish()
+        }
+
         try process.run()
 
         let host = config.localHost
@@ -39,6 +54,9 @@ public enum DetachedServerController {
                     config: config,
                     stop: {
                         await stopProcess(process: process, host: host, port: config.port)
+                    },
+                    waitForTermination: {
+                        for await _ in terminationStream {}
                     }
                 )
             }

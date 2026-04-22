@@ -433,6 +433,13 @@ public struct SettingsView: View {
         )
     }
 
+    private var localWiredLimitMBBinding: Binding<String> {
+        optionalIntBinding(
+            get: { viewModel.editableConfig.localWiredLimitMB },
+            set: { viewModel.editableConfig.localWiredLimitMB = $0 }
+        )
+    }
+
     private func optionalIntBinding(get: @escaping () -> Int?, set: @escaping (Int?) -> Void) -> Binding<String> {
         Binding(
             get: { get().map(String.init) ?? "" },
@@ -586,6 +593,17 @@ public struct SettingsView: View {
                             StyledSettingsTextField(text: localPrefillStepSizeBinding, placeholder: "auto")
                         }
                         .frame(maxWidth: .infinity)
+                    }
+                    HStack(alignment: .top, spacing: 10) {
+                        SettingsField(
+                            label: "Wired memory limit",
+                            hint: "Optional wired memory limit in MB for MLX model allocation (macOS 15+). Leave empty for automatic."
+                        ) {
+                            StyledSettingsTextField(text: localWiredLimitMBBinding, placeholder: "auto")
+                        }
+                        .frame(maxWidth: .infinity)
+                        Spacer()
+                            .frame(maxWidth: .infinity)
                     }
                     TagBadge(text: "Requires restart")
                 }

@@ -19,12 +19,14 @@ public struct SettingsDTO: Codable {
     public var localQuantizedKVStart: Int?
     public var localMaxKVSize: Int?
     public var localPrefillStepSize: Int?
+    public var localWiredLimitMB: Int?
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
-             localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize
+             localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
+             localWiredLimitMB
     }
 
     public init(from config: ServerConfig) {
@@ -46,6 +48,7 @@ public struct SettingsDTO: Codable {
         localQuantizedKVStart = config.localQuantizedKVStart
         localMaxKVSize = config.localMaxKVSize
         localPrefillStepSize = config.localPrefillStepSize
+        localWiredLimitMB = config.localWiredLimitMB
     }
 
     public init(from decoder: Decoder) throws {
@@ -72,6 +75,7 @@ public struct SettingsDTO: Codable {
         localQuantizedKVStart = try c.decodeIfPresent(Int.self, forKey: .localQuantizedKVStart)
         localMaxKVSize = try c.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
         localPrefillStepSize = try c.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
+        localWiredLimitMB = try c.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -93,7 +97,8 @@ public struct SettingsDTO: Codable {
             localKVGroupSize: .some(localKVGroupSize),
             localQuantizedKVStart: .some(localQuantizedKVStart),
             localMaxKVSize: .some(localMaxKVSize),
-            localPrefillStepSize: .some(localPrefillStepSize)
+            localPrefillStepSize: .some(localPrefillStepSize),
+            localWiredLimitMB: .some(localWiredLimitMB)
         )
     }
 }

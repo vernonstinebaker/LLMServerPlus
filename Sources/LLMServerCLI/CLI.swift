@@ -8,7 +8,8 @@ public enum CLI {
             modelsDir: String?,
             expose: Bool,
             maxConcurrentSlots: Int?,
-            maxQueueDepth: Int?
+            maxQueueDepth: Int?,
+            wiredLimitMB: Int?
         )
         case list(modelsDir: String?)
         case stress(modelsDir: String?, models: [String], cooldownSeconds: Double)
@@ -38,6 +39,7 @@ public enum CLI {
             var expose = false
             var maxConcurrentSlots: Int?
             var maxQueueDepth: Int?
+            var wiredLimitMB: Int?
             var i = 2
             while i < arguments.count {
                 switch arguments[i] {
@@ -56,6 +58,9 @@ public enum CLI {
                 case "--max-queue-depth" where i + 1 < arguments.count:
                     maxQueueDepth = Int(arguments[i + 1])
                     i += 2
+                case "--wired-limit" where i + 1 < arguments.count:
+                    wiredLimitMB = Int(arguments[i + 1])
+                    i += 2
                 default:
                     i += 1
                 }
@@ -65,7 +70,8 @@ public enum CLI {
                 modelsDir: modelsDir,
                 expose: expose,
                 maxConcurrentSlots: maxConcurrentSlots,
-                maxQueueDepth: maxQueueDepth
+                maxQueueDepth: maxQueueDepth,
+                wiredLimitMB: wiredLimitMB
             )
 
         case "list":
@@ -225,6 +231,7 @@ public enum CLI {
       --expose                       Allow LAN connections
       --max-concurrent-slots <n>     Max concurrent inference slots (default: from config)
       --max-queue-depth <n>          Max queued requests (default: from config)
+      --wired-limit <MB>              Set wired memory limit in MB (macOS 15+)
 
     Stress Options:
       --models-dir <path>    Models directory override

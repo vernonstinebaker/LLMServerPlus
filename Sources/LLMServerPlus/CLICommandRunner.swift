@@ -2,6 +2,7 @@ import Foundation
 import Inference
 import LLMServerCLI
 import LLMServerModels
+import MLX
 import os.log
 import Providers
 import ServerCore
@@ -22,13 +23,14 @@ enum CLICommandRunner {
         case .help:
             print(CLI.helpText)
 
-        case let .serve(port, modelsDir, expose, maxConcurrentSlots, maxQueueDepth):
+        case let .serve(port, modelsDir, expose, maxConcurrentSlots, maxQueueDepth, wiredLimitMB):
             let config = loadConfig(
                 port: port,
                 modelsDir: modelsDir,
                 expose: expose,
                 maxConcurrentSlots: maxConcurrentSlots,
-                maxQueueDepth: maxQueueDepth
+                maxQueueDepth: maxQueueDepth,
+                wiredLimitMB: wiredLimitMB
             )
             do {
                 let handle = try await startEmbeddedServer(config: config)
@@ -162,7 +164,8 @@ enum CLICommandRunner {
         modelsDir: String?,
         expose: Bool = false,
         maxConcurrentSlots: Int? = nil,
-        maxQueueDepth: Int? = nil
+        maxQueueDepth: Int? = nil,
+        wiredLimitMB: Int? = nil
     ) -> ServerConfig {
         var config: ServerConfig
         switch ServerConfig.load() {
@@ -179,10 +182,12 @@ enum CLICommandRunner {
         if expose { config = config.with(listenHost: "0.0.0.0") }
         if let slots = maxConcurrentSlots { config = config.with(maxConcurrentInferenceSlots: slots) }
         if let depth = maxQueueDepth { config = config.with(maxInferenceQueueDepth: depth) }
+        if let wired = wiredLimitMB { config = config.with(localWiredLimitMB: wired) }
         return config
     }
 
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
+        await WiredMemoryIntegration.configureWiredLimit(megabytes: config.localWiredLimitMB)
         let progressTracker = InferenceProgressManager()
         let diskCoordinator = CacheDiskCoordinator()
         let localService = MLXService(

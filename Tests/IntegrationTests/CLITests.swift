@@ -12,14 +12,15 @@ struct CLITests {
             modelsDir: "/tmp/models",
             expose: true,
             maxConcurrentSlots: nil,
-            maxQueueDepth: nil
+            maxQueueDepth: nil,
+            wiredLimitMB: nil
         ))
     }
 
     @Test("serve --max-concurrent-slots sets associated value")
     func serveFlagMaxConcurrentSlots() {
         let cmd = CLI.parse(["llmserverplus", "serve", "--max-concurrent-slots", "4"])
-        guard case let .serve(_, _, _, slots, _) = cmd else {
+        guard case let .serve(_, _, _, slots, _, _) = cmd else {
             Issue.record("Expected .serve command")
             return
         }
@@ -29,7 +30,7 @@ struct CLITests {
     @Test("serve --max-queue-depth sets associated value")
     func serveFlagMaxQueueDepth() {
         let cmd = CLI.parse(["llmserverplus", "serve", "--max-queue-depth", "20"])
-        guard case let .serve(_, _, _, _, depth) = cmd else {
+        guard case let .serve(_, _, _, _, depth, _) = cmd else {
             Issue.record("Expected .serve command")
             return
         }
@@ -38,11 +39,21 @@ struct CLITests {
 
     @Test("serve without concurrency flags defaults to nil")
     func serveFlagConcurrencyDefaults() {
-        guard case let .serve(_, _, _, slots, depth) = CLI.parse(["llmserverplus", "serve"]) else {
+        guard case let .serve(_, _, _, slots, depth, _) = CLI.parse(["llmserverplus", "serve"]) else {
             Issue.record("Expected .serve command")
             return
         }
         #expect(slots == nil && depth == nil)
+    }
+
+    @Test("serve --wired-limit sets associated value")
+    func serveFlagWiredLimit() {
+        let cmd = CLI.parse(["llmserverplus", "serve", "--wired-limit", "8192"])
+        guard case let .serve(_, _, _, _, _, wiredLimitMB) = cmd else {
+            Issue.record("Expected .serve command")
+            return
+        }
+        #expect(wiredLimitMB == 8192)
     }
 
     @Test("parse provider add long form")

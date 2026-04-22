@@ -26,6 +26,7 @@ struct ServerConfigTests {
         #expect(config.localQuantizedKVStart == nil)
         #expect(config.localMaxKVSize == nil)
         #expect(config.localPrefillStepSize == nil)
+        #expect(config.localWiredLimitMB == nil)
     }
 
     @Test("Custom initialization")
@@ -240,6 +241,21 @@ struct ServerConfigTests {
         #expect(decoded.localQuantizedKVStart == 512)
         #expect(decoded.localMaxKVSize == 8192)
         #expect(decoded.localPrefillStepSize == 1024)
+    }
+
+    @Test("localWiredLimitMB round-trips through JSON")
+    func localWiredLimitMBRoundTrip() throws {
+        let config = ServerConfig(localWiredLimitMB: 4096)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.localWiredLimitMB == 4096)
+    }
+
+    @Test("decoding config without localWiredLimitMB falls back to nil")
+    func localWiredLimitMBBackwardCompat() throws {
+        let json = Data(#"{"port":5801}"#.utf8)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.localWiredLimitMB == nil)
     }
 
     @Test("with local runtime overrides produces updated copy")

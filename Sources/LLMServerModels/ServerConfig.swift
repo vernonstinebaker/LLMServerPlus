@@ -24,6 +24,7 @@ public struct ServerConfig: Codable, Sendable {
     public var localQuantizedKVStart: Int?
     public var localMaxKVSize: Int?
     public var localPrefillStepSize: Int?
+    public var localWiredLimitMB: Int?
 
     public static let defaultPort = 5801
 
@@ -51,6 +52,7 @@ public struct ServerConfig: Codable, Sendable {
         case localQuantizedKVStart
         case localMaxKVSize
         case localPrefillStepSize
+        case localWiredLimitMB
     }
 
     public static var defaultModelsDirectory: String {
@@ -97,7 +99,8 @@ public struct ServerConfig: Codable, Sendable {
         localKVGroupSize: Int? = nil,
         localQuantizedKVStart: Int? = nil,
         localMaxKVSize: Int? = nil,
-        localPrefillStepSize: Int? = nil
+        localPrefillStepSize: Int? = nil,
+        localWiredLimitMB: Int? = nil
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -122,6 +125,7 @@ public struct ServerConfig: Codable, Sendable {
         self.localQuantizedKVStart = localQuantizedKVStart
         self.localMaxKVSize = localMaxKVSize
         self.localPrefillStepSize = localPrefillStepSize
+        self.localWiredLimitMB = localWiredLimitMB
     }
 
     public func with(
@@ -147,7 +151,8 @@ public struct ServerConfig: Codable, Sendable {
         localKVGroupSize: Int?? = nil,
         localQuantizedKVStart: Int?? = nil,
         localMaxKVSize: Int?? = nil,
-        localPrefillStepSize: Int?? = nil
+        localPrefillStepSize: Int?? = nil,
+        localWiredLimitMB: Int?? = nil
     ) -> ServerConfig {
         ServerConfig(
             port: port ?? self.port,
@@ -172,7 +177,8 @@ public struct ServerConfig: Codable, Sendable {
             localKVGroupSize: localKVGroupSize ?? self.localKVGroupSize,
             localQuantizedKVStart: localQuantizedKVStart ?? self.localQuantizedKVStart,
             localMaxKVSize: localMaxKVSize ?? self.localMaxKVSize,
-            localPrefillStepSize: localPrefillStepSize ?? self.localPrefillStepSize
+            localPrefillStepSize: localPrefillStepSize ?? self.localPrefillStepSize,
+            localWiredLimitMB: localWiredLimitMB ?? self.localWiredLimitMB
         )
     }
 
@@ -211,6 +217,7 @@ public struct ServerConfig: Codable, Sendable {
         localQuantizedKVStart = try container.decodeIfPresent(Int.self, forKey: .localQuantizedKVStart)
         localMaxKVSize = try container.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
         localPrefillStepSize = try container.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
+        localWiredLimitMB = try container.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
     }
 
     public var localHost: String {

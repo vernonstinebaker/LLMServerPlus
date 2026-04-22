@@ -267,7 +267,8 @@ struct ServerConfigTests {
             localKVGroupSize: .some(64),
             localQuantizedKVStart: .some(512),
             localMaxKVSize: .some(4096),
-            localPrefillStepSize: .some(1024)
+            localPrefillStepSize: .some(1024),
+            localWiredLimitMB: .some(8192)
         )
         #expect(modified.localTopP == 0.88)
         #expect(modified.localKVBits == 8)
@@ -275,6 +276,7 @@ struct ServerConfigTests {
         #expect(modified.localQuantizedKVStart == 512)
         #expect(modified.localMaxKVSize == 4096)
         #expect(modified.localPrefillStepSize == 1024)
+        #expect(modified.localWiredLimitMB == 8192)
         #expect(config.localTopP == nil)
     }
 }

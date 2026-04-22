@@ -22,13 +22,63 @@ public struct SettingsPatchDTO: Codable {
     public var localQuantizedKVStart: Int??
     public var localMaxKVSize: Int??
     public var localPrefillStepSize: Int??
+    public var localWiredLimitMB: Int??
+
+    public init(
+        port: Int? = nil,
+        modelsDirectory: String? = nil,
+        authToken: String?? = nil,
+        allowedOrigins: [String]? = nil,
+        trustLoopback: Bool? = nil,
+        listenHost: String? = nil,
+        mcpEnabled: Bool? = nil,
+        logLevel: LogLevel? = nil,
+        modelIdleTimeoutSeconds: Int? = nil,
+        maxCachedModels: Int? = nil,
+        maxConcurrentInferenceSlots: Int? = nil,
+        maxInferenceQueueDepth: Int? = nil,
+        maxPrefixCachesPerModel: Int? = nil,
+        maxPrefixKeyTokens: Int? = nil,
+        kvCachePolicy: KVCachePolicy? = nil,
+        localTopP: Float?? = nil,
+        localKVBits: Int?? = nil,
+        localKVGroupSize: Int?? = nil,
+        localQuantizedKVStart: Int?? = nil,
+        localMaxKVSize: Int?? = nil,
+        localPrefillStepSize: Int?? = nil,
+        localWiredLimitMB: Int?? = nil
+    ) {
+        self.port = port
+        self.modelsDirectory = modelsDirectory
+        self.authToken = authToken
+        self.allowedOrigins = allowedOrigins
+        self.trustLoopback = trustLoopback
+        self.listenHost = listenHost
+        self.mcpEnabled = mcpEnabled
+        self.logLevel = logLevel
+        self.modelIdleTimeoutSeconds = modelIdleTimeoutSeconds
+        self.maxCachedModels = maxCachedModels
+        self.maxConcurrentInferenceSlots = maxConcurrentInferenceSlots
+        self.maxInferenceQueueDepth = maxInferenceQueueDepth
+        self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
+        self.maxPrefixKeyTokens = maxPrefixKeyTokens
+        self.kvCachePolicy = kvCachePolicy
+        self.localTopP = localTopP
+        self.localKVBits = localKVBits
+        self.localKVGroupSize = localKVGroupSize
+        self.localQuantizedKVStart = localQuantizedKVStart
+        self.localMaxKVSize = localMaxKVSize
+        self.localPrefillStepSize = localPrefillStepSize
+        self.localWiredLimitMB = localWiredLimitMB
+    }
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              maxPrefixCachesPerModel, maxPrefixKeyTokens, kvCachePolicy,
-             localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize
+             localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
+             localWiredLimitMB
     }
 
     public init(from decoder: Decoder) throws {
@@ -77,6 +127,11 @@ public struct SettingsPatchDTO: Codable {
         } else {
             localPrefillStepSize = nil
         }
+        if c.contains(.localWiredLimitMB) {
+            localWiredLimitMB = try c.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
+        } else {
+            localWiredLimitMB = nil
+        }
         if c.contains(.authToken) {
             authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
         } else {
@@ -106,6 +161,7 @@ public struct SettingsPatchDTO: Codable {
         try encode(localQuantizedKVStart, into: &c, forKey: .localQuantizedKVStart)
         try encode(localMaxKVSize, into: &c, forKey: .localMaxKVSize)
         try encode(localPrefillStepSize, into: &c, forKey: .localPrefillStepSize)
+        try encode(localWiredLimitMB, into: &c, forKey: .localWiredLimitMB)
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -130,7 +186,8 @@ public struct SettingsPatchDTO: Codable {
             localKVGroupSize: localKVGroupSize,
             localQuantizedKVStart: localQuantizedKVStart,
             localMaxKVSize: localMaxKVSize,
-            localPrefillStepSize: localPrefillStepSize
+            localPrefillStepSize: localPrefillStepSize,
+            localWiredLimitMB: localWiredLimitMB
         )
     }
 

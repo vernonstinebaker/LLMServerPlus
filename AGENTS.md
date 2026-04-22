@@ -117,6 +117,7 @@ make install-hooks                         # Install git pre-commit hook
 
 swift run llmserverplus serve              # Start server on default port 5801
 swift run llmserverplus serve --port 5802  # Start second instance on 5802
+swift run llmserverplus serve --wired-limit 4096  # Set wired memory limit to 4 GB
 swift run llmserverplus list               # List available local models
 swift run llmserverplus stop               # Stop server on default port
 swift run llmserverplus status             # Check server status

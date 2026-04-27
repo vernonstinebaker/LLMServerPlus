@@ -235,15 +235,19 @@ private actor StubMCPService: MCPService {
                     toolCount: 1,
                     tools: [MCPToolDescriptor(
                         name: "webdav_list_files",
+                        title: "List Files",
                         description: "List files",
-                        inputSchema: .object([:])
+                        inputSchema: .object([:]),
+                        annotations: .init(readOnlyHint: true)
                     )]
                 )
             ],
             tools: [MCPToolDescriptor(
                 name: "webdav_list_files",
+                title: "List Files",
                 description: "List files",
-                inputSchema: .object([:])
+                inputSchema: .object([:]),
+                annotations: .init(readOnlyHint: true)
             )]
         )
     }
@@ -254,7 +258,13 @@ private actor StubMCPService: MCPService {
             name: name,
             connected: true,
             toolCount: 1,
-            tools: [MCPToolDescriptor(name: "webdav_list_files", description: "List files", inputSchema: .object([:]))]
+            tools: [MCPToolDescriptor(
+                name: "webdav_list_files",
+                title: "List Files",
+                description: "List files",
+                inputSchema: .object([:]),
+                annotations: .init(readOnlyHint: true)
+            )]
         )
     }
 

@@ -329,35 +329,24 @@ enum CLICommandRunner {
 
     private static func buildMCPService(from config: ServerConfig) -> MCPServiceManager? {
         guard config.mcpEnabled else { return nil }
-        let initialStates = loadTestMCPInitialStates()
-        if initialStates.isEmpty {
+        let initialSummaries = loadTestMCPSummaries()
+        if initialSummaries.isEmpty {
             return MCPServiceManager(configuredServers: config.mcpServers)
         }
-        return MCPServiceManager(configuredServers: config.mcpServers, initialStates: initialStates)
+        return MCPServiceManager(configuredServers: config.mcpServers, initialSummaries: initialSummaries)
     }
 
-    private static func loadTestMCPInitialStates() -> [UUID: MCPServerState] {
+    private static func loadTestMCPSummaries() -> [MCPServerSummary] {
         let environment = ProcessInfo.processInfo.environment
         guard
             let raw = environment["LLMSERVERPLUS_TEST_MCP_SUMMARIES"],
             let data = raw.data(using: .utf8),
             let summaries = try? JSONCoding.decode([MCPServerSummary].self, from: data) else
         {
-            return [:]
+            return []
         }
 
-        return Dictionary(uniqueKeysWithValues: summaries.map { summary in
-            (
-                summary.id,
-                MCPServerState(
-                    id: summary.id,
-                    isConnected: summary.connected,
-                    toolCount: summary.toolCount,
-                    toolNames: summary.tools?.map(\.name) ?? [],
-                    lastError: summary.lastError
-                )
-            )
-        })
+        return summaries
     }
 
     static func showStatus() async {

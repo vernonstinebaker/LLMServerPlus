@@ -148,6 +148,43 @@ struct MCPServiceTests {
         #expect(summary.tools?.map(\.name) == ["lightpanda_mcp_navigate", "lightpanda_mcp_screenshot"])
     }
 
+    @Test("initial summaries preserve MCP tool metadata")
+    func initialSummariesPreserveToolMetadata() async throws {
+        let server = MCPServerConfig(name: "webdav", transport: .stdio, command: "/bin/echo", toolPrefix: "webdav")
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            initialSummaries: [
+                MCPServerSummary(
+                    id: server.id,
+                    name: server.name,
+                    connected: true,
+                    toolCount: 1,
+                    tools: [
+                        MCPToolDescriptor(
+                            name: "webdav_list_files",
+                            title: "List Files",
+                            description: "List files in a directory",
+                            inputSchema: .object(["type": .string("object")]),
+                            outputSchema: .object(["type": .string("object")]),
+                            annotations: .init(title: "Browse Files", readOnlyHint: true, idempotentHint: true),
+                            icons: [.init(src: "https://example.com/icons/folder.png", mimeType: "image/png")],
+                            meta: .object(["source": .string("fixture")])
+                        )
+                    ]
+                )
+            ]
+        )
+
+        let response = try await manager.listTools()
+
+        let tool = try #require(response.tools.first)
+        #expect(tool.name == "webdav_list_files")
+        #expect(tool.title == "List Files")
+        #expect(tool.annotations?.title == "Browse Files")
+        #expect(tool.icons?.first?.src == "https://example.com/icons/folder.png")
+        #expect(tool.meta == .object(["source": .string("fixture")]))
+    }
+
     @Test("listToolsForServer throws for unknown server name")
     func listToolsForServerThrowsForUnknown() async throws {
         let manager = MCPServiceManager(configuredServers: [])

@@ -39,6 +39,8 @@ struct MCPIntegrationTests {
         #expect(toolsHTTP.statusCode == 200)
         let tools = try JSONCoding.decode(MCPToolsResponse.self, from: toolsData)
         #expect(tools.tools.contains { $0.name == "demo_echo" })
+        #expect(tools.tools.first?.title == "Echo Tool")
+        #expect(tools.tools.first?.annotations?.readOnlyHint == true)
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/mcp/call")))
         request.httpMethod = "POST"
@@ -200,7 +202,14 @@ private actor StubHTTPMCPService: MCPService {
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(
             servers: [.init(id: UUID(), name: "demo", connected: true, toolCount: 1)],
-            tools: [.init(name: "demo_echo", description: "Echo", inputSchema: .object(["type": .string("object")]))]
+            tools: [.init(
+                name: "demo_echo",
+                title: "Echo Tool",
+                description: "Echo",
+                inputSchema: .object(["type": .string("object")]),
+                annotations: .init(readOnlyHint: true),
+                meta: .object(["vendor.example/source": .string("stub")])
+            )]
         )
     }
 
@@ -210,7 +219,14 @@ private actor StubHTTPMCPService: MCPService {
             name: name,
             connected: true,
             toolCount: 1,
-            tools: [.init(name: "demo_echo", description: "Echo", inputSchema: .object(["type": .string("object")]))]
+            tools: [.init(
+                name: "demo_echo",
+                title: "Echo Tool",
+                description: "Echo",
+                inputSchema: .object(["type": .string("object")]),
+                annotations: .init(readOnlyHint: true),
+                meta: .object(["vendor.example/source": .string("stub")])
+            )]
         )
     }
 

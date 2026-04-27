@@ -21,8 +21,13 @@ public final actor MCPServiceManager: MCPService {
         let serverName: String
         let prefixedName: String
         let originalName: String
+        let title: String?
         let description: String?
         let inputSchema: JSONValue
+        let outputSchema: JSONValue?
+        let annotations: MCPToolDescriptor.Annotations?
+        let icons: [MCPToolDescriptor.Icon]?
+        let meta: JSONValue?
     }
 
     private enum ClientConnection {
@@ -77,6 +82,54 @@ public final actor MCPServiceManager: MCPService {
         })
     }
 
+    public init(
+        configuredServers: [MCPServerConfig],
+        connectTimeout: Duration = .seconds(10),
+        initialSummaries: [MCPServerSummary]
+    ) {
+        self.connectTimeout = connectTimeout
+        self.configuredServers = configuredServers
+        let summariesByID = Dictionary(uniqueKeysWithValues: initialSummaries.map { ($0.id, $0) })
+        let summariesByName = Dictionary(uniqueKeysWithValues: initialSummaries.map { ($0.name, $0) })
+
+        states = Dictionary(uniqueKeysWithValues: configuredServers.map { server in
+            let summary = summariesByID[server.id] ?? summariesByName[server.name]
+            return (
+                server.id,
+                MCPServerState(
+                    id: server.id,
+                    isConnected: summary?.connected ?? false,
+                    toolCount: summary?.toolCount ?? 0,
+                    toolNames: summary?.tools?.map(\.name) ?? [],
+                    lastError: summary?.lastError
+                )
+            )
+        })
+
+        for server in configuredServers {
+            guard let summary = summariesByID[server.id] ?? summariesByName[server.name] else {
+                continue
+            }
+
+            for tool in summary.tools ?? [] {
+                let registeredTool = RegisteredTool(
+                    serverID: server.id,
+                    serverName: server.name,
+                    prefixedName: server.prefixedToolName(for: tool.name),
+                    originalName: tool.name,
+                    title: tool.title,
+                    description: tool.description,
+                    inputSchema: tool.inputSchema,
+                    outputSchema: tool.outputSchema,
+                    annotations: tool.annotations,
+                    icons: tool.icons,
+                    meta: tool.meta
+                )
+                toolsByName[registeredTool.prefixedName] = registeredTool
+            }
+        }
+    }
+
     public func startProxyServer() async throws {}
 
     public func stopProxyServer() async {
@@ -106,7 +159,15 @@ public final actor MCPServiceManager: MCPService {
             do {
                 let arguments = params.arguments.map { Self.valueObjectToJSONValue(.object($0)) }
                 let response = try await self.callTool(name: params.name, arguments: arguments)
-                return .init(content: response.content.map(Self.toMCPContent), isError: response.isError)
+                return .init(
+                    content: response.content.map(Self.toMCPContent),
+                    structuredContent: response.structuredContent.map(Self.jsonValueToMCPValue),
+                    isError: response.isError,
+                    _meta: response.meta.map(Self.jsonValueToMCPValue).flatMap { value in
+                        guard case let .object(fields) = value else { return nil }
+                        return Metadata(additionalFields: fields)
+                    }
+                )
             } catch {
                 return .init(
                     content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)],
@@ -228,7 +289,10 @@ public final actor MCPServiceManager: MCPService {
         }
 
         let result = try await connection.client.callTool(name: tool.originalName, arguments: argsObject)
-        return MCPCallResponse(content: result.content.map(Self.fromMCPContent), isError: result.isError ?? false)
+        return MCPCallResponse(
+            content: result.content.map(Self.fromMCPContent),
+            isError: result.isError ?? false
+        )
     }
 
     private func connect(_ server: MCPServerConfig) async throws {
@@ -250,8 +314,13 @@ public final actor MCPServiceManager: MCPService {
                     serverName: server.name,
                     prefixedName: server.prefixedToolName(for: tool.name),
                     originalName: tool.name,
+                    title: tool.title,
                     description: tool.description,
-                    inputSchema: Self.valueObjectToJSONValue(tool.inputSchema)
+                    inputSchema: Self.valueObjectToJSONValue(tool.inputSchema),
+                    outputSchema: tool.outputSchema.map(Self.valueObjectToJSONValue),
+                    annotations: Self.toolAnnotations(tool.annotations),
+                    icons: tool.icons?.map(Self.toolIcon),
+                    meta: tool._meta.map(Self.metadataToJSONValue)
                 )
             }
 
@@ -455,8 +524,16 @@ public final actor MCPServiceManager: MCPService {
         toolsByName.values.sorted { $0.prefixedName < $1.prefixedName }.map { tool in
             Tool(
                 name: tool.prefixedName,
+                title: tool.title,
                 description: tool.description,
-                inputSchema: Self.jsonValueToMCPValue(Self.normalizedInputSchema(tool.inputSchema))
+                inputSchema: Self.jsonValueToMCPValue(Self.normalizedInputSchema(tool.inputSchema)),
+                annotations: Self.mcpToolAnnotations(tool.annotations),
+                outputSchema: tool.outputSchema.map(Self.jsonValueToMCPValue),
+                icons: tool.icons?.map(Self.mcpIcon),
+                _meta: tool.meta.map(Self.jsonValueToMCPValue).flatMap { value in
+                    guard case let .object(fields) = value else { return nil }
+                    return Metadata(additionalFields: fields)
+                }
             )
         }
     }
@@ -475,7 +552,18 @@ public final actor MCPServiceManager: MCPService {
         let registeredTools = toolsByName.values
             .filter { $0.serverID == server.id }
             .sorted { $0.prefixedName < $1.prefixedName }
-            .map { MCPToolDescriptor(name: $0.prefixedName, description: $0.description, inputSchema: $0.inputSchema) }
+            .map {
+                MCPToolDescriptor(
+                    name: $0.prefixedName,
+                    title: $0.title,
+                    description: $0.description,
+                    inputSchema: $0.inputSchema,
+                    outputSchema: $0.outputSchema,
+                    annotations: $0.annotations,
+                    icons: $0.icons,
+                    meta: $0.meta
+                )
+            }
         if !registeredTools.isEmpty {
             return registeredTools
         }
@@ -504,48 +592,148 @@ public final actor MCPServiceManager: MCPService {
         case "resource":
             .resource(
                 resource: .text(content.text ?? "", uri: content.uri ?? "", mimeType: content.mimeType),
-                annotations: nil,
-                _meta: nil
+                annotations: content.annotations.map(resourceAnnotations),
+                _meta: content.meta.map(jsonValueToMCPValue).flatMap { value in
+                    guard case let .object(fields) = value else { return nil }
+                    return Metadata(additionalFields: fields)
+                }
             )
         case "image":
             .image(
                 data: content.data ?? "",
                 mimeType: content.mimeType ?? "application/octet-stream",
-                annotations: nil,
-                _meta: nil
+                annotations: content.annotations.map(resourceAnnotations),
+                _meta: content.meta.map(jsonValueToMCPValue).flatMap { value in
+                    guard case let .object(fields) = value else { return nil }
+                    return Metadata(additionalFields: fields)
+                }
             )
         case "audio":
             .audio(
                 data: content.data ?? "",
                 mimeType: content.mimeType ?? "application/octet-stream",
-                annotations: nil,
-                _meta: nil
+                annotations: content.annotations.map(resourceAnnotations),
+                _meta: content.meta.map(jsonValueToMCPValue).flatMap { value in
+                    guard case let .object(fields) = value else { return nil }
+                    return Metadata(additionalFields: fields)
+                }
             )
         default:
-            .text(text: content.text ?? "", annotations: nil, _meta: nil)
+            .text(
+                text: content.text ?? "",
+                annotations: content.annotations.map(resourceAnnotations),
+                _meta: content.meta.map(jsonValueToMCPValue).flatMap { value in
+                    guard case let .object(fields) = value else { return nil }
+                    return Metadata(additionalFields: fields)
+                }
+            )
         }
     }
 
     private static func fromMCPContent(_ content: Tool.Content) -> MCPCallResponse.Content {
         switch content {
-        case let .text(text, _, _):
-            return .init(type: "text", text: text)
-        case let .image(data, mimeType, _, _):
-            return .init(type: "image", mimeType: mimeType, data: data)
-        case let .audio(data, mimeType, _, _):
-            return .init(type: "audio", mimeType: mimeType, data: data)
-        case let .resource(resource, _, _):
+        case let .text(text, annotations, meta):
+            return .init(
+                type: "text",
+                text: text,
+                annotations: annotations.flatMap(Self.contentAnnotations),
+                meta: meta.map(Self.metadataToJSONValue)
+            )
+        case let .image(data, mimeType, annotations, meta):
+            return .init(
+                type: "image",
+                mimeType: mimeType,
+                data: data,
+                annotations: annotations.flatMap(Self.contentAnnotations),
+                meta: meta.map(Self.metadataToJSONValue)
+            )
+        case let .audio(data, mimeType, annotations, meta):
+            return .init(
+                type: "audio",
+                mimeType: mimeType,
+                data: data,
+                annotations: annotations.flatMap(Self.contentAnnotations),
+                meta: meta.map(Self.metadataToJSONValue)
+            )
+        case let .resource(resource, annotations, meta):
             return .init(
                 type: "resource",
                 text: resource.text,
                 mimeType: resource.mimeType,
                 data: resource.blob,
-                uri: resource.uri
+                uri: resource.uri,
+                annotations: annotations.flatMap(Self.contentAnnotations),
+                meta: meta.map(Self.metadataToJSONValue)
             )
         case let .resourceLink(uri, name, title, description, mimeType, _):
             let text = [title, description, name].compactMap(\.self).joined(separator: " - ")
             return .init(type: "resource", text: text.isEmpty ? nil : text, mimeType: mimeType, uri: uri)
         }
+    }
+
+    private static func toolAnnotations(_ annotations: Tool.Annotations) -> MCPToolDescriptor.Annotations? {
+        let mapped = MCPToolDescriptor.Annotations(
+            title: annotations.title,
+            readOnlyHint: annotations.readOnlyHint,
+            destructiveHint: annotations.destructiveHint,
+            idempotentHint: annotations.idempotentHint,
+            openWorldHint: annotations.openWorldHint
+        )
+        return mapped.isEmpty ? nil : mapped
+    }
+
+    private static func mcpToolAnnotations(_ annotations: MCPToolDescriptor.Annotations?) -> Tool.Annotations {
+        guard let annotations else { return nil }
+        return Tool.Annotations(
+            title: annotations.title,
+            readOnlyHint: annotations.readOnlyHint,
+            destructiveHint: annotations.destructiveHint,
+            idempotentHint: annotations.idempotentHint,
+            openWorldHint: annotations.openWorldHint
+        )
+    }
+
+    private static func toolIcon(_ icon: Icon) -> MCPToolDescriptor.Icon {
+        MCPToolDescriptor.Icon(
+            src: icon.src,
+            mimeType: icon.mimeType,
+            sizes: icon.sizes,
+            theme: icon.theme?.rawValue
+        )
+    }
+
+    private static func mcpIcon(_ icon: MCPToolDescriptor.Icon) -> Icon {
+        Icon(
+            src: icon.src,
+            mimeType: icon.mimeType,
+            sizes: icon.sizes,
+            theme: icon.theme.flatMap(Icon.Theme.init(rawValue:))
+        )
+    }
+
+    private static func contentAnnotations(
+        _ annotations: Resource.Annotations?
+    ) -> MCPCallResponse.Content.Annotations? {
+        guard let annotations else { return nil }
+        return .init(
+            audience: annotations.audience?.map(\.rawValue),
+            priority: annotations.priority,
+            lastModified: annotations.lastModified
+        )
+    }
+
+    private static func resourceAnnotations(
+        _ annotations: MCPCallResponse.Content.Annotations
+    ) -> Resource.Annotations {
+        Resource.Annotations(
+            audience: annotations.audience?.compactMap(Resource.Annotations.Audience.init(rawValue:)),
+            priority: annotations.priority,
+            lastModified: annotations.lastModified
+        )
+    }
+
+    private static func metadataToJSONValue(_ metadata: Metadata) -> JSONValue {
+        .object(metadata.fields.mapValues(valueObjectToJSONValue))
     }
 
     private static func jsonValueToMCPValue(_ value: JSONValue) -> Value {

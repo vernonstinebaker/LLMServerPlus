@@ -21,6 +21,31 @@ struct MCPServerCard: View {
         diagnostic?.toolCount ?? tools.count
     }
 
+    private var connectedToolSummary: String? {
+        guard toolCount > 0 else { return nil }
+        let readOnlyCount = tools.reduce(into: 0) { count, tool in
+            if tool.annotations?.readOnlyHint == true {
+                count += 1
+            }
+        }
+        let titledCount = tools.reduce(into: 0) { count, tool in
+            if let title = tool.title ?? tool.annotations?.title, !title.isEmpty {
+                count += 1
+            }
+        }
+        let iconCount = tools.reduce(into: 0) { count, tool in
+            if !(tool.icons?.isEmpty ?? true) {
+                count += 1
+            }
+        }
+        let parts = [
+            readOnlyCount > 0 ? "\(readOnlyCount) read-only" : nil,
+            titledCount > 0 ? "\(titledCount) titled" : nil,
+            iconCount > 0 ? "\(iconCount) with icons" : nil
+        ].compactMap(\.self)
+        return parts.isEmpty ? nil : parts.joined(separator: " • ")
+    }
+
     private var detailText: String {
         if server.transport == .stdio {
             let command = server.command ?? ""
@@ -62,6 +87,12 @@ struct MCPServerCard: View {
                             .textSelection(.enabled)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                    }
+                    if let connectedToolSummary {
+                        Text(connectedToolSummary)
+                            .font(.system(size: 10, weight: .medium, design: .rounded))
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
                     }
                 }
                 Spacer(minLength: 8)
@@ -118,13 +149,25 @@ struct MCPServerCard: View {
                                 .foregroundStyle(.secondary)
                                 .frame(width: 16)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(tool.name)
+                                Text(tool.title ?? tool.annotations?.title ?? tool.name)
                                     .font(.system(size: 11, weight: .medium, design: .monospaced))
                                     .accessibilityIdentifier("mcp.server.tool.\(server.name).\(tool.name)")
+                                if let title = tool.title ?? tool.annotations?.title, title != tool.name {
+                                    Text(tool.name)
+                                        .font(.system(size: 9, design: .monospaced))
+                                        .foregroundStyle(.tertiary)
+                                }
                                 if let desc = tool.description, !desc.isEmpty {
                                     Text(desc)
                                         .font(.system(size: 10))
                                         .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                let metadataSummary = metadataSummary(for: tool)
+                                if !metadataSummary.isEmpty {
+                                    Text(metadataSummary)
+                                        .font(.system(size: 9, weight: .medium, design: .rounded))
+                                        .foregroundStyle(.tertiary)
                                         .lineLimit(1)
                                 }
                             }
@@ -140,5 +183,28 @@ struct MCPServerCard: View {
             Divider().opacity(0.4).padding(.leading, 30)
         }
         .opacity(server.enabled ? 1.0 : 0.65)
+    }
+
+    private func metadataSummary(for tool: MCPToolDescriptor) -> String {
+        var parts: [String] = []
+        if tool.annotations?.readOnlyHint == true {
+            parts.append("read-only")
+        }
+        if tool.annotations?.destructiveHint == true {
+            parts.append("destructive")
+        }
+        if tool.annotations?.idempotentHint == true {
+            parts.append("idempotent")
+        }
+        if tool.annotations?.openWorldHint == true {
+            parts.append("open-world")
+        }
+        if tool.outputSchema != nil {
+            parts.append("typed output")
+        }
+        if !(tool.icons?.isEmpty ?? true) {
+            parts.append("icon")
+        }
+        return parts.joined(separator: " • ")
     }
 }

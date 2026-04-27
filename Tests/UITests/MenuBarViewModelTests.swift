@@ -351,8 +351,10 @@ struct MenuBarViewModelTests {
                         tools: [
                             MCPToolDescriptor(
                                 name: "lightpanda_mcp_navigate",
+                                title: "Navigate",
                                 description: "Navigate to a page",
-                                inputSchema: .object([:])
+                                inputSchema: .object([:]),
+                                annotations: .init(readOnlyHint: true)
                             )
                         ]
                     )]

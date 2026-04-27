@@ -20,6 +20,8 @@ struct MCPHandlerTests {
         let result = await handler.handleListTools()
         #expect(result.0.code == 200)
         #expect(result.1.contains("webdav_list"))
+        #expect(result.1.contains("Read Files"))
+        #expect(result.1.contains(#""readOnlyHint":true"#))
     }
 
     @Test("status returns encoded server summaries")
@@ -71,8 +73,12 @@ private actor StubMCPService: MCPService {
             servers: [.init(id: UUID(), name: "webdav", connected: true, toolCount: 1)],
             tools: [.init(
                 name: "webdav_list",
+                title: "Read Files",
                 description: "List files",
-                inputSchema: .object(["type": .string("object")])
+                inputSchema: .object(["type": .string("object")]),
+                annotations: .init(readOnlyHint: true),
+                icons: [.init(src: "https://example.com/icon.png", mimeType: "image/png")],
+                meta: .object(["vendor.example/source": .string("stub")])
             )]
         )
     }

@@ -1,3 +1,17 @@
+public struct QueueStatusSnapshot: Sendable, Equatable {
+    public let queueDepth: Int
+    public let activeSlots: Int
+    public let queueCapacity: Int
+    public let slotCapacity: Int
+
+    public init(queueDepth: Int, activeSlots: Int, queueCapacity: Int, slotCapacity: Int) {
+        self.queueDepth = queueDepth
+        self.activeSlots = activeSlots
+        self.queueCapacity = queueCapacity
+        self.slotCapacity = slotCapacity
+    }
+}
+
 public protocol ModelService: Sendable {
     func listModels() async -> [ModelInfo]
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse
@@ -15,6 +29,7 @@ public protocol ModelService: Sendable {
     func activeSlotCount() async -> Int
     func queueCapacity() async -> Int
     func slotCapacity() async -> Int
+    func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
 }
 
@@ -78,6 +93,15 @@ public extension ModelService {
 
     func slotCapacity() async -> Int {
         0
+    }
+
+    func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        await QueueStatusSnapshot(
+            queueDepth: queueDepth(),
+            activeSlots: activeSlotCount(),
+            queueCapacity: queueCapacity(),
+            slotCapacity: slotCapacity()
+        )
     }
 
     func prefixCacheStats() async -> PrefixCacheStats {

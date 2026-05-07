@@ -125,6 +125,35 @@ struct GeminiHandlerTests {
         #expect(response.usageMetadata?.totalTokenCount == 15)
     }
 
+    @Test("handleGenerateContent maps multiple tool calls to multiple functionCall parts")
+    func handleGenerateContentMultipleToolCalls() async throws {
+        let service = MockGeminiModelService(toolCallsResponse: [
+            .init(
+                id: "call_weather",
+                function: .init(name: "get_weather", arguments: #"{"location":"London"}"#)
+            ),
+            .init(
+                id: "call_time",
+                function: .init(name: "get_time", arguments: #"{"timezone":"UTC"}"#)
+            )
+        ])
+        let handler = GeminiHandler(modelService: service)
+
+        let request = GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
+        )
+        let body = try JSONCoding.encode(request)
+        let (status, json, _) = await handler.handleGenerateContent(model: "gemini-pro", body: body)
+
+        #expect(status.code == 200)
+
+        let response = try JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: Data(json.utf8))
+        let parts = response.candidates?.first?.content?.parts ?? []
+        #expect(parts.count == 2)
+        #expect(parts[0].functionCall?.name == "get_weather")
+        #expect(parts[1].functionCall?.name == "get_time")
+    }
+
     @Test("handleGenerateContent forwards generationConfig parameters")
     func handleGenerateContentForwardsConfig() async throws {
         let service = MockGeminiModelService()
@@ -257,6 +286,7 @@ private actor MockGeminiModelService: ModelService {
     let finishReason: String
     let shouldThrow: Bool
     let shouldThrowQueueFull: Bool
+    let toolCallsResponse: [OpenAIModels.ToolCall]?
     let _queueDepth: Int
     let _activeSlots: Int
     let _queueCapacity: Int
@@ -266,6 +296,7 @@ private actor MockGeminiModelService: ModelService {
         finishReason: String = "stop",
         shouldThrow: Bool = false,
         shouldThrowQueueFull: Bool = false,
+        toolCallsResponse: [OpenAIModels.ToolCall]? = nil,
         queueDepth: Int = 0,
         activeSlots: Int = 0,
         queueCapacity: Int = 0,
@@ -274,6 +305,7 @@ private actor MockGeminiModelService: ModelService {
         self.finishReason = finishReason
         self.shouldThrow = shouldThrow
         self.shouldThrowQueueFull = shouldThrowQueueFull
+        self.toolCallsResponse = toolCallsResponse
         _queueDepth = queueDepth
         _activeSlots = activeSlots
         _queueCapacity = queueCapacity
@@ -304,14 +336,15 @@ private actor MockGeminiModelService: ModelService {
         lastRequest = request
         if shouldThrowQueueFull { throw SchedulerError.queueFull }
         if shouldThrow { throw MockGeminiError.intentional }
+        let effectiveFinishReason = toolCallsResponse != nil ? "tool_calls" : finishReason
         return OpenAIModels.ChatCompletionResponse(
             id: "test-id",
             created: 0,
             model: request.model,
             choices: [.init(
                 index: 0,
-                message: .init(role: "assistant", content: .text("Hello!")),
-                finishReason: finishReason
+                message: .init(role: "assistant", content: .text("Hello!"), toolCalls: toolCallsResponse),
+                finishReason: effectiveFinishReason
             )],
             usage: .init(promptTokens: 10, completionTokens: 5, totalTokens: 15)
         )

@@ -258,4 +258,29 @@ struct ModelRuntimeTests {
             #expect(invocation.toolName == "search")
         }
     }
+
+    @Test("respondWithTools throws multiple tool invocations together")
+    func respondWithToolsThrowsMultipleToolInvocations() async throws {
+        let backend = EventStubBackend(events: [
+            .toolInvocation(name: "search", argsJSON: #"{"q":"x"}"#),
+            .toolInvocation(name: "lookup_weather", argsJSON: #"{"city":"SF"}"#)
+        ])
+        let runtime = ModelRuntime(generationBackend: backend)
+        do {
+            _ = try await runtime.respondWithTools(
+                modelPath: "/fake",
+                modelName: "m",
+                messages: [],
+                generation: GenerationParameters(temperature: nil, maxTokens: 100),
+                stopSequences: [],
+                tools: [],
+                toolChoice: nil
+            )
+            Issue.record("Expected ServiceToolInvocation to be thrown")
+        } catch let invocation as ServiceToolInvocation {
+            #expect(invocation.toolName == "search")
+            #expect(invocation.toolInvocations?.count == 2)
+            #expect(invocation.toolInvocations?.map(\.toolName) == ["search", "lookup_weather"])
+        }
+    }
 }

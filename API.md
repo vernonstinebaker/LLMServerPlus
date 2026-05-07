@@ -156,7 +156,7 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 | `POST` | `/v1beta/models/<model>:generateContent` | Gemini generateContent |
 | `POST` | `/v1beta/models/<model>:streamGenerateContent` | Gemini streaming |
 | `GET` | `/queue/status` | Local inference queue and slot state |
-| `GET` | `/v1/diagnostics/cache` | Prefix KV-cache hit/miss/warmup/invalidation counters |
+| `GET` | `/v1/diagnostics/cache` | Cache hit/miss counters for session and prefix KV reuse |
 
 **Model routing:**
 
@@ -174,10 +174,10 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 
 **Response** `GET /v1/diagnostics/cache`:
 ```json
-{"hits":12,"misses":3,"warmups":2,"invalidations":1}
+{"hits":12,"misses":3,"warmups":2,"invalidations":1,"sessionCacheHits":8,"sessionCacheMisses":2,"prefixCacheHits":4,"prefixCacheMisses":1}
 ```
 
-Counters are in-process lifetime totals (reset on server restart). `hits` and `misses` are incremented after a successful model load — requests that fail to load a model do not affect either counter. `warmups` counts the number of background prefix-cache warming tasks enqueued. `invalidations` counts individual prefix-cache entries invalidated due to generation errors.
+Counters are in-process lifetime totals (reset on server restart). `hits` and `misses` remain aggregate cache reuse totals after a successful model load, while `sessionCacheHits` / `sessionCacheMisses` and `prefixCacheHits` / `prefixCacheMisses` break that activity out by cache source. Requests that fail to load a model do not affect any hit or miss counter. `warmups` counts the number of background prefix-cache warming tasks enqueued. `invalidations` counts individual prefix-cache entries invalidated due to generation errors.
 
 #### Reasoning-aware streaming (`include_reasoning`)
 
@@ -415,8 +415,13 @@ For HTTP servers, `url` is the MCP endpoint and `headers` are sent with every re
   "tools": [
     {
       "name": "playwright_click",
+      "title": "Click Element",
       "description": "Click an element",
-      "inputSchema": {"type": "object", "properties": {...}}
+      "inputSchema": {"type": "object", "properties": {...}},
+      "outputSchema": {"type": "object"},
+      "annotations": {"readOnlyHint": false, "idempotentHint": true},
+      "icons": [{"src": "https://example.com/icon.png", "mimeType": "image/png"}],
+      "_meta": {"vendor.example/source": "remote"}
     }
   ]
 }
@@ -436,8 +441,10 @@ Returns an `MCPServerSummary` including the full `tools` array for the server.
   "tools": [
     {
       "name": "playwright_click",
+      "title": "Click Element",
       "description": "Click an element",
-      "inputSchema": {"type": "object"}
+      "inputSchema": {"type": "object"},
+      "annotations": {"readOnlyHint": false}
     }
   ]
 }
@@ -454,9 +461,13 @@ Returns an `MCPServerSummary` including the full `tools` array for the server.
 ```json
 {
   "content": [{"type": "text", "text": "Clicked element"}],
-  "isError": false
+  "structuredContent": {"ok": true},
+  "isError": false,
+  "_meta": {"vendor.example/executionTimeMs": 42}
 }
 ```
+
+Tool descriptors now preserve richer MCP metadata when the upstream server provides it, including `title`, `annotations`, `icons`, `outputSchema`, and `_meta`.
 
 ---
 

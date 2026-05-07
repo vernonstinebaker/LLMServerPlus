@@ -325,9 +325,38 @@ def print_cache_stats_delta(
     warmups = after.get("warmups", 0) - before.get("warmups", 0)
     total = hits + misses
     hit_rate = f"{hits / total * 100:.1f}%" if total > 0 else "n/a"
+
+    session_hits = after.get("sessionCacheHits", 0) - before.get("sessionCacheHits", 0)
+    session_misses = after.get("sessionCacheMisses", 0) - before.get("sessionCacheMisses", 0)
+    prefix_hits = after.get("prefixCacheHits", 0) - before.get("prefixCacheHits", 0)
+    prefix_misses = after.get("prefixCacheMisses", 0) - before.get("prefixCacheMisses", 0)
+
+    parts = [
+        f"\n  [{label}] cache delta — hits={hits} misses={misses} warmups={warmups} hit_rate={hit_rate}"
+    ]
+
+    if any(
+        key in before or key in after
+        for key in [
+            "sessionCacheHits",
+            "sessionCacheMisses",
+            "prefixCacheHits",
+            "prefixCacheMisses",
+        ]
+    ):
+        session_total = session_hits + session_misses
+        prefix_total = prefix_hits + prefix_misses
+        session_rate = f"{session_hits / session_total * 100:.1f}%" if session_total > 0 else "n/a"
+        prefix_rate = f"{prefix_hits / prefix_total * 100:.1f}%" if prefix_total > 0 else "n/a"
+        parts.append(
+            f" | session hits={session_hits} misses={session_misses} hit_rate={session_rate}"
+        )
+        parts.append(
+            f" | prefix hits={prefix_hits} misses={prefix_misses} hit_rate={prefix_rate}"
+        )
+
     print(
-        f"\n  [{label}] prefix-cache delta — hits={hits} misses={misses} "
-        f"warmups={warmups} hit_rate={hit_rate}",
+        "".join(parts),
         flush=True,
     )
 

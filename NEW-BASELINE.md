@@ -319,3 +319,89 @@ Wired-memory takeaway:
 - The prototype was stable but did not produce a clear overall win.
 - Small Qwen improvements were offset by slight GLM regressions and effectively flat aggregate behavior.
 - Per `PLAN.md`, the prototype was not retained because the benefit was not strong enough to justify the added complexity.
+
+## 2026-04-24 Xcode Production Rerun
+
+**Date:** 2026-04-24  
+**Git commit:** `5427acac53109d2743924ece0c7a88a8e3e1b33f`  
+**Build path:** Xcode-built production binary at `.build-xcode/Build/Products/Debug/llmserverplus` with `PackageFrameworks` on `DYLD_FRAMEWORK_PATH`  
+**Hardware:** Apple M4 Pro, 64 GB unified memory  
+**Server config:** port 5801, models dir `/Volumes/EnvoyUltra/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`, `localWiredLimitMB=4096`
+
+Artifacts to use for this rerun:
+
+- `results/2026-04-24-full-xcode-session-seq-c1`
+- `results/2026-04-24-full-xcode-large-system-seq-c1`
+- `results/2026-04-24-full-xcode-stateless-prefix-rerun-c1`
+
+Artifacts to ignore from the same day:
+
+- `results/2026-04-24-full-xcode-session-c1-c1`
+- `results/2026-04-24-full-xcode-large-system-c1-c1`
+- `results/2026-04-24-full-xcode-stateless-prefix-c1-c1`
+- `results/2026-04-24-full-xcode-stateless-prefix-seq-c1`
+
+Ignore rationale:
+
+- The first three were launched in parallel against one live server, so their latency and cache behavior were cross-contaminated.
+- The first sequential stateless run contained a single extreme `GLM-4.7-Flash` outlier and was superseded by a fresh-process rerun.
+
+### Session-reuse comparison (`prompt_profile=default`)
+
+| Model | Baseline TTFT | New TTFT | Delta | Baseline Total | New Total | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,084 ms | 2,843 ms | -1,241 ms (-30.4%) | 14,949 ms | 13,664 ms | -1,285 ms (-8.6%) |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,737 ms | 2,206 ms | -531 ms (-19.4%) | 18,528 ms | 16,674 ms | -1,854 ms (-10.0%) |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,100 ms | 1,042 ms | -4,058 ms (-79.6%) | 6,031 ms | 5,596 ms | -435 ms (-7.2%) |
+
+Session-reuse cache observation:
+
+- Combined cache delta: `hits=6 misses=6`
+- Session reuse accounted for the warm hits: `session hits=6 misses=3`
+- Stored prefix reuse was not exercised in this scenario: `prefix hits=0 misses=3`
+
+### Large-system comparison (`prompt_profile=large-system`)
+
+| Model | Baseline TTFT | New TTFT | Delta | Baseline Total | New Total | Delta |
+|---|---:|---:|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,644 ms | 4,339 ms | -305 ms (-6.6%) | 17,271 ms | 16,655 ms | -616 ms (-3.6%) |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,656 ms | 2,249 ms | -407 ms (-15.3%) | 17,180 ms | 16,898 ms | -282 ms (-1.6%) |
+
+Large-system cache observation:
+
+- Combined cache delta: `hits=4 misses=4`
+- Session reuse accounted for the warm hits: `session hits=4 misses=2`
+- Stored prefix reuse was not exercised in this scenario: `prefix hits=0 misses=2`
+
+### Stateless two-pass comparison (`prompt_profile=default`, `STATELESS=1`, `PASSES=2`)
+
+Corrected prior artifact prefix:
+
+- `results/2026-04-07-post-metalgate-stateless-prefix-fixed-v2-c1`
+
+New rerun artifact prefix:
+
+- `results/2026-04-24-full-xcode-stateless-prefix-rerun-c1`
+
+Observed pass summaries:
+
+- Pass 1
+- `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `1544 ms`, mean total `12142 ms`
+- `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `2743 ms`, mean total `18577 ms`
+- Pass 2
+- `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `875 ms`, mean total `12430 ms`
+- `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `446 ms`, mean total `14100 ms`
+
+Stateless cache observation:
+
+- Pass 1 cache delta: `hits=0 misses=8` with `prefix hits=0 misses=4`
+- Pass 2 cache delta: `hits=4 misses=4` with `prefix hits=4 misses=0`
+- Combined cache delta: `hits=4 misses=12`
+- Combined prefix-only view: `hits=4 misses=4`, `50.0%` hit rate
+- Session reuse stayed at zero across both passes, as expected for stateless replay: `session hits=0 misses=8`
+
+Rerun takeaway:
+
+- The clean 2026-04-24 Xcode-built rerun improved session and large-system latency versus the original 2026-04-07 baseline across all tested models.
+- The corrected stateless prefix-cache scenario still shows the expected pattern: no stored-prefix hits on pass 1, then full stored-prefix hits on pass 2.
+- These reruns are the authoritative 2026-04-24 comparison points for future optimization work.

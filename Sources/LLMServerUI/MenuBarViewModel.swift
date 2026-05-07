@@ -431,9 +431,10 @@ public final class MenuBarViewModel: ObservableObject {
     private func applyMutation(_ updated: ServerConfig) async throws -> ServerConfig {
         try store.saveConfig(updated)
         if endpointReachable, let mutator = configMutator {
-            let result = try await mutator(updated)
-            try? store.saveConfig(result)
-            return result
+            if let result = try? await mutator(updated) {
+                try? store.saveConfig(result)
+                return result
+            }
         }
         return updated
     }

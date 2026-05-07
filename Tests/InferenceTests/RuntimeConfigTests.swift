@@ -1,9 +1,27 @@
 import Foundation
-import Inference
+@testable import Inference
 import LLMServerModels
 import Testing
 
 struct RuntimeConfigTests {
+    @Test("tunedCacheLimits uses low-headroom profile under 24 GB")
+    func tunedCacheLimitsLowHeadroom() {
+        let tuned = RuntimeConfig.tunedCacheLimits(headroomBytes: 8 * 1024 * 1024 * 1024)
+        #expect(tuned.maxKV == 8192)
+        #expect(tuned.prefillStep == 1024)
+    }
+
+    @Test("snapshot sizes maxKV and prefillStep from remaining headroom")
+    func snapshotUsesRemainingHeadroomForSizing() {
+        let config = RuntimeConfig.snapshot(
+            systemRAMBytes: 64 * 1024 * 1024 * 1024,
+            modelWeightsBytes: 56 * 1024 * 1024 * 1024
+        )
+
+        #expect(config.maxKV == 8192)
+        #expect(config.prefillStep == 1024)
+    }
+
     @Test("snapshot enables KV quantization under low headroom")
     func lowHeadroomSnapshot() async {
         let modelWeightsBytes = Int64(ProcessInfo.processInfo.physicalMemory) - (8 * 1024 * 1024 * 1024)

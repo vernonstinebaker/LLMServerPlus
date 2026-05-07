@@ -126,7 +126,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 )
             )
         } catch let invocation as ServiceToolInvocation {
-            let toolCallID = invocation.toolCallId ?? "call_\(UUID().uuidString.prefix(8))"
+            let toolCalls = toolCalls(from: invocation)
             return OpenAIModels.ChatCompletionResponse(
                 id: "chatcmpl-\(UUID().uuidString.prefix(8))",
                 created: Int64(Date().timeIntervalSince1970),
@@ -136,12 +136,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     message: OpenAIModels.ChatMessage(
                         role: "assistant",
                         content: .text(""),
-                        toolCalls: [
-                            .init(
-                                id: toolCallID,
-                                function: .init(name: invocation.toolName, arguments: invocation.jsonArguments)
-                            )
-                        ]
+                        toolCalls: toolCalls
                     ),
                     finishReason: "tool_calls"
                 )],
@@ -242,6 +237,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         await runtime.slotCapacity()
     }
 
+    public func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        await runtime.queueStatusSnapshot()
+    }
+
     public func prefixCacheStats() async -> PrefixCacheStats {
         await runtime.prefixCacheStats()
     }
@@ -306,8 +305,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             return
         }
 
-        var toolName: String?
-        var toolArgs: String?
+        var toolInvocations: [ServiceToolInvocation] = []
         var pendingLogprobs: [TokenLogprobData] = []
         do {
             for try await event in eventStream {
@@ -319,15 +317,17 @@ public final class MLXService: ModelService, @unchecked Sendable {
                         id: id,
                         created: created,
                         model: model,
-                        toolName: &toolName,
-                        toolArgs: &toolArgs,
+                        toolInvocations: &toolInvocations,
                         pendingLogprobs: &pendingLogprobs
                     ) else
                 {
                     if case .toolInvocation = event {
+                        guard let firstInvocation = toolInvocations.first else { return }
                         throw ServiceToolInvocation(
-                            toolName: toolName ?? "unknown",
-                            jsonArguments: toolArgs ?? "{}"
+                            toolName: firstInvocation.toolName,
+                            jsonArguments: firstInvocation.jsonArguments,
+                            toolCallId: firstInvocation.toolCallId,
+                            toolInvocations: toolInvocations
                         )
                     }
                     return
@@ -344,8 +344,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     id: id,
                     created: created,
                     model: model,
-                    toolName: toolName,
-                    toolArgs: toolArgs
+                    toolInvocations: toolInvocations
                 ) else
             {
                 return
@@ -362,8 +361,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         id: String,
         created: Int64,
         model: String,
-        toolName: inout String?,
-        toolArgs: inout String?,
+        toolInvocations: inout [ServiceToolInvocation],
         pendingLogprobs: inout [TokenLogprobData]
     ) -> Bool {
         switch event {
@@ -380,8 +378,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         case .reasoning:
             return true
         case let .toolInvocation(name, argsJSON):
-            toolName = name
-            toolArgs = argsJSON
+            toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
             return false
         case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
             let usage = OpenAIModels.Usage(
@@ -412,20 +409,29 @@ public final class MLXService: ModelService, @unchecked Sendable {
         id: String,
         created: Int64,
         model: String,
-        toolName: String?,
-        toolArgs: String?
+        toolInvocations: [ServiceToolInvocation]
     ) -> Bool {
-        let toolCallID = invocation.toolCallId ?? "call_\(UUID().uuidString.prefix(8))"
-        let name = toolName ?? invocation.toolName
-        let args = toolArgs ?? invocation.jsonArguments
-        return yieldChatChunk(
+        yieldChatChunk(
             to: continuation,
             id: id,
             created: created,
             model: model,
-            delta: .init(toolCalls: [.init(id: toolCallID, function: .init(name: name, arguments: args))]),
+            delta: .init(toolCalls: toolCalls(from: invocation, fallback: toolInvocations)),
             finishReason: "tool_calls"
         )
+    }
+
+    private func toolCalls(
+        from invocation: ServiceToolInvocation,
+        fallback: [ServiceToolInvocation] = []
+    ) -> [OpenAIModels.ToolCall] {
+        let invocations = invocation.toolInvocations ?? (fallback.isEmpty ? [invocation] : fallback)
+        return invocations.map { toolInvocation in
+            OpenAIModels.ToolCall(
+                id: toolInvocation.toolCallId ?? "call_\(UUID().uuidString.prefix(8))",
+                function: .init(name: toolInvocation.toolName, arguments: toolInvocation.jsonArguments)
+            )
+        }
     }
 
     private func buildChoiceLogprobs(from pending: inout [TokenLogprobData]) -> OpenAIModels.ChoiceLogprobs {

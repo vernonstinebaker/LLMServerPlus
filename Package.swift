@@ -15,15 +15,15 @@ let package = Package(
         .library(name: "ServerCore", targets: ["ServerCore"])
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-nio.git", from: "2.88.0"),
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
         .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.31.3"),
         .package(url: "https://github.com/ml-explore/mlx-swift-lm", from: "3.31.3"),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
-        .package(url: "https://github.com/huggingface/swift-transformers", from: "1.1.6"),
-        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.3.3"),
+        .package(url: "https://github.com/huggingface/swift-transformers", from: "1.3.0"),
+        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.3.5"),
         .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins", from: "0.63.2"),
-        .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.60.1")
+        .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.61.0")
     ],
     targets: [
         .target(

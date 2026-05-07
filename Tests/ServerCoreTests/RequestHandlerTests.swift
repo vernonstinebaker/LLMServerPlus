@@ -72,6 +72,17 @@ struct RequestHandlerTests {
         let body = try await pollBody(channel: channel)
         #expect(body.contains("hits"))
     }
+
+    @Test("GET /v1/diagnostics/cache body contains explicit session and prefix counters")
+    func diagnosticsCacheBodyContainsExplicitCounters() async throws {
+        let channel = try await makeChannel(rateLimiter: nil)
+        try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/cache")
+        let body = try await pollBody(channel: channel)
+        #expect(body.contains("sessionCacheHits"))
+        #expect(body.contains("sessionCacheMisses"))
+        #expect(body.contains("prefixCacheHits"))
+        #expect(body.contains("prefixCacheMisses"))
+    }
 }
 
 // MARK: - Helpers

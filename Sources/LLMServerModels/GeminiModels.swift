@@ -29,12 +29,36 @@ public enum GeminiModels {
         }
     }
 
+    public struct FunctionCall: Codable, Sendable {
+        public let name: String
+        public let args: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case name
+            case args
+        }
+
+        public init(name: String, args: String? = nil) {
+            self.name = name
+            self.args = args
+        }
+    }
+
     public struct Part: Codable, Sendable {
         public let text: String?
         public let thought: Bool?
-        public init(text: String?, thought: Bool? = nil) {
+        public let functionCall: FunctionCall?
+
+        private enum CodingKeys: String, CodingKey {
+            case text
+            case thought
+            case functionCall = "function_call"
+        }
+
+        public init(text: String? = nil, thought: Bool? = nil, functionCall: FunctionCall? = nil) {
             self.text = text
             self.thought = thought
+            self.functionCall = functionCall
         }
     }
 

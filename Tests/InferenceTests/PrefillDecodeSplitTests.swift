@@ -586,6 +586,37 @@ struct DeepCopyCacheTests {
         kv.state = [MLX.zeros([1, 1, 8, 1]), MLX.zeros([1, 1, 8, 1])]
         #expect(KVCacheStore._testIsValidCache([arrays, kv]))
     }
+
+    @Test("isValidCache accepts ArraysCache with positive offset")
+    func isValidCacheAcceptsArraysCacheWithOffset() {
+        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+
+        let arrays = ArraysCache(size: 4)
+        arrays.offset = 8
+        arrays.state = [MLX.zeros([1, 1, 8, 1])]
+        #expect(KVCacheStore._testIsValidCache([arrays]))
+    }
+
+    @Test("isValidCache accepts MambaCache with positive offset")
+    func isValidCacheAcceptsMambaCacheWithOffset() {
+        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+
+        let mamba = MambaCache()
+        mamba.offset = 6
+        mamba.state = [MLX.zeros([1, 1, 6, 1]), MLX.zeros([1, 1, 6, 1])]
+        #expect(KVCacheStore._testIsValidCache([mamba]))
+    }
+
+    @Test("isValidCache accepts CacheList with positive effective offset")
+    func isValidCacheAcceptsCacheListWithOffset() {
+        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+
+        let arrays = ArraysCache(size: 4)
+        arrays.offset = 5
+        arrays.state = [MLX.zeros([1, 1, 5, 1])]
+        let cacheList = CacheList(arrays)
+        #expect(KVCacheStore._testIsValidCache([cacheList]))
+    }
 }
 
 private actor RecordingBackend: GenerationBackend {

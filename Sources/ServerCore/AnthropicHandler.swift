@@ -27,31 +27,20 @@ public struct AnthropicHandler {
 
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
 
-        let queueDepth = await modelService.queueDepth()
-        let activeSlots = await modelService.activeSlotCount()
-        let queueCapacity = await modelService.queueCapacity()
-        let slotCapacity = await modelService.slotCapacity()
-        let backpressureHeaders: [(String, String)] = [
-            ("X-Queue-Depth", "\(queueDepth)"),
-            ("X-Active-Slots", "\(activeSlots)"),
-            ("X-Queue-Max", "\(queueCapacity)"),
-            ("X-Max-Slots", "\(slotCapacity)")
-        ]
+        let bp = await modelService.backpressureHeaders()
 
         do {
             let response = try await modelService.completeChat(request: openAIRequest)
             let anthropicResponse = AnthropicFormatMapper.openAIResponseToAnthropic(response, request: request)
-            return try (.ok, JSONCoding.encodeString(anthropicResponse), backpressureHeaders)
+            return try (.ok, JSONCoding.encodeString(anthropicResponse), bp.headers)
         } catch SchedulerError.queueFull {
-            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
-            let headers = backpressureHeaders + [("Retry-After", "\(retryAfterSeconds)")]
             return (
                 .tooManyRequests,
-                errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."),
-                headers
+                errorJSON("Server queue is full. Retry after \(bp.retryAfterSeconds) seconds."),
+                bp.withRetryAfter
             )
         } catch {
-            return (.internalServerError, errorJSON(error.localizedDescription), backpressureHeaders)
+            return (.internalServerError, errorJSON(error.localizedDescription), bp.headers)
         }
     }
 
@@ -74,17 +63,8 @@ public struct AnthropicHandler {
 
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
 
-        let queueDepth = await modelService.queueDepth()
-        let activeSlots = await modelService.activeSlotCount()
-        let queueCapacity = await modelService.queueCapacity()
-        let slotCapacity = await modelService.slotCapacity()
-        let backpressureHeaders: [(String, String)] = [
-            ("X-Queue-Depth", "\(queueDepth)"),
-            ("X-Active-Slots", "\(activeSlots)"),
-            ("X-Queue-Max", "\(queueCapacity)"),
-            ("X-Max-Slots", "\(slotCapacity)")
-        ]
-        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + backpressureHeaders)
+        let bp = await modelService.backpressureHeaders()
+        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)
 
         let messageId = "msg_\(UUID().uuidString.prefix(8))"
 
@@ -249,9 +229,8 @@ public struct AnthropicHandler {
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         } catch SchedulerError.queueFull {
             keepAliveTask.cancel()
-            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
             SSEStream.writeError(
-                "Server queue is full. Retry after \(retryAfterSeconds) seconds.",
+                "Server queue is full. Retry after \(bp.retryAfterSeconds) seconds.",
                 context: context,
                 eventLoop: eventLoop
             )

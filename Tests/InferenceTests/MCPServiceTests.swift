@@ -305,6 +305,53 @@ struct MCPServiceTests {
 
         await manager.stopProxyServer()
     }
+
+    @Test("concurrent connect and tool call share the same in-flight stdio connection")
+    func concurrentConnectAndToolCallShareInFlightConnection() async throws {
+        let marker = UUID().uuidString
+        let scriptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mcp-delayed-connect-\(marker).sh")
+        let script = [
+            "#!/bin/zsh",
+            "read line",
+            "init_id=${line#*\\\"id\\\":}",
+            "init_id=${init_id%%,\\\"method\\\"*}",
+            "sleep 0.25",
+            "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"delayed-connect\",\"version\":\"1.0.0\"}}}\\n' \"$init_id\"",
+            "read line",
+            "read line",
+            "list_id=${line#*\\\"id\\\":}",
+            "list_id=${list_id%%,\\\"method\\\"*}",
+            "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"tools\":[{\"name\":\"echo\",\"description\":\"Echoes input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}}]}}\\n' \"$list_id\"",
+            "read line",
+            "call_id=${line#*\\\"id\\\":}",
+            "call_id=${call_id%%,\\\"method\\\"*}",
+            "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}}\\n' \"$call_id\""
+        ].joined(separator: "\n")
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let server = MCPServerConfig(
+            name: "delayed",
+            transport: .stdio,
+            command: scriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            connectTimeout: .seconds(2)
+        )
+
+        async let toolsResponse = manager.listTools()
+        async let callResponse = manager.callTool(name: "delayed_echo", arguments: .object(["text": .string("hello")]))
+
+        let (tools, call) = try await (toolsResponse, callResponse)
+        #expect(tools.tools.contains { $0.name == "delayed_echo" })
+        #expect(call.content.first?.text == "hello")
+
+        await manager.stopProxyServer()
+    }
 }
 
 private func runningProcessIDs(matching term: String) throws -> [Int] {

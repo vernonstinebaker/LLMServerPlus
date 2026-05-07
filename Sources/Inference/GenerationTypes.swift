@@ -151,11 +151,18 @@ public struct ServiceToolInvocation: Error, Sendable {
     public let toolName: String
     public let jsonArguments: String
     public let toolCallId: String?
+    public let toolInvocations: [ServiceToolInvocation]?
 
-    public init(toolName: String, jsonArguments: String, toolCallId: String? = nil) {
+    public init(
+        toolName: String,
+        jsonArguments: String,
+        toolCallId: String? = nil,
+        toolInvocations: [ServiceToolInvocation]? = nil
+    ) {
         self.toolName = toolName
         self.jsonArguments = jsonArguments
         self.toolCallId = toolCallId
+        self.toolInvocations = toolInvocations
     }
 }
 
@@ -277,6 +284,7 @@ public protocol ModelRuntimeServing: Sendable {
     func activeSlotCount() async -> Int
     func queueCapacity() async -> Int
     func slotCapacity() async -> Int
+    func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
 }
 
@@ -295,6 +303,10 @@ public extension ModelRuntimeServing {
 
     func slotCapacity() async -> Int {
         0
+    }
+
+    func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        QueueStatusSnapshot(queueDepth: 0, activeSlots: 0, queueCapacity: 0, slotCapacity: 0)
     }
 
     func prefixCacheStats() async -> PrefixCacheStats {

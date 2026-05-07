@@ -59,6 +59,64 @@ struct MLXServiceTests {
         #expect(toolChunk.choices.first?.delta.toolCalls?.first?.function.name == "lookup_weather")
     }
 
+    @Test("completeChat converts multiple tool invocations into OpenAI tool call response")
+    func completeChatMultipleToolInvocations() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.toolInvocation(name: "search", argsJSON: #"{"q":"swift"}"#))
+                continuation.yield(.toolInvocation(name: "lookup_weather", argsJSON: #"{"city":"SF"}"#))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let response = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            tools: [
+                .init(function: .init(name: "search", parameters: .object([:]))),
+                .init(function: .init(name: "lookup_weather", parameters: .object([:])))
+            ]
+        ))
+
+        let toolCalls = try #require(response.choices.first?.message.toolCalls)
+        #expect(response.choices.first?.finishReason == "tool_calls")
+        #expect(toolCalls.count == 2)
+        #expect(toolCalls[0].function.name == "search")
+        #expect(toolCalls[1].function.name == "lookup_weather")
+    }
+
+    @Test("streamNormalizedEvents emits multiple toolInvocation events for multiple tool calls")
+    func streamNormalizedEventsEmitsMultipleToolInvocations() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.toolInvocation(name: "search", argsJSON: #"{"q":"swift"}"#))
+                continuation.yield(.toolInvocation(name: "lookup_weather", argsJSON: #"{"city":"SF"}"#))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        var events: [NormalizedStreamEvent] = []
+        for try await event in stream {
+            events.append(event)
+        }
+
+        #expect(events.contains(.toolInvocation(name: "search", argsJSON: #"{"q":"swift"}"#)))
+        #expect(events.contains(.toolInvocation(name: "lookup_weather", argsJSON: #"{"city":"SF"}"#)))
+    }
+
     @Test("session id is propagated into runtime generation parameters")
     func sessionIdPropagation() async throws {
         let root = try makeModelRoot()
@@ -138,6 +196,15 @@ struct MLXServiceTests {
         let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
         let capacity = await service.slotCapacity()
         #expect(capacity == 4)
+    }
+
+    @Test("queueStatusSnapshot() returns runtime snapshot")
+    func queueStatusSnapshotDelegatesToRuntime() async {
+        let snapshot = QueueStatusSnapshot(queueDepth: 3, activeSlots: 2, queueCapacity: 8, slotCapacity: 4)
+        let runtime = StubRuntime(queueStatusSnapshot: snapshot)
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        let result = await service.queueStatusSnapshot()
+        #expect(result == snapshot)
     }
 
     @Test("prefixCacheStats() returns runtime stats")
@@ -1066,6 +1133,7 @@ private actor StubRuntime: ModelRuntimeServing {
     private let activeSlotsValue: Int
     private let queueCapacityValue: Int
     private let slotCapacityValue: Int
+    private let queueStatusSnapshotValue: QueueStatusSnapshot
     private let prefixCacheStatsValue: PrefixCacheStats
     private(set) var lastGeneration: GenerationParameters?
 
@@ -1082,6 +1150,7 @@ private actor StubRuntime: ModelRuntimeServing {
         activeSlots: Int = 0,
         queueCapacity: Int = 0,
         slotCapacity: Int = 0,
+        queueStatusSnapshot: QueueStatusSnapshot? = nil,
         prefixCacheStats: PrefixCacheStats = PrefixCacheStats()
     ) {
         self.response = response
@@ -1091,6 +1160,13 @@ private actor StubRuntime: ModelRuntimeServing {
         activeSlotsValue = activeSlots
         queueCapacityValue = queueCapacity
         slotCapacityValue = slotCapacity
+        queueStatusSnapshotValue = queueStatusSnapshot
+            ?? QueueStatusSnapshot(
+                queueDepth: pendingDepth,
+                activeSlots: activeSlots,
+                queueCapacity: queueCapacity,
+                slotCapacity: slotCapacity
+            )
         prefixCacheStatsValue = prefixCacheStats
     }
 
@@ -1108,6 +1184,10 @@ private actor StubRuntime: ModelRuntimeServing {
 
     func slotCapacity() async -> Int {
         slotCapacityValue
+    }
+
+    func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        queueStatusSnapshotValue
     }
 
     func prefixCacheStats() async -> PrefixCacheStats {
@@ -1131,6 +1211,7 @@ private actor StubRuntime: ModelRuntimeServing {
             var cachedTokens = 0
             var loopDetected = false
             var logprobs: [TokenLogprobData] = []
+            var toolInvocations: [ServiceToolInvocation] = []
             for try await event in factory() {
                 switch event {
                 case let .tokens(t): text += t
@@ -1141,10 +1222,18 @@ private actor StubRuntime: ModelRuntimeServing {
                     cachedTokens = cached
                     loopDetected = loop
                 case let .toolInvocation(name, argsJSON):
-                    throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
+                    toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
                 case let .tokenLogprobs(data):
                     logprobs.append(data)
                 }
+            }
+            if let firstInvocation = toolInvocations.first {
+                throw ServiceToolInvocation(
+                    toolName: firstInvocation.toolName,
+                    jsonArguments: firstInvocation.jsonArguments,
+                    toolCallId: firstInvocation.toolCallId,
+                    toolInvocations: toolInvocations
+                )
             }
             return UsageResult(
                 text: text,

@@ -331,6 +331,40 @@ struct StreamAccumulatorTests {
         #expect(invocations.first?.0 == "search")
     }
 
+    @Test("multiple tool calls emit multiple toolInvocation events")
+    func multipleToolCallsEmitMultipleInvocations() async {
+        let tools = [
+            OpenAIModels.ToolDefinition(function: .init(name: "search", parameters: .object([:]))),
+            OpenAIModels.ToolDefinition(function: .init(name: "lookup_weather", parameters: .object([:])))
+        ]
+        let json = #"<tool_call>{"tool_calls":[{"function":{"name":"search","arguments":{"q":"swift"}}},{"function":{"name":"lookup_weather","arguments":{"city":"SF"}}}]}</tool_call>"#
+        let stream = makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) })
+        let events = StreamAccumulator.accumulate(
+            events: stream,
+            tokenizer: tokenizer,
+            stopSequences: ["</tool_call>"],
+            tools: tools
+        )
+        var invocations: [(String, String)] = []
+        var tokenText = ""
+        for await event in events {
+            switch event {
+            case let .toolInvocation(name, args):
+                invocations.append((name, args))
+            case let .tokens(text):
+                tokenText += text
+            case .reasoning, .usage, .tokenLogprobs:
+                break
+            }
+        }
+        #expect(invocations.count == 2)
+        #expect(invocations[0].0 == "search")
+        #expect(invocations[0].1.contains("swift"))
+        #expect(invocations[1].0 == "lookup_weather")
+        #expect(invocations[1].1.contains("SF"))
+        #expect(tokenText.isEmpty)
+    }
+
     @Test("think tag emits reasoning event not tokens")
     func thinkTagEmitsReasoning() async {
         let input = "<think>some reasoning</think>"

@@ -10,11 +10,13 @@ LLMServerPlus is a focused macOS application that serves local MLX models and pr
 - `llmserverplus` — pure CLI + server binary. Standalone, no GUI dependency. Run with `serve`, `stop`, etc. Multiple instances can run concurrently on different ports.
 - `LLMServerPlusUI.app` — macOS menu bar application. Communicates with the server exclusively via HTTP. Bundles `llmserverplus` inside `Contents/MacOS/`.
 
-**Reference implementation:** [Osaurus](https://github.com/anomalyco/osaurus) at `/Volumes/EnvoyUltra/Programming/Swift/osaurus/`
-
 **Authoritative API reference:** See `API.md`
 
 **Scope:** Local model serving + remote provider proxying. Supports server-side agentic loops for MCP tools, but no built-in memory, sandbox, voice, or self-hosted non-MCP plugins.
+
+## Before You Plan
+
+**Audit the codebase first.** Before writing an implementation plan or phased upgrade document, search the codebase for every feature you intend to add. Use `grep`, `glob`, and file reads to verify whether each feature already exists, has existing tests, or is already wired end-to-end. Library changelogs and "new feature" lists are not feature gaps — they describe what the library added, not what this project is missing. Only plan work for features that are actually absent. If a feature already exists, note it as "already implemented" and move on — do not create implementation phases for it.
 
 ## Definition of Done
 
@@ -94,15 +96,6 @@ Sources/
   LLMServerPlus/       — llmserverplus CLI entry point + CLICommandRunner (links everything)
   LLMServerPlusUI/     — LLMServerPlusUI.app entry point + MenuBarController (no ServerCore/Inference)
 ```
-
-## Working with Osaurus Reference Code
-
-When porting code from osaurus:
-1. Read the original file at `/Volumes/EnvoyUltra/Programming/Swift/osaurus/Packages/OsaurusCore/`
-2. Remove singleton dependencies — inject them via init parameters
-3. Remove `@MainActor` annotations unless the code genuinely needs the main thread
-4. Remove imports of features we don't have (Memory, Sandbox, Voice, etc.)
-5. Preserve the core logic — the MLX inference pipeline, KV cache, and API format translation are battle-tested
 
 ## Common Commands
 

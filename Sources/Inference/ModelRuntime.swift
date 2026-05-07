@@ -89,6 +89,7 @@ public actor ModelRuntime {
         var cachedTokens = 0
         var loopDetected = false
         var logprobs: [TokenLogprobData] = []
+        var toolInvocations: [ServiceToolInvocation] = []
         let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
@@ -111,10 +112,19 @@ public actor ModelRuntime {
                 cachedTokens = cached
                 loopDetected = loop
             case let .toolInvocation(name, argsJSON):
-                throw ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
+                toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
             case let .tokenLogprobs(data):
                 logprobs.append(data)
             }
+        }
+
+        if let firstInvocation = toolInvocations.first {
+            throw ServiceToolInvocation(
+                toolName: firstInvocation.toolName,
+                jsonArguments: firstInvocation.jsonArguments,
+                toolCallId: firstInvocation.toolCallId,
+                toolInvocations: toolInvocations
+            )
         }
 
         return UsageResult(
@@ -169,6 +179,7 @@ public actor ModelRuntime {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
+                    var toolInvocations: [ServiceToolInvocation] = []
                     for try await event in events {
                         switch event {
                         case let .tokens(text):
@@ -180,16 +191,24 @@ public actor ModelRuntime {
                         case .usage:
                             break
                         case let .toolInvocation(name, argsJSON):
-                            continuation.yield(StreamingToolHint.encode(name))
-                            continuation.yield(StreamingToolHint.encodeArgs(argsJSON))
-                            continuation.finish(throwing: ServiceToolInvocation(
-                                toolName: name,
-                                jsonArguments: argsJSON
-                            ))
-                            return
+                            let invocation = ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
+                            toolInvocations.append(invocation)
                         case .tokenLogprobs:
                             break
                         }
+                    }
+                    if let firstInvocation = toolInvocations.first {
+                        for invocation in toolInvocations {
+                            continuation.yield(StreamingToolHint.encode(invocation.toolName))
+                            continuation.yield(StreamingToolHint.encodeArgs(invocation.jsonArguments))
+                        }
+                        continuation.finish(throwing: ServiceToolInvocation(
+                            toolName: firstInvocation.toolName,
+                            jsonArguments: firstInvocation.jsonArguments,
+                            toolCallId: firstInvocation.toolCallId,
+                            toolInvocations: toolInvocations
+                        ))
+                        return
                     }
                     continuation.finish()
                 } catch {
@@ -380,6 +399,15 @@ extension ModelRuntime: ModelRuntimeServing {
 
     public func slotCapacity() async -> Int {
         maxConcurrentSlots
+    }
+
+    public func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        QueueStatusSnapshot(
+            queueDepth: pendingRequests.count,
+            activeSlots: activeSlots.count,
+            queueCapacity: maxQueueDepth,
+            slotCapacity: maxConcurrentSlots
+        )
     }
 
     public func prefixCacheStats() async -> PrefixCacheStats {

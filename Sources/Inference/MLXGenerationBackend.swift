@@ -154,7 +154,8 @@ public actor MLXGenerationBackend: GenerationBackend {
         parameters: GenerationParameters,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        toolChoice: ToolChoiceOption?,
+        isRetry: Bool = false
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         if Task.isCancelled { throw CancellationError() }
 
@@ -187,36 +188,56 @@ public actor MLXGenerationBackend: GenerationBackend {
             prefixTokens: Array(prefixTokens.prefix(maxPrefixKeyTokens))
         )
 
-        let existingCacheInfo: ([any KVCache]?, [Int]?) = {
+        let sessionCacheInfo: ([any KVCache]?, [Int]?) = {
             if let sessionId = parameters.sessionId {
                 let cache = kvCacheStore.getCache(sessionId: sessionId, modelName: modelName)
                 if cache.0 != nil {
+                    cacheStats.hits += 1
+                    cacheStats.sessionCacheHits += 1
                     backendLog
                         .debug(
                             "kvcache hit session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)"
                         )
                     return cache
                 } else {
+                    cacheStats.misses += 1
+                    cacheStats.sessionCacheMisses += 1
                     backendLog
                         .debug(
                             "kvcache miss session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)"
                         )
                 }
             }
-            return kvCacheStore.getPrefixCache(modelName: modelName, hash: extendedPrefixHash)
+            return (nil, nil)
         }()
 
-        if existingCacheInfo.0 != nil {
-            cacheStats.hits += 1
-            backendLog
-                .debug(
-                    "prefix cache hit model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public)"
-                )
+        let existingCacheInfo: ([any KVCache]?, [Int]?)
+        if sessionCacheInfo.0 != nil {
+            existingCacheInfo = sessionCacheInfo
         } else {
-            cacheStats.misses += 1
+            let prefixCacheInfo = kvCacheStore.getPrefixCache(modelName: modelName, hash: extendedPrefixHash)
+            if prefixCacheInfo.0 != nil {
+                cacheStats.hits += 1
+                cacheStats.prefixCacheHits += 1
+                backendLog
+                    .debug(
+                        "prefix cache hit model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public)"
+                    )
+            } else {
+                cacheStats.misses += 1
+                cacheStats.prefixCacheMisses += 1
+                backendLog
+                    .debug(
+                        "prefix cache miss model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public)"
+                    )
+            }
+            existingCacheInfo = prefixCacheInfo
+        }
+
+        if sessionCacheInfo.0 != nil {
             backendLog
                 .debug(
-                    "prefix cache miss model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public)"
+                    "reusing session cache session=\(parameters.sessionId ?? "", privacy: .public) model=\(modelName, privacy: .public)"
                 )
         }
 
@@ -312,7 +333,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             if existingCacheInfo.0 == nil, !requestHasImages {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
-                guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
+                guard effectiveCacheOffset(cacheToStore) > 0 else {
                     return StreamAccumulator.accumulate(
                         events: rawStream,
                         tokenizer: tokenizer,
@@ -372,7 +393,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         } catch {
             await metalGate.exit()
             await progressTracker.prefillDidFinish()
-            if existingCacheInfo.0 != nil {
+            if existingCacheInfo.0 != nil, !isRetry {
                 invalidateCaches(sessionId: parameters.sessionId, modelName: modelName, prefixHash: extendedPrefixHash)
                 return try await runGeneration(
                     requestId: requestId,
@@ -398,7 +419,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                     ),
                     stopSequences: stopSequences,
                     tools: tools,
-                    toolChoice: toolChoice
+                    toolChoice: toolChoice,
+                    isRetry: true
                 )
             }
             throw error
@@ -592,7 +614,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             let cacheToStore = snapshotCache ?? cache
             let tokensToStore = snapshotTokens ?? promptTokens
 
-            guard cacheToStore.contains(where: { !($0 is ArraysCache) && $0.offset > 0 }) else {
+            guard effectiveCacheOffset(cacheToStore) > 0 else {
                 await metalGate.exit()
                 return
             }
@@ -670,6 +692,30 @@ public actor MLXGenerationBackend: GenerationBackend {
         // periphery:ignore
         func _testIdleTimeoutSeconds() -> Int {
             idleTimeoutSeconds
+        }
+
+        // periphery:ignore
+        func _testRecordSessionCacheHit() {
+            cacheStats.hits += 1
+            cacheStats.sessionCacheHits += 1
+        }
+
+        // periphery:ignore
+        func _testRecordSessionCacheMiss() {
+            cacheStats.misses += 1
+            cacheStats.sessionCacheMisses += 1
+        }
+
+        // periphery:ignore
+        func _testRecordPrefixCacheHit() {
+            cacheStats.hits += 1
+            cacheStats.prefixCacheHits += 1
+        }
+
+        // periphery:ignore
+        func _testRecordPrefixCacheMiss() {
+            cacheStats.misses += 1
+            cacheStats.prefixCacheMisses += 1
         }
     }
 #endif

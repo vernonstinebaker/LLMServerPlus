@@ -7,26 +7,24 @@ public actor MetalGate {
     public init() {}
 
     public func enter() async {
-        while active {
-            await withCheckedContinuation { continuation in
-                if active {
-                    waiters.append(continuation)
-                } else {
-                    continuation.resume()
-                }
-            }
+        guard active else {
+            active = true
+            return
         }
 
-        active = true
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
     }
 
     public func exit() {
-        active = false
-        let pendingWaiters = waiters
-        waiters.removeAll()
-        for waiter in pendingWaiters {
-            waiter.resume()
+        guard !waiters.isEmpty else {
+            active = false
+            return
         }
+
+        let waiter = waiters.removeFirst()
+        waiter.resume()
     }
 
     public func withAccess<T: Sendable>(_ operation: @Sendable () async throws -> T) async rethrows -> T {
@@ -35,3 +33,17 @@ public actor MetalGate {
         return try await operation()
     }
 }
+
+#if DEBUG
+    extension MetalGate {
+        // periphery:ignore
+        func _testWaiterCount() -> Int {
+            waiters.count
+        }
+
+        // periphery:ignore
+        func _testIsActive() -> Bool {
+            active
+        }
+    }
+#endif

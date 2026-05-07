@@ -229,6 +229,50 @@ struct SettingsHandlerTests {
         let received = await spy.received
         #expect(received?.localWiredLimitMB == nil)
     }
+
+    @Test("PUT settings preserves providers from disk config")
+    func putSettingsPreservesProvidersFromDisk() async {
+        let provider = RemoteProviderConfig(name: "xiaome", baseURL: "https://example.com/v1")
+        let diskConfig = ServerConfig(port: 5801, providers: [provider])
+        let currentConfig = ServerConfig(port: 5801)
+        let spy = ConfigSpy()
+        let handler = SettingsHandler(
+            currentConfig: { currentConfig },
+            mutate: { new in await spy.record(new)
+                return new
+            },
+            diskLoader: { diskConfig }
+        )
+        let body =
+            #"{"port":5801,"modelsDirectory":"/tmp","allowedOrigins":["*"],"trustLoopback":true,"listenHost":"127.0.0.1","mcpEnabled":false,"logLevel":"info"}"#
+        let (status, _) = await handler.handlePut(body: body.data(using: .utf8))
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.providers.count == 1)
+        #expect(received?.providers.first?.name == "xiaome")
+    }
+
+    @Test("PATCH settings preserves providers from disk config")
+    func patchSettingsPreservesProvidersFromDisk() async {
+        let provider = RemoteProviderConfig(name: "xiaome", baseURL: "https://example.com/v1")
+        let diskConfig = ServerConfig(port: 5801, providers: [provider])
+        let currentConfig = ServerConfig(port: 5801)
+        let spy = ConfigSpy()
+        let handler = SettingsHandler(
+            currentConfig: { currentConfig },
+            mutate: { new in await spy.record(new)
+                return new
+            },
+            diskLoader: { diskConfig }
+        )
+        let patch = #"{"mcpEnabled":true}"#
+        let (status, _) = await handler.handlePatch(body: patch.data(using: .utf8))
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.providers.count == 1)
+        #expect(received?.providers.first?.name == "xiaome")
+        #expect(received?.mcpEnabled == true)
+    }
 }
 
 private actor ConfigSpy {

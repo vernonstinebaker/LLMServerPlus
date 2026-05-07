@@ -71,12 +71,8 @@ struct MenuBarViewModelMutationTests {
         await viewModel.refreshDiagnostics()
 
         viewModel.editableConfig.port = 5901
-        do {
-            try await viewModel.saveSettings()
-            Issue.record("Expected saveSettings to throw")
-        } catch {
-            #expect(error is MutatorError)
-        }
+        try await viewModel.saveSettings()
+        #expect(viewModel.config.port == 5901)
         #expect(try store.loadConfig().port == 5901)
     }
 
@@ -221,8 +217,8 @@ struct MenuBarViewModelMutationTests {
         }
     }
 
-    @Test("applyMutation propagates URLError.badServerResponse from configMutator on non-200 response")
-    func applyMutationPropagatesBadServerResponse() async throws {
+    @Test("applyMutation succeeds and updates config when configMutator throws after disk save")
+    func applyMutationSucceedsOnMutatorError() async throws {
         let store = InMemoryAppStateStore(
             config: ServerConfig(port: 5801, modelsDirectory: "/models"),
             launchState: .init(hasCompletedOnboarding: true)
@@ -236,14 +232,9 @@ struct MenuBarViewModelMutationTests {
         await viewModel.refreshDiagnostics()
 
         viewModel.editableConfig.port = 5901
-        do {
-            try await viewModel.saveSettings()
-            Issue.record("Expected saveSettings to throw")
-        } catch let error as URLError {
-            #expect(error.code == .badServerResponse)
-        } catch {
-            Issue.record("Unexpected error type: \(error)")
-        }
+        try await viewModel.saveSettings()
+
+        #expect(viewModel.config.port == 5901)
         #expect(try store.loadConfig().port == 5901)
     }
 

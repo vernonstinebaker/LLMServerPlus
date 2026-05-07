@@ -281,6 +281,42 @@ struct AnthropicHandlerTests {
         }
     }
 
+    @Test("handleMessages translates multiple tool_calls response to multiple Anthropic tool_use blocks")
+    func handleMessagesMultipleToolCallsResponse() async throws {
+        let service = MockHandlerModelService(toolCallsResponse: [
+            OpenAIModels.ToolCall(
+                id: "call_weather",
+                function: OpenAIModels.FunctionCall(name: "get_weather", arguments: #"{"location":"London"}"#)
+            ),
+            OpenAIModels.ToolCall(
+                id: "call_time",
+                function: OpenAIModels.FunctionCall(name: "get_time", arguments: #"{"timezone":"UTC"}"#)
+            )
+        ])
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("What's the weather and time?"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (status, json, _) = await handler.handleMessages(body: body)
+        #expect(status.code == 200)
+
+        let responseData = Data(json.utf8)
+        let response = try JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: responseData)
+        #expect(response.stopReason == "tool_use")
+
+        let toolUseBlocks = response.content.compactMap { block -> AnthropicModels.ContentBlock.ToolUseBlock? in
+            guard case let .toolUse(toolUse) = block else { return nil }
+            return toolUse
+        }
+        #expect(toolUseBlocks.count == 2)
+        #expect(toolUseBlocks.map(\.id) == ["call_weather", "call_time"])
+        #expect(toolUseBlocks.map(\.name) == ["get_weather", "get_time"])
+    }
+
     @Test("handleMessages translates message history with tool_use and tool_result blocks")
     func handleMessagesToolHistoryTranslation() async throws {
         let service = MockHandlerModelService()

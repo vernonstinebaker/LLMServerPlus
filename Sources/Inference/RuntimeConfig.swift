@@ -51,7 +51,21 @@ public struct RuntimeConfig: Sendable {
         policy: KVCachePolicy = .auto,
         overrides: Overrides = Overrides()
     ) async -> RuntimeConfig {
-        let systemRAM = Int64(ProcessInfo.processInfo.physicalMemory)
+        snapshot(
+            systemRAMBytes: Int64(ProcessInfo.processInfo.physicalMemory),
+            modelWeightsBytes: modelWeightsBytes,
+            policy: policy,
+            overrides: overrides
+        )
+    }
+
+    static func snapshot(
+        systemRAMBytes: Int64,
+        modelWeightsBytes: Int64,
+        policy: KVCachePolicy = .auto,
+        overrides: Overrides = Overrides()
+    ) -> RuntimeConfig {
+        let systemRAM = systemRAMBytes
         let headroom = systemRAM - modelWeightsBytes
 
         let kvBits: Int? = switch policy {
@@ -63,15 +77,7 @@ public struct RuntimeConfig: Sendable {
             headroom < 16 * 1024 * 1024 * 1024 ? 8 : nil
         }
 
-        let (maxKV, prefillStep): (Int?, Int)
-        let ramGB = Double(systemRAM) / (1024 * 1024 * 1024)
-
-        switch ramGB {
-        case ..<24: (maxKV, prefillStep) = (8192, 1024)
-        case 24 ..< 48: (maxKV, prefillStep) = (16384, 2048)
-        case 48 ..< 96: (maxKV, prefillStep) = (32768, 4096)
-        default: (maxKV, prefillStep) = (65536, 4096)
-        }
+        let (maxKV, prefillStep) = tunedCacheLimits(headroomBytes: max(0, headroom))
 
         let resolvedKVBits = overrides.kvBits ?? kvBits
         let resolvedQuantStart: Int = if let quantStart = overrides.quantStart {
@@ -90,6 +96,21 @@ public struct RuntimeConfig: Sendable {
             maxKV: overrides.maxKV ?? maxKV,
             prefillStep: overrides.prefillStep ?? prefillStep
         )
+    }
+
+    static func tunedCacheLimits(headroomBytes: Int64) -> (maxKV: Int?, prefillStep: Int) {
+        let headroomGB = Double(headroomBytes) / (1024 * 1024 * 1024)
+
+        return switch headroomGB {
+        case ..<24:
+            (8192, 1024)
+        case 24 ..< 48:
+            (16384, 2048)
+        case 48 ..< 96:
+            (32768, 4096)
+        default:
+            (65536, 4096)
+        }
     }
 
     public func makeParameters(

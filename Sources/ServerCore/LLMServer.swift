@@ -5,6 +5,14 @@ import NIOCore
 import NIOHTTP1
 import NIOPosix
 
+public final class ConfigBox: @unchecked Sendable {
+    public var config: ServerConfig
+
+    public init(_ config: ServerConfig) {
+        self.config = config
+    }
+}
+
 public actor LLMServer {
     private var group: MultiThreadedEventLoopGroup?
     private var channel: Channel?
@@ -13,6 +21,7 @@ public actor LLMServer {
     private var modelService: any ModelService
     private var mcpService: (any MCPService)?
     private var config: ServerConfig
+    public nonisolated let configBox: ConfigBox
     public nonisolated let logStore: RequestLogStore
     private var localModelLister: (@Sendable () async -> [ModelInfo])?
     private var remoteModelLister: (@Sendable () async -> [ModelInfo])?
@@ -20,6 +29,7 @@ public actor LLMServer {
     private let localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let persist: @Sendable (ServerConfig) throws -> Void
+    private let diskLoader: (@Sendable () -> ServerConfig?)?
 
     public init(
         config: ServerConfig,
@@ -32,9 +42,11 @@ public actor LLMServer {
         remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         mcpServiceFactory: (@Sendable (ServerConfig) async -> (any MCPService)?)? = nil,
         persist: (@Sendable (ServerConfig) throws -> Void)? = nil,
+        diskLoader: (@Sendable () -> ServerConfig?)? = nil,
         logFileURL: URL? = nil
     ) {
         self.config = config
+        configBox = ConfigBox(config)
         port = config.port
         self.modelService = modelService
         self.mcpService = mcpService
@@ -45,6 +57,7 @@ public actor LLMServer {
         self.remoteModelListerFactory = remoteModelListerFactory
         self.mcpServiceFactory = mcpServiceFactory
         self.persist = persist ?? { try $0.save() }
+        self.diskLoader = diskLoader ?? { try? ServerConfig.load().get() }
         logStore = RequestLogStore(logFileURL: logFileURL)
     }
 
@@ -73,6 +86,7 @@ public actor LLMServer {
         let preservedHost = config.listenHost
         let previousMCPService = mcpService
         config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
+        configBox.config = config
         if let svc = newModelService { modelService = svc }
         if let lister = newRemoteModelLister { remoteModelLister = lister }
 
@@ -105,6 +119,7 @@ public actor LLMServer {
         let preservedHost = config.listenHost
         let previousMCPService = mcpService
         config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
+        configBox.config = config
         try persist(config)
         if let factory = modelServiceFactory {
             modelService = await factory(config)
@@ -158,6 +173,10 @@ public actor LLMServer {
                             try? await stop()
                             exit(0)
                         }
+                        let capturedBox = configBox
+                        let configProvider: @Sendable () -> ServerConfig = {
+                            capturedBox.config
+                        }
                         channel.pipeline.configureHTTPServerPipeline().flatMap {
                             channel.pipeline.addHandler(
                                 RequestHandler(
@@ -169,7 +188,9 @@ public actor LLMServer {
                                     configMutator: configMutator,
                                     shutdownHandler: shutdownHandler,
                                     localModelLister: deps.localModelLister,
-                                    remoteModelLister: deps.remoteModelLister
+                                    remoteModelLister: deps.remoteModelLister,
+                                    configProvider: configProvider,
+                                    diskLoader: self.diskLoader
                                 )
                             )
                         }.cascade(to: promise)
@@ -192,6 +213,7 @@ public actor LLMServer {
             throw ServerError.bindFailed("Could not determine bound port")
         }
         config = config.with(port: boundPort)
+        configBox.config = config
         return boundPort
     }
 

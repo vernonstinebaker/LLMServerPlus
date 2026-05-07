@@ -400,6 +400,6 @@ public struct KVCacheStore {
             return false
         }
 
-        return cache.contains(where: { !($0 is ArraysCache) && $0.offset > 0 })
+        return effectiveCacheOffset(cache) > 0
     }
 }

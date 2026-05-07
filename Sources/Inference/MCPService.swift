@@ -30,6 +30,11 @@ public final actor MCPServiceManager: MCPService {
         let meta: JSONValue?
     }
 
+    private struct ConnectionAttempt {
+        let id: UUID
+        let task: Task<Void, Error>
+    }
+
     private enum ClientConnection {
         case stdio(Process, StdioTransport, Client)
         case http(HTTPClientTransport, Client)
@@ -59,6 +64,7 @@ public final actor MCPServiceManager: MCPService {
     private var configuredServers: [MCPServerConfig] = []
     private var states: [UUID: MCPServerState] = [:]
     private var connections: [UUID: ClientConnection] = [:]
+    private var connectionAttempts: [UUID: ConnectionAttempt] = [:]
     private var toolsByName: [String: RegisteredTool] = [:]
 
     public init(
@@ -197,8 +203,14 @@ public final actor MCPServiceManager: MCPService {
 
     private func disconnectAllConnections() async {
         let previousConnections = connections
+        let previousAttempts = connectionAttempts
         connections.removeAll()
+        connectionAttempts.removeAll()
         toolsByName.removeAll()
+
+        for (_, attempt) in previousAttempts {
+            attempt.task.cancel()
+        }
 
         for (_, connection) in previousConnections {
             await connection.disconnect()
@@ -255,11 +267,7 @@ public final actor MCPServiceManager: MCPService {
     }
 
     public func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
-        if toolsByName[name] == nil {
-            await ensureAutoConnectedServersAreConnected()
-        }
-
-        guard let tool = toolsByName[name] else {
+        guard let tool = await registeredTool(named: name) else {
             throw MCPServiceError.toolNotFound(name)
         }
 
@@ -274,25 +282,46 @@ public final actor MCPServiceManager: MCPService {
             throw MCPServiceError.serverNotConnected(tool.serverName)
         }
 
-        let argsObject: [String: Value]?
-        if let arguments {
-            switch arguments {
-            case let .object(object):
-                argsObject = object.mapValues(Self.jsonValueToMCPValue)
-            case .null:
-                argsObject = nil
-            default:
-                throw MCPServiceError.invalidArguments
-            }
-        } else {
-            argsObject = nil
-        }
+        let argsObject = try Self.argumentsObject(from: arguments)
 
         let result = try await connection.client.callTool(name: tool.originalName, arguments: argsObject)
         return MCPCallResponse(
             content: result.content.map(Self.fromMCPContent),
             isError: result.isError ?? false
         )
+    }
+
+    private func registeredTool(named name: String) async -> RegisteredTool? {
+        if toolsByName[name] == nil {
+            await ensureAutoConnectedServersAreConnected()
+        }
+
+        if toolsByName[name] == nil {
+            for (_, attempt) in connectionAttempts {
+                _ = try? await attempt.task.value
+            }
+        }
+
+        if toolsByName[name] == nil {
+            await refreshRegisteredToolsFromConnections()
+        }
+
+        return toolsByName[name]
+    }
+
+    private static func argumentsObject(from arguments: JSONValue?) throws -> [String: Value]? {
+        guard let arguments else {
+            return nil
+        }
+
+        switch arguments {
+        case let .object(object):
+            return object.mapValues(jsonValueToMCPValue)
+        case .null:
+            return nil
+        default:
+            throw MCPServiceError.invalidArguments
+        }
     }
 
     private func connect(_ server: MCPServerConfig) async throws {
@@ -308,38 +337,56 @@ public final actor MCPServiceManager: MCPService {
         let connection = try await makeConnection(server)
         do {
             let listed = try await connection.client.listTools()
-            let registeredTools = listed.tools.map { tool in
-                RegisteredTool(
-                    serverID: server.id,
-                    serverName: server.name,
-                    prefixedName: server.prefixedToolName(for: tool.name),
-                    originalName: tool.name,
-                    title: tool.title,
-                    description: tool.description,
-                    inputSchema: Self.valueObjectToJSONValue(tool.inputSchema),
-                    outputSchema: tool.outputSchema.map(Self.valueObjectToJSONValue),
-                    annotations: Self.toolAnnotations(tool.annotations),
-                    icons: tool.icons?.map(Self.toolIcon),
-                    meta: tool._meta.map(Self.metadataToJSONValue)
-                )
-            }
-
             connections[server.id] = connection
-            for tool in registeredTools {
-                toolsByName[tool.prefixedName] = tool
-            }
-
-            states[server.id] = MCPServerState(
-                id: server.id,
-                isConnected: true,
-                isConnecting: false,
-                toolCount: registeredTools.count,
-                toolNames: registeredTools.map(\.prefixedName),
-                lastError: nil
-            )
+            registerTools(listed.tools, for: server)
         } catch {
             await connection.disconnect()
             throw error
+        }
+    }
+
+    private func registerTools(_ tools: [Tool], for server: MCPServerConfig) {
+        let registeredTools = tools.map { tool in
+            RegisteredTool(
+                serverID: server.id,
+                serverName: server.name,
+                prefixedName: server.prefixedToolName(for: tool.name),
+                originalName: tool.name,
+                title: tool.title,
+                description: tool.description,
+                inputSchema: Self.valueObjectToJSONValue(tool.inputSchema),
+                outputSchema: tool.outputSchema.map(Self.valueObjectToJSONValue),
+                annotations: Self.toolAnnotations(tool.annotations),
+                icons: tool.icons?.map(Self.toolIcon),
+                meta: tool._meta.map(Self.metadataToJSONValue)
+            )
+        }
+
+        for tool in registeredTools {
+            toolsByName[tool.prefixedName] = tool
+        }
+
+        states[server.id] = MCPServerState(
+            id: server.id,
+            isConnected: true,
+            isConnecting: false,
+            toolCount: registeredTools.count,
+            toolNames: registeredTools.map(\.prefixedName),
+            lastError: nil
+        )
+    }
+
+    private func refreshRegisteredToolsFromConnections() async {
+        for server in configuredServers where server.enabled {
+            if connections[server.id] == nil {
+                try? await connectIfNeeded(server)
+            }
+            guard let connection = connections[server.id] else {
+                continue
+            }
+            if let listed = try? await connection.client.listTools() {
+                registerTools(listed.tools, for: server)
+            }
         }
     }
 
@@ -352,12 +399,36 @@ public final actor MCPServiceManager: MCPService {
     private func connectIfNeeded(_ server: MCPServerConfig) async throws {
         guard server.enabled else { return }
 
-        if let state = states[server.id], state.isConnected || state.isConnecting {
+        if let state = states[server.id], state.isConnected {
             return
         }
 
+        if let attempt = connectionAttempts[server.id] {
+            do {
+                try await attempt.task.value
+                return
+            } catch {
+                recordConnectionError(error, for: server)
+                throw error
+            }
+        }
+
+        let attempt = ConnectionAttempt(
+            id: UUID(),
+            task: Task {
+                try await self.connect(server)
+            }
+        )
+        connectionAttempts[server.id] = attempt
+
+        defer {
+            if connectionAttempts[server.id]?.id == attempt.id {
+                connectionAttempts[server.id] = nil
+            }
+        }
+
         do {
-            try await connect(server)
+            try await attempt.task.value
         } catch {
             recordConnectionError(error, for: server)
             throw error

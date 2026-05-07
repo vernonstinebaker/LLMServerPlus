@@ -5,13 +5,16 @@ import NIOHTTP1
 struct SettingsHandler {
     private let currentConfig: @Sendable () -> ServerConfig
     private let mutate: @Sendable (ServerConfig) async throws -> ServerConfig
+    private let diskLoader: @Sendable () -> ServerConfig?
 
     init(
         currentConfig: @escaping @Sendable () -> ServerConfig,
-        mutate: @escaping @Sendable (ServerConfig) async throws -> ServerConfig
+        mutate: @escaping @Sendable (ServerConfig) async throws -> ServerConfig,
+        diskLoader: (@Sendable () -> ServerConfig?)? = nil
     ) {
         self.currentConfig = currentConfig
         self.mutate = mutate
+        self.diskLoader = diskLoader ?? { nil }
     }
 
     func handleGet() async -> (HTTPResponseStatus, String) {
@@ -33,9 +36,8 @@ struct SettingsHandler {
         guard let dto = try? JSONCoding.decode(SettingsDTO.self, from: body) else {
             return (.badRequest, #"{"error":"invalid JSON"}"#)
         }
-        let config = currentConfig()
-        let updated = dto.apply(to: config)
-        guard let result = try? await mutate(updated) else {
+        let config = mergedConfig(base: dto)
+        guard let result = try? await mutate(config) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }
         let resultDTO = SettingsDTO(from: result)
@@ -55,9 +57,8 @@ struct SettingsHandler {
         guard let patch = try? JSONCoding.decode(SettingsPatchDTO.self, from: body) else {
             return (.badRequest, #"{"error":"invalid JSON"}"#)
         }
-        let config = currentConfig()
-        let updated = patch.apply(to: config)
-        guard let result = try? await mutate(updated) else {
+        let config = mergedConfig(base: patch)
+        guard let result = try? await mutate(config) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }
         let resultDTO = SettingsDTO(from: result)
@@ -68,5 +69,15 @@ struct SettingsHandler {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
+    }
+
+    private func mergedConfig(base dto: SettingsDTO) -> ServerConfig {
+        let diskConfig = diskLoader() ?? currentConfig()
+        return dto.apply(to: diskConfig)
+    }
+
+    private func mergedConfig(base patch: SettingsPatchDTO) -> ServerConfig {
+        let diskConfig = diskLoader() ?? currentConfig()
+        return patch.apply(to: diskConfig)
     }
 }

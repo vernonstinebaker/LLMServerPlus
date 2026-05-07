@@ -139,4 +139,53 @@ struct KVCacheStoreTests {
         #expect(result.0 != nil)
         #expect(result.1 == [7, 8, 9])
     }
+
+    @Test("prefix cache lifecycle works with positive-offset ArraysCache")
+    func prefixCacheLifecycleWithArraysCache() {
+        guard hasMLXRuntime else { return }
+
+        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory())
+        let arrays = ArraysCache(size: 4)
+        arrays.offset = 8
+        arrays.state = [MLX.zeros([1, 1, 8, 1])]
+        store.putPrefixCache([arrays], tokens: [1, 2, 3], modelName: "m", hash: "arrays")
+
+        #expect(store.hasPrefixCache(modelName: "m", hash: "arrays"))
+        let result = store.getPrefixCache(modelName: "m", hash: "arrays")
+        #expect(result.0 != nil)
+        #expect(result.1 == [1, 2, 3])
+    }
+
+    @Test("prefix cache lifecycle works with positive-offset MambaCache")
+    func prefixCacheLifecycleWithMambaCache() {
+        guard hasMLXRuntime else { return }
+
+        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory())
+        let mamba = MambaCache()
+        mamba.offset = 6
+        mamba.state = [MLX.zeros([1, 1, 6, 1]), MLX.zeros([1, 1, 6, 1])]
+        store.putPrefixCache([mamba], tokens: [4, 5], modelName: "m", hash: "mamba")
+
+        #expect(store.hasPrefixCache(modelName: "m", hash: "mamba"))
+        let result = store.getPrefixCache(modelName: "m", hash: "mamba")
+        #expect(result.0 != nil)
+        #expect(result.1 == [4, 5])
+    }
+
+    @Test("prefix cache lifecycle works with positive-offset CacheList")
+    func prefixCacheLifecycleWithCacheList() {
+        guard hasMLXRuntime else { return }
+
+        var store = KVCacheStore(ssdCacheDir: tempCacheDirectory())
+        let arrays = ArraysCache(size: 4)
+        arrays.offset = 5
+        arrays.state = [MLX.zeros([1, 1, 5, 1])]
+        let composite = CacheList(arrays)
+        store.putPrefixCache([composite], tokens: [7], modelName: "m", hash: "cachelist")
+
+        #expect(store.hasPrefixCache(modelName: "m", hash: "cachelist"))
+        let result = store.getPrefixCache(modelName: "m", hash: "cachelist")
+        #expect(result.0 != nil)
+        #expect(result.1 == [7])
+    }
 }

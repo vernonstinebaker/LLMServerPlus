@@ -22,7 +22,10 @@ public struct OpenAIHandler {
             OpenAIModels.ModelEntry(id: model.id)
         }
         let response = OpenAIModels.ModelsResponse(data: entries)
-        return (try? JSONCoding.encodeString(response)) ?? "{}"
+        guard let json = try? JSONCoding.encodeString(response) else {
+            return errorJSON("Failed to encode models response")
+        }
+        return json
     }
 
     public func handleChatCompletionWithHeaders(
@@ -37,31 +40,22 @@ public struct OpenAIHandler {
             return (.badRequest, errorJSON("Invalid request body"), [])
         }
 
-        let queueDepth = await modelService.queueDepth()
-        let activeSlots = await modelService.activeSlotCount()
-        let queueCapacity = await modelService.queueCapacity()
-        let slotCapacity = await modelService.slotCapacity()
-        let backpressureHeaders: [(String, String)] = [
-            ("X-Queue-Depth", "\(queueDepth)"),
-            ("X-Active-Slots", "\(activeSlots)"),
-            ("X-Queue-Max", "\(queueCapacity)"),
-            ("X-Max-Slots", "\(slotCapacity)")
-        ]
+        let bp = await modelService.backpressureHeaders()
 
         do {
             let response = try await modelService.completeChat(request: request, priority: priority)
-            let json = (try? JSONCoding.encodeString(response)) ?? "{}"
-            return (.ok, json, backpressureHeaders)
+            guard let json = try? JSONCoding.encodeString(response) else {
+                return (.internalServerError, errorJSON("Failed to encode response"), bp.headers)
+            }
+            return (.ok, json, bp.headers)
         } catch SchedulerError.queueFull {
-            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
-            let headers = backpressureHeaders + [("Retry-After", "\(retryAfterSeconds)")]
             return (
                 .tooManyRequests,
-                errorJSON("Server queue is full. Retry after \(retryAfterSeconds) seconds."),
-                headers
+                errorJSON("Server queue is full. Retry after \(bp.retryAfterSeconds) seconds."),
+                bp.withRetryAfter
             )
         } catch {
-            return (.internalServerError, errorJSON(String(describing: error)), backpressureHeaders)
+            return (.internalServerError, errorJSON(String(describing: error)), bp.headers)
         }
     }
 
@@ -82,18 +76,9 @@ public struct OpenAIHandler {
             return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
 
-        let queueDepth = await modelService.queueDepth()
-        let activeSlots = await modelService.activeSlotCount()
-        let queueCapacity = await modelService.queueCapacity()
-        let slotCapacity = await modelService.slotCapacity()
-        let backpressureHeaders: [(String, String)] = [
-            ("X-Queue-Depth", "\(queueDepth)"),
-            ("X-Active-Slots", "\(activeSlots)"),
-            ("X-Queue-Max", "\(queueCapacity)"),
-            ("X-Max-Slots", "\(slotCapacity)")
-        ]
+        let bp = await modelService.backpressureHeaders()
 
-        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + backpressureHeaders)
+        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)
         let writer = SSEStream.BufferedWriter(context: context, eventLoop: eventLoop)
         let isChannelActive: @Sendable () async -> Bool = {
             await (try? eventLoop.submit { context.value.channel.isActive }.get()) ?? false
@@ -126,8 +111,7 @@ public struct OpenAIHandler {
                 eventLoop: eventLoop,
                 keepAliveTask: keepAliveTask,
                 isChannelActive: isChannelActive,
-                queueDepth: queueDepth,
-                activeSlots: activeSlots
+                bp: bp
             )
         }
     }
@@ -140,17 +124,15 @@ public struct OpenAIHandler {
         eventLoop: EventLoop,
         keepAliveTask: Task<Void, Never>,
         isChannelActive: @escaping @Sendable () async -> Bool,
-        queueDepth: Int,
-        activeSlots: Int
+        bp: BackpressureHeaders
     ) async -> StreamUsage {
         let stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
         do {
             stream = try await modelService.streamChat(request: request, priority: priority)
         } catch SchedulerError.queueFull {
             keepAliveTask.cancel()
-            let retryAfterSeconds = max(1, queueDepth / max(activeSlots, 1))
             SSEStream.writeError(
-                "Server queue is full. Retry after \(retryAfterSeconds) seconds.",
+                "Server queue is full. Retry after \(bp.retryAfterSeconds) seconds.",
                 context: context,
                 eventLoop: eventLoop
             )
@@ -314,11 +296,8 @@ public struct OpenAIHandler {
     }
 
     public func handleQueueStatus() async -> String {
-        let queueDepth = await modelService.queueDepth()
-        let queueCapacity = await modelService.queueCapacity()
-        let activeSlots = await modelService.activeSlotCount()
-        let slotCapacity = await modelService.slotCapacity()
-        return #"{"queue_depth":\#(queueDepth),"queue_capacity":\#(queueCapacity),"active_slots":\#(activeSlots),"slot_capacity":\#(slotCapacity)}"#
+        let snapshot = await modelService.queueStatusSnapshot()
+        return #"{"queue_depth":\#(snapshot.queueDepth),"queue_capacity":\#(snapshot.queueCapacity),"active_slots":\#(snapshot.activeSlots),"slot_capacity":\#(snapshot.slotCapacity)}"#
     }
 
     private func errorJSON(_ message: String) -> String {

@@ -35,7 +35,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
         shutdownHandler: (@Sendable () async -> Void)? = nil,
         localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
-        remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil
+        remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+        configProvider: (@Sendable () -> ServerConfig)? = nil,
+        diskLoader: (@Sendable () -> ServerConfig?)? = nil
     ) {
         self.config = config
         self.rateLimiter = rateLimiter
@@ -48,7 +50,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             if let m = configMutator { return await (try? m(c)) ?? c }
             return c
         }
-        let getConfig: @Sendable () -> ServerConfig = { config }
+        let getConfig: @Sendable () -> ServerConfig = configProvider ?? { config }
 
         openAIHandler = OpenAIHandler(modelService: modelService)
         anthropicHandler = AnthropicHandler(modelService: modelService)
@@ -56,7 +58,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         mcpHandler = MCPHandler(mcpService: mcpService ?? NullMCPService())
 
         lifecycleHandler = LifecycleHandler(shutdown: shutdownHandler ?? {}, reload: safeMutator)
-        settingsHandler = SettingsHandler(currentConfig: getConfig, mutate: throwingMutator)
+        settingsHandler = SettingsHandler(currentConfig: getConfig, mutate: throwingMutator, diskLoader: diskLoader)
         providersHandler = ProvidersHandler(currentConfig: getConfig, mutate: throwingMutator)
 
         let localLister: @Sendable () async -> [ModelInfo] = localModelLister ?? { await modelService.listModels() }
@@ -262,6 +264,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         return log
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func handleSystemRoutes(
         _ route: Router.Route,
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
@@ -291,8 +294,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case .log:
             log.shouldLog = false
             let entries = await logStore?.allEntries() ?? []
-            let json = (try? String(data: JSONCoding.encode(RequestLogResponse(entries: entries)), encoding: .utf8)) ??
-                #"{"entries":[]}"#
+            let json: String = if
+                let data = try? JSONCoding.encode(RequestLogResponse(entries: entries)),
+                let string = String(data: data, encoding: .utf8)
+            {
+                string
+            } else {
+                #"{"error":"Failed to encode log entries","entries":[]}"#
+            }
             sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
         case .logClear:

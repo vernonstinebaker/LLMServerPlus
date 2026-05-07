@@ -91,12 +91,33 @@ public enum SSEStream {
     }
 
     public static func jsonEscape(_ string: String) -> String {
-        string
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\n", with: "\\n")
-            .replacingOccurrences(of: "\r", with: "\\r")
-            .replacingOccurrences(of: "\t", with: "\\t")
+        var result = String()
+        result.reserveCapacity(string.utf16.count)
+        for scalar in string.unicodeScalars {
+            switch scalar {
+            case "\\":
+                result.append("\\\\")
+            case "\"":
+                result.append("\\\"")
+            case "\n":
+                result.append("\\n")
+            case "\r":
+                result.append("\\r")
+            case "\t":
+                result.append("\\t")
+            case "\u{08}":
+                result.append("\\b")
+            case "\u{0C}":
+                result.append("\\f")
+            default:
+                if scalar.value < 0x20 {
+                    result.append(String(format: "\\u%04X", scalar.value))
+                } else {
+                    result.append(Character(scalar))
+                }
+            }
+        }
+        return result
     }
 
     public final class BufferedWriter: @unchecked Sendable {

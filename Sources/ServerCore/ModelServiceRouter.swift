@@ -62,6 +62,10 @@ public struct ModelServiceRouter: ModelService {
         await localService.slotCapacity()
     }
 
+    public func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        await localService.queueStatusSnapshot()
+    }
+
     public func prefixCacheStats() async -> PrefixCacheStats {
         await localService.prefixCacheStats()
     }

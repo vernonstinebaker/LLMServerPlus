@@ -229,14 +229,17 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
                 if let processor {
                     let visible = processor.processChunk(token)
-                    if let toolCall = processor.toolCalls.first {
+                    if !processor.toolCalls.isEmpty {
                         await progressTracker.prefillDidFinish()
                         generationTask?.cancel()
                         finished = true
-                        return .toolInvocation(
-                            name: toolCall.function.name,
-                            argsJSON: serializeArguments(toolCall.function.arguments)
-                        )
+                        pendingEvents.append(contentsOf: processor.toolCalls.map { toolCall in
+                            .toolInvocation(
+                                name: toolCall.function.name,
+                                argsJSON: serializeArguments(toolCall.function.arguments)
+                            )
+                        })
+                        return pendingEvents.removeFirst()
                     }
 
                     guard let visible, !visible.isEmpty else {
@@ -305,14 +308,14 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
                 if let processor {
                     processor.processEOS()
-                    if let toolCall = processor.toolCalls.first {
-                        return (
+                    if !processor.toolCalls.isEmpty {
+                        pendingEvents.append(contentsOf: processor.toolCalls.map { toolCall in
                             .toolInvocation(
                                 name: toolCall.function.name,
                                 argsJSON: serializeArguments(toolCall.function.arguments)
-                            ),
-                            true
-                        )
+                            )
+                        })
+                        return (pendingEvents.removeFirst(), true)
                     }
                 }
 
@@ -367,11 +370,13 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
 
             if let processor {
                 processor.processEOS()
-                if let toolCall = processor.toolCalls.first {
-                    pendingEvents.append(.toolInvocation(
-                        name: toolCall.function.name,
-                        argsJSON: serializeArguments(toolCall.function.arguments)
-                    ))
+                if !processor.toolCalls.isEmpty {
+                    pendingEvents.append(contentsOf: processor.toolCalls.map { toolCall in
+                        .toolInvocation(
+                            name: toolCall.function.name,
+                            argsJSON: serializeArguments(toolCall.function.arguments)
+                        )
+                    })
                 }
             }
 

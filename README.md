@@ -4,12 +4,12 @@ A lightweight local LLM server and remote provider proxy for macOS.
 
 ## About
 
-LLMServerPlus is inspired by [Osaurus](https://github.com/anomalyco/osaurus), an excellent all-in-one local AI platform. While Osaurus provides a broad feature set — agents, memory, sandbox VMs, plugins, voice, and more — LLMServerPlus focuses on two core capabilities:
+LLMServerPlus focuses on two core capabilities:
 
 1. **Local model serving** — Run MLX models on Apple Silicon with OpenAI-compatible and Anthropic-compatible API endpoints.
 2. **Remote provider proxying** — Forward requests to cloud providers (OpenAI, Gemini, and any OpenAI-compatible endpoint) via API keys, presenting a unified local interface.
 
-If you need the full suite of agentic AI features, use Osaurus. If you want a focused, minimal server for local inference and remote proxying, LLMServerPlus is for you.
+If you want a focused, minimal server for local inference and remote proxying, LLMServerPlus is for you.
 
 ## Two Binaries
 

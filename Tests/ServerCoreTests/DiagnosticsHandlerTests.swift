@@ -7,7 +7,16 @@ import Testing
 struct DiagnosticsHandlerTests {
     @Test("handleCacheStats returns ok with encoded stats")
     func handleCacheStatsReturnsOk() async throws {
-        let stats = PrefixCacheStats(hits: 7, misses: 3, warmups: 2, invalidations: 1)
+        let stats = PrefixCacheStats(
+            hits: 7,
+            misses: 3,
+            warmups: 2,
+            invalidations: 1,
+            sessionCacheHits: 4,
+            sessionCacheMisses: 2,
+            prefixCacheHits: 3,
+            prefixCacheMisses: 1
+        )
         let handler = DiagnosticsHandler(statsProvider: { stats })
         let (status, body) = await handler.handleCacheStats()
         #expect(status == .ok)
@@ -17,6 +26,10 @@ struct DiagnosticsHandlerTests {
         #expect(decoded.misses == 3)
         #expect(decoded.warmups == 2)
         #expect(decoded.invalidations == 1)
+        #expect(decoded.sessionCacheHits == 4)
+        #expect(decoded.sessionCacheMisses == 2)
+        #expect(decoded.prefixCacheHits == 3)
+        #expect(decoded.prefixCacheMisses == 1)
     }
 
     @Test("handleCacheStats with zero stats returns all zeros")

@@ -303,6 +303,56 @@ struct SchedulerCancellationTests {
             Issue.record("queued request must not complete normally")
         } catch {}
     }
+
+    @Test("cancelling a queued request removes it from pendingQueueDepth")
+    func cancellingQueuedRequestShrinksPendingDepth() async throws {
+        let backend = ControllableBackend()
+        let runtime = makeRuntime(backend: backend, maxConcurrentSlots: 1, maxQueueDepth: 5)
+
+        let activeTask = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+        _ = await backend.waitForCall()
+
+        let queuedTask = Task<Void, Error> {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try await collectAll(stream)
+        }
+
+        await waitForQueueDepth(runtime, depth: 1)
+        #expect(await runtime.pendingQueueDepth() == 1)
+
+        queuedTask.cancel()
+
+        for _ in 0 ..< 200 {
+            if await runtime.pendingQueueDepth() == 0 { break }
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+
+        #expect(await runtime.pendingQueueDepth() == 0)
+
+        do {
+            try await queuedTask.value
+            Issue.record("cancelled queued request must not complete normally")
+        } catch is CancellationError {
+        } catch {
+            Issue.record("expected CancellationError, got \(error)")
+        }
+
+        await backend.releaseAll()
+        try await activeTask.value
+    }
 }
 
 struct SchedulerQueueDepthTests {
@@ -944,5 +994,50 @@ struct SchedulerPriorityTests {
         let id3 = await backend.waitForCall()
         await backend.release(id: id3)
         _ = try await collectAll(s3)
+    }
+
+    @Test("queueStatusSnapshot returns an atomic scheduler snapshot")
+    func queueStatusSnapshotReflectsRuntimeState() async throws {
+        let backend = ControllableBackend()
+        let runtime = makeRuntime(backend: backend, maxConcurrentSlots: 2, maxQueueDepth: 5)
+
+        async let s1 = runtime.streamWithTools(
+            modelPath: "/m", modelName: "m",
+            messages: emptyMessages(),
+            generation: .init(temperature: nil, maxTokens: 10),
+            stopSequences: [], tools: [], toolChoice: nil
+        )
+        async let s2 = runtime.streamWithTools(
+            modelPath: "/m", modelName: "m",
+            messages: emptyMessages(),
+            generation: .init(temperature: nil, maxTokens: 10),
+            stopSequences: [], tools: [], toolChoice: nil
+        )
+
+        _ = await backend.waitForCall()
+        _ = await backend.waitForCall()
+
+        let queued = Task<Void, Error> {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/m", modelName: "m",
+                messages: emptyMessages(),
+                generation: .init(temperature: nil, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try await collectAll(stream)
+        }
+
+        await waitForQueueDepth(runtime, depth: 1)
+
+        let snapshot = await runtime.queueStatusSnapshot()
+        #expect(snapshot.activeSlots == 2)
+        #expect(snapshot.queueDepth == 1)
+        #expect(snapshot.slotCapacity == 2)
+        #expect(snapshot.queueCapacity == 5)
+
+        await backend.releaseAll()
+        _ = try await s1
+        _ = try await s2
+        try? await queued.value
     }
 }

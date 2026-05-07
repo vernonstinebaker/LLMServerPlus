@@ -61,6 +61,81 @@ struct MetalGateTests {
         await secondTask.value
         #expect(secondEntered.value)
     }
+
+    @Test("exit hands off to one queued waiter at a time")
+    func exitHandsOffToOneQueuedWaiter() async {
+        let gate = MetalGate()
+        let blocker = EntryBlocker()
+
+        await gate.enter()
+
+        let firstTask = Task {
+            await gate.enter()
+            await blocker.entered("first")
+            await gate.exit()
+        }
+        let secondTask = Task {
+            await gate.enter()
+            await blocker.entered("second")
+            await gate.exit()
+        }
+
+        await waitForWaiterCount(gate, count: 2)
+        #expect(await gate._testWaiterCount() == 2)
+        #expect(await gate._testIsActive())
+
+        await gate.exit()
+
+        await waitForEntryCount(blocker, count: 1)
+        #expect(await blocker.entries() == ["first"])
+        #expect(await gate._testWaiterCount() == 1)
+        #expect(await gate._testIsActive())
+
+        await blocker.release("first")
+        await firstTask.value
+
+        await waitForEntryCount(blocker, count: 2)
+        #expect(await blocker.entries() == ["first", "second"])
+
+        await blocker.release("second")
+        await secondTask.value
+        #expect(await gate._testWaiterCount() == 0)
+        #expect(await !gate._testIsActive())
+    }
+}
+
+private func waitForWaiterCount(_ gate: MetalGate, count: Int) async {
+    for _ in 0 ..< 200 {
+        if await gate._testWaiterCount() >= count { return }
+        try? await Task.sleep(nanoseconds: 5_000_000)
+    }
+}
+
+private func waitForEntryCount(_ blocker: EntryBlocker, count: Int) async {
+    for _ in 0 ..< 200 {
+        if await blocker.entries().count >= count { return }
+        try? await Task.sleep(nanoseconds: 5_000_000)
+    }
+}
+
+private actor EntryBlocker {
+    private var recordedEntries: [String] = []
+    private var continuations: [String: CheckedContinuation<Void, Never>] = [:]
+
+    func entered(_ id: String) async {
+        recordedEntries.append(id)
+        await withCheckedContinuation { continuation in
+            continuations[id] = continuation
+        }
+    }
+
+    func release(_ id: String) {
+        continuations.removeValue(forKey: id)?.resume()
+    }
+
+    func entries() -> [String] {
+        recordedEntries
+    }
 }
 
 private final class AtomicFlag: @unchecked Sendable {

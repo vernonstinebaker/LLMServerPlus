@@ -76,10 +76,21 @@ public enum GeminiFormatMapper {
     public static func openAIToGeminiResponse(_ response: OpenAIModels.ChatCompletionResponse) -> GeminiModels
         .GenerateContentResponse
     {
-        let text: String = switch response.choices.first?.message.content {
-        case let .text(t): t
-        case let .parts(parts): parts.compactMap(\.text).joined(separator: "\n")
-        case .none: ""
+        let parts: [GeminiModels.Part]
+        if let toolCalls = response.choices.first?.message.toolCalls, !toolCalls.isEmpty {
+            parts = toolCalls.map { toolCall in
+                GeminiModels.Part(functionCall: GeminiModels.FunctionCall(
+                    name: toolCall.function.name,
+                    args: toolCall.function.arguments
+                ))
+            }
+        } else {
+            let text: String = switch response.choices.first?.message.content {
+            case let .text(t): t
+            case let .parts(parts): parts.compactMap(\.text).joined(separator: "\n")
+            case .none: ""
+            }
+            parts = [GeminiModels.Part(text: text)]
         }
 
         let finishReason: String = switch response.choices.first?.finishReason {
@@ -91,7 +102,7 @@ public enum GeminiFormatMapper {
 
         return GeminiModels.GenerateContentResponse(
             candidates: [GeminiModels.Candidate(
-                content: GeminiModels.Content(role: "model", parts: [GeminiModels.Part(text: text)]),
+                content: GeminiModels.Content(role: "model", parts: parts),
                 finishReason: finishReason
             )],
             usageMetadata: response.usage.map {

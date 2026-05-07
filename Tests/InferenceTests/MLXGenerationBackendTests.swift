@@ -158,6 +158,10 @@ struct MLXGenerationBackendTests {
         #expect(stats.misses == 0)
         #expect(stats.warmups == 0)
         #expect(stats.invalidations == 0)
+        #expect(stats.sessionCacheHits == 0)
+        #expect(stats.sessionCacheMisses == 0)
+        #expect(stats.prefixCacheHits == 0)
+        #expect(stats.prefixCacheMisses == 0)
     }
 
     @Test("prefixCacheStats() miss counter is not incremented when model load fails")
@@ -177,5 +181,25 @@ struct MLXGenerationBackendTests {
         let stats = await backend.prefixCacheStats()
         #expect(stats.misses == 0, "miss counter is only incremented after successful model load")
         #expect(stats.hits == 0)
+        #expect(stats.sessionCacheMisses == 0)
+        #expect(stats.prefixCacheMisses == 0)
+    }
+
+    @Test("prefixCacheStats() tracks session and prefix counters separately")
+    func prefixCacheStatsTracksSeparateCounters() async {
+        let backend = MLXGenerationBackend()
+
+        await backend._testRecordSessionCacheHit()
+        await backend._testRecordSessionCacheMiss()
+        await backend._testRecordPrefixCacheHit()
+        await backend._testRecordPrefixCacheMiss()
+
+        let stats = await backend.prefixCacheStats()
+        #expect(stats.hits == 2)
+        #expect(stats.misses == 2)
+        #expect(stats.sessionCacheHits == 1)
+        #expect(stats.sessionCacheMisses == 1)
+        #expect(stats.prefixCacheHits == 1)
+        #expect(stats.prefixCacheMisses == 1)
     }
 }

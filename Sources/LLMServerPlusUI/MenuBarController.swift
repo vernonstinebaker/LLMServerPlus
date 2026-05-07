@@ -33,7 +33,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                 guard let url = config.localURL(path: "/settings") else {
                     throw URLError(.badURL)
                 }
-                var request = URLRequest(url: url, timeoutInterval: 3)
+                var request = URLRequest(url: url, timeoutInterval: 15)
                 request.httpMethod = "PUT"
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = try JSONCoding.encode(SettingsDTO(from: config))

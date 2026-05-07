@@ -162,6 +162,123 @@ struct MenuBarViewModelIntegrationEndToEndTests {
 
         #expect(viewModel.discoveredLocalModels.contains { $0.name == "mlx-community/llama-3.2-1b" })
     }
+
+    @Test("upsertProvider via ViewModel is reflected in live server GET /v1/providers")
+    @MainActor
+    func upsertProviderIsLiveInServer() async throws {
+        let configHolder = E2EConfigHolder(ServerConfig(port: 0, modelsDirectory: "/models"))
+
+        let server = LLMServer(
+            config: ServerConfig(port: 0),
+            modelService: MinimalModelService(),
+            persist: { _ in },
+            diskLoader: { configHolder.config }
+        )
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let store = E2EConfigHolderStore(holder: configHolder)
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            configMutator: { config in
+                guard let url = URL(string: "http://127.0.0.1:\(port)/settings") else {
+                    throw URLError(.badURL)
+                }
+                var request = URLRequest(url: url, timeoutInterval: 15)
+                request.httpMethod = "PUT"
+                request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                let dto = SettingsDTO(from: config)
+                request.httpBody = try JSONEncoder().encode(dto)
+                let (data, response) = try await URLSession.shared.data(for: request)
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    throw URLError(.badServerResponse)
+                }
+                if let resultDTO = try? JSONDecoder().decode(SettingsDTO.self, from: data) {
+                    return resultDTO.apply(to: config)
+                }
+                return config
+            }
+        )
+        await viewModel.refreshDiagnostics()
+
+        try await viewModel.upsertProvider(
+            name: "xiaome",
+            baseURL: "https://token-plan-cn.xiaomimimo.com/v1",
+            apiKey: "test-key",
+            env: [:],
+            enabled: true
+        )
+
+        #expect(viewModel.config.providers.contains { $0.name == "xiaome" })
+
+        guard let url = URL(string: "http://127.0.0.1:\(port)/v1/providers") else {
+            Issue.record("Could not form /v1/providers URL")
+            return
+        }
+        let (data, _) = try await URLSession.shared.data(from: url)
+        let providers = try JSONDecoder().decode([RemoteProviderConfig].self, from: data)
+        #expect(providers.contains { $0.name == "xiaome" })
+    }
+
+    @Test("upsertProvider succeeds and updates viewModel.config even when configMutator throws")
+    @MainActor
+    func upsertProviderSucceedsWhenMutatorThrows() async throws {
+        let store = InMemoryUITestAppStateStore(
+            config: ServerConfig(port: 0, modelsDirectory: "/models"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            configMutator: { _ in throw URLError(.timedOut) }
+        )
+        await viewModel.refreshDiagnostics()
+
+        try await viewModel.upsertProvider(
+            name: "xiaome",
+            baseURL: "https://token-plan-cn.xiaomimimo.com/v1",
+            apiKey: "test-key",
+            env: [:],
+            enabled: true
+        )
+
+        #expect(viewModel.config.providers.contains { $0.name == "xiaome" })
+        #expect(try store.loadConfig().providers.contains { $0.name == "xiaome" })
+    }
+}
+
+private final class E2EConfigHolder: @unchecked Sendable {
+    var config: ServerConfig
+    init(_ config: ServerConfig) {
+        self.config = config
+    }
+}
+
+private final class E2EConfigHolderStore: AppStateStore, @unchecked Sendable {
+    private let holder: E2EConfigHolder
+    let configFilePath: String
+
+    init(holder: E2EConfigHolder) {
+        self.holder = holder
+        configFilePath = NSTemporaryDirectory() + "e2e-provider-\(UUID().uuidString).json"
+    }
+
+    func loadConfig() throws -> ServerConfig {
+        holder.config
+    }
+
+    func saveConfig(_ config: ServerConfig) throws {
+        holder.config = config
+    }
+
+    func loadLaunchState() throws -> AppLaunchState {
+        .init(hasCompletedOnboarding: true)
+    }
+
+    func saveLaunchState(_: AppLaunchState) throws {}
 }
 
 private actor MinimalModelService: ModelService {

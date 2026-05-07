@@ -152,6 +152,15 @@ struct ModelServiceRouterTests {
         #expect(capacity == 3)
     }
 
+    @Test("queueStatusSnapshot() delegates to local service")
+    func queueStatusSnapshotDelegatesToLocalService() async {
+        let snapshot = QueueStatusSnapshot(queueDepth: 2, activeSlots: 1, queueCapacity: 10, slotCapacity: 3)
+        let local = TestModelService(models: [], queueStatusSnapshot: snapshot)
+        let router = ModelServiceRouter(localService: local, providers: [:])
+        let result = await router.queueStatusSnapshot()
+        #expect(result == snapshot)
+    }
+
     @Test("prefixCacheStats() delegates to local service")
     func prefixCacheStatsDelegatesToLocalService() async {
         let stats = PrefixCacheStats(hits: 4, misses: 1, warmups: 2, invalidations: 0)
@@ -170,6 +179,7 @@ private actor TestModelService: ModelService {
     private let activeSlotCountValue: Int
     private let queueCapacityValue: Int
     private let slotCapacityValue: Int
+    private let queueStatusSnapshotValue: QueueStatusSnapshot
     private let prefixCacheStatsValue: PrefixCacheStats
 
     init(
@@ -178,6 +188,7 @@ private actor TestModelService: ModelService {
         activeSlotCount: Int = 0,
         queueCapacity: Int = 0,
         slotCapacity: Int = 0,
+        queueStatusSnapshot: QueueStatusSnapshot? = nil,
         prefixCacheStats: PrefixCacheStats = PrefixCacheStats()
     ) {
         self.models = models
@@ -185,6 +196,13 @@ private actor TestModelService: ModelService {
         activeSlotCountValue = activeSlotCount
         queueCapacityValue = queueCapacity
         slotCapacityValue = slotCapacity
+        queueStatusSnapshotValue = queueStatusSnapshot
+            ?? QueueStatusSnapshot(
+                queueDepth: queueDepth,
+                activeSlots: activeSlotCount,
+                queueCapacity: queueCapacity,
+                slotCapacity: slotCapacity
+            )
         prefixCacheStatsValue = prefixCacheStats
     }
 
@@ -206,6 +224,10 @@ private actor TestModelService: ModelService {
 
     func slotCapacity() async -> Int {
         slotCapacityValue
+    }
+
+    func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        queueStatusSnapshotValue
     }
 
     func prefixCacheStats() async -> PrefixCacheStats {

@@ -464,6 +464,8 @@ For HTTP servers, `url` is the MCP endpoint and `headers` are sent with every re
 
 `toolPrefix` namespaces all tool names from this server (e.g. prefix `playwright` → tool `click` becomes `playwright_click`). Defaults to a sanitised form of `name`.
 
+For MVP, aggregated tool identity is the prefixed tool name. As long as a server keeps the same configured `toolPrefix` and the upstream tool keeps the same original name, the hub exposes the same public tool name across reconnects and refreshes.
+
 **Response** `GET /mcp/status`:
 ```json
 {
@@ -522,7 +524,9 @@ Returns an `MCPServerSummary` including the full `tools` array for the server.
 }
 ```
 
-`lastError` is set when the last connection attempt failed (e.g. missing env vars, binary not found, or connection timeout).
+`lastError` is set when the last connection attempt or tool refresh failed (e.g. missing env vars, binary not found, upstream `tools/list` failure, or connection timeout).
+
+`toolCount` and `tools` reflect the current live registry for that server. If a server is disabled, removed from config, or reconnects with a smaller tool set, stale tools are removed from aggregate listings and per-server health responses.
 
 **Request** `POST /mcp/call`:
 ```json

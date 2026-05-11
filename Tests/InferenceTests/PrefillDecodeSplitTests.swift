@@ -5,6 +5,8 @@ import MLX
 import MLXLMCommon
 import Testing
 
+private let mlxRuntimeTestsEnabled = ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1"
+
 struct TwoPhasePrefillDecisionTests {
     @Test("fires with minimal generation prefix of one token")
     func firesWithSingleTokenGenerationPrefix() {
@@ -138,7 +140,7 @@ struct EffectiveCacheOffsetTests {
 
     @Test("skips leading ArraysCache layers to find a KVCacheSimple layer")
     func skipsArraysCacheLayer() {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+        guard mlxRuntimeTestsEnabled else { return }
 
         let arrays = ArraysCache(size: 4)
         let kv = KVCacheSimple()
@@ -156,7 +158,7 @@ struct EffectiveCacheOffsetTests {
 
     @Test("returns offset of first non-ArraysCache in a heterogeneous cache")
     func heterogeneousCache() {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+        guard mlxRuntimeTestsEnabled else { return }
 
         let mamba = MambaCache()
         let kv = KVCacheSimple()
@@ -482,9 +484,13 @@ struct PrefixCacheStoreTests {
 }
 
 struct KVCacheBudgetTests {
+    private func makeStore() -> KVCacheStore {
+        KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()), diskPersistenceEnabled: false)
+    }
+
     @Test("ensureBudget with infinite budget evicts nothing")
     func ensureBudgetWithInfiniteBudget() {
-        var store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        var store = makeStore()
         store._testPutSized(sessionId: "a", modelName: "m", sizeBytes: 1000)
         store._testPutSized(sessionId: "b", modelName: "m", sizeBytes: 1000)
         store.ensureBudget(Int.max)
@@ -493,28 +499,30 @@ struct KVCacheBudgetTests {
     }
 
     @Test("ensureBudget with zero budget evicts everything")
-    func ensureBudgetWithZeroBudget() {
-        var store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+    func ensureBudgetWithZeroBudget() async {
+        var store = makeStore()
         store._testPutSized(sessionId: "a", modelName: "m", sizeBytes: 512)
         store._testPutSized(sessionId: "b", modelName: "m", sizeBytes: 512)
         store.ensureBudget(0)
+        await store._testDrainSaveTasks()
         #expect(store.totalHotBytes <= 0)
     }
 
     @Test("ensureBudget evicts entries until totalHotBytes is within budget")
-    func ensureBudgetEvictsUntilFit() {
-        var store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+    func ensureBudgetEvictsUntilFit() async {
+        var store = makeStore()
         store._testPutSized(sessionId: "lru", modelName: "m", sizeBytes: 300)
         store._testPutSized(sessionId: "mid", modelName: "m", sizeBytes: 300)
         store._testPutSized(sessionId: "mru", modelName: "m", sizeBytes: 300)
 
         store.ensureBudget(400)
+        await store._testDrainSaveTasks()
         #expect(store.totalHotBytes <= 400, "hot bytes must be within budget after eviction")
     }
 
     @Test("ensureBudget does not evict when already within budget")
     func ensureBudgetNoEvictionWhenFits() {
-        var store = KVCacheStore(ssdCacheDir: URL(fileURLWithPath: NSTemporaryDirectory()))
+        var store = makeStore()
         store._testPutSized(sessionId: "a", modelName: "m", sizeBytes: 100)
         store.ensureBudget(1000)
         #expect(store._testHasSession(id: "a"))
@@ -544,7 +552,7 @@ struct DeepCopyCacheTests {
 
     @Test("deepCopyCache of a KVCacheSimple returns a non-identical object")
     func kvCacheSimpleCopyIsNotSameInstance() {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+        guard mlxRuntimeTestsEnabled else { return }
 
         let original = KVCacheSimple()
         original.state = [MLX.zeros([1, 1, 4, 1]), MLX.zeros([1, 1, 4, 1])]
@@ -557,7 +565,7 @@ struct DeepCopyCacheTests {
 
     @Test("deepCopyCache of a MambaCache returns a non-identical object")
     func mambaCacheCopyIsNotSameInstance() {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+        guard mlxRuntimeTestsEnabled else { return }
 
         let original = MambaCache()
         let copy = KVCacheStore.deepCopyCache([original])
@@ -579,7 +587,7 @@ struct DeepCopyCacheTests {
 
     @Test("isValidCache accepts a hybrid cache with at least one non-zero-offset non-ArraysCache layer")
     func isValidCacheAcceptsHybrid() {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+        guard mlxRuntimeTestsEnabled else { return }
 
         let arrays = ArraysCache(size: 4)
         let kv = KVCacheSimple()
@@ -589,7 +597,7 @@ struct DeepCopyCacheTests {
 
     @Test("isValidCache accepts ArraysCache with positive offset")
     func isValidCacheAcceptsArraysCacheWithOffset() {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+        guard mlxRuntimeTestsEnabled else { return }
 
         let arrays = ArraysCache(size: 4)
         arrays.offset = 8
@@ -599,7 +607,7 @@ struct DeepCopyCacheTests {
 
     @Test("isValidCache accepts MambaCache with positive offset")
     func isValidCacheAcceptsMambaCacheWithOffset() {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+        guard mlxRuntimeTestsEnabled else { return }
 
         let mamba = MambaCache()
         mamba.offset = 6
@@ -609,7 +617,7 @@ struct DeepCopyCacheTests {
 
     @Test("isValidCache accepts CacheList with positive effective offset")
     func isValidCacheAcceptsCacheListWithOffset() {
-        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else { return }
+        guard mlxRuntimeTestsEnabled else { return }
 
         let arrays = ArraysCache(size: 4)
         arrays.offset = 5

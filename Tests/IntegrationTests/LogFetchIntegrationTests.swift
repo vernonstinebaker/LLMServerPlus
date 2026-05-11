@@ -6,12 +6,18 @@ import Testing
 
 @MainActor
 struct LogFetchIntegrationTests {
+    private func makeServerStopTask(_ server: LLMServer) -> Task<Void, Never> {
+        Task {
+            try? await server.stop()
+        }
+    }
+
     @Test("fetchLog populates requestLog from live server")
     func fetchLogFromLiveServer() async throws {
         let config = ServerConfig(port: 0)
         let server = LLMServer(config: config, modelService: LogFetchNullModelService())
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let store = InMemoryLogFetchAppStateStore(
             config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),
@@ -48,7 +54,7 @@ struct LogFetchIntegrationTests {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
         let server = LLMServer(config: config, modelService: LogFetchNullModelService())
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         guard let completionsURL = URL(string: "http://127.0.0.1:\(port)/v1/chat/completions") else {
             Issue.record("could not form completions URL")
@@ -80,7 +86,7 @@ struct LogFetchIntegrationTests {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
         let server = LLMServer(config: config, modelService: InsightsCaptureModelService())
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         var req = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
         req.httpMethod = "POST"
@@ -114,7 +120,7 @@ struct LogFetchIntegrationTests {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
         let server = LLMServer(config: config, modelService: InsightsStreamingModelService())
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         var req = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
         req.httpMethod = "POST"
@@ -146,7 +152,7 @@ struct LogFetchIntegrationTests {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
         let server = LLMServer(config: config, modelService: InsightsCaptureModelService())
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         var req = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
         req.httpMethod = "POST"

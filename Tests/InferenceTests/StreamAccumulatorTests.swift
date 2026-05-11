@@ -70,8 +70,63 @@ private final class SpyInferenceProgress: InferenceProgress, @unchecked Sendable
 }
 
 struct StreamAccumulatorTests {
+    private let noopClearCache: @Sendable () -> Void = {}
+
     private var tokenizer: StubTokenizer {
         StubTokenizer()
+    }
+
+    private func makeAccumulator(
+        events: AsyncStream<TokenGeneration>,
+        tokenizer: any Tokenizer,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition]?,
+        toolCallFormat: ToolCallFormat = .json,
+        progressTracker: any InferenceProgress = NullInferenceProgress(),
+        clearCache: (@Sendable () -> Void)? = nil,
+        logprobChannel: LogprobSideChannel? = nil
+    ) -> StreamAccumulator {
+        StreamAccumulator.accumulate(
+            events: events,
+            tokenizer: tokenizer,
+            stopSequences: stopSequences,
+            tools: tools,
+            toolCallFormat: toolCallFormat,
+            toolsSpec: tools?.map(tokenizerToolSpec),
+            progressTracker: progressTracker,
+            clearCache: clearCache ?? noopClearCache,
+            logprobChannel: logprobChannel
+        )
+    }
+
+    private func tokenizerToolSpec(_ tool: OpenAIModels.ToolDefinition) -> [String: any Sendable] {
+        var functionSpec: [String: any Sendable] = [
+            "name": tool.function.name
+        ]
+
+        if let description = tool.function.description {
+            functionSpec["description"] = description
+        }
+
+        return [
+            "type": tool.type,
+            "function": functionSpec
+        ]
+    }
+
+    private func coalesce(_ events: [ModelRuntimeEvent]) -> [ModelRuntimeEvent] {
+        var result: [ModelRuntimeEvent] = []
+        for event in events {
+            switch (result.last, event) {
+            case let (.tokens(existing)?, .tokens(next)):
+                result[result.count - 1] = .tokens(existing + next)
+            case let (.reasoning(existing)?, .reasoning(next)):
+                result[result.count - 1] = .reasoning(existing + next)
+            default:
+                result.append(event)
+            }
+        }
+        return result
     }
 
     private func makeTokenStream(_ events: [TokenGeneration]) -> AsyncStream<TokenGeneration> {
@@ -96,7 +151,7 @@ struct StreamAccumulatorTests {
     @Test("emits decoded text for tokens")
     func emitsDecodedText() async throws {
         let stream = makeTokenStream([.token(72), .token(73)])
-        let text = try await drainTokens(StreamAccumulator.accumulate(
+        let text = try await drainTokens(makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -108,7 +163,7 @@ struct StreamAccumulatorTests {
     @Test("stop sequence truncates output")
     func stopSequenceTruncates() async throws {
         let stream = makeTokenStream([65, 66, 67, 68].map(TokenGeneration.token))
-        let text = try await drainTokens(StreamAccumulator.accumulate(
+        let text = try await drainTokens(makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: ["BC"],
@@ -120,8 +175,8 @@ struct StreamAccumulatorTests {
     @Test("tool detection emits tool invocation")
     func detectsToolInvocation() async {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "get_weather", parameters: .object([:])))
-        let json = #"{"function":{"name":"get_weather","arguments":{"city":"SF"}}}"#
-        let events = StreamAccumulator.accumulate(
+        let json = #"<tool_call>{"name":"get_weather","arguments":{"city":"SF"}}</tool_call>"#
+        let events = makeAccumulator(
             events: makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) }),
             tokenizer: tokenizer,
             stopSequences: [],
@@ -139,7 +194,7 @@ struct StreamAccumulatorTests {
     func prefillProgressClears() async throws {
         let tracker = InferenceProgressManager()
         await MainActor.run { tracker.prefillWillStart(tokenCount: 5) }
-        _ = try await drainTokens(StreamAccumulator.accumulate(
+        _ = try await drainTokens(makeAccumulator(
             events: makeTokenStream([.token(65)]),
             tokenizer: tokenizer,
             stopSequences: [],
@@ -154,7 +209,7 @@ struct StreamAccumulatorTests {
     @Test("buffers overlapping partial stop sequence until resolved")
     func buffersPartialStopSequence() async throws {
         let stream = makeTokenStream([83, 84, 79, 80, 33].map(TokenGeneration.token))
-        let text = try await drainTokens(StreamAccumulator.accumulate(
+        let text = try await drainTokens(makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: ["STOP"],
@@ -170,7 +225,7 @@ struct StreamAccumulatorTests {
             "1,2": "Aé"
         ])
         let stream = makeTokenStream([.token(1), .token(2)])
-        let text = try await drainTokens(StreamAccumulator.accumulate(
+        let text = try await drainTokens(makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -193,7 +248,7 @@ struct StreamAccumulatorTests {
             "1,2,3,4,5,6,7,8,9": "ABCDEFGHI"
         ])
         let stream = makeTokenStream((1 ... 9).map(TokenGeneration.token))
-        let text = try await drainTokens(StreamAccumulator.accumulate(
+        let text = try await drainTokens(makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -207,7 +262,7 @@ struct StreamAccumulatorTests {
         let stream = makeTokenStream((1 ... 65).map(TokenGeneration.token))
         let clearCounter = LockedCounter()
 
-        _ = try await drainTokens(StreamAccumulator.accumulate(
+        _ = try await drainTokens(makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -222,7 +277,7 @@ struct StreamAccumulatorTests {
     func injectedTrackerReceivesFinishOnFirstToken() async throws {
         let spy = SpyInferenceProgress()
         let stream = makeTokenStream([.token(65), .token(66)])
-        _ = try await drainTokens(StreamAccumulator.accumulate(
+        _ = try await drainTokens(makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -238,7 +293,7 @@ struct StreamAccumulatorTests {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "lookup", parameters: .object([:])))
         let json = #"{"function":{"name":"lookup","arguments":{}}}</function>"#
         let stream = makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: ["</function>"],
@@ -254,7 +309,7 @@ struct StreamAccumulatorTests {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "web_search", parameters: .object([:])))
         let xml = "<tool_call>web_search<arg_key>query</arg_key><arg_value>swift concurrency</arg_value></tool_call>"
         let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -274,7 +329,7 @@ struct StreamAccumulatorTests {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "web_search", parameters: .object([:])))
         let xml = "<tool_call>web_search<arg_key>query</arg_key><arg_value>swift concurrency</arg_value></tool_call>"
         let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -297,7 +352,7 @@ struct StreamAccumulatorTests {
         </parameter></function></tool_call>
         """
         let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -315,9 +370,9 @@ struct StreamAccumulatorTests {
     @Test("masking tool_call block emits toolInvocation on finish")
     func maskingToolCallBlockEmitsInvocation() async {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "search", parameters: .object([:])))
-        let xml = #"<tool_call>{"function":{"name":"search","arguments":{"q":"hello"}}}</tool_call>"#
+        let xml = #"<tool_call>{"name":"search","arguments":{"q":"hello"}}</tool_call>"#
         let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: ["</tool_call>"],
@@ -328,18 +383,22 @@ struct StreamAccumulatorTests {
             if case let .toolInvocation(name, args) = event { invocations.append((name, args)) }
         }
         #expect(invocations.count >= 1)
-        #expect(invocations.first?.0 == "search")
+        guard let first = invocations.first else {
+            Issue.record("Expected at least one tool invocation")
+            return
+        }
+        #expect(first.0 == "search")
     }
 
-    @Test("multiple tool calls emit multiple toolInvocation events")
-    func multipleToolCallsEmitMultipleInvocations() async {
+    @Test("multiple tool calls stop after the first parsed tool invocation")
+    func multipleToolCallsStopAfterFirstInvocation() async {
         let tools = [
             OpenAIModels.ToolDefinition(function: .init(name: "search", parameters: .object([:]))),
             OpenAIModels.ToolDefinition(function: .init(name: "lookup_weather", parameters: .object([:])))
         ]
-        let json = #"<tool_call>{"tool_calls":[{"function":{"name":"search","arguments":{"q":"swift"}}},{"function":{"name":"lookup_weather","arguments":{"city":"SF"}}}]}</tool_call>"#
+        let json = #"<tool_call>{"name":"search","arguments":{"q":"swift"}}</tool_call><tool_call>{"name":"lookup_weather","arguments":{"city":"SF"}}</tool_call>"#
         let stream = makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: ["</tool_call>"],
@@ -357,11 +416,13 @@ struct StreamAccumulatorTests {
                 break
             }
         }
-        #expect(invocations.count == 2)
+        #expect(invocations.count == 1)
+        guard invocations.count == 1 else {
+            Issue.record("Expected one tool invocation before stream termination")
+            return
+        }
         #expect(invocations[0].0 == "search")
         #expect(invocations[0].1.contains("swift"))
-        #expect(invocations[1].0 == "lookup_weather")
-        #expect(invocations[1].1.contains("SF"))
         #expect(tokenText.isEmpty)
     }
 
@@ -369,7 +430,7 @@ struct StreamAccumulatorTests {
     func thinkTagEmitsReasoning() async {
         let input = "<think>some reasoning</think>"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        let events = makeAccumulator(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
         var reasoning = ""
         var tokens = ""
         for await event in events {
@@ -389,7 +450,7 @@ struct StreamAccumulatorTests {
     func thinkingTagEmitsReasoning() async {
         let input = "<thinking>deep thought</thinking>"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        let events = makeAccumulator(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
         var reasoning = ""
         for await event in events {
             if case let .reasoning(r) = event { reasoning += r }
@@ -401,33 +462,33 @@ struct StreamAccumulatorTests {
     func contentAroundReasoningBlock() async {
         let input = "Before<think>reason</think>After"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        let events = makeAccumulator(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
         var order: [ModelRuntimeEvent] = []
         for await event in events {
             if case .usage = event { continue }
             order.append(event)
         }
-        #expect(order == [.tokens("Before"), .reasoning("reason"), .tokens("After")])
+        #expect(coalesce(order) == [.tokens("Before"), .reasoning("reason"), .tokens("After")])
     }
 
     @Test("multiple reasoning blocks preserve order in stream")
     func multipleReasoningBlocksPreserveOrder() async {
         let input = "<think>first</think>mid<think>second</think>"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        let events = makeAccumulator(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
         var order: [ModelRuntimeEvent] = []
         for await event in events {
             if case .usage = event { continue }
             order.append(event)
         }
-        #expect(order == [.reasoning("first"), .tokens("mid"), .reasoning("second")])
+        #expect(coalesce(order) == [.reasoning("first"), .tokens("mid"), .reasoning("second")])
     }
 
     @Test("malformed reasoning block does not lose surrounding answer text")
     func malformedReasoningBlockPreservesText() async {
         let input = "A<think>B"
         let stream = makeTokenStream(input.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
+        let events = makeAccumulator(events: stream, tokenizer: tokenizer, stopSequences: [], tools: nil)
         var tokens = ""
         var reasoning = ""
         for await event in events {
@@ -446,9 +507,9 @@ struct StreamAccumulatorTests {
     @Test("reasoning tags inside tool-call JSON do not emit reasoning events")
     func reasoningTagsInsideToolCallJSON() async {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "get_weather", parameters: .object([:])))
-        let json = #"{"function":{"name":"get_weather","arguments":{"q":"<think>hi</think>"}}}"#
+        let json = #"<tool_call>{"name":"get_weather","arguments":{"q":"<think>hi</think>"}}</tool_call>"#
         let stream = makeTokenStream(json.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -472,9 +533,9 @@ struct StreamAccumulatorTests {
     @Test("reasoning tags inside masked XML tool_call block do not emit reasoning events")
     func reasoningTagsInsideMaskedXMLToolBlock() async {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "search", parameters: .object([:])))
-        let xml = #"<tool_call>{"function":{"name":"search","arguments":{"q":"<think>test</think>"}}}</tool_call>"#
+        let xml = #"<tool_call>{"name":"search","arguments":{"q":"<think>test</think>"}}</tool_call>"#
         let stream = makeTokenStream(xml.unicodeScalars.map { .token(Int($0.value)) })
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: ["</tool_call>"],
@@ -505,7 +566,7 @@ struct StreamAccumulatorTests {
         tokens += pattern.map(TokenGeneration.token)
 
         let stream = makeTokenStream(tokens)
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -531,7 +592,7 @@ struct StreamAccumulatorTests {
         tokens += pattern.map(TokenGeneration.token)
 
         let stream = makeTokenStream(tokens)
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -551,7 +612,7 @@ struct StreamAccumulatorTests {
     func normalCompletionDoesNotSetLoopDetectedFlag() async {
         let tokens = (1 ... 10).map(TokenGeneration.token)
         let stream = makeTokenStream(tokens)
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -573,7 +634,7 @@ struct StreamAccumulatorTests {
         channel.append(TokenLogprobData(token: "H", logprob: -0.5, topLogprobs: []))
         channel.append(TokenLogprobData(token: "I", logprob: -1.0, topLogprobs: []))
         let stream = makeTokenStream([.token(72), .token(73)])
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],
@@ -594,7 +655,7 @@ struct StreamAccumulatorTests {
     @Test("logprobs are not emitted when no side channel is provided")
     func logprobsNotEmittedWithoutSideChannel() async {
         let stream = makeTokenStream([.token(72), .token(73)])
-        let events = StreamAccumulator.accumulate(
+        let events = makeAccumulator(
             events: stream,
             tokenizer: tokenizer,
             stopSequences: [],

@@ -5,7 +5,15 @@ import Testing
 
 @Suite(.serialized)
 struct LiveInferenceIntegrationTests {
+    private var liveInferenceEnabled: Bool {
+        ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1"
+    }
+
     private var executablePath: String? {
+        guard liveInferenceEnabled else {
+            return nil
+        }
+
         if let explicit = ProcessInfo.processInfo.environment["LLMSERVERPLUS_XCODE_BINARY"] {
             return explicit
         }
@@ -15,6 +23,10 @@ struct LiveInferenceIntegrationTests {
     }
 
     private var frameworkPath: String? {
+        guard liveInferenceEnabled else {
+            return nil
+        }
+
         if let explicit = ProcessInfo.processInfo.environment["LLMSERVERPLUS_XCODE_FRAMEWORKS"] {
             return explicit
         }

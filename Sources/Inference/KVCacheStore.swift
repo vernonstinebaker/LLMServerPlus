@@ -54,9 +54,11 @@ public struct KVCacheStore {
     private let maxSSDBytes: Int
     private let diskCoordinator: CacheDiskCoordinator
     private let maxPrefixCachesPerModel: Int
+    private let diskPersistenceEnabled: Bool
 
     #if DEBUG
         public var lastSaveTask: Task<Void, Never>?
+        var pendingSaveTasks: [Task<Void, Never>] = []
     #else
         var lastSaveTask: Task<Void, Never>?
     #endif
@@ -65,7 +67,8 @@ public struct KVCacheStore {
         ssdCacheDir: URL? = nil,
         maxSSDBytes: Int = 4 * 1024 * 1024 * 1024,
         diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator(),
-        maxPrefixCachesPerModel: Int = 2
+        maxPrefixCachesPerModel: Int = 2,
+        diskPersistenceEnabled: Bool = true
     ) {
         let cacheRoot = ssdCacheDir ?? Self.defaultCacheDirectory()
         try? FileManager.default.createDirectory(at: cacheRoot, withIntermediateDirectories: true)
@@ -73,6 +76,7 @@ public struct KVCacheStore {
         self.maxSSDBytes = maxSSDBytes
         self.diskCoordinator = diskCoordinator
         self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
+        self.diskPersistenceEnabled = diskPersistenceEnabled
     }
 
     public static func computeBudget(modelWeightsBytes: Int64) -> Int {
@@ -167,6 +171,8 @@ public struct KVCacheStore {
     }
 
     public mutating func saveToDisk(sessionId: String, cache: [any KVCache], tokens: [Int]?, modelName: String) {
+        guard diskPersistenceEnabled else { return }
+
         let url = ssdCacheDir.appendingPathComponent("\(sessionId).safetensors")
         let box = CacheBox(cache)
         entries[sessionId]?.ssdPath = url
@@ -188,6 +194,9 @@ public struct KVCacheStore {
         }
 
         lastSaveTask = task
+        #if DEBUG
+            pendingSaveTasks.append(task)
+        #endif
         pruneSSDIfNeeded()
     }
 
@@ -343,6 +352,14 @@ public struct KVCacheStore {
 
         public func _testHasSession(id: String) -> Bool {
             entries[id] != nil
+        }
+
+        public mutating func _testDrainSaveTasks() async {
+            let tasks = pendingSaveTasks
+            pendingSaveTasks.removeAll()
+            for task in tasks {
+                await task.value
+            }
         }
     #endif
 

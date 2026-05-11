@@ -261,6 +261,8 @@ struct MCPServiceTests {
 
         #expect(summary.connected)
         #expect(summary.toolCount > 0)
+
+        await manager.stopProxyServer()
     }
 
     @Test("failed tool listing disconnects stdio process before retry")
@@ -310,23 +312,48 @@ struct MCPServiceTests {
     func concurrentConnectAndToolCallShareInFlightConnection() async throws {
         let marker = UUID().uuidString
         let scriptURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("mcp-delayed-connect-\(marker).sh")
+            .appendingPathComponent("mcp-delayed-connect-\(marker).rb")
         let script = [
-            "#!/bin/zsh",
-            "read line",
-            "init_id=${line#*\\\"id\\\":}",
-            "init_id=${init_id%%,\\\"method\\\"*}",
-            "sleep 0.25",
-            "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"delayed-connect\",\"version\":\"1.0.0\"}}}\\n' \"$init_id\"",
-            "read line",
-            "read line",
-            "list_id=${line#*\\\"id\\\":}",
-            "list_id=${list_id%%,\\\"method\\\"*}",
-            "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"tools\":[{\"name\":\"echo\",\"description\":\"Echoes input\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}}}}]}}\\n' \"$list_id\"",
-            "read line",
-            "call_id=${line#*\\\"id\\\":}",
-            "call_id=${call_id%%,\\\"method\\\"*}",
-            "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"hello\"}]}}\\n' \"$call_id\""
+            "#!/usr/bin/env ruby",
+            "require 'json'",
+            "",
+            "$stdout.sync = true",
+            "",
+            "def send(id, result)",
+            "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result })",
+            "end",
+            "",
+            "STDIN.each_line do |line|",
+            "  message = JSON.parse(line)",
+            "",
+            "  case message['method']",
+            "  when 'initialize'",
+            "    sleep 0.25",
+            "    send(message['id'], {",
+            "      'protocolVersion' => '2025-11-25',",
+            "      'capabilities' => { 'tools' => {} },",
+            "      'serverInfo' => { 'name' => 'delayed-connect', 'version' => '1.0.0' },",
+            "    })",
+            "  when 'notifications/initialized'",
+            "    next",
+            "  when 'tools/list'",
+            "    send(message['id'], {",
+            "      'tools' => [{",
+            "        'name' => 'echo',",
+            "        'description' => 'Echoes input',",
+            "        'inputSchema' => {",
+            "          'type' => 'object',",
+            "          'properties' => { 'text' => { 'type' => 'string' } },",
+            "        },",
+            "      }],",
+            "    })",
+            "  when 'tools/call'",
+            "    send(message['id'], {",
+            "      'content' => [{ 'type' => 'text', 'text' => 'hello' }],",
+            "    })",
+            "    exit 0",
+            "  end",
+            "end"
         ].joined(separator: "\n")
         try script.write(to: scriptURL, atomically: true, encoding: .utf8)
         defer { try? FileManager.default.removeItem(at: scriptURL) }

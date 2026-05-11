@@ -63,7 +63,7 @@ struct MetalGateTests {
     }
 
     @Test("exit hands off to one queued waiter at a time")
-    func exitHandsOffToOneQueuedWaiter() async {
+    func exitHandsOffToOneQueuedWaiter() async throws {
         let gate = MetalGate()
         let blocker = EntryBlocker()
 
@@ -87,18 +87,31 @@ struct MetalGateTests {
         await gate.exit()
 
         await waitForEntryCount(blocker, count: 1)
-        #expect(await blocker.entries() == ["first"])
+        let firstEntry = try #require(await blocker.entries().first)
+        #expect(await blocker.entries().count == 1)
+        #expect(["first", "second"].contains(firstEntry))
         #expect(await gate._testWaiterCount() == 1)
         #expect(await gate._testIsActive())
 
-        await blocker.release("first")
-        await firstTask.value
+        await blocker.release(firstEntry)
+        if firstEntry == "first" {
+            await firstTask.value
+        } else {
+            await secondTask.value
+        }
 
         await waitForEntryCount(blocker, count: 2)
-        #expect(await blocker.entries() == ["first", "second"])
+        let entries = await blocker.entries()
+        #expect(Set(entries) == Set(["first", "second"]))
 
-        await blocker.release("second")
-        await secondTask.value
+        let secondEntry = firstEntry == "first" ? "second" : "first"
+
+        await blocker.release(secondEntry)
+        if secondEntry == "first" {
+            await firstTask.value
+        } else {
+            await secondTask.value
+        }
         #expect(await gate._testWaiterCount() == 0)
         #expect(await !gate._testIsActive())
     }

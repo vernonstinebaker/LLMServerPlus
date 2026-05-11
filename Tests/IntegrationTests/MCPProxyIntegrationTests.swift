@@ -18,9 +18,16 @@ struct MCPProxyIntegrationTests {
 
     private func makeServer(
         mcpEnabled: Bool = true,
+        authToken: String? = nil,
+        trustLoopback: Bool = true,
         mcpService: (any MCPService)? = nil
     ) async throws -> (LLMServer, Int) {
-        let config = ServerConfig(port: 0, mcpEnabled: mcpEnabled)
+        let config = ServerConfig(
+            port: 0,
+            authToken: authToken,
+            trustLoopback: trustLoopback,
+            mcpEnabled: mcpEnabled
+        )
         let svc = mcpService ?? StubProxyMCPService()
         let server = LLMServer(config: config, modelService: ProxyTestModelService(), mcpService: svc)
         let port = try await server.start()
@@ -31,17 +38,37 @@ struct MCPProxyIntegrationTests {
         port: Int,
         path: String,
         body: [String: Any],
-        sessionID: String? = nil
+        sessionID: String? = nil,
+        authorization: String? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)\(path)")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         // Stateless transport requires only application/json
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let authorization {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        }
         if let sid = sessionID {
             request.setValue(sid, forHTTPHeaderField: "MCP-Session-Id")
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, resp) = try await URLSession.shared.data(for: request)
+        return try (data, #require(resp as? HTTPURLResponse))
+    }
+
+    private func mcpGet(
+        port: Int,
+        path: String,
+        accept: String = "text/event-stream",
+        authorization: String? = nil
+    ) async throws -> (Data, HTTPURLResponse) {
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)\(path)")))
+        request.httpMethod = "GET"
+        request.setValue(accept, forHTTPHeaderField: "Accept")
+        if let authorization {
+            request.setValue(authorization, forHTTPHeaderField: "Authorization")
+        }
         let (data, resp) = try await URLSession.shared.data(for: request)
         return try (data, #require(resp as? HTTPURLResponse))
     }
@@ -110,6 +137,94 @@ struct MCPProxyIntegrationTests {
         let result = parsed?["result"] as? [String: Any]
         let tools = result?["tools"] as? [[String: Any]]
         #expect(tools?.contains { $0["name"] as? String == "echo_stub" } == true)
+    }
+
+    @Test("POST /mcp/messages tools/call returns proxied tool result")
+    func proxyToolsCallReturnsToolResult() async throws {
+        let svc = try await StubProxyMCPService.withEchoTool()
+        try await svc.startProxyServer()
+        let (server, port) = try await makeServer(mcpService: svc)
+        defer { _ = makeServerStopTask(server) }
+
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "3",
+            "method": "tools/call",
+            "params": [
+                "name": "echo_stub",
+                "arguments": ["text": "hello"] as [String: Any]
+            ] as [String: Any]
+        ]
+
+        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        #expect(response.statusCode == 200)
+
+        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let result = parsed?["result"] as? [String: Any]
+        let content = result?["content"] as? [[String: Any]]
+        #expect(content?.first?["type"] as? String == "text")
+        #expect(content?.first?["text"] as? String == "echo: hello")
+        #expect(result?["isError"] == nil)
+    }
+
+    @Test("GET /mcp/sse returns 405 for stateless MCP hub transport")
+    func proxySSEIsExplicitlyUnsupported() async throws {
+        let svc = StubProxyMCPService()
+        try await svc.startProxyServer()
+        let (server, port) = try await makeServer(mcpService: svc)
+        defer { _ = makeServerStopTask(server) }
+
+        let (data, response) = try await mcpGet(port: port, path: "/mcp/sse")
+        #expect(response.statusCode == 405)
+        #expect(response.value(forHTTPHeaderField: "Allow") == "POST")
+
+        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let error = parsed?["error"] as? [String: Any]
+        #expect(error?["message"] as? String == "Invalid Request: Method Not Allowed")
+    }
+
+    @Test("MCP proxy endpoints require bearer auth when configured")
+    func proxyEndpointsRequireAuth() async throws {
+        let svc = try await StubProxyMCPService.withEchoTool()
+        try await svc.startProxyServer()
+        let (server, port) = try await makeServer(
+            authToken: "secret",
+            trustLoopback: false,
+            mcpService: svc
+        )
+        defer { _ = makeServerStopTask(server) }
+
+        let initBody: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "1",
+            "method": "initialize",
+            "params": [
+                "protocolVersion": "2024-11-05",
+                "capabilities": [:] as [String: Any],
+                "clientInfo": ["name": "test", "version": "1.0"]
+            ] as [String: Any]
+        ]
+
+        let (_, unauthorizedPost) = try await mcpPost(port: port, path: "/mcp/messages", body: initBody)
+        #expect(unauthorizedPost.statusCode == 401)
+
+        let (_, authorizedPost) = try await mcpPost(
+            port: port,
+            path: "/mcp/messages",
+            body: initBody,
+            authorization: "Bearer secret"
+        )
+        #expect(authorizedPost.statusCode == 200)
+
+        let (_, unauthorizedGet) = try await mcpGet(port: port, path: "/mcp/sse")
+        #expect(unauthorizedGet.statusCode == 401)
+
+        let (_, authorizedGet) = try await mcpGet(
+            port: port,
+            path: "/mcp/sse",
+            authorization: "Bearer secret"
+        )
+        #expect(authorizedGet.statusCode == 405)
     }
 
     @Test("MCP proxy returns 404 when MCP is disabled")
@@ -184,6 +299,17 @@ private final actor StubProxyMCPService: MCPService {
                 ])
             }
             return .init(tools: [])
+        }
+        await server.withMethodHandler(CallTool.self) { params in
+            guard capturedHasEcho, params.name == "echo_stub" else {
+                return .init(
+                    content: [.text(text: "Unknown tool", annotations: nil, _meta: nil)],
+                    isError: true
+                )
+            }
+
+            let text = params.arguments?["text"]?.stringValue ?? ""
+            return .init(content: [.text(text: "echo: \(text)", annotations: nil, _meta: nil)])
         }
         proxyTask = Task.detached(priority: .userInitiated) {
             try? await server.start(transport: transport)

@@ -139,6 +139,17 @@ Once configured, provider models appear in `GET /v1/models` as `<provider>/<mode
 
 LLMServerPlus can connect to external MCP servers so their tools are surfaced through the main API.
 
+### MCP Hub
+
+`llmserverplus` can also act as a small MCP hub for remote clients on the same VPN or Tailscale network.
+
+- Host role: connect to local stdio or remote streamable HTTP MCP servers, aggregate their tools, and expose them over HTTP
+- Remote client role: initialize against the host, list host tools, and invoke them through the hub
+- MVP transport: `POST /mcp/messages`
+- Current `/mcp/sse` behavior: reserved path, but not supported yet for the hub transport
+
+This setup assumes network transport security is handled externally by your VPN or Tailscale deployment. If `authToken` is configured, remote clients must also send `Authorization: Bearer <token>`.
+
 For stdio servers, store the executable path in `command` and pass each CLI token separately in `arguments` rather than packing a shell string.
 
 ```bash
@@ -160,7 +171,14 @@ curl http://127.0.0.1:5801/mcp/tools
 curl -X POST http://127.0.0.1:5801/mcp/call \
   -H 'Content-Type: application/json' \
   -d '{"name":"tool_name","arguments":{}}'
+
+curl -X POST http://127.0.0.1:5801/mcp/messages \
+  -H 'Content-Type: application/json' \
+  -H 'Accept: application/json' \
+  -d '{"jsonrpc":"2.0","id":"1","method":"tools/list","params":{}}'
 ```
+
+Use `/mcp/messages` for remote MCP clients. Keep `/mcp/tools` and `/mcp/call` for admin, diagnostics, and simple manual testing.
 
 ## Client Recipes
 

@@ -1,51 +1,645 @@
-**Final Implementation Specification: MCP Server Proxy Mode + Server-Side Agentic Loop**
+# MCP Hub Completion Plan
 
-**Project**: llmserverplus
-**Goal**: Enable local and remote tools (MCP) to be utilized by standard API clients (OpenCat) via a server-side loop, and provide a unified MCP proxy for native MCP clients.
+## Purpose
 
-### Core Architecture & Philosophy
-- **Unified Host**: The main `llmserverplus` process hosts both the OpenAI API and the MCP proxy.
-- **Dual Capabilities**:
-  1. **[IMPLEMENTED]** A full MCP Server Proxy (`/mcp/messages`) acting as an Aggregator for local tools (Vikunja, WebDAV, etc.).
-  2. **[DONE]** A Server-Side Agentic Loop on the `/v1/chat/completions` endpoint for "dumb" clients like OpenCat.
-- **Opt-In Safety**: All features toggleable via config. Strict token circuit-breakers to prevent OOM.
+This document is the authoritative working plan for completing the MCP Hub functionality across:
+
+- `llmserverplus` (host-side MCP hub, proxy, routing, discovery, and remote access surface)
+- `../llmservercontrol` (remote client app on iPhone/iPad for discovering and using MCP services exposed by the `llmserverplus` host)
+
+Primary target outcome:
+
+- A remote client such as `llmservercontrol` can connect to an `llmserverplus` host over the existing VPN/Tailscale network and use MCP-backed host tools safely and efficiently.
+- Example: from an iPhone/iPad client, search reminders on the host through an MCP server such as iMCP, routed by `llmserverplus`.
+
+This plan assumes transport security between devices is already provided externally by VPN/Tailscale. Native TLS and device pairing remain optional hardening work and are intentionally deferred to the end.
+
+## Why The Previous Plan Was Replaced
+
+The earlier `mcp-plan.md` was stale relative to the current codebase and current product goal.
+
+It reflected a prior effort focused on:
+
+- a partially different MCP proxy track
+- a server-side agentic loop for standard LLM clients
+- completed-state assumptions that no longer match the current remaining work
+
+After auditing the current implementation in `llmserverplus` and `../llmservercontrol`, the main remaining work is different:
+
+- complete and document the hub-facing MCP transport surface
+- finish end-to-end remote MCP tool invocation through the hub
+- add just-in-time tool discovery/filtering to reduce prompt bloat
+- make `llmservercontrol` a practical remote MCP client for host services
+
+This file replaces the old plan and should be treated as the single source of truth going forward.
+
+## Non-Goals
+
+- Do not replace the existing OpenAI/Anthropic/Gemini inference APIs.
+- Do not rewrite the MCP layer in another language.
+- Do not add server-side semantic memory or agent autonomy beyond MCP tool discovery/routing.
+- Do not make TLS or pairing prerequisites for MVP remote MCP usage.
+
+## Current Verified Baseline
+
+The following are already implemented and should be treated as existing foundation, not re-planned from scratch:
+
+- `llmserverplus` can connect to stdio MCP servers and remote streamable HTTP MCP servers.
+- `llmserverplus` aggregates tools across configured MCP servers and prefixes tool names.
+- `llmserverplus` exposes MCP admin endpoints including `/mcp/status`, `/mcp/tools`, `/mcp/call`, `/mcp/servers`, and `/mcp/servers/<name>/health`.
+- `llmserverplus` contains a proxy transport path for `/mcp/messages` and `/mcp/sse`, with tests currently focused on `/mcp/messages`.
+- `llmservercontrol` can manage MCP server configs, list tool metadata, and call tools through `/mcp/call`.
+- Bearer-token auth already exists at the `llmserverplus` HTTP layer.
+
+The major missing areas are:
+
+- clear, documented, tested remote MCP client transport behavior for the hub surface
+- end-to-end MCP proxy support beyond minimal initialize/list behavior
+- just-in-time tool discovery/filtering to avoid prompt bloat
+- remote-client UX in `llmservercontrol` for browsing, filtering, and invoking host MCP services as a first-class capability
+
+## Delivery Rules
+
+These rules apply to every phase below.
+
+### TDD Rule
+
+For each increment:
+
+1. Add or extend tests first.
+2. Confirm the new/changed tests fail for the expected reason.
+3. Implement the smallest change that makes them pass.
+4. Run the full required verification suite for that phase.
+5. Update this document to reflect actual status before concluding the phase.
+
+### Definition of Done Per Phase
+
+Each phase is complete only when all of the following are true:
+
+1. Targeted new tests exist and pass.
+2. Full repo quality gates for touched code pass.
+3. Docs for any user-visible API or workflow changes are updated.
+4. This plan file is updated:
+   - mark completed steps
+   - record deviations from plan
+   - record follow-up items discovered during implementation
+   - record actual commit SHA once committed
+5. A git commit is created for the completed phase.
+6. That commit is pushed after tests and quality gates pass.
+
+### Required Verification Commands
+
+For `llmserverplus` phases touching production code:
+
+```bash
+swift build
+swift test
+swiftlint --strict
+swiftformat --lint .
+periphery scan
+```
+
+For `llmservercontrol` phases, use its canonical verification path:
+
+```bash
+Scripts/verify.sh
+```
+
+If a phase only touches one repo, still run that repo's full quality gates before commit/push.
+
+## Phase Status Ledger
+
+Update this section at the end of every phase.
+
+| Phase | Status | Date | Commit | Pushed | Notes |
+|---|---|---|---|---|---|
+| 0 | Complete | 2026-05-11 | pending | pending | `/mcp/messages` documented as MVP hub transport, `/mcp/sse` explicitly documented as unsupported |
+| 1 | Not Started | - | - | - | MCP transport contract and proxy completeness |
+| 2 | Not Started | - | - | - | Tool invocation through proxy end-to-end |
+| 3 | Not Started | - | - | - | Tool discovery and JIT filtering |
+| 4 | Not Started | - | - | - | `llmservercontrol` remote MCP client UX |
+| 5 | Not Started | - | - | - | Cross-device E2E validation and docs |
+| 6 | Optional / Not Started | - | - | - | TLS, pairing, and extra hardening |
+
+## Phase 0: Freeze the Contract and the Baseline
+
+### Goal
+
+Before changing behavior, make the intended hub contract explicit so future agents do not have to reverse-engineer expected behavior from partial code and tests.
+
+### Deliverables
+
+- A documented MCP hub transport/API contract in `API.md`.
+- A short architecture section in `README.md` explaining host vs remote-client roles.
+- New tests that codify currently intended MCP proxy behavior before feature expansion.
+
+### TDD Steps
+
+1. Add route-level and integration tests in `llmserverplus` that capture the intended external MCP hub surface:
+   - `/mcp/messages` initialize behavior
+   - `/mcp/messages` tools/list behavior
+   - `/mcp/messages` tools/call behavior placeholder test if not yet implemented through proxy
+   - `/mcp/sse` expected behavior test or explicit unsupported test if SSE remains deferred
+   - auth behavior for MCP proxy endpoints
+2. Make failing expectations explicit where the current implementation is incomplete.
+3. Only after tests exist, update docs to match the chosen contract.
+
+### Implementation Tasks
+
+1. Decide and document the near-term authoritative remote MCP client path:
+   - Option A: `/mcp/messages` is the supported public path for MVP.
+   - Option B: `/mcp/sse` and `/mcp/messages` are both supported for MVP.
+2. Prefer the smallest path that matches current code reality.
+3. Update `API.md` to include:
+   - MCP remote client endpoints
+   - expected request headers
+   - auth requirements
+   - supported methods and unsupported methods
+   - known limitations for MVP
+4. Update `README.md` with a short “MCP Hub” section:
+   - host role of `llmserverplus`
+   - remote client role of `llmservercontrol`
+   - Tailscale/VPN deployment expectation
+
+### Files Likely Touched
+
+- `API.md`
+- `README.md`
+- `Sources/ServerCore/Router.swift`
+- `Sources/ServerCore/RequestHandler.swift`
+- `Tests/ServerCoreTests/RouterTests.swift`
+- `Tests/IntegrationTests/MCPProxyIntegrationTests.swift`
+
+### Exit Criteria
+
+- The supported MCP remote client contract is documented.
+- Proxy auth expectations are tested.
+- SSE status is explicit: either supported and tested, or deferred and documented.
+
+### Commit
+
+- Suggested message: `docs: lock down mcp hub contract and baseline tests`
 
 ---
 
-### Execution Roadmap
+## Phase 1: Complete the Host-Side MCP Proxy Surface
 
-#### Phase 1: Foundation & Proxy Aggregator (Completed ✅)
-- **Status:** **DONE**. In our previous sessions, we successfully implemented `MCPServiceManager` as the MCPAggregator. It connects to sub-servers, prefixes their tool names to prevent collisions, natively exposes them over HTTP/SSE via `/mcp/messages` using `StatelessHTTPServerTransport`, and integrates cleanly with the daemon lifecycle.
+### Goal
 
-#### Phase 2: Stdio CLI Bridge (Bridge for Claude Desktop)
-- Native MCP clients like Claude Desktop only connect via standard I/O (stdio). They cannot connect directly to our HTTP/SSE endpoints via their config files.
-- **Goal:** Implement a lightweight `llmserverplus mcp-bridge` CLI command. When run, it takes `stdin` and forwards it via HTTP POST to our local daemon's `/mcp/messages` endpoint, and pipes the daemon's responses back out to `stdout`. This allows Claude Desktop to use `llmserverplus` as its sole unified toolbox.
-- **Status:** **DONE** (`Sources/LLMServerCLI/MCPBridgeCommand.swift`, commit `11d1f4ee`).
+Make `llmserverplus` a reliable upstream MCP hub for remote clients, not just an internal aggregator with partial proxy coverage.
 
-#### Phase 3: Server-Side Agentic Loop (Making OpenCat Work)
-- **The Problem:** OpenCat speaks standard OpenAI `/v1/chat/completions`. It understands text, not MCP. To let OpenCat use tools like `vikunja`, the server must handle the back-and-forth reasoning loop internally.
-- **Step 3.1 – MCP Activation & Auto-Execute Config**
-  - Add `mcp.autoExecute` boolean to `ServerConfig`.
-- **Step 3.2 – ToolExecutionLoop & Circuit Breaker**
-  - Create the `ToolExecutionLoop` to intercept chat completion requests. It injects the tool schemas from `MCPAggregator` into the LLM context, evaluates the model, executes tools when requested, and loops back injecting the tool results until a final text response is produced.
-  - Implement a token circuit breaker (`maxTokensPerLoop`) to forcefully exit and prevent MLX OOM crashes.
-- **Step 3.3 – In-Stream Tracing (Crucial UX)**
-  - For streaming requests (which OpenCat uses), `llmserverplus` must stream standard Markdown tokens back to OpenCat *while* it's thinking and executing tools.
-  - Example output streamed to OpenCat:
-    `> 🛠️ **Calling Tool:** vikunja_create_task...`
-    `> ✅ **Success**`
-    `(Final LLM response text)`
-- **Status:** **DONE** (`Sources/ServerCore/ToolExecutionLoop.swift`, commit `11d1f4ee`).
+### Deliverables
 
-#### Phase 4: Observability & Release
-- Add structured logging for agentic reasoning steps in the menubar app.
-- Documentation updates for connecting OpenCat and Claude Desktop.
-- **Status:** **DONE** (`Sources/ServerCore/ToolExecutionLoop.swift`, `Sources/ServerCore/OpenAIHandler.swift`, `Sources/ServerCore/RequestHandler.swift`, `Sources/LLMServerModels/RequestLogEntry.swift`, `Sources/LLMServerUI/InsightsViews.swift`). Tool calls are recorded in the request log and surfaced as badges in the Insights view.
+- Fully working proxy request handling for the chosen MVP transport.
+- End-to-end support for at least:
+  - initialize
+  - tools/list
+  - tools/call
+- Correct result routing back to the requesting remote client.
+- Deterministic behavior under concurrent requests.
+
+### TDD Steps
+
+1. Add failing integration tests covering:
+   - proxy `tools/call` success
+   - proxy `tools/call` tool-not-found error mapping
+   - proxy call against stdio-backed MCP server through hub surface
+   - concurrent remote calls to different tools
+   - concurrent remote calls to the same underlying server
+   - remote call with bearer auth required
+2. Add tests for response content integrity:
+   - text content
+   - structured content
+   - `_meta`
+   - image/resource payload pass-through when present
+3. If SSE is part of MVP, add failing tests for:
+   - initial connection handshake
+   - event stream framing
+   - cleanup on disconnect
+
+### Implementation Tasks
+
+1. Audit and tighten `MCPServiceManager.handleProxyRequest` so it reflects the declared contract.
+2. Ensure `tools/call` is fully wired through proxy transport, not only via `/mcp/call` admin endpoint.
+3. Ensure header normalization does not accidentally break SSE if SSE is supported.
+4. Ensure errors are mapped consistently:
+   - unknown tool
+   - server unavailable
+   - timeout
+   - invalid params
+5. Ensure the actor state remains safe for concurrent request handling.
+6. Ensure hub shutdown properly tears down active proxy transport state and child MCP connections.
+
+### Files Likely Touched
+
+- `Sources/Inference/MCPService.swift`
+- `Sources/ServerCore/MCPTransportAdapter.swift`
+- `Sources/ServerCore/RequestHandler.swift`
+- `Tests/IntegrationTests/MCPProxyIntegrationTests.swift`
+- `Tests/InferenceTests/MCPServiceTests.swift`
+
+### Exit Criteria
+
+- Remote MCP clients can initialize, list tools, and call tools through the hub surface.
+- Results are returned without corruption.
+- Concurrency tests pass.
+- Admin endpoints and proxy endpoints remain compatible.
+
+### Commit
+
+- Suggested message: `feat: complete host-side mcp proxy tool execution`
 
 ---
 
-### Implementation Directives
+## Phase 2: Add Stable Tool Identity, Health, and Invocation Semantics
 
-Proceed with Phase 2 & Phase 3 as follows:
-1. Implement the `mcp-bridge` CLI command for stdio testing.
-2. Build the `ToolExecutionLoop` logic into the inference pipeline, overriding strict non-agent constraints specifically for this opt-in flow.
+### Goal
+
+Strengthen the hub's internal registry and external behavior so remote clients have stable expectations even as local MCP servers reconnect, fail, or are reconfigured.
+
+### Deliverables
+
+- Stable tool identity semantics for aggregated tools.
+- Better health/error visibility for remote clients and `llmservercontrol`.
+- Predictable behavior during server reconnects and timeouts.
+
+### TDD Steps
+
+1. Add failing tests for registry behavior:
+   - prefixed names remain stable across reconnect
+   - server reconnect does not duplicate tools
+   - disabled server removes its tools from aggregate listing
+   - reconnect preserves metadata when available
+2. Add failing tests for operational behavior:
+   - one bad server does not block unrelated tool calls
+   - timed-out server surfaces clear error to proxy caller
+   - aggregate list reflects partial degradation accurately
+3. Add tests for per-server health and aggregate health JSON shape if changed.
+
+### Implementation Tasks
+
+1. Tighten internal registry refresh rules to avoid stale/duplicate tool state.
+2. Decide whether tool identity is strictly `<prefix>_<name>` for MVP and document that as stable contract.
+3. Improve health reporting if needed:
+   - connection status
+   - last error
+   - tool count
+   - optional last successful refresh timestamp if useful
+4. Ensure `MCPServersHandler` and `/mcp/status` remain authoritative for diagnostics.
+5. Preserve minimalism: avoid introducing a second registry abstraction unless tests force it.
+
+### Files Likely Touched
+
+- `Sources/Inference/MCPService.swift`
+- `Sources/LLMServerModels/MCPModels.swift`
+- `Sources/ServerCore/MCPHandler.swift`
+- `Sources/ServerCore/MCPServersHandler.swift`
+- `Tests/InferenceTests/MCPServiceTests.swift`
+- `Tests/ServerCoreTests/MCPHandlerTests.swift`
+- `Tests/ServerCoreTests/MCPServersHandlerTests.swift`
+
+### Exit Criteria
+
+- Aggregate tool state stays correct across reconnects and partial failures.
+- Remote clients receive actionable errors.
+- Health surfaces are suitable for remote UI display.
+
+### Commit
+
+- Suggested message: `refactor: stabilize mcp registry and health semantics`
+
+---
+
+## Phase 3: Add Just-in-Time Tool Discovery and Filtering
+
+### Goal
+
+Reduce prompt bloat by allowing remote clients and agentic workflows to request a small, relevant subset of tools instead of the full registry.
+
+This is the main missing capability relative to the MCP Hub vision.
+
+### MVP Scope
+
+Start with lexical + metadata ranking before semantic embeddings.
+
+Why:
+
+- it is much smaller and easier to validate
+- it will already improve remote-client usability
+- it creates the API and ranking seams needed for later semantic upgrades
+
+### Deliverables
+
+- A new server-side discovery endpoint or query mode returning ranked relevant tools.
+- Ranking based on query text against name/title/description/prefix/server metadata.
+- Optional namespace or server filters.
+- Small-result responses suitable for agent/tool-context reduction.
+
+### TDD Steps
+
+1. Add failing model/unit tests for ranking primitives:
+   - exact name match beats description-only match
+   - prefix/server-name match contributes score
+   - read-only vs destructive hints can be surfaced but do not dominate relevance unless intended
+   - empty query behavior is defined and tested
+2. Add failing handler/integration tests for API behavior:
+   - query returns top N tools sorted by relevance
+   - query with `limit=5` returns 5 or fewer results
+   - query can filter by server name or prefix
+   - query over 200+ synthetic tools returns a stable top 5
+3. Add one performance-oriented integration test with synthetic data to prevent pathological slowness.
+
+### Implementation Tasks
+
+1. Introduce a minimal ranking component in `llmserverplus`.
+2. Prefer a small, explicit scorer first, for example:
+   - exact tool name
+   - token overlap with title/description
+   - server name / tool prefix matches
+   - optional metadata bonus for read-only tools when query looks informational
+3. Add a public API surface for discovery, for example one of:
+   - `GET /mcp/tools/search?q=...&limit=...`
+   - or `POST /mcp/tools/search`
+4. Return enough metadata for client-side display and direct invocation.
+5. Keep the full `/mcp/tools` endpoint intact; discovery is additive.
+
+### Optional Semantic Upgrade Within Phase 3
+
+Only do this after lexical ranking lands and is stable.
+
+1. Add a pluggable ranking protocol so lexical and semantic scoring can coexist.
+2. Evaluate lightweight local embeddings only if lexical ranking proves insufficient.
+3. Keep semantic indexing behind a feature flag until benchmarked.
+
+### Files Likely Touched
+
+- `Sources/LLMServerModels/MCPModels.swift`
+- `Sources/Inference/` new ranking/search type(s)
+- `Sources/ServerCore/MCPHandler.swift`
+- `Sources/ServerCore/Router.swift`
+- `API.md`
+- `Tests/InferenceTests/` new ranking tests
+- `Tests/IntegrationTests/` new MCP search tests
+
+### Exit Criteria
+
+- A remote client can ask for the most relevant tools for a query.
+- Synthetic 200+ tool test passes and returns sensible top results.
+- Full tool listing remains available for diagnostics/admin use.
+
+### Commit
+
+- Suggested message: `feat: add jit mcp tool discovery and ranking`
+
+---
+
+## Phase 4: Build the Remote MCP Client Experience in `llmservercontrol`
+
+### Goal
+
+Turn `llmservercontrol` from an MCP admin browser into a practical remote MCP client for host-side services.
+
+This phase is specifically about the iPhone/iPad use case.
+
+### Example User Story
+
+- User opens `llmservercontrol` on iPhone.
+- App connects to remote `llmserverplus` over Tailscale.
+- User searches for `reminders`, sees relevant host tools exposed by iMCP.
+- User invokes a selected tool and reads the result in a mobile-friendly UI.
+
+### Deliverables
+
+- Remote MCP discovery UI in `llmservercontrol`.
+- Tool detail and invocation UI.
+- Result rendering for common MCP content types.
+- Clear distinction between:
+  - configured MCP servers
+  - all tools
+  - relevant tools for a search/query
+
+### TDD Steps
+
+1. Add API client tests for new discovery endpoint/query mode.
+2. Add app state tests for:
+   - load ranked tools
+   - invoke selected tool
+   - error state propagation
+3. Add UI tests for:
+   - searching tools by intent text
+   - viewing ranked results
+   - opening a tool detail screen
+   - invoking a tool with arguments
+   - displaying tool output
+4. Add E2E tests against the live harness for:
+   - remote MCP search flow
+   - remote MCP call flow
+
+### Implementation Tasks
+
+1. Extend `APIClient` to support the new discovery endpoint.
+2. Extend `AppState` to load and cache:
+   - full MCP server list
+   - full MCP tools list when needed
+   - ranked query results separately
+3. Evolve `MCPView` from admin-centric browsing into dual-mode UX:
+   - browse mode
+   - search-by-task mode
+4. Add a tool detail sheet/screen:
+   - name
+   - title/description
+   - source server
+   - input schema summary
+   - safety hints
+5. Add an invocation form generator for simple JSON-schema-like object inputs.
+6. Add result rendering for:
+   - text
+   - resource/text blocks
+   - image metadata or downloadable references if present
+   - structured JSON fallback
+7. Preserve current MCP server management capabilities.
+
+### Files Likely Touched
+
+- `../llmservercontrol/LLMServerControl/Services/APIClient.swift`
+- `../llmservercontrol/LLMServerControl/Services/AppState.swift`
+- `../llmservercontrol/LLMServerControl/Models/APIModels.swift`
+- `../llmservercontrol/LLMServerControl/Views/MCP/MCPView.swift`
+- `../llmservercontrol/LLMServerControlTests/Unit/`
+- `../llmservercontrol/LLMServerControlTests/UI/`
+- `../llmservercontrol/LLMServerControlTests/Integration/`
+
+### Exit Criteria
+
+- `llmservercontrol` supports host MCP tool search and invocation as a first-class remote client workflow.
+- A user can successfully invoke a host MCP tool from an iPhone/iPad-oriented flow.
+- Existing MCP server management flows still work.
+
+### Commit
+
+- Suggested message: `feat: add remote mcp client workflows to llmservercontrol`
+
+---
+
+## Phase 5: Cross-Repo End-to-End Validation and User-Facing Documentation
+
+### Goal
+
+Validate the real workflow across both repos and document it so a future agent or human can reproduce and extend it.
+
+### Deliverables
+
+- E2E scenario coverage across `llmserverplus` and `llmservercontrol`.
+- Step-by-step setup docs for a host + remote client over Tailscale.
+- A documented example using a host-native tool source such as iMCP.
+
+### TDD Steps
+
+1. Add or expand live/integration harness coverage for:
+   - host with configured MCP server fixture
+   - remote app pointed at non-local URL
+   - remote search query returning ranked tools
+   - remote invocation of host tool
+2. Add one degraded-network or unavailable-server scenario test if practical.
+
+### Implementation Tasks
+
+1. Build a realistic fixture or harness scenario that mimics host-side reminders/search tools.
+2. Confirm all major user flows:
+   - connect to server
+   - auth when required
+   - browse servers
+   - search for relevant tools
+   - invoke tool
+   - read result
+3. Update docs in one or both repos:
+   - host setup
+   - remote app setup
+   - example Tailscale URL usage
+   - recommended bearer-token configuration even over VPN
+   - known limitations
+4. If any public HTTP API changed, ensure `API.md` is fully current.
+
+### Exit Criteria
+
+- The main user story is reproducible from docs.
+- Cross-repo tests cover the happy path.
+- Follow-up items are recorded, not lost in chat history.
+
+### Commit
+
+- Suggested message: `docs: finalize remote mcp hub workflow and e2e coverage`
+
+---
+
+## Phase 6: Optional Hardening - TLS, Pairing, and Extra Security
+
+### Status
+
+Optional. Do not block the main remote MCP workflow on this phase.
+
+### Goal
+
+Provide defense in depth for deployments that want more than VPN/Tailscale transport protection.
+
+### Candidate Deliverables
+
+- Native TLS listener support in `llmserverplus`, or documented reverse-proxy termination guidance.
+- Device pairing flow for `llmservercontrol`.
+- Token issuance/rotation improvements.
+- Server trust UX for mobile clients.
+
+### TDD Steps
+
+1. Add failing auth/transport tests before implementation.
+2. Add client tests for trust/pairing state if pairing is introduced.
+
+### Implementation Options
+
+1. Minimal option:
+   - keep bearer token
+   - document reverse proxy / Tailscale HTTPS usage
+2. Medium option:
+   - add one-time pairing code exchange to mint device token
+3. Full option:
+   - native TLS listener
+   - certificate pinning or trust-on-first-use in client
+
+### Exit Criteria
+
+- Optional security layer is documented and tested.
+- Core remote MCP workflow remains simple for VPN-only users.
+
+### Commit
+
+- Suggested message: `feat: add optional tls and pairing hardening`
+
+---
+
+## Recommended Increment Order
+
+If work must pause and resume across sessions, continue in this exact order:
+
+1. Phase 0
+2. Phase 1
+3. Phase 2
+4. Phase 3 lexical ranking only
+5. Phase 4 client UX
+6. Phase 5 docs and end-to-end hardening
+7. Phase 3 semantic ranking extension if still needed
+8. Phase 6 optional security work
+
+## Session Recovery Checklist
+
+Any agent resuming work should do this first:
+
+1. Read this file completely.
+2. Check the Phase Status Ledger for the last completed phase.
+3. Run `git status` in both repos.
+4. Read the latest relevant tests added for the active phase.
+5. Read the latest API/docs changes related to MCP.
+6. Continue only from the first unchecked or incomplete step in the active phase.
+
+## Phase Close-Out Template
+
+At the end of each phase, append or update the following:
+
+```md
+### Phase X Close-Out
+
+- Date completed:
+- Repo(s) touched:
+- Tests added:
+- Verification commands run:
+- Docs updated:
+- Commit SHA:
+- Pushed to:
+- Deviations from original plan:
+- Follow-up work discovered:
+```
+
+## Immediate Next Action
+
+Continue with Phase 1. Do not begin semantic ranking, mobile UX redesign, or optional security work before the MCP hub contract and proxy behavior are explicitly locked down and tested.
+
+### Phase 0 Close-Out
+
+- Date completed: 2026-05-11
+- Repo(s) touched: `llmserverplus`
+- Tests added:
+  - `POST /mcp/messages tools/call returns proxied tool result`
+  - `GET /mcp/sse returns 405 for stateless MCP hub transport`
+  - `MCP proxy endpoints require bearer auth when configured`
+- Verification commands run:
+  - `swift test --filter MCPProxyIntegrationTests`
+- Docs updated:
+  - `API.md`
+  - `README.md`
+  - `mcp-plan.md`
+- Commit SHA: pending
+- Pushed to: pending
+- Deviations from original plan:
+  - Locked MVP transport to stateless `POST /mcp/messages`
+  - Documented `/mcp/sse` as reserved but unsupported rather than implementing SSE in Phase 0
+- Follow-up work discovered:
+  - Phase 1 should add explicit proxy error-mapping coverage for `tools/call`

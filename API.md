@@ -356,6 +356,8 @@ These fields affect local MLX inference only. They do not affect remote provider
 | `GET` | `/mcp/status` | Connection status for all MCP servers |
 | `GET` | `/mcp/tools` | All tools across all connected MCP servers |
 | `POST` | `/mcp/call` | Call an MCP tool |
+| `POST` | `/mcp/messages` | Supported MCP hub transport for remote clients |
+| `GET` | `/mcp/sse` | Reserved MCP SSE path; returns `405 Method Not Allowed` in MVP |
 | `GET` | `/mcp/servers` | List configured MCP servers |
 | `POST` | `/mcp/servers` | Add or replace an MCP server (matched by `name`) |
 | `DELETE` | `/mcp/servers/<name>` | Remove an MCP server |
@@ -365,6 +367,73 @@ These fields affect local MLX inference only. They do not affect remote provider
 ```json
 {"status":"ok"}
 ```
+
+#### MCP hub transport (MVP)
+
+`llmserverplus` exposes a small MCP hub surface for remote clients over plain HTTP.
+
+- Supported public transport: `POST /mcp/messages`
+- Supported JSON-RPC methods through the hub: `initialize`, `tools/list`, `tools/call`
+- Current transport mode is stateless request/response JSON
+- `MCP-Session-Id` is not required and is not used for hub state in MVP
+- `GET /mcp/sse` is not supported in MVP and currently returns `405 Method Not Allowed` with `Allow: POST`
+- `/mcp/tools` and `/mcp/call` remain useful admin and diagnostic shortcuts, but they are not the MCP transport contract for remote clients
+
+These endpoints use the same server-wide bearer-token auth as the rest of the HTTP API. When `authToken` is configured, remote MCP clients must send:
+
+```http
+Authorization: Bearer <token>
+```
+
+For `POST /mcp/messages`, send:
+
+```http
+Content-Type: application/json
+Accept: application/json
+```
+
+**Request** `POST /mcp/messages` initialize:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "1",
+  "method": "initialize",
+  "params": {
+    "protocolVersion": "2024-11-05",
+    "capabilities": {},
+    "clientInfo": {"name": "remote-client", "version": "1.0"}
+  }
+}
+```
+
+**Request** `POST /mcp/messages` tools/list:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "2",
+  "method": "tools/list",
+  "params": {}
+}
+```
+
+**Request** `POST /mcp/messages` tools/call:
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "3",
+  "method": "tools/call",
+  "params": {
+    "name": "playwright_click",
+    "arguments": {"selector": "#submit"}
+  }
+}
+```
+
+**Known MVP limitations**
+
+- No SSE session channel for server-initiated messages
+- No stateful MCP session lifecycle over HTTP
+- Hub responses follow the current stateless transport behavior; fields such as `result.isError` may be omitted when false
 
 **MCP server config object:**
 ```json

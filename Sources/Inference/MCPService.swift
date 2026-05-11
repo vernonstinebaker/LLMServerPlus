@@ -352,7 +352,11 @@ public final actor MCPServiceManager: MCPService {
 
     private func inferredServer(forPrefixedToolName name: String) -> MCPServerConfig? {
         configuredServers.first { server in
-            let prefix = server.toolPrefix.isEmpty ? MCPServerConfig.sanitizedToolPrefix(server.name) : server.toolPrefix
+            let prefix = if server.toolPrefix.isEmpty {
+                MCPServerConfig.sanitizedToolPrefix(server.name)
+            } else {
+                server.toolPrefix
+            }
             return name.hasPrefix(prefix + "_")
         }
     }

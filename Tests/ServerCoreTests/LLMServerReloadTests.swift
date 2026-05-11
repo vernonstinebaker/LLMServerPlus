@@ -338,6 +338,10 @@ private actor StubReloadMCPService: MCPService {
         MCPServerSummary(id: UUID(), name: "stub", connected: false, toolCount: 0, lastError: nil, tools: [])
     }
 
+    func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
+        MCPToolSearchResponse(query: query, results: [])
+    }
+
     func callTool(name _: String, arguments _: JSONValue?) async throws -> MCPCallResponse {
         MCPCallResponse(content: [], isError: false)
     }

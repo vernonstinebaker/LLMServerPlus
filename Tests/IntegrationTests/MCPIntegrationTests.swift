@@ -62,6 +62,64 @@ struct MCPIntegrationTests {
         #expect(result.content.first?.text == "hello")
     }
 
+    @Test("mcp tools search returns ranked results")
+    func mcpToolsSearchReturnsRankedResults() async throws {
+        let config = ServerConfig(port: 0, mcpEnabled: true)
+        let mcpService = StubHTTPMCPService()
+        let server = LLMServer(config: config, modelService: MCPIntegrationModelService(), mcpService: mcpService)
+
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var components = URLComponents()
+        components.scheme = "http"
+        components.host = "127.0.0.1"
+        components.port = port
+        components.path = "/mcp/tools/search"
+        components.queryItems = [
+            URLQueryItem(name: "q", value: "echo demo"),
+            URLQueryItem(name: "limit", value: "1")
+        ]
+
+        let url = try #require(components.url)
+        let (data, response) = try await URLSession.shared.data(from: url)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+
+        let payload = try JSONCoding.decode(MCPToolSearchResponse.self, from: data)
+        #expect(payload.query == "echo demo")
+        #expect(payload.results.count == 1)
+        #expect(payload.results.first?.tool.name == "demo_echo")
+    }
+
+    @Test("mcp tools search supports server filter")
+    func mcpToolsSearchSupportsServerFilter() async throws {
+        let config = ServerConfig(port: 0, mcpEnabled: true)
+        let mcpService = StubHTTPMCPService()
+        let server = LLMServer(config: config, modelService: MCPIntegrationModelService(), mcpService: mcpService)
+
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var components = URLComponents()
+        components.scheme = "http"
+        components.host = "127.0.0.1"
+        components.port = port
+        components.path = "/mcp/tools/search"
+        components.queryItems = [
+            URLQueryItem(name: "q", value: "list"),
+            URLQueryItem(name: "server", value: "webdav")
+        ]
+
+        let url = try #require(components.url)
+        let (data, response) = try await URLSession.shared.data(from: url)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+
+        let payload = try JSONCoding.decode(MCPToolSearchResponse.self, from: data)
+        #expect(payload.results.map(\.tool.name) == ["webdav_list_files"])
+    }
+
     @Test("real remote playwright mcp is reachable when enabled")
     func remotePlaywrightReachable() async throws {
         guard realMCPTestsEnabled else {
@@ -222,15 +280,28 @@ private actor StubHTTPMCPService: MCPService {
 
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(
-            servers: [.init(id: UUID(), name: "demo", connected: true, toolCount: 1)],
-            tools: [.init(
-                name: "demo_echo",
-                title: "Echo Tool",
-                description: "Echo",
-                inputSchema: .object(["type": .string("object")]),
-                annotations: .init(readOnlyHint: true),
-                meta: .object(["vendor.example/source": .string("stub")])
-            )]
+            servers: [
+                .init(id: UUID(), name: "demo", connected: true, toolCount: 1),
+                .init(id: UUID(), name: "webdav", connected: true, toolCount: 1)
+            ],
+            tools: [
+                .init(
+                    name: "demo_echo",
+                    title: "Echo Tool",
+                    description: "Echo text back to the caller",
+                    inputSchema: .object(["type": .string("object")]),
+                    annotations: .init(readOnlyHint: true),
+                    meta: .object(["vendor.example/source": .string("stub")])
+                ),
+                .init(
+                    name: "webdav_list_files",
+                    title: "List Files",
+                    description: "List files in a remote directory",
+                    inputSchema: .object(["type": .string("object")]),
+                    annotations: .init(readOnlyHint: true),
+                    meta: .object(["vendor.example/source": .string("stub")])
+                )
+            ]
         )
     }
 
@@ -249,6 +320,15 @@ private actor StubHTTPMCPService: MCPService {
                 meta: .object(["vendor.example/source": .string("stub")])
             )]
         )
+    }
+
+    func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
+        let response = try await listTools()
+        let index = MCPToolSearchIndex(tools: response.tools.map { tool in
+            let serverName = tool.name.hasPrefix("webdav_") ? "webdav" : "demo"
+            return MCPToolSearchDocument(tool: tool, serverName: serverName)
+        })
+        return MCPToolSearchResponse(query: query, results: index.search(query: query, limit: limit, server: server))
     }
 
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {

@@ -108,4 +108,11 @@ struct RouterTests {
         #expect(Router.route(method: .POST, path: "/mcp/messages") == .v1MCPMessage)
         #expect(Router.route(method: .GET, path: "/mcp/messages") == .notFound)
     }
+
+    @Test("GET /mcp/tools/search routes to v1MCPToolsSearch")
+    func routeMCPToolsSearch() {
+        #expect(Router.route(method: .GET, path: "/mcp/tools/search") == .v1MCPToolsSearch)
+        #expect(Router.normalize("/v1/mcp/tools/search?q=reminders&limit=5") == "/mcp/tools/search")
+        #expect(Router.route(method: .POST, path: "/mcp/tools/search") == .notFound)
+    }
 }

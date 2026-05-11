@@ -47,6 +47,34 @@ struct MCPHandlerTests {
         let lastCall = await service.lastCall
         #expect(lastCall?.0 == "webdav_list")
     }
+
+    @Test("search tools returns ranked filtered response")
+    func searchToolsReturnsRankedFilteredResponse() async throws {
+        let handler = MCPHandler(mcpService: StubMCPService())
+
+        let result = await handler.handleSearchTools(queryItems: [
+            URLQueryItem(name: "q", value: "read files"),
+            URLQueryItem(name: "limit", value: "1"),
+            URLQueryItem(name: "server", value: "webdav")
+        ])
+
+        #expect(result.0.code == 200)
+        let data = try #require(result.1.data(using: .utf8))
+        let payload = try JSONCoding.decode(MCPToolSearchResponse.self, from: data)
+        #expect(payload.results.count == 1)
+        #expect(payload.results.first?.tool.name == "webdav_list")
+        #expect(payload.results.first?.score ?? 0 > 0)
+    }
+
+    @Test("search tools returns 400 when query is missing")
+    func searchToolsReturns400WhenQueryMissing() async {
+        let handler = MCPHandler(mcpService: StubMCPService())
+
+        let result = await handler.handleSearchTools(queryItems: [])
+
+        #expect(result.0.code == 400)
+        #expect(result.1.contains("Missing search query"))
+    }
 }
 
 private actor StubMCPService: MCPService {
@@ -85,6 +113,18 @@ private actor StubMCPService: MCPService {
 
     func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
         MCPServerSummary(id: UUID(), name: name, connected: true, toolCount: 1)
+    }
+
+    func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
+        let allTools = try await listTools()
+        let filtered = allTools.tools.filter { tool in
+            guard let server else { return true }
+            return tool.name.hasPrefix(server + "_")
+        }
+        let results = filtered.prefix(limit).enumerated().map { index, tool in
+            MCPToolSearchResult(tool: tool, serverName: "webdav", score: Double(limit - index))
+        }
+        return MCPToolSearchResponse(query: query, results: Array(results))
     }
 
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {

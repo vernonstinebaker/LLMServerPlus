@@ -355,6 +355,7 @@ These fields affect local MLX inference only. They do not affect remote provider
 | `GET` | `/mcp/health` | MCP subsystem liveness |
 | `GET` | `/mcp/status` | Connection status for all MCP servers |
 | `GET` | `/mcp/tools` | All tools across all connected MCP servers |
+| `GET` | `/mcp/tools/search` | Ranked MCP tool discovery query |
 | `POST` | `/mcp/call` | Call an MCP tool |
 | `POST` | `/mcp/messages` | Supported MCP hub transport for remote clients |
 | `GET` | `/mcp/sse` | Reserved MCP SSE path; returns `405 Method Not Allowed` in MVP |
@@ -500,6 +501,34 @@ For MVP, aggregated tool identity is the prefixed tool name. As long as a server
   ]
 }
 ```
+
+**Request** `GET /mcp/tools/search?q=reminders&limit=5&server=imcp`:
+
+- `q` is required and must be non-empty
+- `limit` is optional; defaults to `10` and is clamped to `1...50`
+- `server` is optional; when present, results are limited to that server namespace/name
+
+**Response** `GET /mcp/tools/search`:
+```json
+{
+  "query": "reminders",
+  "results": [
+    {
+      "tool": {
+        "name": "imcp_search_reminders",
+        "title": "Search Reminders",
+        "description": "Find reminder items",
+        "inputSchema": {"type": "object"},
+        "annotations": {"readOnlyHint": true}
+      },
+      "serverName": "imcp",
+      "score": 42
+    }
+  ]
+}
+```
+
+The current scorer is lexical and metadata-based. It boosts exact tool-name matches, tool prefix/server-name matches, and token overlap in `name`, `title`, and `description`. It is intended to reduce prompt bloat by returning a small relevant subset, while leaving `GET /mcp/tools` available for full diagnostics.
 
 **Response** `GET /mcp/servers/<name>/health`:
 

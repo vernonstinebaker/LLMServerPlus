@@ -378,6 +378,8 @@ These fields affect local MLX inference only. They do not affect remote provider
 - `MCP-Session-Id` is not required and is not used for hub state in MVP
 - `GET /mcp/sse` is not supported in MVP and currently returns `405 Method Not Allowed` with `Allow: POST`
 - `/mcp/tools` and `/mcp/call` remain useful admin and diagnostic shortcuts, but they are not the MCP transport contract for remote clients
+- `tools/call` now preserves rich MCP results, including `structuredContent`, top-level `_meta`, and mixed content payloads such as text, image, audio, and embedded resources
+- Both stdio-backed and streamable HTTP MCP servers can be reached through the hub surface
 
 These endpoints use the same server-wide bearer-token auth as the rest of the HTTP API. When `authToken` is configured, remote MCP clients must send:
 
@@ -433,7 +435,8 @@ Accept: application/json
 
 - No SSE session channel for server-initiated messages
 - No stateful MCP session lifecycle over HTTP
-- Hub responses follow the current stateless transport behavior; fields such as `result.isError` may be omitted when false
+- Successful hub responses still follow the current stateless transport behavior; fields such as `result.isError` may be omitted when false
+- Slow tool calls are bounded by each server's `toolCallTimeoutSeconds`; when the timeout is hit, the hub returns a `tools/call` result with `isError: true`
 
 **MCP server config object:**
 ```json
@@ -535,6 +538,32 @@ Returns an `MCPServerSummary` including the full `tools` array for the server.
   "_meta": {"vendor.example/executionTimeMs": 42}
 }
 ```
+
+The MCP hub transport at `POST /mcp/messages` preserves the same rich tool result fields. For example, a successful `tools/call` result may include:
+
+```json
+{
+  "jsonrpc": "2.0",
+  "id": "3",
+  "result": {
+    "content": [
+      {"type": "text", "text": "rich: hello"},
+      {
+        "type": "resource",
+        "resource": {
+          "uri": "file:///tmp/rich.txt",
+          "mimeType": "text/plain",
+          "text": "resource body"
+        }
+      }
+    ],
+    "structuredContent": {"ok": true, "echoed": "hello"},
+    "_meta": {"executionTimeMs": 42, "source": "stdio-fixture"}
+  }
+}
+```
+
+For unknown tools, unavailable servers, invalid params, or timed-out tool calls, the hub currently returns a successful JSON-RPC envelope with a `tools/call` result containing `isError: true` and a human-readable text message in `content`.
 
 Tool descriptors now preserve richer MCP metadata when the upstream server provides it, including `title`, `annotations`, `icons`, `outputSchema`, and `_meta`.
 

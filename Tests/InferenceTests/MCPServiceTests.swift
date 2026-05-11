@@ -379,6 +379,43 @@ struct MCPServiceTests {
 
         await manager.stopProxyServer()
     }
+
+    @Test("callTool preserves structured content and top-level meta from stdio server")
+    func callToolPreservesStructuredContentAndMeta() async throws {
+        let scriptURL = try makeSTDIOFixtureScript(name: "mcp-rich-result")
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+
+        let server = MCPServerConfig(
+            name: "rich",
+            transport: .stdio,
+            command: scriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            connectTimeout: .seconds(2)
+        )
+
+        let response = try await manager.callTool(
+            name: "rich_result",
+            arguments: .object(["text": .string("hello")])
+        )
+
+        #expect(response.content.count == 2)
+        #expect(response.content.first?.text == "rich: hello")
+        #expect(response.content.last?.type == "image")
+        #expect(response.structuredContent == .object([
+            "echoed": .string("hello"),
+            "ok": .bool(true)
+        ]))
+        #expect(response.meta == .object([
+            "executionTimeMs": .number(42),
+            "source": .string("stdio-fixture")
+        ]))
+        #expect(response.isError == false)
+
+        await manager.stopProxyServer()
+    }
 }
 
 private func runningProcessIDs(matching term: String) throws -> [Int] {
@@ -402,6 +439,71 @@ private func runningProcessIDs(matching term: String) throws -> [Int] {
     return text
         .split(separator: "\n")
         .compactMap { Int($0) }
+}
+
+private func makeSTDIOFixtureScript(name: String) throws -> URL {
+    let scriptURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("\(name)-\(UUID().uuidString).rb")
+    let script = [
+        "#!/usr/bin/env ruby",
+        "require 'json'",
+        "",
+        "$stdout.sync = true",
+        "",
+        "def send_result(id, result)",
+        "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result })",
+        "end",
+        "",
+        "STDIN.each_line do |line|",
+        "  message = JSON.parse(line)",
+        "",
+        "  case message['method']",
+        "  when 'initialize'",
+        "    send_result(message['id'], {",
+        "      'protocolVersion' => '2025-11-25',",
+        "      'capabilities' => { 'tools' => {} },",
+        "      'serverInfo' => { 'name' => 'rich-result', 'version' => '1.0.0' },",
+        "    })",
+        "  when 'notifications/initialized'",
+        "    next",
+        "  when 'tools/list'",
+        "    send_result(message['id'], {",
+        "      'tools' => [{",
+        "        'name' => 'rich_result',",
+        "        'description' => 'Returns rich MCP result payloads',",
+        "        'inputSchema' => {",
+        "          'type' => 'object',",
+        "          'properties' => { 'text' => { 'type' => 'string' } },",
+        "        },",
+        "      }],",
+        "    })",
+        "  when 'tools/call'",
+        "    text = message.dig('params', 'arguments', 'text') || ''",
+        "    send_result(message['id'], {",
+        "      'content' => [",
+        "        {",
+        "          'type' => 'text',",
+        "          'text' => \"rich: #{text}\",",
+        "          '_meta' => { 'contentSource' => 'stdio-fixture' },",
+        "        },",
+        "        {",
+        "          'type' => 'image',",
+        "          'data' => 'aGVsbG8=',",
+        "          'mimeType' => 'text/plain',",
+        "          '_meta' => { 'imageSource' => 'stdio-fixture' },",
+        "        },",
+        "      ],",
+        "      'structuredContent' => { 'ok' => true, 'echoed' => text },",
+        "      'isError' => false,",
+        "      '_meta' => { 'executionTimeMs' => 42, 'source' => 'stdio-fixture' },",
+        "    })",
+        "  end",
+        "end"
+    ].joined(separator: "\n")
+
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+    return scriptURL
 }
 
 private struct StubModelService: ModelService {

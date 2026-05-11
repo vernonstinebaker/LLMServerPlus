@@ -296,10 +296,11 @@ public final actor MCPServiceManager: MCPService {
             throw MCPServiceError.toolNotFound(name)
         }
 
-        if
-            connections[tool.serverID] == nil,
-            let server = configuredServers.first(where: { $0.id == tool.serverID })
-        {
+        guard let server = configuredServers.first(where: { $0.id == tool.serverID }) else {
+            throw MCPServiceError.serverNotConnected(tool.serverName)
+        }
+
+        if connections[tool.serverID] == nil {
             try await connectIfNeeded(server)
         }
 
@@ -309,11 +310,58 @@ public final actor MCPServiceManager: MCPService {
 
         let argsObject = try Self.argumentsObject(from: arguments)
 
-        let result = try await connection.client.callTool(name: tool.originalName, arguments: argsObject)
+        let result = try await callTool(
+            tool.originalName,
+            arguments: argsObject,
+            on: connection.client,
+            timeout: server.toolCallTimeoutSeconds
+        )
         return MCPCallResponse(
             content: result.content.map(Self.fromMCPContent),
-            isError: result.isError ?? false
+            isError: result.isError ?? false,
+            structuredContent: result.structuredContent.map(Self.valueObjectToJSONValue),
+            meta: result._meta.map(Self.metadataToJSONValue)
         )
+    }
+
+    private func callTool(
+        _ name: String,
+        arguments: [String: Value]?,
+        on client: Client,
+        timeout: TimeInterval
+    ) async throws -> CallTool.Result {
+        let timeoutMilliseconds = max(1, Int64(timeout * 1000))
+        let requestContext = try await client.send(CallTool.request(.init(name: name, arguments: arguments)))
+        let resultTask = Task {
+            try await requestContext.value
+        }
+
+        do {
+            return try await withThrowingTaskGroup(of: CallTool.Result.self) { group in
+                group.addTask {
+                    try await resultTask.value
+                }
+
+                group.addTask {
+                    try await Task.sleep(for: .milliseconds(timeoutMilliseconds))
+                    resultTask.cancel()
+                    try? await client.cancelRequest(requestContext.requestID, reason: "Tool call timed out")
+                    throw MCPServiceError.toolCallTimeout(name)
+                }
+
+                guard let firstResult = try await group.next() else {
+                    throw MCPServiceError.toolCallTimeout(name)
+                }
+
+                group.cancelAll()
+                return firstResult
+            }
+        } catch is CancellationError {
+            throw MCPServiceError.toolCallTimeout(name)
+        } catch {
+            resultTask.cancel()
+            throw error
+        }
     }
 
     private func registeredTool(named name: String) async -> RegisteredTool? {
@@ -904,6 +952,7 @@ public enum MCPServiceError: Error, Sendable, LocalizedError {
     case serverNotConnected(String)
     case invalidArguments
     case connectionTimeout(String)
+    case toolCallTimeout(String)
 
     public var errorDescription: String? {
         switch self {
@@ -917,6 +966,8 @@ public enum MCPServiceError: Error, Sendable, LocalizedError {
             "MCP tool arguments must be a JSON object"
         case let .connectionTimeout(name):
             "MCP server \(name) did not respond within 10 seconds — check command and environment variables"
+        case let .toolCallTimeout(name):
+            "MCP tool call timed out: \(name)"
         }
     }
 }

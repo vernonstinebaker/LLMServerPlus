@@ -14,6 +14,12 @@ struct MCPProxyIntegrationTests {
         }
     }
 
+    private func makeProxyStopTask(_ service: any MCPService) -> Task<Void, Never> {
+        Task {
+            await service.stopProxyServer()
+        }
+    }
+
     // MARK: - Helpers
 
     private func makeServer(
@@ -167,6 +173,223 @@ struct MCPProxyIntegrationTests {
         #expect(result?["isError"] == nil)
     }
 
+    @Test("POST /mcp/messages tools/call preserves structured content and meta")
+    func proxyToolsCallPreservesStructuredContentAndMeta() async throws {
+        let svc = try await StubProxyMCPService.withRichTool()
+        try await svc.startProxyServer()
+        let (server, port) = try await makeServer(mcpService: svc)
+        defer { _ = makeServerStopTask(server) }
+
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "4",
+            "method": "tools/call",
+            "params": [
+                "name": "rich_stub",
+                "arguments": ["text": "hello"] as [String: Any]
+            ] as [String: Any]
+        ]
+
+        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        #expect(response.statusCode == 200)
+
+        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let result = parsed?["result"] as? [String: Any]
+        let content = result?["content"] as? [[String: Any]]
+        let structuredContent = result?["structuredContent"] as? [String: Any]
+        let meta = result?["_meta"] as? [String: Any]
+
+        #expect(content?.count == 2)
+        #expect(content?.first?["text"] as? String == "rich: hello")
+        #expect(content?.last?["type"] as? String == "resource")
+        #expect(structuredContent?["echoed"] as? String == "hello")
+        #expect(structuredContent?["ok"] as? Bool == true)
+        #expect(meta?["source"] as? String == "proxy-fixture")
+    }
+
+    @Test("POST /mcp/messages tools/call against stdio-backed server preserves rich payloads")
+    func proxyToolsCallAgainstSTDIOBackedServerPreservesRichPayloads() async throws {
+        let scriptURL = try makeRichSTDIOProxyScript()
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+
+        let manager = MCPServiceManager(configuredServers: [
+            MCPServerConfig(
+                name: "rich",
+                transport: .stdio,
+                command: scriptURL.path,
+                autoConnect: true
+            )
+        ])
+        let (server, port) = try await makeServer(mcpService: manager)
+        defer {
+            _ = makeServerStopTask(server)
+            _ = makeProxyStopTask(manager)
+        }
+
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "10",
+            "method": "tools/call",
+            "params": [
+                "name": "rich_result",
+                "arguments": ["text": "hello"] as [String: Any]
+            ] as [String: Any]
+        ]
+
+        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        #expect(response.statusCode == 200)
+
+        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let result = try #require(parsed?["result"] as? [String: Any])
+        let content = try #require(result["content"] as? [[String: Any]])
+        let structuredContent = try #require(result["structuredContent"] as? [String: Any])
+        let meta = try #require(result["_meta"] as? [String: Any])
+        let resource = try #require(content.last?["resource"] as? [String: Any])
+
+        #expect(content.first?["text"] as? String == "rich: hello")
+        #expect(content.last?["type"] as? String == "resource")
+        #expect(resource["uri"] as? String == "file:///tmp/rich.txt")
+        #expect(resource["mimeType"] as? String == "text/plain")
+        #expect(resource["text"] as? String == "resource body")
+        #expect(structuredContent["echoed"] as? String == "hello")
+        #expect(structuredContent["ok"] as? Bool == true)
+        #expect(meta["source"] as? String == "stdio-fixture")
+        #expect(meta["executionTimeMs"] as? Double == 42)
+    }
+
+    @Test("POST /mcp/messages unknown tool returns isError result")
+    func proxyUnknownToolReturnsErrorResult() async throws {
+        let scriptURL = try makeRichSTDIOProxyScript()
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+
+        let manager = MCPServiceManager(configuredServers: [
+            MCPServerConfig(
+                name: "rich",
+                transport: .stdio,
+                command: scriptURL.path,
+                autoConnect: true
+            )
+        ])
+        let (server, port) = try await makeServer(mcpService: manager)
+        defer {
+            _ = makeServerStopTask(server)
+            _ = makeProxyStopTask(manager)
+        }
+
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "11",
+            "method": "tools/call",
+            "params": [
+                "name": "rich_missing_tool",
+                "arguments": [:] as [String: Any]
+            ] as [String: Any]
+        ]
+
+        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        #expect(response.statusCode == 200)
+
+        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let result = parsed?["result"] as? [String: Any]
+        let content = result?["content"] as? [[String: Any]]
+        #expect(result?["isError"] as? Bool == true)
+        #expect(content?.first?["text"] as? String == "MCP tool not found: rich_missing_tool")
+    }
+
+    @Test("concurrent remote tool calls to same stdio-backed server succeed")
+    func concurrentRemoteToolCallsToSameSTDIOBackedServerSucceed() async throws {
+        let scriptURL = try makeRichSTDIOProxyScript()
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+
+        let manager = MCPServiceManager(configuredServers: [
+            MCPServerConfig(
+                name: "rich",
+                transport: .stdio,
+                command: scriptURL.path,
+                autoConnect: true
+            )
+        ])
+        let (server, port) = try await makeServer(mcpService: manager)
+        defer {
+            _ = makeServerStopTask(server)
+            _ = makeProxyStopTask(manager)
+        }
+
+        async let first = mcpPost(port: port, path: "/mcp/messages", body: [
+            "jsonrpc": "2.0",
+            "id": "12",
+            "method": "tools/call",
+            "params": [
+                "name": "rich_result",
+                "arguments": ["text": "hello"] as [String: Any]
+            ] as [String: Any]
+        ])
+        async let second = mcpPost(port: port, path: "/mcp/messages", body: [
+            "jsonrpc": "2.0",
+            "id": "13",
+            "method": "tools/call",
+            "params": [
+                "name": "rich_upper_result",
+                "arguments": ["text": "hello"] as [String: Any]
+            ] as [String: Any]
+        ])
+
+        let ((firstData, firstResponse), (secondData, secondResponse)) = try await (first, second)
+        #expect(firstResponse.statusCode == 200)
+        #expect(secondResponse.statusCode == 200)
+
+        let firstParsed = try JSONSerialization.jsonObject(with: firstData) as? [String: Any]
+        let secondParsed = try JSONSerialization.jsonObject(with: secondData) as? [String: Any]
+        let firstText = (
+            (firstParsed?["result"] as? [String: Any])?["content"] as? [[String: Any]]
+        )?.first?["text"] as? String
+        let secondText = (
+            (secondParsed?["result"] as? [String: Any])?["content"] as? [[String: Any]]
+        )?.first?["text"] as? String
+        #expect(firstText == "rich: hello")
+        #expect(secondText == "HELLO")
+    }
+
+    @Test("POST /mcp/messages tool call timeout returns error result")
+    func proxyToolCallTimeoutReturnsErrorResult() async throws {
+        let scriptURL = try makeSlowSTDIOProxyScript(sleepSeconds: 0.3)
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+
+        let manager = MCPServiceManager(configuredServers: [
+            MCPServerConfig(
+                name: "slow",
+                transport: .stdio,
+                command: scriptURL.path,
+                autoConnect: true,
+                toolCallTimeoutSeconds: 0.05
+            )
+        ])
+        let (server, port) = try await makeServer(mcpService: manager)
+        defer {
+            _ = makeServerStopTask(server)
+            _ = makeProxyStopTask(manager)
+        }
+
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "14",
+            "method": "tools/call",
+            "params": [
+                "name": "slow_wait",
+                "arguments": [:] as [String: Any]
+            ] as [String: Any]
+        ]
+
+        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        #expect(response.statusCode == 200)
+
+        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let result = parsed?["result"] as? [String: Any]
+        let content = result?["content"] as? [[String: Any]]
+        #expect(result?["isError"] as? Bool == true)
+        #expect(content?.first?["text"] as? String == "MCP tool call timed out: wait")
+    }
+
     @Test("GET /mcp/sse returns 405 for stateless MCP hub transport")
     func proxySSEIsExplicitlyUnsupported() async throws {
         let svc = StubProxyMCPService()
@@ -268,6 +491,7 @@ private final actor StubProxyMCPService: MCPService {
     private var proxyServer: Server?
     private var proxyTask: Task<Void, Never>?
     private var hasEchoTool = false
+    private var hasRichTool = false
 
     static func withEchoTool() async throws -> StubProxyMCPService {
         let svc = StubProxyMCPService()
@@ -275,8 +499,18 @@ private final actor StubProxyMCPService: MCPService {
         return svc
     }
 
+    static func withRichTool() async throws -> StubProxyMCPService {
+        let svc = StubProxyMCPService()
+        await svc.injectRichTool()
+        return svc
+    }
+
     func injectEchoTool() {
         hasEchoTool = true
+    }
+
+    func injectRichTool() {
+        hasRichTool = true
     }
 
     func startProxyServer() async throws {
@@ -288,28 +522,68 @@ private final actor StubProxyMCPService: MCPService {
             capabilities: .init(tools: .init(listChanged: true))
         )
         let capturedHasEcho = hasEchoTool
+        let capturedHasRich = hasRichTool
         await server.withMethodHandler(ListTools.self) { _ in
+            var tools: [Tool] = []
             if capturedHasEcho {
-                return .init(tools: [
+                tools.append(
                     Tool(
                         name: "echo_stub",
                         description: "Echoes input",
                         inputSchema: .object(["type": .string("object")])
                     )
-                ])
+                )
             }
-            return .init(tools: [])
+            if capturedHasRich {
+                tools.append(
+                    Tool(
+                        name: "rich_stub",
+                        description: "Returns structured content and metadata",
+                        inputSchema: .object(["type": .string("object")])
+                    )
+                )
+            }
+            return .init(tools: tools)
         }
         await server.withMethodHandler(CallTool.self) { params in
-            guard capturedHasEcho, params.name == "echo_stub" else {
+            if capturedHasEcho, params.name == "echo_stub" {
+                let text = params.arguments?["text"]?.stringValue ?? ""
+                return .init(content: [.text(text: "echo: \(text)", annotations: nil, _meta: nil)])
+            }
+
+            if capturedHasRich, params.name == "rich_stub" {
+                let text = params.arguments?["text"]?.stringValue ?? ""
                 return .init(
-                    content: [.text(text: "Unknown tool", annotations: nil, _meta: nil)],
-                    isError: true
+                    content: [
+                        .text(
+                            text: "rich: \(text)",
+                            annotations: nil,
+                            _meta: Metadata(additionalFields: ["contentSource": .string("proxy-fixture")])
+                        ),
+                        .resource(
+                            resource: .text(
+                                "resource body",
+                                uri: "file:///tmp/rich.txt",
+                                mimeType: "text/plain",
+                                _meta: Metadata(additionalFields: ["resourceSource": .string("proxy-fixture")])
+                            ),
+                            annotations: nil,
+                            _meta: Metadata(additionalFields: ["wrapperSource": .string("proxy-fixture")])
+                        )
+                    ],
+                    structuredContent: .object([
+                        "echoed": .string(text),
+                        "ok": .bool(true)
+                    ]),
+                    isError: false,
+                    _meta: Metadata(additionalFields: ["source": .string("proxy-fixture")])
                 )
             }
 
-            let text = params.arguments?["text"]?.stringValue ?? ""
-            return .init(content: [.text(text: "echo: \(text)", annotations: nil, _meta: nil)])
+            return .init(
+                content: [.text(text: "Unknown tool", annotations: nil, _meta: nil)],
+                isError: true
+            )
         }
         proxyTask = Task.detached(priority: .userInitiated) {
             try? await server.start(transport: transport)
@@ -375,4 +649,131 @@ private struct ProxyTestModelService: ModelService {
     {
         AsyncThrowingStream { $0.finish() }
     }
+}
+
+private func makeRichSTDIOProxyScript() throws -> URL {
+    let scriptURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mcp-rich-proxy-\(UUID().uuidString).rb")
+    let script = [
+        "#!/usr/bin/env ruby",
+        "require 'json'",
+        "",
+        "$stdout.sync = true",
+        "",
+        "def send_result(id, result)",
+        "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result })",
+        "end",
+        "",
+        "STDIN.each_line do |line|",
+        "  message = JSON.parse(line)",
+        "",
+        "  case message['method']",
+        "  when 'initialize'",
+        "    send_result(message['id'], {",
+        "      'protocolVersion' => '2025-11-25',",
+        "      'capabilities' => { 'tools' => {} },",
+        "      'serverInfo' => { 'name' => 'rich-proxy', 'version' => '1.0.0' },",
+        "    })",
+        "  when 'notifications/initialized'",
+        "    next",
+        "  when 'tools/list'",
+        "    send_result(message['id'], {",
+        "      'tools' => [",
+        "        {",
+        "          'name' => 'rich_result',",
+        "          'description' => 'Returns structured and resource payloads',",
+        "          'inputSchema' => { 'type' => 'object', 'properties' => { 'text' => { 'type' => 'string' } } },",
+        "        },",
+        "        {",
+        "          'name' => 'upper_result',",
+        "          'description' => 'Uppercases text',",
+        "          'inputSchema' => { 'type' => 'object', 'properties' => { 'text' => { 'type' => 'string' } } },",
+        "        },",
+        "      ],",
+        "    })",
+        "  when 'tools/call'",
+        "    text = message.dig('params', 'arguments', 'text') || ''",
+        "    case message.dig('params', 'name')",
+        "    when 'rich_result'",
+        "      send_result(message['id'], {",
+        "        'content' => [",
+        "          { 'type' => 'text', 'text' => \"rich: #{text}\" },",
+        "          {",
+        "            'type' => 'resource',",
+        "            'resource' => {",
+        "              'uri' => 'file:///tmp/rich.txt',",
+        "              'mimeType' => 'text/plain',",
+        "              'text' => 'resource body',",
+        "            },",
+        "          },",
+        "        ],",
+        "        'structuredContent' => { 'ok' => true, 'echoed' => text },",
+        "        'isError' => false,",
+        "        '_meta' => { 'executionTimeMs' => 42, 'source' => 'stdio-fixture' },",
+        "      })",
+        "    when 'upper_result'",
+        "      sleep 0.05",
+        "      send_result(message['id'], {",
+        "        'content' => [{ 'type' => 'text', 'text' => text.upcase }],",
+        "        'isError' => false,",
+        "      })",
+        "    else",
+        "      send_result(message['id'], {",
+        "        'content' => [{ 'type' => 'text', 'text' => \"Unknown tool: #{message.dig('params', 'name')}\" }],",
+        "        'isError' => true,",
+        "      })",
+        "    end",
+        "  end",
+        "end"
+    ].joined(separator: "\n")
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+    return scriptURL
+}
+
+private func makeSlowSTDIOProxyScript(sleepSeconds: Double) throws -> URL {
+    let scriptURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mcp-slow-proxy-\(UUID().uuidString).rb")
+    let script = [
+        "#!/usr/bin/env ruby",
+        "require 'json'",
+        "",
+        "$stdout.sync = true",
+        "",
+        "def send_result(id, result)",
+        "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result })",
+        "end",
+        "",
+        "STDIN.each_line do |line|",
+        "  message = JSON.parse(line)",
+        "",
+        "  case message['method']",
+        "  when 'initialize'",
+        "    send_result(message['id'], {",
+        "      'protocolVersion' => '2025-11-25',",
+        "      'capabilities' => { 'tools' => {} },",
+        "      'serverInfo' => { 'name' => 'slow-proxy', 'version' => '1.0.0' },",
+        "    })",
+        "  when 'notifications/initialized'",
+        "    next",
+        "  when 'tools/list'",
+        "    send_result(message['id'], {",
+        "      'tools' => [{",
+        "        'name' => 'wait',",
+        "        'description' => 'Sleeps before responding',",
+        "        'inputSchema' => { 'type' => 'object' },",
+        "      }],",
+        "    })",
+        "  when 'tools/call'",
+        "    sleep #{sleepSeconds}",
+        "    send_result(message['id'], {",
+        "      'content' => [{ 'type' => 'text', 'text' => 'finished' }],",
+        "      'isError' => false,",
+        "    })",
+        "  end",
+        "end"
+    ].joined(separator: "\n")
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+    return scriptURL
 }

@@ -12,6 +12,7 @@ public protocol MCPService: Sendable {
     func status() async throws -> MCPStatusResponse
     func listTools() async throws -> MCPToolsResponse
     func listToolsForServer(_ name: String) async throws -> MCPServerSummary
+    func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse
 
     // Proxy Methods
@@ -287,6 +288,17 @@ public final actor MCPServiceManager: MCPService {
         )
     }
 
+    public func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
+        let response = try await listTools()
+        let index = MCPToolSearchIndex(tools: response.tools.compactMap { tool in
+            guard let serverName = inferredServerName(forPrefixedToolName: tool.name, from: response.servers) else {
+                return nil
+            }
+            return MCPToolSearchDocument(tool: tool, serverName: serverName)
+        })
+        return MCPToolSearchResponse(query: query, results: index.search(query: query, limit: limit, server: server))
+    }
+
     public func status() async throws -> MCPStatusResponse {
         await ensureAutoConnectedServersAreConnected()
         return MCPStatusResponse(servers: currentServerSummaries())
@@ -408,6 +420,16 @@ public final actor MCPServiceManager: MCPService {
             }
             return name.hasPrefix(prefix + "_")
         }
+    }
+
+    private func inferredServerName(forPrefixedToolName name: String, from servers: [MCPServerSummary]) -> String? {
+        if let configuredServer = inferredServer(forPrefixedToolName: name) {
+            return configuredServer.name
+        }
+
+        return servers.first(where: { summary in
+            summary.tools?.contains(where: { $0.name == name }) == true
+        })?.name
     }
 
     private static func argumentsObject(from arguments: JSONValue?) throws -> [String: Value]? {

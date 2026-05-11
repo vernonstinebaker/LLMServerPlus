@@ -625,6 +625,10 @@ private final actor StubProxyMCPService: MCPService {
         throw MCPServiceError.invalidConfiguration("stub")
     }
 
+    func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
+        MCPToolSearchResponse(query: query, results: [])
+    }
+
     func callTool(name _: String, arguments _: JSONValue?) async throws -> MCPCallResponse {
         MCPCallResponse(content: [], isError: false)
     }

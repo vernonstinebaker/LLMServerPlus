@@ -268,6 +268,10 @@ private actor StubMCPService: MCPService {
         )
     }
 
+    func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
+        MCPToolSearchResponse(query: query, results: [])
+    }
+
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
         throw MCPServiceError.serverNotConnected("stub")
     }

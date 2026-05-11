@@ -15,6 +15,7 @@ public enum Router {
         case mcpHealth
         case mcpStatus
         case mcpTools
+        case v1MCPToolsSearch
         case mcpCall
         case log
         case logClear
@@ -91,6 +92,8 @@ public enum Router {
             return .mcpStatus
         case (.GET, "/mcp/tools"):
             return .mcpTools
+        case (.GET, "/mcp/tools/search"):
+            return .v1MCPToolsSearch
         case (.POST, "/mcp/call"):
             return .mcpCall
         case (.GET, "/mcp/servers"):

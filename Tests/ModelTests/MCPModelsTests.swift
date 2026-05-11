@@ -41,4 +41,29 @@ struct MCPModelsTests {
 
         #expect(decoded == response)
     }
+
+    @Test("MCPToolSearchResponse round-trips ranked results")
+    func searchResponseRoundTrip() throws {
+        let response = MCPToolSearchResponse(
+            query: "search reminders",
+            results: [
+                MCPToolSearchResult(
+                    tool: MCPToolDescriptor(
+                        name: "imcp_search_reminders",
+                        title: "Search Reminders",
+                        description: "Find reminder items",
+                        inputSchema: .object(["type": .string("object")]),
+                        annotations: .init(readOnlyHint: true)
+                    ),
+                    serverName: "imcp",
+                    score: 42
+                )
+            ]
+        )
+
+        let data = try JSONCoding.encode(response)
+        let decoded = try JSONCoding.decode(MCPToolSearchResponse.self, from: data)
+
+        #expect(decoded == response)
+    }
 }

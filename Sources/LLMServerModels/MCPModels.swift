@@ -192,6 +192,28 @@ public struct MCPToolsResponse: Codable, Sendable, Equatable {
     }
 }
 
+public struct MCPToolSearchResult: Codable, Sendable, Equatable {
+    public let tool: MCPToolDescriptor
+    public let serverName: String
+    public let score: Double
+
+    public init(tool: MCPToolDescriptor, serverName: String, score: Double) {
+        self.tool = tool
+        self.serverName = serverName
+        self.score = score
+    }
+}
+
+public struct MCPToolSearchResponse: Codable, Sendable, Equatable {
+    public let query: String
+    public let results: [MCPToolSearchResult]
+
+    public init(query: String, results: [MCPToolSearchResult]) {
+        self.query = query
+        self.results = results
+    }
+}
+
 public struct MCPStatusResponse: Codable, Sendable, Equatable {
     public let servers: [MCPServerSummary]
 

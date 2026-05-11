@@ -33,6 +33,27 @@ struct MCPHandler {
         }
     }
 
+    func handleSearchTools(queryItems: [URLQueryItem]) async -> (HTTPResponseStatus, String) {
+        guard
+            let query = queryItems.first(where: { $0.name == "q" })?.value?
+                .trimmingCharacters(in: .whitespacesAndNewlines),
+            !query.isEmpty else
+        {
+            return (.badRequest, errorJSON("Missing search query"))
+        }
+
+        let rawLimit = queryItems.first(where: { $0.name == "limit" })?.value.flatMap(Int.init) ?? 10
+        let limit = max(1, min(rawLimit, 50))
+        let server = queryItems.first(where: { $0.name == "server" })?.value
+
+        do {
+            let response = try await mcpService.searchTools(query: query, limit: limit, server: server)
+            return try (.ok, JSONCoding.encodeString(response))
+        } catch {
+            return (.internalServerError, errorJSON(error.localizedDescription))
+        }
+    }
+
     func handleCallTool(body: Data?) async -> (HTTPResponseStatus, String) {
         guard let body else {
             return (.badRequest, errorJSON("Missing request body"))

@@ -28,6 +28,10 @@ struct NullMCPService: MCPService {
         throw MCPServiceError.invalidConfiguration("MCP disabled")
     }
 
+    func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
+        MCPToolSearchResponse(query: query, results: [])
+    }
+
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
         throw MCPServiceError.serverNotConnected("disabled")
     }

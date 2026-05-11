@@ -116,7 +116,7 @@ Update this section at the end of every phase.
 | 0 | Complete | 2026-05-11 | 35004c0e4f449c78c67d80ff38a39df809c760e8 | yes | `/mcp/messages` documented as MVP hub transport, `/mcp/sse` explicitly documented as unsupported |
 | 1 | Complete | 2026-05-11 | f3aba4e0b82b491c6647f8a5738d6e7ae596ce2a | yes | Rich `tools/call` payloads preserved, stdio-backed proxy calls covered, tool-call timeouts bounded |
 | 2 | Complete | 2026-05-11 | 4cd0684f40588f31f343f8e47da3dfe0208cf7bd | yes | Stable prefixed tool identities documented, stale tools removed on refresh/config churn, degraded servers no longer poison healthy tool calls |
-| 3 | Not Started | - | - | - | Tool discovery and JIT filtering |
+| 3 | Complete | 2026-05-11 | e9eb2e89fb3f22f9e6e04b4a6ceca0c93a91c4ec | yes | Added lexical `GET /mcp/tools/search` discovery with server filter, limit clamping, and stable top-result coverage over 200+ synthetic tools |
 | 4 | Not Started | - | - | - | `llmservercontrol` remote MCP client UX |
 | 5 | Not Started | - | - | - | Cross-device E2E validation and docs |
 | 6 | Optional / Not Started | - | - | - | TLS, pairing, and extra hardening |
@@ -620,7 +620,7 @@ At the end of each phase, append or update the following:
 
 ## Immediate Next Action
 
-Continue with Phase 3. Do not begin semantic ranking, mobile UX redesign, or optional security work before the MCP hub contract and proxy behavior are explicitly locked down and tested.
+Continue with Phase 4. Do not begin semantic ranking, mobile UX redesign, or optional security work before the MCP hub contract and proxy behavior are explicitly locked down and tested.
 
 ### Phase 0 Close-Out
 
@@ -701,3 +701,40 @@ Continue with Phase 3. Do not begin semantic ranking, mobile UX redesign, or opt
 - Follow-up work discovered:
   - Phase 3 can rely on the prefixed tool name as the stable discovery/invocation key
   - If remote UI needs more temporal diagnostics later, add them only when a concrete consumer exists
+
+### Phase 3 Close-Out
+
+- Date completed: 2026-05-11
+- Repo(s) touched: `llmserverplus`
+- Tests added:
+  - `GET /mcp/tools/search routes to v1MCPToolsSearch`
+  - `search tools returns ranked filtered response`
+  - `search tools returns 400 when query is missing`
+  - `mcp tools search returns ranked results`
+  - `mcp tools search supports server filter`
+  - `exact tool name match beats description-only match`
+  - `prefix and server name matches contribute to score`
+  - `empty query returns empty results`
+  - `server filter limits matches to that namespace`
+  - `limit caps the number of ranked results`
+  - `synthetic 200 plus tool query returns stable top five`
+  - `MCPToolSearchResponse round-trips ranked results`
+- Verification commands run:
+  - `swift test --filter "(MCPToolSearchIndexTests|MCPHandlerTests|RouterTests|MCPIntegrationTests)"`
+  - `swift test --filter MCPToolSearchIndexTests`
+  - `swift build`
+  - `swift test`
+  - `swiftlint --strict`
+  - `swiftformat --lint .`
+  - `periphery scan`
+- Docs updated:
+  - `API.md`
+  - `mcp-plan.md`
+- Commit SHA: e9eb2e89fb3f22f9e6e04b4a6ceca0c93a91c4ec
+- Pushed to: yes
+- Deviations from original plan:
+  - Landed the MVP as a `GET /mcp/tools/search` endpoint backed by lexical scoring only
+  - Did not add semantic ranking seams or feature flags yet because lexical ranking covered the current scope
+- Follow-up work discovered:
+  - Phase 4 can treat `MCPToolSearchResponse.results[].tool.name` as the invocation key for remote UI flows
+  - If lexical relevance proves weak in real mobile usage, semantic ranking should remain an additive extension rather than replacing this endpoint

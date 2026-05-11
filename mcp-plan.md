@@ -115,7 +115,7 @@ Update this section at the end of every phase.
 |---|---|---|---|---|---|
 | 0 | Complete | 2026-05-11 | 35004c0e4f449c78c67d80ff38a39df809c760e8 | yes | `/mcp/messages` documented as MVP hub transport, `/mcp/sse` explicitly documented as unsupported |
 | 1 | Complete | 2026-05-11 | f3aba4e0b82b491c6647f8a5738d6e7ae596ce2a | yes | Rich `tools/call` payloads preserved, stdio-backed proxy calls covered, tool-call timeouts bounded |
-| 2 | Complete | 2026-05-11 | pending | pending | Stable prefixed tool identities documented, stale tools removed on refresh/config churn, degraded servers no longer poison healthy tool calls |
+| 2 | Complete | 2026-05-11 | 4cd0684f40588f31f343f8e47da3dfe0208cf7bd | yes | Stable prefixed tool identities documented, stale tools removed on refresh/config churn, degraded servers no longer poison healthy tool calls |
 | 3 | Not Started | - | - | - | Tool discovery and JIT filtering |
 | 4 | Not Started | - | - | - | `llmservercontrol` remote MCP client UX |
 | 5 | Not Started | - | - | - | Cross-device E2E validation and docs |
@@ -693,8 +693,8 @@ Continue with Phase 3. Do not begin semantic ranking, mobile UX redesign, or opt
 - Docs updated:
   - `API.md`
   - `mcp-plan.md`
-- Commit SHA: pending
-- Pushed to: pending
+- Commit SHA: 4cd0684f40588f31f343f8e47da3dfe0208cf7bd
+- Pushed to: yes
 - Deviations from original plan:
   - Kept the stable identity contract at prefixed tool names without introducing a second registry abstraction
   - Did not add new health fields beyond `connected`, `toolCount`, `lastError`, and `tools`

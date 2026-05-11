@@ -243,6 +243,7 @@ public final actor MCPServiceManager: MCPService {
     }
 
     private func recordConnectionError(_ error: Error, for server: MCPServerConfig) {
+        removeRegisteredTools(for: server.id)
         states[server.id] = MCPServerState(
             id: server.id,
             isConnected: false,
@@ -446,6 +447,8 @@ public final actor MCPServiceManager: MCPService {
     }
 
     private func registerTools(_ tools: [Tool], for server: MCPServerConfig) {
+        removeRegisteredTools(for: server.id)
+
         let registeredTools = tools.map { tool in
             RegisteredTool(
                 serverID: server.id,
@@ -476,6 +479,10 @@ public final actor MCPServiceManager: MCPService {
         )
     }
 
+    private func removeRegisteredTools(for serverID: UUID) {
+        toolsByName = toolsByName.filter { $0.value.serverID != serverID }
+    }
+
     private func refreshRegisteredToolsFromConnections() async {
         for server in configuredServers where server.enabled {
             if connections[server.id] == nil {
@@ -484,8 +491,13 @@ public final actor MCPServiceManager: MCPService {
             guard let connection = connections[server.id] else {
                 continue
             }
-            if let listed = try? await connection.client.listTools() {
+            do {
+                let listed = try await connection.client.listTools()
                 registerTools(listed.tools, for: server)
+            } catch {
+                await connection.disconnect()
+                connections[server.id] = nil
+                recordConnectionError(error, for: server)
             }
         }
     }

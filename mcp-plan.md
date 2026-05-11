@@ -115,7 +115,7 @@ Update this section at the end of every phase.
 |---|---|---|---|---|---|
 | 0 | Complete | 2026-05-11 | 35004c0e4f449c78c67d80ff38a39df809c760e8 | yes | `/mcp/messages` documented as MVP hub transport, `/mcp/sse` explicitly documented as unsupported |
 | 1 | Complete | 2026-05-11 | f3aba4e0b82b491c6647f8a5738d6e7ae596ce2a | yes | Rich `tools/call` payloads preserved, stdio-backed proxy calls covered, tool-call timeouts bounded |
-| 2 | Not Started | - | - | - | Tool invocation through proxy end-to-end |
+| 2 | Complete | 2026-05-11 | pending | pending | Stable prefixed tool identities documented, stale tools removed on refresh/config churn, degraded servers no longer poison healthy tool calls |
 | 3 | Not Started | - | - | - | Tool discovery and JIT filtering |
 | 4 | Not Started | - | - | - | `llmservercontrol` remote MCP client UX |
 | 5 | Not Started | - | - | - | Cross-device E2E validation and docs |
@@ -620,7 +620,7 @@ At the end of each phase, append or update the following:
 
 ## Immediate Next Action
 
-Continue with Phase 2. Do not begin semantic ranking, mobile UX redesign, or optional security work before the MCP hub contract and proxy behavior are explicitly locked down and tested.
+Continue with Phase 3. Do not begin semantic ranking, mobile UX redesign, or optional security work before the MCP hub contract and proxy behavior are explicitly locked down and tested.
 
 ### Phase 0 Close-Out
 
@@ -672,3 +672,32 @@ Continue with Phase 2. Do not begin semantic ranking, mobile UX redesign, or opt
   - Standardized current proxy error mapping on `tools/call` results with `isError: true` instead of JSON-RPC error envelopes
 - Follow-up work discovered:
   - Phase 2 should decide whether the current `isError` result mapping remains the public contract for all proxy failures
+
+### Phase 2 Close-Out
+
+- Date completed: 2026-05-11
+- Repo(s) touched: `llmserverplus`
+- Tests added:
+  - `tool registry refresh removes stale tools after server tool list changes`
+  - `tool refresh failure clears stale tools and records lastError`
+  - `refreshServers removes tools for servers no longer configured`
+  - `disabled server removes its tools from aggregate listing`
+  - `tool call to healthy server succeeds while another server is broken`
+- Verification commands run:
+  - `swift test --filter MCPServiceTests`
+  - `swift build`
+  - `swift test`
+  - `swiftlint --strict`
+  - `swiftformat --lint .`
+  - `periphery scan`
+- Docs updated:
+  - `API.md`
+  - `mcp-plan.md`
+- Commit SHA: pending
+- Pushed to: pending
+- Deviations from original plan:
+  - Kept the stable identity contract at prefixed tool names without introducing a second registry abstraction
+  - Did not add new health fields beyond `connected`, `toolCount`, `lastError`, and `tools`
+- Follow-up work discovered:
+  - Phase 3 can rely on the prefixed tool name as the stable discovery/invocation key
+  - If remote UI needs more temporal diagnostics later, add them only when a concrete consumer exists

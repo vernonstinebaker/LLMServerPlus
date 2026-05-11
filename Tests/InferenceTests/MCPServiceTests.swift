@@ -4,6 +4,7 @@ import LLMServerModels
 import MCP
 import Testing
 
+@Suite(.serialized)
 struct MCPServiceTests {
     @Test("sanitizes MCP tool prefixes")
     func sanitizesToolPrefix() {
@@ -416,6 +417,197 @@ struct MCPServiceTests {
 
         await manager.stopProxyServer()
     }
+
+    @Test("tool registry refresh removes stale tools after server tool list changes")
+    func toolRegistryRefreshRemovesStaleToolsAfterServerToolListChanges() async throws {
+        let scriptURL = try makeRotatingToolListFixtureScript()
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+
+        let server = MCPServerConfig(
+            name: "rotating",
+            transport: .stdio,
+            command: scriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            connectTimeout: .seconds(2)
+        )
+
+        let initialTools = try await manager.listTools()
+        #expect(initialTools.tools.map(\.name) == ["rotating_alpha"])
+
+        let refreshedCall = try await manager.callTool(name: "rotating_beta", arguments: nil)
+        #expect(refreshedCall.content.first?.text == "beta")
+
+        let refreshedTools = try await manager.listTools()
+        #expect(refreshedTools.tools.map(\.name) == ["rotating_beta"])
+        let summary = try #require(refreshedTools.servers.first)
+        #expect(summary.toolCount == 1)
+        #expect(summary.tools?.map(\.name) == ["rotating_beta"])
+
+        await manager.stopProxyServer()
+    }
+
+    @Test("tool refresh failure clears stale tools and records lastError")
+    func toolRefreshFailureClearsStaleToolsAndRecordsLastError() async throws {
+        let scriptURL = try makeFailingRefreshFixtureScript()
+        let stateURL = URL(fileURLWithPath: scriptURL.path + ".state")
+        defer {
+            try? FileManager.default.removeItem(at: scriptURL)
+            try? FileManager.default.removeItem(at: stateURL)
+        }
+
+        let server = MCPServerConfig(
+            name: "unstable",
+            transport: .stdio,
+            command: scriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            connectTimeout: .seconds(2)
+        )
+
+        let initialTools = try await manager.listTools()
+        #expect(initialTools.tools.map(\.name) == ["unstable_alpha"])
+
+        await #expect(throws: MCPServiceError.self) {
+            _ = try await manager.callTool(name: "unstable_missing", arguments: nil)
+        }
+
+        let status = try await manager.status()
+        let summary = try #require(status.servers.first)
+        #expect(summary.connected == false)
+        #expect(summary.toolCount == 0)
+        #expect(summary.lastError != nil)
+
+        let tools = try await manager.listTools()
+        #expect(tools.tools.isEmpty)
+        #expect(tools.servers.first?.tools?.isEmpty == true)
+
+        await manager.stopProxyServer()
+    }
+
+    @Test("refreshServers removes tools for servers no longer configured")
+    func refreshServersRemovesToolsForRemovedServers() async throws {
+        let firstScriptURL = try makeNamedToolFixtureScript(
+            serverName: "first",
+            toolName: "alpha",
+            responseText: "first"
+        )
+        let secondScriptURL = try makeNamedToolFixtureScript(
+            serverName: "second",
+            toolName: "beta",
+            responseText: "second"
+        )
+        defer {
+            try? FileManager.default.removeItem(at: firstScriptURL)
+            try? FileManager.default.removeItem(at: secondScriptURL)
+        }
+
+        let firstServer = MCPServerConfig(
+            name: "first",
+            transport: .stdio,
+            command: firstScriptURL.path,
+            autoConnect: true
+        )
+        let secondServer = MCPServerConfig(
+            name: "second",
+            transport: .stdio,
+            command: secondScriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(configuredServers: [firstServer, secondServer], connectTimeout: .seconds(2))
+
+        let initialTools = try await manager.listTools()
+        #expect(initialTools.tools.map(\.name) == ["first_alpha", "second_beta"])
+
+        await manager.refreshServers([secondServer])
+
+        let refreshedTools = try await manager.listTools()
+        #expect(refreshedTools.tools.map(\.name) == ["second_beta"])
+        #expect(refreshedTools.servers.map(\.name) == ["second"])
+
+        await manager.stopProxyServer()
+    }
+
+    @Test("disabled server removes its tools from aggregate listing")
+    func disabledServerRemovesItsToolsFromAggregateListing() async throws {
+        let enabledScriptURL = try makeNamedToolFixtureScript(
+            serverName: "enabled",
+            toolName: "alpha",
+            responseText: "enabled"
+        )
+        let disabledScriptURL = try makeNamedToolFixtureScript(
+            serverName: "disabled",
+            toolName: "beta",
+            responseText: "disabled"
+        )
+        defer {
+            try? FileManager.default.removeItem(at: enabledScriptURL)
+            try? FileManager.default.removeItem(at: disabledScriptURL)
+        }
+
+        let enabledServer = MCPServerConfig(
+            name: "enabled",
+            transport: .stdio,
+            command: enabledScriptURL.path,
+            autoConnect: true
+        )
+        let disabledServer = MCPServerConfig(
+            name: "disabled",
+            enabled: false,
+            transport: .stdio,
+            command: disabledScriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(configuredServers: [enabledServer, disabledServer], connectTimeout: .seconds(2))
+
+        let tools = try await manager.listTools()
+        #expect(tools.tools.map(\.name) == ["enabled_alpha"])
+        #expect(tools.servers.count == 2)
+        let disabledSummary = try #require(tools.servers.first(where: { $0.name == "disabled" }))
+        #expect(disabledSummary.connected == false)
+        #expect(disabledSummary.toolCount == 0)
+        #expect(disabledSummary.tools?.isEmpty == true)
+
+        await manager.stopProxyServer()
+    }
+
+    @Test("tool call to healthy server succeeds while another server is broken")
+    func toolCallToHealthyServerSucceedsWhileAnotherServerIsBroken() async throws {
+        let healthyScriptURL = try makeNamedToolFixtureScript(
+            serverName: "healthy",
+            toolName: "echo",
+            responseText: "hello"
+        )
+        defer { try? FileManager.default.removeItem(at: healthyScriptURL) }
+
+        let healthyServer = MCPServerConfig(
+            name: "healthy",
+            transport: .stdio,
+            command: healthyScriptURL.path,
+            autoConnect: true
+        )
+        let brokenServer = MCPServerConfig(
+            name: "broken",
+            transport: .stdio,
+            command: "/nonexistent/binary-broken",
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(configuredServers: [healthyServer, brokenServer], connectTimeout: .seconds(2))
+
+        let response = try await manager.callTool(name: "healthy_echo", arguments: nil)
+        #expect(response.content.first?.text == "hello")
+
+        let status = try await manager.status()
+        let brokenSummary = try #require(status.servers.first(where: { $0.name == "broken" }))
+        #expect(brokenSummary.connected == false)
+        #expect(brokenSummary.lastError != nil)
+
+        await manager.stopProxyServer()
+    }
 }
 
 private func runningProcessIDs(matching term: String) throws -> [Int] {
@@ -496,6 +688,168 @@ private func makeSTDIOFixtureScript(name: String) throws -> URL {
         "      'structuredContent' => { 'ok' => true, 'echoed' => text },",
         "      'isError' => false,",
         "      '_meta' => { 'executionTimeMs' => 42, 'source' => 'stdio-fixture' },",
+        "    })",
+        "  end",
+        "end"
+    ].joined(separator: "\n")
+
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+    return scriptURL
+}
+
+private func makeRotatingToolListFixtureScript() throws -> URL {
+    let scriptURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mcp-rotating-tools-\(UUID().uuidString).rb")
+    let script = [
+        "#!/usr/bin/env ruby",
+        "require 'json'",
+        "",
+        "$stdout.sync = true",
+        "list_calls = 0",
+        "",
+        "def send_result(id, result)",
+        "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result })",
+        "end",
+        "",
+        "STDIN.each_line do |line|",
+        "  message = JSON.parse(line)",
+        "",
+        "  case message['method']",
+        "  when 'initialize'",
+        "    send_result(message['id'], {",
+        "      'protocolVersion' => '2025-11-25',",
+        "      'capabilities' => { 'tools' => {} },",
+        "      'serverInfo' => { 'name' => 'rotating-tools', 'version' => '1.0.0' },",
+        "    })",
+        "  when 'notifications/initialized'",
+        "    next",
+        "  when 'tools/list'",
+        "    list_calls += 1",
+        "    tool_name = list_calls == 1 ? 'alpha' : 'beta'",
+        "    send_result(message['id'], {",
+        "      'tools' => [{",
+        "        'name' => tool_name,",
+        "        'description' => 'Rotating tool',",
+        "        'inputSchema' => { 'type' => 'object' },",
+        "      }],",
+        "    })",
+        "  when 'tools/call'",
+        "    text = case message.dig('params', 'name')",
+        "           when 'alpha' then 'alpha'",
+        "           when 'beta' then 'beta'",
+        "           else 'unknown'",
+        "           end",
+        "    send_result(message['id'], {",
+        "      'content' => [{ 'type' => 'text', 'text' => text }],",
+        "      'isError' => false,",
+        "    })",
+        "  end",
+        "end"
+    ].joined(separator: "\n")
+
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+    return scriptURL
+}
+
+private func makeFailingRefreshFixtureScript() throws -> URL {
+    let scriptURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mcp-failing-refresh-\(UUID().uuidString).rb")
+    let statePath = scriptURL.path + ".state"
+    let script = [
+        "#!/usr/bin/env ruby",
+        "require 'json'",
+        "",
+        "$stdout.sync = true",
+        "STATE_PATH = \(statePath.debugDescription)",
+        "",
+        "def send_result(id, result)",
+        "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result })",
+        "end",
+        "",
+        "def send_error(id, message)",
+        "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'error' => { 'code' => -32603, 'message' => message } })",
+        "end",
+        "",
+        "STDIN.each_line do |line|",
+        "  message = JSON.parse(line)",
+        "",
+        "  case message['method']",
+        "  when 'initialize'",
+        "    send_result(message['id'], {",
+        "      'protocolVersion' => '2025-11-25',",
+        "      'capabilities' => { 'tools' => {} },",
+        "      'serverInfo' => { 'name' => 'failing-refresh', 'version' => '1.0.0' },",
+        "    })",
+        "  when 'notifications/initialized'",
+        "    next",
+        "  when 'tools/list'",
+        "    list_calls = File.exist?(STATE_PATH) ? File.read(STATE_PATH).to_i : 0",
+        "    list_calls += 1",
+        "    File.write(STATE_PATH, list_calls.to_s)",
+        "    if list_calls == 1",
+        "      send_result(message['id'], {",
+        "        'tools' => [{",
+        "          'name' => 'alpha',",
+        "          'description' => 'Initial tool',",
+        "          'inputSchema' => { 'type' => 'object' },",
+        "        }],",
+        "      })",
+        "    else",
+        "      send_error(message['id'], 'forced tools/list failure')",
+        "    end",
+        "  when 'tools/call'",
+        "    send_result(message['id'], {",
+        "      'content' => [{ 'type' => 'text', 'text' => 'alpha' }],",
+        "      'isError' => false,",
+        "    })",
+        "  end",
+        "end"
+    ].joined(separator: "\n")
+
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+    return scriptURL
+}
+
+private func makeNamedToolFixtureScript(serverName: String, toolName: String, responseText: String) throws -> URL {
+    let scriptURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mcp-named-tool-\(serverName)-\(UUID().uuidString).rb")
+    let script = [
+        "#!/usr/bin/env ruby",
+        "require 'json'",
+        "",
+        "$stdout.sync = true",
+        "",
+        "def send_result(id, result)",
+        "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result })",
+        "end",
+        "",
+        "STDIN.each_line do |line|",
+        "  message = JSON.parse(line)",
+        "",
+        "  case message['method']",
+        "  when 'initialize'",
+        "    send_result(message['id'], {",
+        "      'protocolVersion' => '2025-11-25',",
+        "      'capabilities' => { 'tools' => {} },",
+        "      'serverInfo' => { 'name' => \(serverName.debugDescription), 'version' => '1.0.0' },",
+        "    })",
+        "  when 'notifications/initialized'",
+        "    next",
+        "  when 'tools/list'",
+        "    send_result(message['id'], {",
+        "      'tools' => [{",
+        "        'name' => \(toolName.debugDescription),",
+        "        'description' => 'Fixture tool',",
+        "        'inputSchema' => { 'type' => 'object' },",
+        "      }],",
+        "    })",
+        "  when 'tools/call'",
+        "    send_result(message['id'], {",
+        "      'content' => [{ 'type' => 'text', 'text' => \(responseText.debugDescription) }],",
+        "      'isError' => false,",
         "    })",
         "  end",
         "end"

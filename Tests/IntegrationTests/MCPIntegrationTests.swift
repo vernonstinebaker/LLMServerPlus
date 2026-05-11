@@ -6,6 +6,12 @@ import ServerCore
 import Testing
 
 struct MCPIntegrationTests {
+    private func makeServerStopTask(_ server: LLMServer) -> Task<Void, Never> {
+        Task {
+            try? await server.stop()
+        }
+    }
+
     private var realMCPTestsEnabled: Bool {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_REAL_MCP_TESTS"] == "1"
     }
@@ -31,7 +37,7 @@ struct MCPIntegrationTests {
         let server = LLMServer(config: config, modelService: MCPIntegrationModelService(), mcpService: mcpService)
 
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let toolsURL = try #require(URL(string: "http://127.0.0.1:\(port)/mcp/tools"))
         let (toolsData, toolsResponse) = try await URLSession.shared.data(from: toolsURL)
@@ -63,6 +69,11 @@ struct MCPIntegrationTests {
         }
 
         let manager = MCPServiceManager()
+        defer {
+            Task {
+                await manager.stopProxyServer()
+            }
+        }
         await manager.refreshServers([
             MCPServerConfig(
                 name: "playwright",
@@ -87,6 +98,11 @@ struct MCPIntegrationTests {
         let token = try requireEnvironment("LLMSERVERPLUS_MCP_VIKUNJA_TOKEN")
 
         let manager = MCPServiceManager()
+        defer {
+            Task {
+                await manager.stopProxyServer()
+            }
+        }
         await manager.refreshServers([
             MCPServerConfig(
                 name: "vikunja",
@@ -122,6 +138,11 @@ struct MCPIntegrationTests {
         let password = try requireEnvironment("LLMSERVERPLUS_MCP_WEBDAV_PASSWORD")
 
         let manager = MCPServiceManager()
+        defer {
+            Task {
+                await manager.stopProxyServer()
+            }
+        }
         await manager.refreshServers([
             MCPServerConfig(
                 name: "webdav",

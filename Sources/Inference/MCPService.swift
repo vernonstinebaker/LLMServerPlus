@@ -1,6 +1,11 @@
 import Foundation
 import LLMServerModels
 import MCP
+#if canImport(Darwin)
+    import Darwin
+#elseif canImport(Glibc)
+    import Glibc
+#endif
 
 public protocol MCPService: Sendable {
     func refreshServers(_ servers: [MCPServerConfig]) async
@@ -49,13 +54,33 @@ public final actor MCPServiceManager: MCPService {
         func disconnect() async {
             switch self {
             case let .stdio(process, _, client):
+                await Self.stop(process)
                 await client.disconnect()
-                if process.isRunning {
-                    process.terminate()
-                    process.waitUntilExit()
-                }
             case let .http(_, client):
                 await client.disconnect()
+            }
+        }
+
+        static func stop(_ process: Process) async {
+            guard process.isRunning else { return }
+
+            process.terminate()
+            await waitForExit(of: process, timeout: .milliseconds(250))
+            guard process.isRunning else { return }
+
+            process.interrupt()
+            await waitForExit(of: process, timeout: .milliseconds(250))
+            guard process.isRunning else { return }
+
+            kill(process.processIdentifier, SIGKILL)
+            await waitForExit(of: process, timeout: .milliseconds(250))
+        }
+
+        private static func waitForExit(of process: Process, timeout: Duration) async {
+            let clock = ContinuousClock()
+            let deadline = clock.now.advanced(by: timeout)
+            while process.isRunning, clock.now < deadline {
+                try? await Task.sleep(for: .milliseconds(10))
             }
         }
     }
@@ -296,6 +321,14 @@ public final actor MCPServiceManager: MCPService {
             await ensureAutoConnectedServersAreConnected()
         }
 
+        if
+            toolsByName[name] == nil,
+            let server = inferredServer(forPrefixedToolName: name),
+            let attempt = connectionAttempts[server.id]
+        {
+            _ = try? await attempt.task.value
+        }
+
         if toolsByName[name] == nil {
             for (_, attempt) in connectionAttempts {
                 _ = try? await attempt.task.value
@@ -306,7 +339,22 @@ public final actor MCPServiceManager: MCPService {
             await refreshRegisteredToolsFromConnections()
         }
 
+        if
+            toolsByName[name] == nil,
+            let server = inferredServer(forPrefixedToolName: name)
+        {
+            try? await connectIfNeeded(server)
+            await refreshRegisteredToolsFromConnections()
+        }
+
         return toolsByName[name]
+    }
+
+    private func inferredServer(forPrefixedToolName name: String) -> MCPServerConfig? {
+        configuredServers.first { server in
+            let prefix = server.toolPrefix.isEmpty ? MCPServerConfig.sanitizedToolPrefix(server.name) : server.toolPrefix
+            return name.hasPrefix(prefix + "_")
+        }
     }
 
     private static func argumentsObject(from arguments: JSONValue?) throws -> [String: Value]? {
@@ -509,11 +557,8 @@ public final actor MCPServiceManager: MCPService {
             do {
                 _ = try await connectSTDIOClient(client, transport: transport, serverName: server.name)
             } catch {
+                await ClientConnection.stop(process)
                 await client.disconnect()
-                if process.isRunning {
-                    process.terminate()
-                    process.waitUntilExit()
-                }
                 throw error
             }
             return .stdio(process, transport, client)

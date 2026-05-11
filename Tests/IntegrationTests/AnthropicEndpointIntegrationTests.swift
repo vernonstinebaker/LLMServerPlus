@@ -4,12 +4,18 @@ import ServerCore
 import Testing
 
 struct AnthropicEndpointIntegrationTests {
+    private func makeServerStopTask(_ server: LLMServer) -> Task<Void, Never> {
+        Task {
+            try? await server.stop()
+        }
+    }
+
     @Test("messages endpoint supports non-streaming anthropic requests")
     func messagesEndpointReturnsAnthropicResponse() async throws {
         let service = AnthropicEndpointModelService()
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
         request.httpMethod = "POST"
@@ -37,7 +43,7 @@ struct AnthropicEndpointIntegrationTests {
         let service = AnthropicEndpointModelService()
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
         request.httpMethod = "POST"
@@ -64,7 +70,7 @@ struct AnthropicEndpointIntegrationTests {
         let service = AnthropicEndpointModelService(respondWithToolCalls: true)
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
         request.httpMethod = "POST"
@@ -107,7 +113,7 @@ struct AnthropicEndpointIntegrationTests {
         let service = AnthropicEndpointModelService(respondWithToolCalls: true)
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
         request.httpMethod = "POST"
@@ -135,7 +141,7 @@ struct AnthropicEndpointIntegrationTests {
         let service = AnthropicEndpointModelService()
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let body = Data("""
         {

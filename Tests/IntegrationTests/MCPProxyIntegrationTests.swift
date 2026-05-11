@@ -8,6 +8,12 @@ import Testing
 // MARK: - MCP HTTP Proxy End-to-End Tests
 
 struct MCPProxyIntegrationTests {
+    private func makeServerStopTask(_ server: LLMServer) -> Task<Void, Never> {
+        Task {
+            try? await server.stop()
+        }
+    }
+
     // MARK: - Helpers
 
     private func makeServer(
@@ -47,7 +53,7 @@ struct MCPProxyIntegrationTests {
         let svc = StubProxyMCPService()
         try await svc.startProxyServer()
         let (server, port) = try await makeServer(mcpService: svc)
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let body: [String: Any] = [
             "jsonrpc": "2.0",
@@ -74,7 +80,7 @@ struct MCPProxyIntegrationTests {
         let svc = try await StubProxyMCPService.withEchoTool()
         try await svc.startProxyServer()
         let (server, port) = try await makeServer(mcpService: svc)
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         // Step 1: initialize
         let initBody: [String: Any] = [
@@ -111,7 +117,7 @@ struct MCPProxyIntegrationTests {
         let config = ServerConfig(port: 0, mcpEnabled: false)
         let server = LLMServer(config: config, modelService: ProxyTestModelService())
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let body: [String: Any] = [
             "jsonrpc": "2.0",

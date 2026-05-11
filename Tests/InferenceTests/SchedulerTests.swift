@@ -1038,6 +1038,8 @@ struct SchedulerPriorityTests {
         await backend.releaseAll()
         _ = try await s1
         _ = try await s2
+        let id = await backend.waitForCall()
+        await backend.release(id: id)
         try? await queued.value
     }
 }

@@ -4,6 +4,12 @@ import ServerCore
 import Testing
 
 struct OpenAIEndpointIntegrationTests {
+    private func makeServerStopTask(_ server: LLMServer) -> Task<Void, Never> {
+        Task {
+            try? await server.stop()
+        }
+    }
+
     @Test("models endpoint returns model listing")
     func modelsEndpointReturnsListing() async throws {
         let service = EndpointModelService(models: [ModelInfo(
@@ -57,7 +63,7 @@ struct OpenAIEndpointIntegrationTests {
         let service = EndpointModelService(models: [])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
         request.httpMethod = "POST"
@@ -82,7 +88,7 @@ struct OpenAIEndpointIntegrationTests {
         let service = EndpointModelService(models: [])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let body = Data("""
         {
@@ -127,7 +133,7 @@ struct OpenAIEndpointIntegrationTests {
         let service = EndpointModelService(models: [])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let body = Data("""
         {
@@ -155,7 +161,7 @@ struct OpenAIEndpointIntegrationTests {
         let service = EndpointModelService(models: [])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let body = Data("""
         {

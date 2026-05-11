@@ -5,12 +5,18 @@ import ServerCore
 import Testing
 
 struct MenuBarViewModelIntegrationEndToEndTests {
+    private func makeServerStopTask(_ server: LLMServer) -> Task<Void, Never> {
+        Task {
+            try? await server.stop()
+        }
+    }
+
     @Test("loadRuntimeDiagnostics returns reachable when server is running")
     func loadRuntimeDiagnosticsReachableWhenServerUp() async throws {
         let service = MinimalModelService()
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let config = ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1")
         let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
@@ -23,7 +29,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         let service = MinimalModelService()
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let config = ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1")
         let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
@@ -60,7 +66,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         ])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let config = ServerConfig(
             port: port,
@@ -80,7 +86,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         ])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let config = ServerConfig(
             port: port,
@@ -98,7 +104,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
     func pollingUpdatesEndpointReachable() async throws {
         let server = LLMServer(config: ServerConfig(port: 0), modelService: MinimalModelService())
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let store = InMemoryUITestAppStateStore(
             config: ServerConfig(port: port, listenHost: "127.0.0.1"),
@@ -144,7 +150,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         ])
         let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let store = InMemoryUITestAppStateStore(
             config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),
@@ -175,7 +181,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
             diskLoader: { configHolder.config }
         )
         let port = try await server.start()
-        defer { Task { try? await server.stop() } }
+        defer { _ = makeServerStopTask(server) }
 
         let store = E2EConfigHolderStore(holder: configHolder)
         let viewModel = MenuBarViewModel(

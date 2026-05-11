@@ -114,7 +114,7 @@ Update this section at the end of every phase.
 | Phase | Status | Date | Commit | Pushed | Notes |
 |---|---|---|---|---|---|
 | 0 | Complete | 2026-05-11 | 35004c0e4f449c78c67d80ff38a39df809c760e8 | yes | `/mcp/messages` documented as MVP hub transport, `/mcp/sse` explicitly documented as unsupported |
-| 1 | Complete | 2026-05-11 | pending | pending | Rich `tools/call` payloads preserved, stdio-backed proxy calls covered, tool-call timeouts bounded |
+| 1 | Complete | 2026-05-11 | f3aba4e0b82b491c6647f8a5738d6e7ae596ce2a | yes | Rich `tools/call` payloads preserved, stdio-backed proxy calls covered, tool-call timeouts bounded |
 | 2 | Not Started | - | - | - | Tool invocation through proxy end-to-end |
 | 3 | Not Started | - | - | - | Tool discovery and JIT filtering |
 | 4 | Not Started | - | - | - | `llmservercontrol` remote MCP client UX |
@@ -665,8 +665,8 @@ Continue with Phase 2. Do not begin semantic ranking, mobile UX redesign, or opt
 - Docs updated:
   - `API.md`
   - `mcp-plan.md`
-- Commit SHA: pending
-- Pushed to: pending
+- Commit SHA: f3aba4e0b82b491c6647f8a5738d6e7ae596ce2a
+- Pushed to: yes
 - Deviations from original plan:
   - Kept `/mcp/messages` on the stateless transport rather than expanding SSE support
   - Standardized current proxy error mapping on `tools/call` results with `isError: true` instead of JSON-RPC error envelopes

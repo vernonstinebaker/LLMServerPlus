@@ -11,10 +11,14 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         }
     }
 
+    private func makeServer(modelService: any ModelService) -> LLMServer {
+        LLMServer(config: ServerConfig(port: 0), modelService: modelService, persist: { _ in })
+    }
+
     @Test("loadRuntimeDiagnostics returns reachable when server is running")
     func loadRuntimeDiagnosticsReachableWhenServerUp() async throws {
         let service = MinimalModelService()
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -27,7 +31,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
     @Test("loadRuntimeDiagnostics returns cache stats from live server")
     func loadRuntimeDiagnosticsReturnsCacheStats() async throws {
         let service = MinimalModelService()
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -64,7 +68,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         let service = MinimalModelService(models: [
             ModelInfo(id: "openrouter/llama-3.2-1b", name: "llama-3.2-1b", path: "", sizeBytes: 0)
         ])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -84,7 +88,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         let service = MinimalModelService(models: [
             ModelInfo(id: "other-provider/some-model", name: "some-model", path: "", sizeBytes: 0)
         ])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -102,7 +106,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
     @Test("startDiagnosticsPolling updates endpointReachable against live server")
     @MainActor
     func pollingUpdatesEndpointReachable() async throws {
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: MinimalModelService())
+        let server = makeServer(modelService: MinimalModelService())
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -148,7 +152,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
                 sizeBytes: 2_000_000_000
             )
         ])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 

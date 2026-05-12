@@ -107,6 +107,20 @@ struct ServerConfigTests {
         }
     }
 
+    @Test("save(to:) writes human-readable JSON")
+    func saveWritesPrettyPrintedJSON() throws {
+        let path = makeUniqueConfigPath()
+        let config = ServerConfig(port: 5801, modelsDirectory: "/tmp/test-models", mcpEnabled: true)
+
+        try config.save(to: path)
+        let data = try #require(FileManager.default.contents(atPath: path))
+        let json = try #require(String(data: data, encoding: .utf8))
+
+        #expect(json.contains("\n"))
+        #expect(json.contains("  \"port\" : 5801"))
+        #expect(json.contains("  \"modelsDirectory\" : \"/tmp/test-models\""))
+    }
+
     @Test("logLevel defaults to info")
     func logLevelDefault() {
         let config = ServerConfig()

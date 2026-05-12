@@ -261,7 +261,9 @@ public struct ServerConfig: Codable, Sendable {
         if !FileManager.default.fileExists(atPath: dir) {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         }
-        let data = try JSONCoding.encode(self)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        let data = try encoder.encode(self)
         try data.write(to: URL(fileURLWithPath: path), options: .atomic)
     }
 }

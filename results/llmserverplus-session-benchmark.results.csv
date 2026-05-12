@@ -1,4 +1,0 @@
-model,turn,session_id,success,status_code,ttft_ms,total_ms,output_chars,output_bytes,error
-lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,1,bench-9366f18c-3863-4d02-8515-436faf17b5cf,True,200,1916.8125421274453,6830.366083187982,1676,1676,
-lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,2,bench-9366f18c-3863-4d02-8515-436faf17b5cf,True,200,758.0292499624193,5662.083665840328,1350,1350,
-lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,3,bench-9366f18c-3863-4d02-8515-436faf17b5cf,True,200,680.5827498901635,5619.057709118351,1576,1576,

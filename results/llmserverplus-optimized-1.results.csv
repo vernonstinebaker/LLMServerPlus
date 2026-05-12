@@ -1,5 +1,0 @@
-model,turn,session_id,success,status_code,ttft_ms,total_ms,output_chars,output_bytes,error
-mlx-community/Qwen3.5-9B-MLX-4bit,1,bench-3944faf4-b792-4e2d-b3b9-bbd4b7fd38c7,False,200,,396.36599994264543,0,0,peer closed connection without sending complete message body (incomplete chunked read)
-mlx-community/Qwen3.5-27B-4bit,1,bench-03a1ad6b-ccac-499b-84d8-c3e030699ec8,False,,,0.5564168095588684,0,0,All connection attempts failed
-lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,1,bench-87d1c017-4c94-446c-aad5-55e9e0561994,False,,,0.5001660902053118,0,0,All connection attempts failed
-lmstudio-community/GLM-4.7-Flash-MLX-6bit,1,bench-e24a1766-65d3-4891-bce8-9750570c2fe3,False,,,0.4195410292595625,0,0,All connection attempts failed

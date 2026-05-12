@@ -1,7 +1,0 @@
-model,turn,session_id,concurrency_slot,success,status_code,ttft_ms,content_ttft_ms,reasoning_ttft_ms,total_ms,output_chars,content_chars,reasoning_chars,output_bytes,prompt_tokens,completion_tokens,include_reasoning,error
-mlx-community/Qwen3.5-9B-MLX-4bit,1,bench-3247d91a-d5c1-4202-8a1f-2b8fd9fc278a,0,True,200,5175.284207999539,5175.284707999708,,17206.467707999764,1409,1409,0,1409,,,True,
-mlx-community/Qwen3.5-9B-MLX-4bit,2,bench-3247d91a-d5c1-4202-8a1f-2b8fd9fc278a,0,True,200,5158.1284160001815,5158.12858299978,,19450.653707999663,1356,1356,0,1356,,,True,
-mlx-community/Qwen3.5-9B-MLX-4bit,3,bench-3247d91a-d5c1-4202-8a1f-2b8fd9fc278a,0,True,200,3599.3488330004766,3599.349083000561,,15155.117291999886,1337,1337,0,1337,,,True,
-lmstudio-community/GLM-4.7-Flash-MLX-6bit,1,bench-4f34e19f-a0ef-4e51-9ca1-49b20aad8c88,0,True,200,5130.490917000316,5130.491292000443,,22139.095833000283,1232,1232,0,1232,,,True,
-lmstudio-community/GLM-4.7-Flash-MLX-6bit,2,bench-4f34e19f-a0ef-4e51-9ca1-49b20aad8c88,0,True,200,1450.1392089996443,1450.1395839997713,,14978.563374999794,1431,1431,0,1431,,,True,
-lmstudio-community/GLM-4.7-Flash-MLX-6bit,3,bench-4f34e19f-a0ef-4e51-9ca1-49b20aad8c88,0,True,200,1387.2193340002923,1387.2198340004616,,14421.475375000227,1400,1400,0,1400,,,True,

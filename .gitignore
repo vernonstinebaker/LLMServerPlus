@@ -8,6 +8,7 @@ Package.resolved
 default.profraw
 *.profraw
 *.profdata
+results/
 
 # Python virtualenvs and caches
 .bench-venv/

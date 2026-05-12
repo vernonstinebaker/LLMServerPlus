@@ -7,7 +7,7 @@ struct ServerLifecycleTests {
     @Test("server starts and stops on ephemeral port")
     func serverStartsAndStops() async throws {
         let config = ServerConfig(port: 0)
-        let server = LLMServer(config: config, modelService: IntegrationModelService())
+        let server = LLMServer(config: config, modelService: IntegrationModelService(), persist: { _ in })
 
         let port = try await server.start()
         #expect(port > 0)

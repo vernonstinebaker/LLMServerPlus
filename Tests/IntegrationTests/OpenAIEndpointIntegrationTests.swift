@@ -10,6 +10,10 @@ struct OpenAIEndpointIntegrationTests {
         }
     }
 
+    private func makeServer(modelService: any ModelService) -> LLMServer {
+        LLMServer(config: ServerConfig(port: 0), modelService: modelService, persist: { _ in })
+    }
+
     @Test("models endpoint returns model listing")
     func modelsEndpointReturnsListing() async throws {
         let service = EndpointModelService(models: [ModelInfo(
@@ -18,7 +22,7 @@ struct OpenAIEndpointIntegrationTests {
             path: "/tmp/model",
             sizeBytes: 1
         )])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
 
         let (data, response) = try await URLSession.shared
@@ -34,7 +38,7 @@ struct OpenAIEndpointIntegrationTests {
     @Test("chat completions endpoint supports non-streaming")
     func chatCompletionsNonStreaming() async throws {
         let service = EndpointModelService(models: [])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
@@ -61,7 +65,7 @@ struct OpenAIEndpointIntegrationTests {
     @Test("chat completions endpoint supports streaming")
     func chatCompletionsStreaming() async throws {
         let service = EndpointModelService(models: [])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -86,7 +90,7 @@ struct OpenAIEndpointIntegrationTests {
     @Test("chat completions endpoint accepts string stop and JSON tool schema")
     func chatCompletionsAcceptsCompatibleRequestShapes() async throws {
         let service = EndpointModelService(models: [])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -131,7 +135,7 @@ struct OpenAIEndpointIntegrationTests {
     @Test("chat completions endpoint forwards session_id")
     func chatCompletionsForwardSessionID() async throws {
         let service = EndpointModelService(models: [])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -159,7 +163,7 @@ struct OpenAIEndpointIntegrationTests {
     @Test("chat completions endpoint forwards top_k and min_p")
     func chatCompletionsForwardSamplingOverrides() async throws {
         let service = EndpointModelService(models: [])
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 

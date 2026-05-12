@@ -35,7 +35,12 @@ struct MCPProxyIntegrationTests {
             mcpEnabled: mcpEnabled
         )
         let svc = mcpService ?? StubProxyMCPService()
-        let server = LLMServer(config: config, modelService: ProxyTestModelService(), mcpService: svc)
+        let server = LLMServer(
+            config: config,
+            modelService: ProxyTestModelService(),
+            mcpService: svc,
+            persist: { _ in }
+        )
         let port = try await server.start()
         return (server, port)
     }
@@ -453,7 +458,11 @@ struct MCPProxyIntegrationTests {
     @Test("MCP proxy returns 404 when MCP is disabled")
     func proxyReturns404WhenDisabled() async throws {
         let config = ServerConfig(port: 0, mcpEnabled: false)
-        let server = LLMServer(config: config, modelService: ProxyTestModelService())
+        let server = LLMServer(
+            config: config,
+            modelService: ProxyTestModelService(),
+            persist: { _ in }
+        )
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 

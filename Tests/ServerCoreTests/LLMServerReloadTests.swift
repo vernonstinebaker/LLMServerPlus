@@ -10,7 +10,7 @@ struct LLMServerReloadTests {
     func applyReloadUpdatesCurrentConfig() async throws {
         let initialConfig = ServerConfig(port: 0, listenHost: "127.0.0.1")
         let service = StubReloadModelService()
-        let server = LLMServer(config: initialConfig, modelService: service)
+        let server = LLMServer(config: initialConfig, modelService: service, persist: { _ in })
         let boundPort = try await server.start()
 
         let updatedConfig = ServerConfig(port: boundPort, listenHost: "127.0.0.1")
@@ -26,7 +26,7 @@ struct LLMServerReloadTests {
     func applyReloadReplacesModelService() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
         let initialService = StubReloadModelService(tag: "initial")
-        let server = LLMServer(config: config, modelService: initialService)
+        let server = LLMServer(config: config, modelService: initialService, persist: { _ in })
         let boundPort = try await server.start()
 
         let updatedService = StubReloadModelService(tag: "updated")
@@ -47,7 +47,7 @@ struct LLMServerReloadTests {
     func applyReloadPreservesBoundPortAndHost() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
         let service = StubReloadModelService()
-        let server = LLMServer(config: config, modelService: service)
+        let server = LLMServer(config: config, modelService: service, persist: { _ in })
         let boundPort = try await server.start()
 
         let newConfigWithDifferentPort = ServerConfig(port: 9999, listenHost: "0.0.0.0")
@@ -69,7 +69,8 @@ struct LLMServerReloadTests {
         let server = LLMServer(
             config: config,
             modelService: initialService,
-            mcpService: previousMCPService
+            mcpService: previousMCPService,
+            persist: { _ in }
         )
         let boundPort = try await server.start()
 

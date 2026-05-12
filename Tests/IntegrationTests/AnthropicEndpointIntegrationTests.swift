@@ -10,10 +10,14 @@ struct AnthropicEndpointIntegrationTests {
         }
     }
 
+    private func makeServer(modelService: any ModelService) -> LLMServer {
+        LLMServer(config: ServerConfig(port: 0), modelService: modelService, persist: { _ in })
+    }
+
     @Test("messages endpoint supports non-streaming anthropic requests")
     func messagesEndpointReturnsAnthropicResponse() async throws {
         let service = AnthropicEndpointModelService()
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -41,7 +45,7 @@ struct AnthropicEndpointIntegrationTests {
     @Test("messages endpoint supports streaming anthropic requests")
     func messagesEndpointStreaming() async throws {
         let service = AnthropicEndpointModelService()
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -68,7 +72,7 @@ struct AnthropicEndpointIntegrationTests {
     @Test("messages endpoint translates tool_calls response to Anthropic tool_use blocks")
     func messagesEndpointToolCallsResponse() async throws {
         let service = AnthropicEndpointModelService(respondWithToolCalls: true)
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -111,7 +115,7 @@ struct AnthropicEndpointIntegrationTests {
     @Test("messages endpoint streams tool_use blocks")
     func messagesEndpointStreamingToolCalls() async throws {
         let service = AnthropicEndpointModelService(respondWithToolCalls: true)
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -139,7 +143,7 @@ struct AnthropicEndpointIntegrationTests {
     @Test("messages endpoint forwards anthropic top_k")
     func messagesEndpointForwardsTopK() async throws {
         let service = AnthropicEndpointModelService()
-        let server = LLMServer(config: ServerConfig(port: 0), modelService: service)
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 

@@ -12,6 +12,15 @@ struct MCPIntegrationTests {
         }
     }
 
+    private func makeServer(config: ServerConfig, mcpService: any MCPService) -> LLMServer {
+        LLMServer(
+            config: config,
+            modelService: MCPIntegrationModelService(),
+            mcpService: mcpService,
+            persist: { _ in }
+        )
+    }
+
     private var realMCPTestsEnabled: Bool {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_REAL_MCP_TESTS"] == "1"
     }
@@ -34,7 +43,7 @@ struct MCPIntegrationTests {
     func httpMCPEndpoints() async throws {
         let config = ServerConfig(port: 0, mcpEnabled: true)
         let mcpService = StubHTTPMCPService()
-        let server = LLMServer(config: config, modelService: MCPIntegrationModelService(), mcpService: mcpService)
+        let server = makeServer(config: config, mcpService: mcpService)
 
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
@@ -66,7 +75,7 @@ struct MCPIntegrationTests {
     func mcpToolsSearchReturnsRankedResults() async throws {
         let config = ServerConfig(port: 0, mcpEnabled: true)
         let mcpService = StubHTTPMCPService()
-        let server = LLMServer(config: config, modelService: MCPIntegrationModelService(), mcpService: mcpService)
+        let server = makeServer(config: config, mcpService: mcpService)
 
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
@@ -96,7 +105,7 @@ struct MCPIntegrationTests {
     func mcpToolsSearchSupportsServerFilter() async throws {
         let config = ServerConfig(port: 0, mcpEnabled: true)
         let mcpService = StubHTTPMCPService()
-        let server = LLMServer(config: config, modelService: MCPIntegrationModelService(), mcpService: mcpService)
+        let server = makeServer(config: config, mcpService: mcpService)
 
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }

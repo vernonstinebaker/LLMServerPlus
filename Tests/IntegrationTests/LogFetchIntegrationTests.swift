@@ -12,10 +12,19 @@ struct LogFetchIntegrationTests {
         }
     }
 
+    private func makeServer(config: ServerConfig, modelService: any ModelService) -> LLMServer {
+        LLMServer(
+            config: config,
+            modelService: modelService,
+            persist: { _ in },
+            diskLoader: { config }
+        )
+    }
+
     @Test("fetchLog populates requestLog from live server")
     func fetchLogFromLiveServer() async throws {
         let config = ServerConfig(port: 0)
-        let server = LLMServer(config: config, modelService: LogFetchNullModelService())
+        let server = makeServer(config: config, modelService: LogFetchNullModelService())
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -52,7 +61,7 @@ struct LogFetchIntegrationTests {
     @Test("fetchLog reflects entries logged after a request")
     func fetchLogReflectsLoggedEntries() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
-        let server = LLMServer(config: config, modelService: LogFetchNullModelService())
+        let server = makeServer(config: config, modelService: LogFetchNullModelService())
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -84,7 +93,7 @@ struct LogFetchIntegrationTests {
     @Test("chat completion response populates inference fields in log entry")
     func chatCompletionPopulatesInferenceFields() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
-        let server = LLMServer(config: config, modelService: InsightsCaptureModelService())
+        let server = makeServer(config: config, modelService: InsightsCaptureModelService())
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -121,7 +130,7 @@ struct LogFetchIntegrationTests {
     @Test("streaming chat completion populates inference fields in log entry")
     func streamingChatCompletionPopulatesInferenceFields() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
-        let server = LLMServer(config: config, modelService: InsightsStreamingModelService())
+        let server = makeServer(config: config, modelService: InsightsStreamingModelService())
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -156,7 +165,7 @@ struct LogFetchIntegrationTests {
     @Test("inference log excludes non-inference traffic")
     func inferenceLogExcludesNonInferenceTraffic() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
-        let server = LLMServer(config: config, modelService: InsightsCaptureModelService())
+        let server = makeServer(config: config, modelService: InsightsCaptureModelService())
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
@@ -201,7 +210,7 @@ struct LogFetchIntegrationTests {
     @Test("InsightsStats matches expected values after chat completions request")
     func insightsStatsMatchAfterChatCompletion() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
-        let server = LLMServer(config: config, modelService: InsightsCaptureModelService())
+        let server = makeServer(config: config, modelService: InsightsCaptureModelService())
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 

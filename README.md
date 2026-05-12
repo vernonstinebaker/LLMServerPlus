@@ -150,6 +150,55 @@ LLMServerPlus can connect to external MCP servers so their tools are surfaced th
 
 This setup assumes network transport security is handled externally by your VPN or Tailscale deployment. If `authToken` is configured, remote clients must also send `Authorization: Bearer <token>`.
 
+### Remote Client Setup
+
+Typical host plus remote-client flow:
+
+1. Start `llmserverplus` on the host with a reachable VPN or Tailscale address.
+2. Configure one or more MCP servers on the host.
+3. Open `llmservercontrol` on iPhone, iPad, or another Mac and point it at the host URL.
+4. If the host has `authToken` configured, enter the same bearer token in `llmservercontrol` Settings.
+5. Use the MCP tab in `llmservercontrol` to:
+   - browse configured MCP servers
+   - search tools by task or intent text
+   - open tool detail
+   - invoke the selected tool remotely through the host
+
+Recommended host launch example:
+
+```bash
+swift run llmserverplus serve \
+  --port 5801 \
+  --models-dir /Volumes/EnvoyUltra/models \
+  --expose
+```
+
+Recommended remote-client settings example:
+
+- Server URL: `http://<tailscale-hostname-or-ip>:5801`
+- Auth token: recommended even over VPN/Tailscale; if the host config uses `authToken`, remote clients must send the same bearer token
+
+Known MVP limitations:
+
+- Remote MCP transport is `POST /mcp/messages`; `/mcp/sse` remains unsupported.
+- Tool search is lexical ranking only.
+- The mobile client currently focuses on simple string-argument forms generated from the tool schema.
+- Network security is expected to come from VPN or Tailscale unless you add your own reverse proxy or TLS termination.
+
+Host-side note for app-bundled stdio MCP servers:
+
+- If an MCP stdio `command` points inside a macOS `.app` bundle, `llmserverplus` now prelaunches that app bundle before starting the configured MCP binary.
+- This is intended for generic app-bundled MCP servers, not just `iMCP`.
+- For `iMCP`, the companion `iMCP.app` still provides the Bonjour-advertised service that `imcp-server` expects. The host now launches it automatically on cold start when the configured command is `/Users/user/bin/iMCP.app/Contents/MacOS/imcp-server`.
+
+Example host-native MCP workflow with `iMCP`:
+
+1. Configure `iMCP` on the host with `command` set to `/Users/user/bin/iMCP.app/Contents/MacOS/imcp-server`.
+2. Start `llmserverplus` on a Tailscale-reachable address.
+3. In `llmservercontrol`, set the host URL and bearer token.
+4. Search for host-native tools such as reminders, calendars, maps, or weather in the MCP tab.
+5. Open the tool detail and invoke it remotely through the host.
+
 For stdio servers, store the executable path in `command` and pass each CLI token separately in `arguments` rather than packing a shell string.
 
 ```bash
@@ -266,6 +315,11 @@ For live MLX inference benchmarking, use the Xcode-built binary path described a
 Benchmark-backed summary of what actually improved and what did not:
 
 - `docs/local-inference-performance.md`
+
+Latest post-MCP spot check:
+
+- `results/2026-05-12-post-mcp-session-c1.results.json`
+- Compared with `results/2026-04-24-full-xcode-session-c1-c1.results.json`, this post-MCP session benchmark did not show a regression signal on the sampled models.
 
 ## Releases
 

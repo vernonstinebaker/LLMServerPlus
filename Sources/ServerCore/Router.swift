@@ -19,6 +19,8 @@ public enum Router {
         case mcpCall
         case log
         case logClear
+        case inferenceLog
+        case inferenceLogClear
         case v1Shutdown
         case v1Reload
         case v1SettingsGet
@@ -104,6 +106,10 @@ public enum Router {
             return .log
         case (.DELETE, "/log"):
             return .logClear
+        case (.GET, "/log/inference"):
+            return .inferenceLog
+        case (.DELETE, "/log/inference"):
+            return .inferenceLogClear
         case (.POST, "/shutdown"):
             return .v1Shutdown
         case (.POST, "/reload"):

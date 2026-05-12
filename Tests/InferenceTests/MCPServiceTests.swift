@@ -266,6 +266,59 @@ struct MCPServiceTests {
         await manager.stopProxyServer()
     }
 
+    @Test("stdio servers inside app bundles prelaunch the companion app")
+    func appBundleSTDIOCommandPrelaunchesCompanionApp() async throws {
+        let marker = UUID().uuidString
+        let bundleRoot = FileManager.default.temporaryDirectory
+            .appendingPathComponent("FakeIMCP-\(marker).app", isDirectory: true)
+        let executableDirectory = bundleRoot.appendingPathComponent("Contents/MacOS", isDirectory: true)
+        let executableURL = executableDirectory.appendingPathComponent("fake-imcp")
+        try FileManager.default.createDirectory(at: executableDirectory, withIntermediateDirectories: true)
+        defer {
+            try? FileManager.default.removeItem(at: bundleRoot)
+        }
+
+        final class AppLaunchRecorder: @unchecked Sendable {
+            private let lock = NSLock()
+            private var path: String?
+
+            func record(_ value: String) {
+                lock.lock()
+                path = value
+                lock.unlock()
+            }
+
+            func currentPath() -> String? {
+                lock.lock()
+                defer { lock.unlock() }
+                return path
+            }
+        }
+
+        let recorder = AppLaunchRecorder()
+        let server = MCPServerConfig(
+            name: "fake-imcp",
+            transport: .stdio,
+            command: executableURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(
+            configuredServers: [server],
+            connectTimeout: .seconds(2),
+            appLauncher: { url in
+                recorder.record(url.path)
+            }
+        )
+
+        let summary = try await manager.listToolsForServer("fake-imcp")
+
+        #expect(summary.connected == false)
+        #expect(summary.lastError != nil)
+        #expect(recorder.currentPath() == bundleRoot.path)
+
+        await manager.stopProxyServer()
+    }
+
     @Test("failed tool listing disconnects stdio process before retry")
     func failedToolListingDisconnectsSTDIOProcessBeforeRetry() async throws {
         let scriptURL = FileManager.default.temporaryDirectory

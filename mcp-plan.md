@@ -117,8 +117,8 @@ Update this section at the end of every phase.
 | 1 | Complete | 2026-05-11 | f3aba4e0b82b491c6647f8a5738d6e7ae596ce2a | yes | Rich `tools/call` payloads preserved, stdio-backed proxy calls covered, tool-call timeouts bounded |
 | 2 | Complete | 2026-05-11 | 4cd0684f40588f31f343f8e47da3dfe0208cf7bd | yes | Stable prefixed tool identities documented, stale tools removed on refresh/config churn, degraded servers no longer poison healthy tool calls |
 | 3 | Complete | 2026-05-11 | e9eb2e89fb3f22f9e6e04b4a6ceca0c93a91c4ec | yes | Added lexical `GET /mcp/tools/search` discovery with server filter, limit clamping, and stable top-result coverage over 200+ synthetic tools |
-| 4 | Not Started | - | - | - | `llmservercontrol` remote MCP client UX |
-| 5 | Not Started | - | - | - | Cross-device E2E validation and docs |
+| 4 | Complete | 2026-05-12 | ffa2162f0cbd7fc1a7cf1b4f1e7403430b3b8c2c | yes | Remote MCP search, detail, invocation UI, live fixture-backed integration/UI coverage, and stable `Scripts/verify.sh` simulator preboot |
+| 5 | In Progress | 2026-05-12 | - | no | Canonical `llmservercontrol` verification passed, host docs and app-bundled MCP startup hardening landed, post-MCP benchmark spot check showed no sampled regression signal, and full `llmserverplus` quality gates are now green locally; commit/push remain outstanding |
 | 6 | Optional / Not Started | - | - | - | TLS, pairing, and extra hardening |
 
 ## Phase 0: Freeze the Contract and the Baseline
@@ -620,7 +620,35 @@ At the end of each phase, append or update the following:
 
 ## Immediate Next Action
 
-Continue with Phase 4. Do not begin semantic ranking, mobile UX redesign, or optional security work before the MCP hub contract and proxy behavior are explicitly locked down and tested.
+Continue with Phase 5. Keep semantic ranking, mobile UX redesign, and optional security hardening out of scope until the host-plus-remote workflow docs and validation trail are fully recorded.
+
+### Phase 5 Progress Update
+
+- Date updated: 2026-05-12
+- Host runtime validation completed:
+  - Relaunched the updated `.build-xcode` `LLMServerPlusUI.app`
+  - Killed existing `iMCP.app` and `imcp-server` processes before relaunch
+  - Confirmed the host auto-prelaunched `iMCP.app` and reconnected `iMCP` on cold start
+- Benchmark spot check completed:
+  - Ran `Scripts/benchmark/run_bench.sh` against `http://127.0.0.1:5801`
+  - Artifact: `results/2026-05-12-post-mcp-session-c1.results.json`
+  - Compared with `results/2026-04-24-full-xcode-session-c1-c1.results.json`
+  - Sampled models showed no post-MCP regression signal:
+    - `mlx-community/Qwen3.5-9B-MLX-4bit` mean total `39815 ms` -> `15003 ms`
+    - `lmstudio-community/GLM-4.7-Flash-MLX-6bit` mean total `40583 ms` -> `19162 ms`
+    - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` mean total `20417 ms` -> `6126 ms`
+- Cross-repo validation completed:
+  - `../llmservercontrol/Scripts/verify.sh`
+  - Result bundle: `/tmp/LLMServerControl-20260512163913.xcresult`
+- Host quality gates completed:
+  - `swift build`
+  - `swift test`
+  - `swiftlint --strict`
+  - `swiftformat --lint .`
+  - `periphery scan`
+- Remaining Phase 5 work:
+  - Commit and push the current host/docs/test changes when requested
+  - Decide whether to add a dedicated degraded-network scenario now or keep it as documented follow-up
 
 ### Phase 0 Close-Out
 
@@ -738,3 +766,33 @@ Continue with Phase 4. Do not begin semantic ranking, mobile UX redesign, or opt
 - Follow-up work discovered:
   - Phase 4 can treat `MCPToolSearchResponse.results[].tool.name` as the invocation key for remote UI flows
   - If lexical relevance proves weak in real mobile usage, semantic ranking should remain an additive extension rather than replacing this endpoint
+
+### Phase 4 Close-Out
+
+- Date completed: 2026-05-12
+- Repo(s) touched: `llmservercontrol`
+- Tests added:
+  - `APIClientTests.testSearchMCPTools`
+  - `APIModelsTests.testMCPToolSearchResponseDecode`
+  - `AppStateTests.testSearchMCPToolsLoadsRankedResults`
+  - `AppStateTests.testSearchMCPToolsClearsResultsForBlankQuery`
+  - `AppStateTests.testInvokeMCPToolStoresLatestResponse`
+  - `MCPRemoteClientE2ETests.testRemoteMCPSearchFlow`
+  - `MCPRemoteClientE2ETests.testRemoteMCPCallFlow`
+  - `MCPProviderUITests.testMCPSearchShowsRankedRemoteResults`
+  - `MCPProviderUITests.testMCPToolDetailAndInvocationFlow`
+- Verification commands run:
+  - `xcodebuild test -project "LLMServerControl.xcodeproj" -scheme "LLMServerControl" -destination "platform=iOS Simulator,name=iPhone 17 Pro,OS=26.4.1" -only-testing:"LLMServerControlIntegrationTests/MCPRemoteClientE2ETests/testRemoteMCPCallFlow"`
+  - `xcodebuild test -project "LLMServerControl.xcodeproj" -scheme "LLMServerControl" -destination "platform=iOS Simulator,id=6F8ABE81-DA2C-44C4-84BA-596F90BB6154" -only-testing:"LLMServerControlUITests/MCPProviderUITests"`
+  - `Scripts/verify.sh`
+- Docs updated:
+  - `../llmservercontrol/README.md` (follow-up work still in progress for broader remote-setup docs)
+  - `mcp-plan.md`
+- Commit SHA: ffa2162f0cbd7fc1a7cf1b4f1e7403430b3b8c2c
+- Pushed to: yes
+- Deviations from original plan:
+  - Kept the ranked search implementation lexical-only via the host endpoint instead of adding semantic ranking
+  - Stabilized simulator verification by prebooting the target device in `Scripts/verify.sh` rather than splitting the scheme test plan
+- Follow-up work discovered:
+  - Phase 5 should record the host-plus-remote setup steps explicitly in both repos so future sessions do not rely on chat history
+  - Optional degraded-network coverage remains a follow-up, not a Phase 4 blocker

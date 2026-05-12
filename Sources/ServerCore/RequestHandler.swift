@@ -11,6 +11,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private let config: ServerConfig
     private let rateLimiter: RateLimiter?
     private let logStore: RequestLogStore?
+    private let inferenceLogStore: RequestLogStore?
     private let stateRef: NIOLoopBound<RequestState>
 
     private let openAIHandler: OpenAIHandler
@@ -32,6 +33,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         mcpService: (any MCPService)? = nil,
         rateLimiter: RateLimiter? = nil,
         logStore: RequestLogStore? = nil,
+        inferenceLogStore: RequestLogStore? = nil,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
         shutdownHandler: (@Sendable () async -> Void)? = nil,
         localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
@@ -42,6 +44,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         self.config = config
         self.rateLimiter = rateLimiter
         self.logStore = logStore
+        self.inferenceLogStore = inferenceLogStore
         self.mcpService = mcpService ?? NullMCPService()
         stateRef = NIOLoopBound(RequestState(), eventLoop: eventLoop)
 
@@ -78,6 +81,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var requestBodyBuffer: ByteBuffer?
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         let part = unwrapInboundIn(data)
 
@@ -179,6 +183,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                         finishReason: logContext.finishReason
                     )
                     await store.append(entry)
+                    if let inferenceStore = inferenceLogStore, logContext.isInference {
+                        await inferenceStore.append(entry)
+                    }
                 }
             }
 
@@ -194,6 +201,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var tokensPerSecond: Double?
         var finishReason: String?
         var shouldLog: Bool = true
+        var isInference: Bool = false
     }
 
     private func dispatchRoute(
@@ -309,6 +317,24 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             await logStore?.clear()
             sendJSON(status: .ok, body: #"{"cleared":true}"#, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
+        case .inferenceLog:
+            log.shouldLog = false
+            let entries = await inferenceLogStore?.allEntries() ?? []
+            let json: String = if
+                let data = try? JSONCoding.encode(RequestLogResponse(entries: entries)),
+                let string = String(data: data, encoding: .utf8)
+            {
+                string
+            } else {
+                #"{"error":"Failed to encode log entries","entries":[]}"#
+            }
+            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
+        case .inferenceLogClear:
+            log.shouldLog = false
+            await inferenceLogStore?.clear()
+            sendJSON(status: .ok, body: #"{"cleared":true}"#, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
         case .v1Shutdown:
             let (status, body) = await lifecycleHandler.handleShutdown()
             log.status = status
@@ -347,6 +373,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     ) async -> Bool {
         switch route {
         case .chatCompletions:
+            log.isInference = true
             await handleOpenAIChatRoute(
                 head: head,
                 bodyData: bodyData,
@@ -358,6 +385,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             )
             return true
         case .anthropicMessages:
+            log.isInference = true
             await handleAnthropicChatRoute(
                 bodyData: bodyData,
                 ctxBound: ctxBound,
@@ -368,8 +396,22 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             )
             return true
         case let .geminiGenerateContent(model):
+            log.isInference = true
+            log.model = model
             let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(model: model, body: bodyData)
             log.status = status
+            if
+                let data = json.data(using: .utf8),
+                let resp = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: data)
+            {
+                log.promptTokens = resp.usageMetadata?.promptTokenCount
+                log.completionTokens = resp.usageMetadata?.candidatesTokenCount
+                log.finishReason = resp.candidates?.first?.finishReason
+                if let ct = resp.usageMetadata?.candidatesTokenCount, ct > 0 {
+                    let d = Date().timeIntervalSince(requestStart)
+                    if d > 0 { log.tokensPerSecond = Double(ct) / d }
+                }
+            }
             loop.execute {
                 let ctx = ctxBound.value
                 guard ctx.channel.isActive else { return }
@@ -382,6 +424,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             }
             return true
         case let .geminiStreamGenerateContent(model):
+            log.isInference = true
+            log.model = model
             await geminiHandler.handleStreamGenerateContent(
                 model: model,
                 body: bodyData,

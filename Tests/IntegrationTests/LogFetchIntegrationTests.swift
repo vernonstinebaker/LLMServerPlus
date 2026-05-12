@@ -106,8 +106,11 @@ struct LogFetchIntegrationTests {
         await viewModel.fetchLog()
 
         let entry = viewModel.requestLog.first { $0.path.contains("chat/completions") }
+        let inferenceEntry = viewModel.inferenceLog.first { $0.path.contains("chat/completions") }
         #expect(entry != nil)
+        #expect(inferenceEntry != nil)
         #expect(entry?.model == "insights-model")
+        #expect(inferenceEntry?.model == "insights-model")
         #expect(entry?.promptTokens == 10)
         #expect(entry?.completionTokens == 20)
         #expect(entry?.finishReason == "stop")
@@ -140,11 +143,59 @@ struct LogFetchIntegrationTests {
         await viewModel.fetchLog()
 
         let entry = viewModel.requestLog.first { $0.path.contains("chat/completions") }
+        let inferenceEntry = viewModel.inferenceLog.first { $0.path.contains("chat/completions") }
         #expect(entry != nil)
+        #expect(inferenceEntry != nil)
         #expect(entry?.model == "stream-model")
+        #expect(inferenceEntry?.model == "stream-model")
         #expect(entry?.promptTokens == 5)
         #expect(entry?.completionTokens == 3)
         #expect(entry?.statusCode == 200)
+    }
+
+    @Test("inference log excludes non-inference traffic")
+    func inferenceLogExcludesNonInferenceTraffic() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let server = LLMServer(config: config, modelService: InsightsCaptureModelService())
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var settingsReq = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/settings")))
+        settingsReq.httpMethod = "PATCH"
+        settingsReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        settingsReq.httpBody = Data(#"{"logLevel":"error"}"#.utf8)
+        _ = try? await URLSession.shared.data(for: settingsReq)
+
+        var req = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.httpBody = Data(#"{"model":"insights-model","messages":[{"role":"user","content":"hi"}]}"#.utf8)
+        _ = try? await URLSession.shared.data(for: req)
+
+        let store = InMemoryLogFetchAppStateStore(
+            config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        for _ in 0 ..< 10 {
+            await viewModel.fetchLog()
+            if
+                viewModel.requestLog.contains(where: { $0.path == "/settings" }),
+                viewModel.inferenceLog.contains(where: { $0.path.contains("chat/completions") })
+            {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(25))
+        }
+
+        #expect(viewModel.requestLog.contains { $0.path == "/settings" })
+        #expect(!viewModel.inferenceLog.contains { $0.path == "/settings" })
+        #expect(viewModel.inferenceLog.contains { $0.path.contains("chat/completions") })
     }
 
     @Test("InsightsStats matches expected values after chat completions request")

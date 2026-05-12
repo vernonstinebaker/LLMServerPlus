@@ -45,6 +45,8 @@ llmserverplus <command> [options]
 
 Config file: `~/.llmserverplus/config.json`
 Log file: `~/.llmserverplus/server.log`
+Request log: `~/.llmserverplus/request-log.jsonl`
+Inference log archive: `~/.llmserverplus/inference-log.jsonl`
 
 ### Multiple instances
 
@@ -459,7 +461,7 @@ Accept: application/json
 
 `transport`: `"stdio"` or `"streamable_http"`.
 
-For stdio servers, `command` is the executable path and `arguments` are passed to it. `environment` is merged into the child process environment. Servers that do not complete the MCP initialisation handshake within 10 seconds are marked as timed out with an error.
+For stdio servers, `command` is the executable path and `arguments` are passed to it. `environment` is merged into the child process environment. If `command` points inside a macOS `.app` bundle, the host prelaunches that app bundle before spawning the stdio MCP binary. Servers that do not complete the MCP initialisation handshake within 10 seconds are marked as timed out with an error.
 
 For HTTP servers, `url` is the MCP endpoint and `headers` are sent with every request.
 
@@ -610,6 +612,8 @@ Tool descriptors now preserve richer MCP metadata when the upstream server provi
 | `POST` | `/reload` | Reload config (equivalent to SIGHUP) |
 | `GET` | `/log` | Request log (most recent entries first) |
 | `DELETE` | `/log` | Clear the request log |
+| `GET` | `/log/inference` | Inference-only log (most recent entries first) |
+| `DELETE` | `/log/inference` | Clear the inference log |
 
 **Response** `POST /shutdown`:
 ```json
@@ -644,7 +648,37 @@ Tool descriptors now preserve richer MCP metadata when the upstream server provi
 
 Inference fields (`model`, `promptTokens`, `completionTokens`, `tokensPerSecond`, `finishReason`) are `null` for non-inference requests. Health, log, and MCP status requests are not logged.
 
+`/log` is intended for recent mixed operational traffic.
+
+**Response** `GET /log/inference`:
+```json
+{
+  "entries": [
+    {
+      "id": "uuid",
+      "timestamp": "2026-03-31T22:00:00Z",
+      "method": "POST",
+      "path": "/chat/completions",
+      "statusCode": 200,
+      "durationMs": 1842.5,
+      "model": "mlx-community/Qwen3-9B-4bit",
+      "promptTokens": 128,
+      "completionTokens": 64,
+      "tokensPerSecond": 34.7,
+      "finishReason": "stop"
+    }
+  ]
+}
+```
+
+`/log/inference` excludes non-inference traffic and is backed by a separate persisted archive so operational traffic does not evict historical inference records from Insights.
+
 **Response** `DELETE /log`:
+```json
+{"cleared": true}
+```
+
+**Response** `DELETE /log/inference`:
 ```json
 {"cleared": true}
 ```

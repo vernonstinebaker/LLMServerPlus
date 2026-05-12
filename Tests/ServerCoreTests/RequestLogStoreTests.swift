@@ -43,6 +43,20 @@ struct RequestLogStoreTests {
         #expect(entries[4].path == "/9")
     }
 
+    @Test("default maxEntries keeps a larger request history window")
+    func defaultMaxEntriesCap() async {
+        let store = RequestLogStore()
+        let totalEntries = RequestLogStore.defaultMaxEntries + 10
+        for i in 0 ..< totalEntries {
+            await store.append(RequestLogEntry(method: "GET", path: "/\(i)", statusCode: 200, durationMs: 1))
+        }
+
+        let entries = await store.allEntries()
+        #expect(entries.count == RequestLogStore.defaultMaxEntries)
+        #expect(entries[0].path == "/10")
+        #expect(entries[RequestLogStore.defaultMaxEntries - 1].path == "/\(totalEntries - 1)")
+    }
+
     @Test("RequestLogEntry Codable round-trip with inference fields")
     func requestLogEntryCodable() throws {
         let now = Date()
@@ -200,6 +214,26 @@ struct RequestLogStoreTests {
         let fileContents = try String(contentsOf: url, encoding: .utf8)
         let lines = fileContents.components(separatedBy: "\n").filter { !$0.isEmpty }
         #expect(lines.count == 3)
+    }
+
+    @Test("archive mode preserves full persisted history")
+    func archiveModePreservesPersistedHistory() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-archive-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let store = RequestLogStore(maxEntries: 3, logFileURL: url, shouldCompactPersistedFile: false)
+        for i in 0 ..< 7 {
+            await store.append(RequestLogEntry(method: "GET", path: "/\(i)", statusCode: 200, durationMs: 1.0))
+        }
+
+        let entries = await store.allEntries()
+        #expect(entries.count == 3)
+        #expect(entries[0].path == "/4")
+
+        let fileContents = try String(contentsOf: url, encoding: .utf8)
+        let lines = fileContents.components(separatedBy: "\n").filter { !$0.isEmpty }
+        #expect(lines.count == 7)
     }
 
     @Test("file is created on first append when it does not exist")

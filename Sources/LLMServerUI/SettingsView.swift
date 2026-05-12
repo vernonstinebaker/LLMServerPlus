@@ -846,7 +846,7 @@ public struct SettingsView: View {
     }
 
     private var inferenceEntries: [RequestLogEntry] {
-        viewModel.requestLog.filter { $0.model != nil }
+        viewModel.inferenceLog
     }
 
     private var filteredSortedInferenceEntries: [RequestLogEntry] {
@@ -1077,11 +1077,11 @@ public struct SettingsView: View {
             let count = filteredSortedInferenceEntries.count
             let total = inferenceEntries.count
             if !insightsSummarySearchText.isEmpty, count != total {
-                Text("\(count) of \(total) record\(total == 1 ? "" : "s")")
+                Text("\(count) of \(total) inference record\(total == 1 ? "" : "s")")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             } else {
-                Text("\(total) record\(total == 1 ? "" : "s")")
+                Text("\(total) inference record\(total == 1 ? "" : "s")")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }

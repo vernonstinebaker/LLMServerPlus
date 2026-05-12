@@ -2,14 +2,22 @@ import Foundation
 import LLMServerModels
 
 public actor RequestLogStore {
+    public static let defaultMaxEntries = 5000
+
     private var entries: [RequestLogEntry] = []
     private let maxEntries: Int
     private let logFileURL: URL?
+    private let shouldCompactPersistedFile: Bool
     private var fileLineCount: Int = 0
 
-    public init(maxEntries: Int = 500, logFileURL: URL? = nil) {
+    public init(
+        maxEntries: Int = RequestLogStore.defaultMaxEntries,
+        logFileURL: URL? = nil,
+        shouldCompactPersistedFile: Bool = true
+    ) {
         self.maxEntries = maxEntries
         self.logFileURL = logFileURL
+        self.shouldCompactPersistedFile = shouldCompactPersistedFile
         if let url = logFileURL, let data = try? Data(contentsOf: url) {
             let lines = String(data: data, encoding: .utf8)?
                 .components(separatedBy: "\n")
@@ -30,7 +38,7 @@ public actor RequestLogStore {
         if let url = logFileURL {
             persistAppend(entry, to: url)
             fileLineCount += 1
-            if fileLineCount > maxEntries * 2 {
+            if shouldCompactPersistedFile, fileLineCount > maxEntries * 2 {
                 rewriteFile(to: url)
             }
         }

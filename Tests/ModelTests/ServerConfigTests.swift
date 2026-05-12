@@ -96,9 +96,9 @@ struct ServerConfigTests {
         #expect(config.modelsDirectory == "/a")
     }
 
-    @Test("load() returns default when no config file exists")
+    @Test("load(from:) returns default when no config file exists")
     func loadDefault() {
-        let result = ServerConfig.load()
+        let result = ServerConfig.load(from: makeUniqueConfigPath())
         switch result {
         case let .success(config):
             #expect(config.port == ServerConfig.defaultPort)

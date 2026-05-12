@@ -23,6 +23,7 @@ public actor LLMServer {
     private var config: ServerConfig
     public nonisolated let configBox: ConfigBox
     public nonisolated let logStore: RequestLogStore
+    public nonisolated let inferenceLogStore: RequestLogStore
     private var localModelLister: (@Sendable () async -> [ModelInfo])?
     private var remoteModelLister: (@Sendable () async -> [ModelInfo])?
     private let modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)?
@@ -43,7 +44,8 @@ public actor LLMServer {
         mcpServiceFactory: (@Sendable (ServerConfig) async -> (any MCPService)?)? = nil,
         persist: (@Sendable (ServerConfig) throws -> Void)? = nil,
         diskLoader: (@Sendable () -> ServerConfig?)? = nil,
-        logFileURL: URL? = nil
+        logFileURL: URL? = nil,
+        inferenceLogFileURL: URL? = nil
     ) {
         self.config = config
         configBox = ConfigBox(config)
@@ -59,6 +61,10 @@ public actor LLMServer {
         self.persist = persist ?? { try $0.save() }
         self.diskLoader = diskLoader ?? { try? ServerConfig.load().get() }
         logStore = RequestLogStore(logFileURL: logFileURL)
+        inferenceLogStore = RequestLogStore(
+            logFileURL: inferenceLogFileURL,
+            shouldCompactPersistedFile: false
+        )
     }
 
     public static func eventLoopThreadCount() -> Int {
@@ -107,11 +113,12 @@ public actor LLMServer {
             mcpService: (any MCPService)?,
             config: ServerConfig,
             logStore: RequestLogStore,
+            inferenceLogStore: RequestLogStore,
             localModelLister: (@Sendable () async -> [ModelInfo])?,
             remoteModelLister: (@Sendable () async -> [ModelInfo])?
         )
     {
-        (modelService, mcpService, config, logStore, localModelLister, remoteModelLister)
+        (modelService, mcpService, config, logStore, inferenceLogStore, localModelLister, remoteModelLister)
     }
 
     public func applyConfig(_ newConfig: ServerConfig) async throws -> ServerConfig {
@@ -185,6 +192,7 @@ public actor LLMServer {
                                     eventLoop: channel.eventLoop,
                                     mcpService: deps.mcpService,
                                     logStore: deps.logStore,
+                                    inferenceLogStore: deps.inferenceLogStore,
                                     configMutator: configMutator,
                                     shutdownHandler: shutdownHandler,
                                     localModelLister: deps.localModelLister,

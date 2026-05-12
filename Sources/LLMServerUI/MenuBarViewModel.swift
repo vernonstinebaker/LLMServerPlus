@@ -18,6 +18,7 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var discoveredLocalModels: [LocalModelInfo] = []
     @Published public private(set) var discoveredRemoteModels: [LocalModelInfo] = []
     @Published public private(set) var requestLog: [RequestLogEntry] = []
+    @Published public private(set) var inferenceLog: [RequestLogEntry] = []
     @Published public private(set) var lastDiagnosticsRefreshDate: Date?
     @Published public var lastError: String?
     @Published public var showingAbout = false
@@ -204,12 +205,17 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func fetchLog() async {
         guard let url = config.localURL(path: "/log") else { return }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 3
         do {
-            let (data, _) = try await URLSession.shared.data(for: request)
-            let response = try JSONCoding.decode(RequestLogResponse.self, from: data)
+            let response = try await Self.fetchLogResponse(from: url)
             requestLog = response.entries.reversed()
+            if
+                let inferenceURL = config.localURL(path: "/log/inference"),
+                let inferenceResponse = try? await Self.fetchLogResponse(from: inferenceURL)
+            {
+                inferenceLog = inferenceResponse.entries.reversed()
+            } else {
+                inferenceLog = requestLog.filter { $0.model != nil }
+            }
         } catch {
             os_log(.error, "MenuBarViewModel: fetchLog failed: %{public}@", error.localizedDescription)
         }
@@ -217,14 +223,32 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func clearLog() async {
         guard let url = config.localURL(path: "/log") else { return }
+        guard await Self.clearLog(at: url) else { return }
+        if let inferenceURL = config.localURL(path: "/log/inference") {
+            _ = await Self.clearLog(at: inferenceURL)
+        }
+        requestLog = []
+        inferenceLog = []
+    }
+
+    private static func fetchLogResponse(from url: URL) async throws -> RequestLogResponse {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 3
+        let (data, _) = try await URLSession.shared.data(for: request)
+        return try JSONCoding.decode(RequestLogResponse.self, from: data)
+    }
+
+    private static func clearLog(at url: URL) async -> Bool {
         var request = URLRequest(url: url)
         request.httpMethod = "DELETE"
         request.timeoutInterval = 3
         guard
             let (_, response) = try? await URLSession.shared.data(for: request),
-            let code = (response as? HTTPURLResponse)?.statusCode,
-            (200 ..< 300).contains(code) else { return }
-        requestLog = []
+            let code = (response as? HTTPURLResponse)?.statusCode else
+        {
+            return false
+        }
+        return (200 ..< 300).contains(code)
     }
 
     public func resetToDefaults() throws {

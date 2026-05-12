@@ -289,7 +289,9 @@ enum CLICommandRunner {
                 buildMCPService(from: config)
             },
             logFileURL: URL(fileURLWithPath: ServerConfig.configDirectory)
-                .appendingPathComponent("request-log.jsonl")
+                .appendingPathComponent("request-log.jsonl"),
+            inferenceLogFileURL: URL(fileURLWithPath: ServerConfig.configDirectory)
+                .appendingPathComponent("inference-log.jsonl")
         )
         let actualPort = try await server.start()
         return EmbeddedServerHandle(

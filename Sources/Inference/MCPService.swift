@@ -87,6 +87,7 @@ public final actor MCPServiceManager: MCPService {
     }
 
     private let connectTimeout: Duration
+    private let appLauncher: @Sendable (URL) throws -> Void
     private var configuredServers: [MCPServerConfig] = []
     private var states: [UUID: MCPServerState] = [:]
     private var connections: [UUID: ClientConnection] = [:]
@@ -95,9 +96,11 @@ public final actor MCPServiceManager: MCPService {
 
     public init(
         configuredServers: [MCPServerConfig] = [],
-        connectTimeout: Duration = .seconds(10)
+        connectTimeout: Duration = .seconds(10),
+        appLauncher: (@Sendable (URL) throws -> Void)? = nil
     ) {
         self.connectTimeout = connectTimeout
+        self.appLauncher = appLauncher ?? Self.launchAppBundleIfNeeded
         self.configuredServers = configuredServers
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
     }
@@ -105,9 +108,11 @@ public final actor MCPServiceManager: MCPService {
     public init(
         configuredServers: [MCPServerConfig],
         connectTimeout: Duration = .seconds(10),
-        initialStates: [UUID: MCPServerState]
+        initialStates: [UUID: MCPServerState],
+        appLauncher: (@Sendable (URL) throws -> Void)? = nil
     ) {
         self.connectTimeout = connectTimeout
+        self.appLauncher = appLauncher ?? Self.launchAppBundleIfNeeded
         self.configuredServers = configuredServers
         states = Dictionary(uniqueKeysWithValues: configuredServers.map {
             ($0.id, initialStates[$0.id] ?? MCPServerState(id: $0.id))
@@ -117,9 +122,11 @@ public final actor MCPServiceManager: MCPService {
     public init(
         configuredServers: [MCPServerConfig],
         connectTimeout: Duration = .seconds(10),
-        initialSummaries: [MCPServerSummary]
+        initialSummaries: [MCPServerSummary],
+        appLauncher: (@Sendable (URL) throws -> Void)? = nil
     ) {
         self.connectTimeout = connectTimeout
+        self.appLauncher = appLauncher ?? Self.launchAppBundleIfNeeded
         self.configuredServers = configuredServers
         let summariesByID = Dictionary(uniqueKeysWithValues: initialSummaries.map { ($0.id, $0) })
         let summariesByName = Dictionary(uniqueKeysWithValues: initialSummaries.map { ($0.name, $0) })
@@ -624,6 +631,10 @@ public final actor MCPServiceManager: MCPService {
             let executablePath = (executable as NSString).expandingTildeInPath
             let arguments = server.arguments.isEmpty ? Array(commandParts.dropFirst()) : server.arguments
 
+            if let appBundleURL = Self.appBundleURL(forExecutablePath: executablePath) {
+                try appLauncher(appBundleURL)
+            }
+
             let process = Process()
             process.executableURL = URL(fileURLWithPath: executablePath)
             process.arguments = arguments
@@ -720,6 +731,38 @@ public final actor MCPServiceManager: MCPService {
         guard !current.isEmpty else { return }
         parts.append(current)
         current.removeAll(keepingCapacity: true)
+    }
+
+    private static func appBundleURL(forExecutablePath executablePath: String) -> URL? {
+        let executableURL = URL(fileURLWithPath: executablePath)
+        var currentURL = executableURL.deletingLastPathComponent()
+
+        while currentURL.path != "/" {
+            if currentURL.pathExtension == "app" {
+                return currentURL
+            }
+            currentURL.deleteLastPathComponent()
+        }
+
+        return nil
+    }
+
+    private static func launchAppBundleIfNeeded(_ appBundleURL: URL) throws {
+        #if os(macOS)
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            process.arguments = ["-g", "-a", appBundleURL.path]
+            process.standardOutput = Pipe()
+            process.standardError = Pipe()
+            try process.run()
+            process.waitUntilExit()
+
+            guard process.terminationStatus == 0 else {
+                throw MCPServiceError.invalidConfiguration("Failed to launch MCP app bundle at \(appBundleURL.path)")
+            }
+        #else
+            _ = appBundleURL
+        #endif
     }
 
     private func currentToolsForMCP() async -> [Tool] {

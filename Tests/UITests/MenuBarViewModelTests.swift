@@ -529,6 +529,23 @@ struct MenuBarViewModelTests {
         #expect(!viewModel.isPolling)
     }
 
+    @Test("configureDiagnostics keeps polling active on MCP tab")
+    @MainActor
+    func configureDiagnosticsKeepsPollingForMCP() {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.configureDiagnostics(for: .mcp)
+        #expect(viewModel.isPolling)
+
+        viewModel.configureDiagnostics(for: .server)
+        #expect(!viewModel.isPolling)
+    }
+
     @Test("actions passed at init are invoked correctly")
     func actionsPassedAtInit() {
         var stopCalled = false

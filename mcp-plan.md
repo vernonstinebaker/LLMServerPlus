@@ -118,7 +118,7 @@ Update this section at the end of every phase.
 | 2 | Complete | 2026-05-11 | 4cd0684f40588f31f343f8e47da3dfe0208cf7bd | yes | Stable prefixed tool identities documented, stale tools removed on refresh/config churn, degraded servers no longer poison healthy tool calls |
 | 3 | Complete | 2026-05-11 | e9eb2e89fb3f22f9e6e04b4a6ceca0c93a91c4ec | yes | Added lexical `GET /mcp/tools/search` discovery with server filter, limit clamping, and stable top-result coverage over 200+ synthetic tools |
 | 4 | Complete | 2026-05-12 | ffa2162f0cbd7fc1a7cf1b4f1e7403430b3b8c2c | yes | Remote MCP search, detail, invocation UI, live fixture-backed integration/UI coverage, and stable `Scripts/verify.sh` simulator preboot |
-| 5 | In Progress | 2026-05-12 | - | no | Canonical `llmservercontrol` verification passed, host docs and app-bundled MCP startup hardening landed, post-MCP benchmark spot check showed no sampled regression signal, and full `llmserverplus` quality gates are now green locally; commit/push remain outstanding |
+| 5 | Complete | 2026-05-12 | d9aae83d3513db50e4f68857b6e2636458dbe6e1 | yes | Host inference history split, app-bundled stdio MCP prelaunch, full host quality gates, and cross-repo workflow docs completed; companion `llmservercontrol` docs commit: `249beca163407d870d77a52b09f8192b61a3813a` |
 | 6 | Optional / Not Started | - | - | - | TLS, pairing, and extra hardening |
 
 ## Phase 0: Freeze the Contract and the Baseline
@@ -620,12 +620,27 @@ At the end of each phase, append or update the following:
 
 ## Immediate Next Action
 
-Continue with Phase 5. Keep semantic ranking, mobile UX redesign, and optional security hardening out of scope until the host-plus-remote workflow docs and validation trail are fully recorded.
+Phase 5 is complete. Keep Phase 6 optional and deferred unless native TLS, pairing, or additional hardening is explicitly requested.
 
-### Phase 5 Progress Update
+### Phase 5 Close-Out
 
-- Date updated: 2026-05-12
-- Host runtime validation completed:
+- Date completed: 2026-05-12
+- Repo(s) touched: `llmserverplus`, `../llmservercontrol`
+- Tests added:
+  - `stdio servers inside app bundles prelaunch the companion app`
+  - `inference log excludes non-inference traffic`
+  - `default maxEntries keeps a larger request history window`
+  - `archive mode preserves full persisted history`
+  - `load(from:) returns default when no config file exists`
+  - `GET /log/inference` route coverage in `RouterTests`
+- Verification commands run:
+  - `../llmservercontrol/Scripts/verify.sh`
+  - `swift build`
+  - `swift test`
+  - `swiftlint --strict`
+  - `swiftformat --lint .`
+  - `periphery scan`
+- Runtime validation completed:
   - Relaunched the updated `.build-xcode` `LLMServerPlusUI.app`
   - Killed existing `iMCP.app` and `imcp-server` processes before relaunch
   - Confirmed the host auto-prelaunched `iMCP.app` and reconnected `iMCP` on cold start
@@ -637,18 +652,21 @@ Continue with Phase 5. Keep semantic ranking, mobile UX redesign, and optional s
     - `mlx-community/Qwen3.5-9B-MLX-4bit` mean total `39815 ms` -> `15003 ms`
     - `lmstudio-community/GLM-4.7-Flash-MLX-6bit` mean total `40583 ms` -> `19162 ms`
     - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` mean total `20417 ms` -> `6126 ms`
-- Cross-repo validation completed:
-  - `../llmservercontrol/Scripts/verify.sh`
-  - Result bundle: `/tmp/LLMServerControl-20260512163913.xcresult`
-- Host quality gates completed:
-  - `swift build`
-  - `swift test`
-  - `swiftlint --strict`
-  - `swiftformat --lint .`
-  - `periphery scan`
-- Remaining Phase 5 work:
-  - Commit and push the current host/docs/test changes when requested
-  - Decide whether to add a dedicated degraded-network scenario now or keep it as documented follow-up
+- Docs updated:
+  - `API.md`
+  - `README.md`
+  - `mcp-plan.md`
+  - `../llmservercontrol/README.md`
+- Commit SHA:
+  - `llmserverplus`: `d9aae83d3513db50e4f68857b6e2636458dbe6e1`
+  - `llmservercontrol`: `249beca163407d870d77a52b09f8192b61a3813a`
+- Pushed to: yes
+- Deviations from original plan:
+  - Kept degraded-network coverage as a documented follow-up instead of a Phase 5 blocker
+  - Solved host-native `iMCP` cold-start reliability generically by prelaunching any app-bundled stdio MCP companion app
+- Follow-up work discovered:
+  - Optional degraded-network coverage can be added later if real remote usage exposes transport fragility
+  - Phase 6 remains optional hardening only
 
 ### Phase 0 Close-Out
 

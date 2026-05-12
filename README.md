@@ -323,6 +323,7 @@ Latest post-MCP spot check:
 
 ## Releases
 
+- `docs/releases/v0.5.4.md`
 - `docs/releases/v0.5.3.md`
 
 ## License

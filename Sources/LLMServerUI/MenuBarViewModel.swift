@@ -429,6 +429,15 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
+    public func configureDiagnostics(for tab: SettingsTab) {
+        switch tab {
+        case .dashboard, .providers, .mcp, .insights:
+            startDiagnosticsPolling()
+        case .server, .models:
+            stopDiagnosticsPolling()
+        }
+    }
+
     public func stopDiagnosticsPolling() {
         pollingTask?.cancel()
         pollingTask = nil
@@ -566,26 +575,26 @@ public final class MenuBarViewModel: ObservableObject {
 
     nonisolated static func loadProviderDiagnostics(config: ServerConfig) async -> [ProviderDiagnostic] {
         guard !config.providers.isEmpty else { return [] }
-        guard let url = config.localURL(path: "/v1/models") else {
+        guard let url = config.localURL(path: "/providers/health") else {
             return config.providers.map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
         }
 
         var request = URLRequest(url: url)
-        request.timeoutInterval = 15
+        request.timeoutInterval = 5
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 return config.providers
                     .map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
             }
-            let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
-            let availableIDs = Set(models.data.map(\.id))
+            let health = try JSONCoding.decode(ProvidersHealthResponse.self, from: data)
+            let entriesByName = Dictionary(uniqueKeysWithValues: health.providers.map { ($0.name, $0) })
             return config.providers.map { provider in
-                let present = availableIDs.contains { $0.hasPrefix(provider.name + "/") }
+                let reachable = entriesByName[provider.name]?.reachable == true
                 return ProviderDiagnostic(
                     name: provider.name,
                     baseURL: provider.baseURL,
-                    state: present ? .healthy : .unhealthy
+                    state: reachable ? .healthy : .unhealthy
                 )
             }
         } catch {

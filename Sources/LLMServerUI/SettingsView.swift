@@ -75,20 +75,15 @@ public struct SettingsView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .onChange(of: selectedTab) { _, newTab in
             viewModel.lastError = nil
-            switch newTab {
-            case .dashboard, .providers, .insights:
-                viewModel.startDiagnosticsPolling()
-            case .mcp:
-                viewModel.stopDiagnosticsPolling()
+            viewModel.configureDiagnostics(for: newTab)
+            if newTab == .mcp {
                 Task { await viewModel.refreshMCPDiagnostics() }
-            default:
-                viewModel.stopDiagnosticsPolling()
             }
         }
         .onAppear {
+            viewModel.configureDiagnostics(for: selectedTab)
             switch selectedTab {
             case .dashboard, .providers, .insights:
-                viewModel.startDiagnosticsPolling()
                 Task {
                     await viewModel.refreshDiagnostics()
                     viewModel.scanModels()

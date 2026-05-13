@@ -108,6 +108,23 @@ struct ProvidersHandlerTests {
         #expect(body.contains("true"))
     }
 
+    @Test("probeRequest uses GET with extended timeout for v1 providers")
+    func probeRequestUsesGetAndTimeout() {
+        let provider = RemoteProviderConfig(name: "openrouter", baseURL: "https://openrouter.ai/api/v1")
+        let request = ProvidersHandler.probeRequest(for: provider)
+        #expect(request?.url?.absoluteString == "https://openrouter.ai/api/v1/models")
+        #expect(request?.httpMethod == "GET")
+        #expect(request?.timeoutInterval == ProvidersHandler.probeTimeoutSeconds)
+    }
+
+    @Test("probeRequest inserts v1 path for non-v1 base URLs")
+    func probeRequestAddsV1Path() {
+        let provider = RemoteProviderConfig(name: "zai", baseURL: "https://api.z.ai/api/coding/paas/v4")
+        let request = ProvidersHandler.probeRequest(for: provider)
+        #expect(request?.url?.absoluteString == "https://api.z.ai/api/coding/paas/v4/v1/models")
+        #expect(request?.httpMethod == "GET")
+    }
+
     @Test("GET providers/openai/health returns health for single provider")
     func getSingleProviderHealth() async {
         let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")

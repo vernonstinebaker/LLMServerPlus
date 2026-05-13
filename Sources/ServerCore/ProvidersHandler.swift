@@ -3,6 +3,8 @@ import LLMServerModels
 import NIOHTTP1
 
 struct ProvidersHandler {
+    static let probeTimeoutSeconds: TimeInterval = 30
+
     private let currentConfig: @Sendable () -> ServerConfig
     private let mutate: @Sendable (ServerConfig) async throws -> ServerConfig
     private let probe: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry
@@ -17,8 +19,22 @@ struct ProvidersHandler {
         self.probe = probe ?? Self.defaultProbe
     }
 
-    private static let defaultProbe: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { provider in
+    static func probeRequest(for provider: RemoteProviderConfig) -> URLRequest? {
         guard let baseURL = URL(string: provider.baseURL) else {
+            return nil
+        }
+        let modelsPath = baseURL.path.hasSuffix("/v1") ? "models" : "v1/models"
+        let modelsURL = baseURL.appendingPathComponent(modelsPath)
+        var request = URLRequest(url: modelsURL, timeoutInterval: probeTimeoutSeconds)
+        request.httpMethod = "GET"
+        if let key = provider.resolvedAPIKey() {
+            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+        }
+        return request
+    }
+
+    private static let defaultProbe: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { provider in
+        guard let request = probeRequest(for: provider) else {
             return ProviderHealthEntry(
                 name: provider.name,
                 reachable: false,
@@ -26,17 +42,10 @@ struct ProvidersHandler {
                 lastError: "invalid base URL"
             )
         }
-        let modelsPath = baseURL.path.hasSuffix("/v1") ? "models" : "v1/models"
-        let modelsURL = baseURL.appendingPathComponent(modelsPath)
-        var request = URLRequest(url: modelsURL, timeoutInterval: 3)
-        request.httpMethod = "GET"
-        if let key = provider.resolvedAPIKey() {
-            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        }
         let session = URLSession(configuration: {
             let cfg = URLSessionConfiguration.ephemeral
-            cfg.timeoutIntervalForRequest = 3
-            cfg.timeoutIntervalForResource = 3
+            cfg.timeoutIntervalForRequest = probeTimeoutSeconds
+            cfg.timeoutIntervalForResource = probeTimeoutSeconds
             return cfg
         }())
         let start = Date()

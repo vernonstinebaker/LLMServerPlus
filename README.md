@@ -266,6 +266,7 @@ LLMSERVERPLUS_CONFIG_PATH=/custom/config.json llmserverplus serve
 
 ```bash
 swift test                          # Full test suite (mock inference, no live models)
+Scripts/swift-test-safe.sh          # Same, but cleans up orphaned SwiftPM test helpers on exit
 
 # Live MLX smoke tests (requires Xcode build)
 Scripts/xcode-mlx.sh build

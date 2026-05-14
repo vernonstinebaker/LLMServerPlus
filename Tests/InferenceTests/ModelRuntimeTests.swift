@@ -85,6 +85,27 @@ struct ModelRuntimeTests {
         #expect(isVisionModel(at: directory))
     }
 
+    @Test("vision model detection accepts JSON5 config")
+    func detectsVisionModelFromJSON5Config() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString,
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let config = #"""
+        {
+            // comment should be accepted by JSON5 parser
+            architectures: ["Qwen3_5ForConditionalGeneration"],
+            vision_config: {},
+        }
+        """#
+        try config.write(to: directory.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+
+        #expect(isVisionModel(at: directory))
+    }
+
     @Test("chat mapping preserves tool call transcript markers")
     func chatMappingPreservesToolTranscript() {
         let messages: [OpenAIModels.ChatMessage] = [

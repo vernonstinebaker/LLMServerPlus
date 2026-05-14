@@ -167,7 +167,8 @@ public enum MLXGenerationEngine {
         cachedTokens: [Int]?,
         draftContainer: ModelContainer? = nil,
         numDraftTokens: Int = 2,
-        logprobChannel: LogprobSideChannel? = nil
+        logprobChannel: LogprobSideChannel? = nil,
+        wiredMemoryTicket: WiredMemoryTicket? = nil
     ) async throws -> (
         AsyncStream<MLXLMCommon.TokenGeneration>,
         any Tokenizer,
@@ -592,7 +593,8 @@ public enum MLXGenerationEngine {
                     promptTokenCount: newPromptTokens.count,
                     modelConfiguration: contextWithEOS.configuration,
                     tokenizer: contextWithEOS.tokenizer,
-                    iterator: iterator
+                    iterator: iterator,
+                    wiredMemoryTicket: wiredMemoryTicket
                 )
                 signposter.endInterval("prefill", prefillState)
 

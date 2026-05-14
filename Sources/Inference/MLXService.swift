@@ -1,6 +1,14 @@
 import Foundation
 import LLMServerModels
 
+private struct ModelQuantizationConfig: Decodable {
+    struct Quantization: Decodable {
+        let bits: Int?
+    }
+
+    let quantization: Quantization?
+}
+
 public final class MLXService: ModelService, @unchecked Sendable {
     private let discovery: ModelDiscovery
     private let runtime: any ModelRuntimeServing
@@ -268,9 +276,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         let configURL = URL(fileURLWithPath: path).appendingPathComponent("config.json")
         guard
             let data = try? Data(contentsOf: configURL),
-            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-            let quantization = json["quantization"] as? [String: Any],
-            let bits = quantization["bits"] as? Int else
+            let config = try? JSONDecoder.json5().decode(ModelQuantizationConfig.self, from: data),
+            let bits = config.quantization?.bits else
         {
             return
         }

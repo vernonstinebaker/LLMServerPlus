@@ -24,6 +24,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         let weightsSizeBytes: Int64
     }
 
+    private struct GenerationTicketPlan {
+        let ticket: WiredMemoryTicket?
+    }
+
     private var modelCache: [String: ModelEntry] = [:]
     private var loadingTasks: [String: Task<ModelEntry, Error>] = [:]
     private var kvCacheStore: KVCacheStore
@@ -181,6 +185,12 @@ public actor MLXGenerationBackend: GenerationBackend {
         } else {
             []
         }
+        let ticketPlan = makeGenerationTicketPlan(
+            entry: entry,
+            messages: mlxMessages,
+            generation: parameters,
+            promptTokenCount: prefixTokens.count
+        )
 
         let extendedPrefixHash = parameters.cacheHint ?? computePrefixHash(
             systemContent: systemContent,
@@ -296,7 +306,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 cachedTokens: cachedTokens,
                 draftContainer: draftEntry?.container,
                 numDraftTokens: parameters.numDraftTokens,
-                logprobChannel: logprobChannel
+                logprobChannel: logprobChannel,
+                wiredMemoryTicket: ticketPlan.ticket
             )
             let gatedGenerationTask = Task<Void, Never> {
                 await withTaskCancellationHandler {
@@ -527,6 +538,23 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     private func totalWeightsBytes() -> Int64 {
         modelCache.values.reduce(Int64(0)) { $0 + $1.weightsSizeBytes }
+    }
+
+    private func makeGenerationTicketPlan(
+        entry: ModelEntry,
+        messages: [MLXLMCommon.Chat.Message],
+        generation: GenerationParameters,
+        promptTokenCount: Int
+    ) -> GenerationTicketPlan {
+        let hasVisionInput = messages.contains { !$0.images.isEmpty || !$0.videos.isEmpty }
+        return GenerationTicketPlan(
+            ticket: WiredMemoryIntegration.inferenceTicket(
+                weightsBytes: entry.weightsSizeBytes,
+                promptTokenCount: promptTokenCount,
+                maxTokens: generation.maxTokens,
+                hasVisionInput: hasVisionInput
+            )
+        )
     }
 
     private func getConfig() async -> RuntimeConfig {

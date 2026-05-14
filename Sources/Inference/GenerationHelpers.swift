@@ -7,6 +7,28 @@ import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
 
+private struct ModelConfigHints: Decodable {
+    let visionConfig: Bool
+    let imageTokenID: Int?
+    let videoTokenID: Int?
+    let architectures: [String]?
+
+    enum CodingKeys: String, CodingKey {
+        case visionConfig = "vision_config"
+        case imageTokenID = "image_token_id"
+        case videoTokenID = "video_token_id"
+        case architectures
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        visionConfig = container.contains(.visionConfig)
+        imageTokenID = try container.decodeIfPresent(Int.self, forKey: .imageTokenID)
+        videoTokenID = try container.decodeIfPresent(Int.self, forKey: .videoTokenID)
+        architectures = try container.decodeIfPresent([String].self, forKey: .architectures)
+    }
+}
+
 // Pure utility functions used exclusively by MLXGenerationBackend: model file
 // scanning, vision-model detection, prefix-hash computation, tokenizer-tool
 // building, and OpenAI → MLX message mapping. None of these functions carry
@@ -35,14 +57,14 @@ public func isVisionModel(at modelURL: URL) -> Bool {
     let configURL = modelURL.appendingPathComponent("config.json")
     guard
         let data = try? Data(contentsOf: configURL),
-        let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else
+        let object = try? JSONDecoder.json5().decode(ModelConfigHints.self, from: data) else
     {
         return false
     }
-    if object["vision_config"] != nil || object["image_token_id"] != nil || object["video_token_id"] != nil {
+    if object.visionConfig || object.imageTokenID != nil || object.videoTokenID != nil {
         return true
     }
-    if let architectures = object["architectures"] as? [String] {
+    if let architectures = object.architectures {
         return architectures.contains { architecture in
             architecture.localizedCaseInsensitiveContains("conditionalgeneration")
                 || architecture.localizedCaseInsensitiveContains("vision")

@@ -366,6 +366,28 @@ struct MLXServiceTests {
         }
     }
 
+    @Test("completeChat validates quantization from JSON5 config")
+    func completeChatRejectsUnsupportedQuantizationFromJSON5() async throws {
+        let root = try makeModelRoot(configJSON: #"""
+        {
+            quantization: {
+                bits: 1,
+            },
+        }
+        """#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        await #expect(throws: MLXServiceError.unsupportedQuantization(1)) {
+            _ = try await service.completeChat(request: .init(
+                model: "org/model",
+                messages: [.init(role: "user", content: .text("hi"))]
+            ))
+        }
+    }
+
     @Test("completeChat accepts supported 4-bit quantization")
     func completeChatAcceptsSupportedQuantization() async throws {
         let root = try makeModelRoot(configJSON: #"{"quantization":{"bits":4}}"#)

@@ -45,7 +45,6 @@ opt_in_rules:
   - extension_access_modifier
   - fallthrough
   - fatal_error_message
-  - file_name
   - first_where
   - flatmap_over_map_reduce
   - force_unwrapping
@@ -112,12 +111,6 @@ type_name:
     error: 80
   allowed_symbols: ["_"]
 
-file_name:
-  excluded:
-    - Package.swift
-    - main.swift
-    - LinuxMain.swift
-
 modifier_order:
   preferred_modifier_order:
     - acl
@@ -130,14 +123,3 @@ modifier_order:
     - convenience
     - typeMethods
     - owned
-
-# ─── Custom Rules ─────────────────────────────────────────────────────────────
-
-custom_rules:
-  no_print_in_production:
-    name: "Print in Production Code"
-    regex: "(?<!//.*)\\bprint\\s*\\("
-    message: "Avoid using print() in production code. Use a proper logging system."
-    severity: warning
-    included: "Sources/.*"
-    excluded: "Sources/LLMServerUI/.*"

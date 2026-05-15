@@ -199,7 +199,6 @@ public final class MenuBarViewModel: ObservableObject {
             let local = await Task.detached { Self.discoverModels(in: directory) }.value
             guard !Task.isCancelled else { return }
             discoveredLocalModels = local
-            discoveredRemoteModels = []
         }
     }
 
@@ -325,6 +324,25 @@ public final class MenuBarViewModel: ObservableObject {
         config = result
         lastError = nil
         scheduleDiagnosticsRefresh()
+    }
+
+    public func moveProvider(fromOffsets: IndexSet, toOffset: Int) {
+        var providers = config.providers
+        providers.move(fromOffsets: fromOffsets, toOffset: toOffset)
+        let updated = config.with(providers: providers)
+        config = updated
+        Task {
+            do {
+                let result = try await applyMutation(updated)
+                await MainActor.run {
+                    config = result
+                    lastError = nil
+                    scheduleDiagnosticsRefresh()
+                }
+            } catch {
+                await MainActor.run { lastError = error.localizedDescription }
+            }
+        }
     }
 
     public func removeProvider(name: String) async throws {

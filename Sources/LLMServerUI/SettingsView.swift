@@ -49,6 +49,8 @@ public struct SettingsView: View {
     @State private var modelSearchText = ""
     @State private var collapsedLocalProviders: Set<String> = []
     @State private var collapsedRemoteProviders: Set<String> = []
+    @State private var localModelsCollapsed = false
+    @State private var remoteModelsCollapsed = false
     @State private var insightsSubTab: InsightsSubTab = .summary
     @State private var insightsSummarySearchText: String = ""
     @State private var insightsLogsSearchText: String = ""
@@ -244,6 +246,8 @@ public struct SettingsView: View {
                 insightsContent
             case .models:
                 modelsScrollContent
+            case .providers:
+                providersPageContent
             default:
                 regularScrollContent
             }
@@ -271,6 +275,23 @@ public struct SettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
+    private var providersPageContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if let lastError = viewModel.lastError, !lastError.isEmpty {
+                InlineErrorView(message: lastError)
+                    .padding(.bottom, 16)
+            }
+            providersContent
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 20)
+        .padding(.bottom, 24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .refreshable {
+            await viewModel.refreshProviderDiagnostics()
+        }
+    }
+
     private var regularScrollContent: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
@@ -280,7 +301,6 @@ public struct SettingsView: View {
                 }
                 switch selectedTab {
                 case .server: serverContent
-                case .providers: providersContent
                 case .mcp: mcpContent
                 default: EmptyView()
                 }
@@ -291,8 +311,6 @@ public struct SettingsView: View {
         }
         .refreshable {
             switch selectedTab {
-            case .providers:
-                await viewModel.refreshProviderDiagnostics()
             case .mcp:
                 await viewModel.refreshMCPDiagnostics()
             default:
@@ -638,44 +656,53 @@ public struct SettingsView: View {
     private var providersContent: some View {
         VStack(alignment: .leading, spacing: 20) {
             SettingsSubsection(label: "Configured") {
-                VStack(alignment: .leading, spacing: 0) {
-                    if viewModel.config.providers.isEmpty {
-                        SettingsEmptyState(
-                            title: "No providers configured",
-                            subtitle: "Add a remote OpenAI-compatible or Anthropic-compatible provider.",
-                            systemImage: "cloud.slash"
-                        )
-                    } else {
-                        ForEach(viewModel.config.providers, id: \.name) { provider in
-                            let health = viewModel.providerDiagnostics.first(where: { $0.name == provider.name })?.state
-                            ProviderCard(
-                                title: provider.name,
-                                detail: provider.baseURL,
-                                badge: "Remote",
-                                icon: "cloud.fill",
-                                healthState: health,
-                                isEnabled: provider.enabled,
-                                onEdit: {
-                                    editingProvider = provider
-                                    showProviderSheet = true
-                                },
-                                onRemove: {
-                                    Task { try? await viewModel.removeProvider(name: provider.name) }
-                                }
-                            )
+                if viewModel.config.providers.isEmpty {
+                    SettingsEmptyState(
+                        title: "No providers configured",
+                        subtitle: "Add a remote OpenAI-compatible or Anthropic-compatible provider.",
+                        systemImage: "cloud.slash"
+                    )
+                    .padding(.leading, 11)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        List {
+                            ForEach(viewModel.config.providers, id: \.name) { provider in
+                                let health = viewModel.providerDiagnostics.first(
+                                    where: { $0.name == provider.name }
+                                )?.state
+                                ProviderCard(
+                                    title: provider.name,
+                                    detail: provider.baseURL,
+                                    badge: "Remote",
+                                    icon: "cloud.fill",
+                                    healthState: health,
+                                    isEnabled: provider.enabled,
+                                    onEdit: {
+                                        editingProvider = provider
+                                        showProviderSheet = true
+                                    },
+                                    onRemove: {
+                                        Task { try? await viewModel.removeProvider(name: provider.name) }
+                                    }
+                                )
+                            }
+                            .onMove { fromOffsets, toOffset in
+                                viewModel.moveProvider(fromOffsets: fromOffsets, toOffset: toOffset)
+                            }
                         }
-                    }
-                    HStack {
-                        Button {
-                            editingProvider = nil
-                            showProviderSheet = true
-                        } label: {
-                            Label("Add Provider", systemImage: "plus")
+                        .listStyle(.plain)
+                        HStack {
+                            Button {
+                                editingProvider = nil
+                                showProviderSheet = true
+                            } label: {
+                                Label("Add Provider", systemImage: "plus")
+                            }
+                            .buttonStyle(SettingsButtonStyle(isPrimary: true))
+                            Spacer()
                         }
-                        .buttonStyle(SettingsButtonStyle(isPrimary: true))
-                        Spacer()
+                        .padding(.top, 10)
                     }
-                    .padding(.top, 10)
                 }
             }
         }
@@ -778,6 +805,40 @@ public struct SettingsView: View {
         )
     }
 
+    private func modelsSubsection(
+        label: String,
+        isCollapsed: Binding<Bool>,
+        @ViewBuilder content: @escaping () -> some View
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button {
+                withAnimation(.easeInOut(duration: 0.18)) { isCollapsed.wrappedValue.toggle() }
+            } label: {
+                HStack(spacing: 7) {
+                    Capsule()
+                        .fill(Color.accentColor)
+                        .frame(width: 4, height: 14)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(isCollapsed.wrappedValue ? 0 : 90))
+                    Text(label.uppercased())
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.tertiary)
+                        .tracking(0.55)
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if !isCollapsed.wrappedValue || !modelSearchText.isEmpty {
+                content()
+                    .padding(.leading, 11)
+            }
+        }
+    }
+
     private var modelsContent: some View {
         VStack(alignment: .leading, spacing: 16) {
             TextField("Search models...", text: $modelSearchText)
@@ -793,9 +854,17 @@ public struct SettingsView: View {
             } else {
                 let localGroups = providerGroups(from: filteredLocalModels)
                 let remoteGroups = providerGroups(from: filteredRemoteModels)
+                let providerOrder = viewModel.config.providers.map(\.name)
+                let sortedRemoteGroups = remoteGroups.sorted { a, b in
+                    (providerOrder.firstIndex(of: a.provider) ?? Int.max)
+                        < (providerOrder.firstIndex(of: b.provider) ?? Int.max)
+                }
 
                 if !viewModel.discoveredLocalModels.isEmpty {
-                    SettingsSubsection(label: "Local (\(viewModel.discoveredLocalModels.count))") {
+                    modelsSubsection(
+                        label: "Local (\(viewModel.discoveredLocalModels.count))",
+                        isCollapsed: $localModelsCollapsed
+                    ) {
                         VStack(spacing: 0) {
                             if localGroups.isEmpty {
                                 Text("No results")
@@ -820,9 +889,12 @@ public struct SettingsView: View {
 
                 if !remoteGroups.isEmpty {
                     if !viewModel.discoveredLocalModels.isEmpty { SettingsDivider() }
-                    SettingsSubsection(label: "Remote (\(viewModel.discoveredRemoteModels.count))") {
+                    modelsSubsection(
+                        label: "Remote (\(viewModel.discoveredRemoteModels.count))",
+                        isCollapsed: $remoteModelsCollapsed
+                    ) {
                         VStack(spacing: 0) {
-                            ForEach(remoteGroups, id: \.provider) { group in
+                            ForEach(sortedRemoteGroups, id: \.provider) { group in
                                 ProviderGroupSection(
                                     provider: group.provider,
                                     models: group.models,

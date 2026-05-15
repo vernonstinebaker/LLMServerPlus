@@ -70,6 +70,10 @@ struct ProviderCard: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
+                Image(systemName: "line.horizontal.3")
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                    .frame(width: 20, alignment: .center)
                 Image(systemName: icon)
                     .font(.system(size: 13))
                     .foregroundStyle(Color.accentColor)
@@ -120,7 +124,7 @@ struct ProviderCard: View {
             .padding(.vertical, 9)
             Divider()
                 .opacity(0.4)
-                .padding(.leading, 30)
+                .padding(.leading, 50)
         }
         .opacity(isEnabled ? 1.0 : 0.65)
     }

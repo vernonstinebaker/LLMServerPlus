@@ -197,8 +197,8 @@ struct OpenAIProviderTests {
         #expect(delta.reasoningContent == "Let me think step by step.")
     }
 
-    @Test("streamChat strips reasoning_content from forwarded chunks")
-    func streamChatStripsReasoningContent() async throws {
+    @Test("streamChat preserves reasoning_content in forwarded chunks")
+    func streamChatPreservesReasoningContent() async throws {
         let url = try #require(URL(string: "https://example.com"))
         let response = try #require(HTTPURLResponse(
             url: url,
@@ -234,10 +234,14 @@ struct OpenAIProviderTests {
             chunks.append(chunk)
         }
 
+        // Reasoning chunk is preserved — not stripped
+        let reasoningChunks = chunks.filter { $0.choices.first?.delta.reasoningContent != nil }
+        #expect(reasoningChunks.count == 1)
+        #expect(reasoningChunks.first?.choices.first?.delta.reasoningContent == "Let me think.")
+        // Content chunk still arrives correctly
         let contentChunks = chunks.filter { $0.choices.first?.delta.content != nil }
         #expect(contentChunks.count == 1)
         #expect(contentChunks.first?.choices.first?.delta.content == "The answer is 42.")
-        #expect(chunks.allSatisfy { $0.choices.first?.delta.reasoningContent == nil })
     }
 
     @Test("streamChat decodes SSE chunks")
@@ -319,8 +323,8 @@ struct OpenAIProviderTests {
         #expect(json["include_reasoning"] as? Bool == true)
     }
 
-    @Test("streamNormalizedEvents preserves reasoning_content that streamChat strips")
-    func streamNormalizedEventsPreservesWhatStreamChatStrips() async throws {
+    @Test("streamChat and streamNormalizedEvents both preserve reasoning_content")
+    func streamChatAndNormalizedBothPreserveReasoningContent() async throws {
         let url = try #require(URL(string: "https://example.com"))
         let response = try #require(HTTPURLResponse(
             url: url,
@@ -358,7 +362,8 @@ struct OpenAIProviderTests {
         for try await chunk in chatStream {
             chunks.append(chunk)
         }
-        #expect(chunks.allSatisfy { $0.choices.first?.delta.reasoningContent == nil })
+        // streamChat now preserves reasoning_content — not stripped
+        #expect(chunks.contains { $0.choices.first?.delta.reasoningContent == "Let me think." })
 
         let normalizedStream = try await provider.streamNormalizedEvents(request: req)
         var events: [NormalizedStreamEvent] = []
@@ -402,5 +407,47 @@ struct OpenAIProviderTests {
         let payload = try #require(await payloadBox.get())
         let json = try #require(try JSONSerialization.jsonObject(with: payload) as? [String: Any])
         #expect(json["include_reasoning"] as? Bool == true)
+    }
+
+    @Test("streamChat reasoning-only chunk carries reasoningContent and is not empty")
+    func streamChatReasoningOnlyChunkCarriesReasoningContent() async throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 200,
+            httpVersion: nil,
+            headerFields: nil
+        ))
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    "data: {\"id\":\"chatcmpl-1\",\"object\":\"chat.completion.chunk\",\"created\":0,\"model\":\"kimi-k2\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":null,\"reasoning_content\":\"Thinking...\"},\"finish_reason\":null}]}",
+                    "data: [DONE]"
+                ]
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamChat(request: .init(
+            model: "kimi-k2",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
+
+        // The reasoning-only chunk must be preserved — not silently discarded
+        #expect(chunks.count == 1)
+        #expect(chunks.first?.choices.first?.delta.reasoningContent == "Thinking...")
+        #expect(chunks.first?.choices.first?.delta.content == nil)
     }
 }

@@ -255,6 +255,115 @@ struct MenuBarViewModelMutationTests {
         #expect(try store.loadConfig().port == ServerConfig.defaultPort)
     }
 
+    @Test("moveProvider reorders providers and persists to store")
+    func moveProviderReordersProviders() async throws {
+        let providers = [
+            RemoteProviderConfig.custom(name: "alpha", baseURL: "http://a"),
+            RemoteProviderConfig.custom(name: "beta", baseURL: "http://b"),
+            RemoteProviderConfig.custom(name: "gamma", baseURL: "http://c")
+        ]
+        let config = ServerConfig(port: 5801, modelsDirectory: "/models", providers: providers)
+        let store = InMemoryAppStateStore(config: config, launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        #expect(viewModel.config.providers.map(\.name) == ["alpha", "beta", "gamma"])
+
+        viewModel.moveProvider(fromOffsets: [2], toOffset: 0)
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(viewModel.config.providers.map(\.name) == ["gamma", "alpha", "beta"])
+        #expect(try store.loadConfig().providers.map(\.name) == ["gamma", "alpha", "beta"])
+    }
+
+    @Test("moveProvider moves first element to end")
+    func moveProviderFirstToEnd() async throws {
+        let providers = [
+            RemoteProviderConfig.custom(name: "alpha", baseURL: "http://a"),
+            RemoteProviderConfig.custom(name: "beta", baseURL: "http://b"),
+            RemoteProviderConfig.custom(name: "gamma", baseURL: "http://c")
+        ]
+        let config = ServerConfig(port: 5801, modelsDirectory: "/models", providers: providers)
+        let store = InMemoryAppStateStore(config: config, launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.moveProvider(fromOffsets: [0], toOffset: 3)
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(viewModel.config.providers.map(\.name) == ["beta", "gamma", "alpha"])
+        #expect(try store.loadConfig().providers.map(\.name) == ["beta", "gamma", "alpha"])
+    }
+
+    @Test("moveProvider with single provider is a no-op")
+    func moveProviderSingleNoOp() async throws {
+        let providers = [
+            RemoteProviderConfig.custom(name: "alpha", baseURL: "http://a")
+        ]
+        let config = ServerConfig(port: 5801, modelsDirectory: "/models", providers: providers)
+        let store = InMemoryAppStateStore(config: config, launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.moveProvider(fromOffsets: [0], toOffset: 0)
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(viewModel.config.providers.map(\.name) == ["alpha"])
+        #expect(try store.loadConfig().providers.map(\.name) == ["alpha"])
+    }
+
+    @Test("moveProvider with empty providers is a no-op")
+    func moveProviderEmptyNoOp() async throws {
+        let config = ServerConfig(port: 5801, modelsDirectory: "/models", providers: [])
+        let store = InMemoryAppStateStore(config: config, launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.moveProvider(fromOffsets: [], toOffset: 0)
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(viewModel.config.providers.isEmpty)
+        #expect(try store.loadConfig().providers.isEmpty)
+    }
+
+    @Test("moveProvider preserves provider properties after reorder")
+    func moveProviderPreservesProperties() async throws {
+        let providers = [
+            RemoteProviderConfig.custom(name: "a", baseURL: "http://a/v1", apiKey: "key-a"),
+            RemoteProviderConfig.custom(name: "b", baseURL: "http://b/v1", apiKey: "key-b")
+        ]
+        let config = ServerConfig(port: 5801, modelsDirectory: "/models", providers: providers)
+        let store = InMemoryAppStateStore(config: config, launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.moveProvider(fromOffsets: [0], toOffset: 2)
+        try await Task.sleep(for: .milliseconds(50))
+
+        let saved = try store.loadConfig().providers
+        #expect(saved[0].name == "b")
+        #expect(saved[0].baseURL == "http://b/v1")
+        #expect(saved[0].apiKey == "key-b")
+        #expect(saved[1].name == "a")
+        #expect(saved[1].baseURL == "http://a/v1")
+        #expect(saved[1].apiKey == "key-a")
+    }
+
     @Test("scanModels falls back to filesystem when server is offline")
     func scanModelsFallsBackToFilesystem() async throws {
         let tmp = FileManager.default.temporaryDirectory

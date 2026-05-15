@@ -140,6 +140,7 @@ public struct OpenAIProvider: ProviderService {
                                 delta: OpenAIModels.Delta(
                                     role: choice.delta.role,
                                     content: choice.delta.content,
+                                    reasoningContent: choice.delta.reasoningContent,
                                     toolCalls: choice.delta.toolCalls
                                 ),
                                 finishReason: choice.finishReason

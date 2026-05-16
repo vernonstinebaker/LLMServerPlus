@@ -84,6 +84,7 @@ public actor ModelRuntime {
         toolChoice: ToolChoiceOption? = nil
     ) async throws -> UsageResult {
         var accumulated = ""
+        var reasoningAccumulated = ""
         var promptTokens = 0
         var completionTokens = 0
         var cachedTokens = 0
@@ -104,8 +105,8 @@ public actor ModelRuntime {
             switch event {
             case let .tokens(text):
                 accumulated += text
-            case .reasoning:
-                break
+            case let .reasoning(text):
+                reasoningAccumulated += text
             case let .usage(p, c, cached, loop):
                 promptTokens = p
                 completionTokens = c
@@ -129,6 +130,7 @@ public actor ModelRuntime {
 
         return UsageResult(
             text: accumulated,
+            reasoningText: reasoningAccumulated,
             promptTokens: promptTokens,
             completionTokens: completionTokens,
             cachedTokens: cachedTokens,
@@ -346,7 +348,8 @@ public actor ModelRuntime {
                 draftModelId: pending.parameters.draftModelId,
                 draftModelPath: pending.parameters.draftModelPath,
                 numDraftTokens: pending.parameters.numDraftTokens,
-                topLogprobs: pending.parameters.topLogprobs
+                topLogprobs: pending.parameters.topLogprobs,
+                enableThinking: pending.parameters.enableThinking
             )
         } else {
             effectiveParameters = pending.parameters

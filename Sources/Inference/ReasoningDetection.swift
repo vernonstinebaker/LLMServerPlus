@@ -31,6 +31,11 @@ public struct ReasoningDetection: Sendable {
 
     public init() {}
 
+    /// Start already inside a reasoning block (e.g. the chat template pre-injected `<think>`).
+    public init(preInjectedTag tag: String) {
+        state = .inReasoning(tag: tag)
+    }
+
     public mutating func feed(_ input: String) -> [ReasoningSegment] {
         var result: [ReasoningSegment] = []
         for char in input {
@@ -79,7 +84,8 @@ public struct ReasoningDetection: Sendable {
         case let .inTag(accumulated):
             let next = accumulated + String(char)
             if char == ">" {
-                let tagName = parsedTagName(next)
+                // Only opening tags (not </tag>) trigger reasoning mode.
+                let tagName = parsedOpenTagName(next)
                 if let tag = tagName, Self.allowedTags.contains(tag) {
                     result += drainContent()
                     hasStreamedReasoningForCurrentBlock = false
@@ -186,6 +192,17 @@ public struct ReasoningDetection: Sendable {
             return nil
         }
         return name
+    }
+
+    /// Like `parsedTagName` but returns `nil` for closing tags (`</tag>`).
+    private func parsedOpenTagName(_ tag: String) -> String? {
+        guard tag.hasPrefix("<"), tag.hasSuffix(">") else { return nil }
+        let inner = tag.dropFirst().dropLast()
+        guard !inner.hasPrefix("/") else { return nil } // closing tag — not an opener
+        guard !inner.isEmpty, inner.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else {
+            return nil
+        }
+        return String(inner)
     }
 
     private func parsedCloseTagName(_ tag: String) -> String? {

@@ -16,6 +16,36 @@ private actor StubBackend: GenerationBackend {
     }
 }
 
+/// Captures the `GenerationParameters` passed to `generate` and immediately finishes the stream.
+/// Use `capturedParameters()` to await the value in tests.
+private actor CapturingBackend: GenerationBackend {
+    private var continuation: CheckedContinuation<GenerationParameters, Never>?
+    private var captured: GenerationParameters?
+
+    func capturedParameters() async -> GenerationParameters {
+        if let already = captured { return already }
+        return await withCheckedContinuation { cont in
+            continuation = cont
+        }
+    }
+
+    nonisolated func generate(
+        requestId: String, modelPath: String, modelName: String,
+        messages: [OpenAIModels.ChatMessage], parameters: GenerationParameters,
+        stopSequences: [String], tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        Task { await self.store(parameters) }
+        return AsyncThrowingStream { $0.finish() }
+    }
+
+    private func store(_ parameters: GenerationParameters) {
+        captured = parameters
+        continuation?.resume(returning: parameters)
+        continuation = nil
+    }
+}
+
 private actor EventStubBackend: GenerationBackend {
     let eventsToEmit: [ModelRuntimeEvent]
 
@@ -303,5 +333,73 @@ struct ModelRuntimeTests {
             #expect(invocation.toolInvocations?.count == 2)
             #expect(invocation.toolInvocations?.map(\.toolName) == ["search", "lookup_weather"])
         }
+    }
+
+    // MARK: - enableThinking propagation through dispatchSlot ephemeral copy
+
+    @Test("dispatchSlot preserves enableThinking: false through ephemeral session path")
+    func dispatchSlotPreservesEnableThinkingFalse() async throws {
+        let backend = CapturingBackend()
+        let runtime = ModelRuntime(generationBackend: backend)
+
+        // No sessionId → dispatchSlot creates ephemeral GenerationParameters copy
+        let stream = try await runtime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 10, enableThinking: false),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        // Drain stream so generate() is actually called
+        for try await _ in stream {}
+
+        let captured = await backend.capturedParameters()
+        #expect(captured.enableThinking == false)
+        // Ephemeral path must also have assigned a non-nil sessionId
+        #expect(captured.sessionId != nil)
+    }
+
+    @Test("dispatchSlot preserves enableThinking: true through ephemeral session path")
+    func dispatchSlotPreservesEnableThinkingTrue() async throws {
+        let backend = CapturingBackend()
+        let runtime = ModelRuntime(generationBackend: backend)
+
+        let stream = try await runtime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 10, enableThinking: true),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        for try await _ in stream {}
+
+        let captured = await backend.capturedParameters()
+        #expect(captured.enableThinking == true)
+        #expect(captured.sessionId != nil)
+    }
+
+    @Test("dispatchSlot preserves enableThinking: nil through ephemeral session path")
+    func dispatchSlotPreservesEnableThinkingNil() async throws {
+        let backend = CapturingBackend()
+        let runtime = ModelRuntime(generationBackend: backend)
+
+        let stream = try await runtime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 10, enableThinking: nil),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        for try await _ in stream {}
+
+        let captured = await backend.capturedParameters()
+        #expect(captured.enableThinking == nil)
+        #expect(captured.sessionId != nil)
     }
 }

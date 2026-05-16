@@ -204,4 +204,63 @@ struct ReasoningDetectionTests {
         let result = segments(["<think>hello</thi", "nk> world"])
         #expect(result == [.reasoning("hello"), .content(" world")])
     }
+
+    // MARK: - Closing tag must NOT open a reasoning block
+
+    @Test("standalone </think> in text state is treated as content, not reasoning trigger")
+    func closingThinkTagInTextIsContent() {
+        let result = segments("</think>Answer")
+        #expect(result == [.content("</think>Answer")])
+    }
+
+    @Test("</thinking> in text state is treated as content")
+    func closingThinkingTagInTextIsContent() {
+        let result = segments("</thinking>Answer")
+        #expect(result == [.content("</thinking>Answer")])
+    }
+
+    @Test("</think> split across fragments in text state is treated as content")
+    func closingThinkTagSplitInTextIsContent() {
+        let result = segments(["</thi", "nk>Answer"])
+        #expect(result == [.content("</think>Answer")])
+    }
+
+    // MARK: - Pre-injected reasoning tag (template pre-injects <think>)
+
+    @Test("preInjectedTag: stream starts in reasoning mode, answer after </think> is content")
+    func preInjectedTagBasic() {
+        var parser = ReasoningDetection(preInjectedTag: "think")
+        var result: [ReasoningSegment] = []
+        result += parser.feed("This is thinking")
+        result += parser.feed("</think>")
+        result += parser.feed("This is the answer")
+        result += parser.flush()
+        let reasoning = result.compactMap { if case let .reasoning(r) = $0 { r } else { nil } }.joined()
+        let content = result.compactMap { if case let .content(c) = $0 { c } else { nil } }.joined()
+        #expect(reasoning == "This is thinking")
+        #expect(content == "This is the answer")
+    }
+
+    @Test("preInjectedTag: close tag split across fragments works correctly")
+    func preInjectedTagCloseTagSplit() {
+        var parser = ReasoningDetection(preInjectedTag: "think")
+        var result: [ReasoningSegment] = []
+        result += parser.feed("reasoning</th")
+        result += parser.feed("ink>answer")
+        result += parser.flush()
+        let reasoning = result.compactMap { if case let .reasoning(r) = $0 { r } else { nil } }.joined()
+        let content = result.compactMap { if case let .content(c) = $0 { c } else { nil } }.joined()
+        #expect(reasoning == "reasoning")
+        #expect(content == "answer")
+    }
+
+    @Test("preInjectedTag: flush with no close tag emits all as reasoning")
+    func preInjectedTagFlushWithoutClose() {
+        var parser = ReasoningDetection(preInjectedTag: "think")
+        var result: [ReasoningSegment] = []
+        result += parser.feed("still thinking...")
+        result += parser.flush()
+        let reasoning = result.compactMap { if case let .reasoning(r) = $0 { r } else { nil } }.joined()
+        #expect(reasoning == "still thinking...")
+    }
 }

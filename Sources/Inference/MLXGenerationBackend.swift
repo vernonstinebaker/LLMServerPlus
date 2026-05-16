@@ -149,6 +149,17 @@ public actor MLXGenerationBackend: GenerationBackend {
         return stream
     }
 
+    /// Detect whether the chat template pre-injected a reasoning open-tag at the end of the prompt.
+    /// Returns the tag name (e.g. `"think"`) when the decoded prompt tail ends with `<tag>` or `<tag>\n`.
+    private func detectedPreInjectedReasoningTag(promptTokens: [Int], tokenizer: any MLXLMCommon.Tokenizer) -> String? {
+        let tailCount = min(24, promptTokens.count)
+        guard tailCount > 0 else { return nil }
+        let tailTokens = Array(promptTokens.suffix(tailCount))
+        let decoded = tokenizer.decode(tokenIds: tailTokens)
+        let trimmed = decoded.hasSuffix("\n") ? String(decoded.dropLast()) : decoded
+        return ["think", "thinking"].first { trimmed.hasSuffix("<\($0)>") }
+    }
+
     // swiftlint:disable:next cyclomatic_complexity
     private func runGeneration(
         requestId: String,
@@ -283,6 +294,8 @@ public actor MLXGenerationBackend: GenerationBackend {
             nil
         }
 
+        let thinkingContext: [String: any Sendable]? = parameters.enableThinking.map { ["enable_thinking": $0] }
+
         do {
             await progressTracker.prefillWillStart(tokenCount: 0)
             await metalGate.enter()
@@ -307,7 +320,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 draftContainer: draftEntry?.container,
                 numDraftTokens: parameters.numDraftTokens,
                 logprobChannel: logprobChannel,
-                wiredMemoryTicket: ticketPlan.ticket
+                wiredMemoryTicket: ticketPlan.ticket,
+                additionalContext: thinkingContext
             )
             let gatedGenerationTask = Task<Void, Never> {
                 await withTaskCancellationHandler {
@@ -345,6 +359,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                 let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
                 let tokensToStore = snapshotTokens ?? promptTokens
                 guard effectiveCacheOffset(cacheToStore) > 0 else {
+                    let preInjectedTag = detectedPreInjectedReasoningTag(
+                        promptTokens: promptTokens, tokenizer: tokenizer
+                    )
                     return StreamAccumulator.accumulate(
                         events: rawStream,
                         tokenizer: tokenizer,
@@ -356,7 +373,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                         cachedTokenCount: cachedTokenCount,
                         generationTask: gatedGenerationTask,
                         progressTracker: progressTracker,
-                        logprobChannel: logprobChannel
+                        logprobChannel: logprobChannel,
+                        preInjectedReasoningTag: preInjectedTag
                     ).asAsyncThrowingStream()
                 }
                 let arraysToEval = cacheToStore.flatMap(\.state)
@@ -377,6 +395,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                     )
             }
 
+            let preInjectedTag = detectedPreInjectedReasoningTag(
+                promptTokens: promptTokens, tokenizer: tokenizer
+            )
             let events = StreamAccumulator.accumulate(
                 events: rawStream,
                 tokenizer: tokenizer,
@@ -388,7 +409,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 cachedTokenCount: cachedTokenCount,
                 generationTask: gatedGenerationTask,
                 progressTracker: progressTracker,
-                logprobChannel: logprobChannel
+                logprobChannel: logprobChannel,
+                preInjectedReasoningTag: preInjectedTag
             ).asAsyncThrowingStream()
 
             if existingCacheInfo.0 != nil {

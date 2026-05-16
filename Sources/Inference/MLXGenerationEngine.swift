@@ -5,6 +5,10 @@ import MLXLLM
 @preconcurrency import MLXLMCommon
 import OSLog
 
+func deepCopyCache(_ source: [any KVCache]) -> [any KVCache] {
+    source.map { $0.copy() }
+}
+
 public func effectiveCacheOffset(_ cache: [any KVCache]) -> Int {
     for layer in cache {
         if layer is ArraysCache {
@@ -169,7 +173,8 @@ public enum MLXGenerationEngine {
         numDraftTokens: Int = 2,
         logprobChannel: LogprobSideChannel? = nil,
         wiredMemoryTicket: WiredMemoryTicket? = nil,
-        additionalContext: [String: any Sendable]? = nil
+        additionalContext: [String: any Sendable]? = nil,
+        cacheCoordinator: CacheCoordinator? = nil
     ) async throws -> (
         AsyncStream<MLXLMCommon.TokenGeneration>,
         any Tokenizer,
@@ -327,12 +332,13 @@ public enum MLXGenerationEngine {
                                 input: stableInput,
                                 model: contextWithEOS.model,
                                 cache: cache,
-                                parameters: parameters
+                                parameters: parameters,
+                                cacheCoordinator: cacheCoordinator
                             )
                         }
                     }
 
-                    let snapshotCache = KVCacheStore.deepCopyCache(cache)
+                    let snapshotCache = deepCopyCache(cache)
                     let snapshotTokens = Array(newPromptTokens[..<stableTokenCount])
 
                     let generationPrefixTokens = Array(newPromptTokens[stableTokenCount...])
@@ -582,7 +588,8 @@ public enum MLXGenerationEngine {
                         input: effectiveInput,
                         model: contextWithEOS.model,
                         cache: cache,
-                        parameters: parameters
+                        parameters: parameters,
+                        cacheCoordinator: cacheCoordinator
                     )
                 }
 
@@ -615,15 +622,9 @@ public enum MLXGenerationEngine {
             }
 
         return (
-            result.stream,
-            result.tokenizer,
-            result.cache.cache,
-            result.promptTokens,
-            result.generationTask,
-            result.toolCallFormat,
-            result.snapshotCache?.cache,
-            result.snapshotTokens,
-            result.cachedTokenCount
+            result.stream, result.tokenizer, result.cache.cache, result.promptTokens,
+            result.generationTask, result.toolCallFormat, result.snapshotCache?.cache,
+            result.snapshotTokens, result.cachedTokenCount
         )
     }
 }

@@ -19,12 +19,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         discovery: ModelDiscovery = ModelDiscovery(),
         runtime: (any ModelRuntimeServing)? = nil,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
-        diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator(),
         maxConcurrentInferenceSlots: Int = 1,
         maxInferenceQueueDepth: Int = 10,
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
-        maxPrefixCachesPerModel: Int = 2,
         maxPrefixKeyTokens: Int = 512,
         kvCachePolicy: KVCachePolicy = .auto,
         localTopP: Float? = nil,
@@ -40,10 +38,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         } else {
             let backend = MLXGenerationBackend(
                 progressTracker: progressTracker,
-                diskCoordinator: diskCoordinator,
                 idleTimeoutSeconds: idleTimeoutSeconds,
                 maxCachedModels: maxCachedModels,
-                maxPrefixCachesPerModel: maxPrefixCachesPerModel,
                 maxPrefixKeyTokens: maxPrefixKeyTokens,
                 kvCachePolicy: kvCachePolicy,
                 runtimeOverrides: .init(

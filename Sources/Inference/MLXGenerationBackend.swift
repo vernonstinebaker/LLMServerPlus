@@ -10,12 +10,6 @@ import MLXVLM
 import OSLog
 import Tokenizers
 
-// MLXGenerationBackend owns the model weight lifecycle: loading model containers
-// from disk, LRU caching up to maxCachedModels, idle-timeout eviction, and all
-// KV-cache management (session caches and prefix warmup/invalidation).
-// It does not schedule requests or manage concurrency slots; those concerns
-// belong to ModelRuntime.
-
 private let backendLog = Logger(subsystem: "LLMServerPlus", category: "MLXGenerationBackend")
 
 public actor MLXGenerationBackend: GenerationBackend {
@@ -30,7 +24,6 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     private var modelCache: [String: ModelEntry] = [:]
     private var loadingTasks: [String: Task<ModelEntry, Error>] = [:]
-    private var kvCacheStore: KVCacheStore
     private var cachedConfig: RuntimeConfig?
     private let progressTracker: any InferenceProgress
     private var lastUsedAt: [String: Date] = [:]
@@ -39,28 +32,19 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let maxCachedModels: Int
     private let kvCachePolicy: KVCachePolicy
     private let runtimeOverrides: RuntimeConfig.Overrides
-    private var warmedPrefixHashes: Set<String> = []
     private var cacheStats: PrefixCacheStats = .init()
     private let maxPrefixKeyTokens: Int
     private let metalGate: MetalGate
 
     public init(
-        cacheDirectory: URL? = nil,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
-        diskCoordinator: CacheDiskCoordinator = CacheDiskCoordinator(),
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
-        maxPrefixCachesPerModel: Int = 2,
         maxPrefixKeyTokens: Int = 512,
         kvCachePolicy: KVCachePolicy = .auto,
         runtimeOverrides: RuntimeConfig.Overrides = .init(),
         metalGate: MetalGate = MetalGate()
     ) {
-        kvCacheStore = KVCacheStore(
-            ssdCacheDir: cacheDirectory,
-            diskCoordinator: diskCoordinator,
-            maxPrefixCachesPerModel: maxPrefixCachesPerModel
-        )
         self.progressTracker = progressTracker
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
@@ -74,7 +58,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         idleEvictionTasks[name]?.cancel()
         idleEvictionTasks.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)
-        kvCacheStore.invalidateModel(name)
+        modelCache[name]?.container.cacheCoordinator?.clear()
         modelCache.removeValue(forKey: name)
         loadingTasks[name]?.cancel()
         loadingTasks.removeValue(forKey: name)
@@ -92,7 +76,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             lastUsedAt.removeValue(forKey: modelName)
         }
         for modelName in modelCache.keys where modelName != name {
-            kvCacheStore.invalidateModel(modelName)
+            modelCache[modelName]?.container.cacheCoordinator?.clear()
             modelCache.removeValue(forKey: modelName)
         }
         for (modelName, task) in loadingTasks where modelName != name {
@@ -111,7 +95,9 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     public func invalidateSession(id: String) async {
-        kvCacheStore.invalidate(sessionId: id)
+        for entry in modelCache.values {
+            entry.container.cacheCoordinator?.clear()
+        }
     }
 
     public nonisolated func generate(
@@ -160,7 +146,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         return ["think", "thinking"].first { trimmed.hasSuffix("<\($0)>") }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private func runGeneration(
         requestId: String,
         modelPath: String,
@@ -209,80 +194,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             prefixTokens: Array(prefixTokens.prefix(maxPrefixKeyTokens))
         )
 
-        let sessionCacheInfo: ([any KVCache]?, [Int]?) = {
-            if let sessionId = parameters.sessionId {
-                let cache = kvCacheStore.getCache(sessionId: sessionId, modelName: modelName)
-                if cache.0 != nil {
-                    cacheStats.hits += 1
-                    cacheStats.sessionCacheHits += 1
-                    backendLog
-                        .debug(
-                            "kvcache hit session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)"
-                        )
-                    return cache
-                } else {
-                    cacheStats.misses += 1
-                    cacheStats.sessionCacheMisses += 1
-                    backendLog
-                        .debug(
-                            "kvcache miss session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public)"
-                        )
-                }
-            }
-            return (nil, nil)
-        }()
-
-        let existingCacheInfo: ([any KVCache]?, [Int]?)
-        if sessionCacheInfo.0 != nil {
-            existingCacheInfo = sessionCacheInfo
-        } else {
-            let prefixCacheInfo = kvCacheStore.getPrefixCache(modelName: modelName, hash: extendedPrefixHash)
-            if prefixCacheInfo.0 != nil {
-                cacheStats.hits += 1
-                cacheStats.prefixCacheHits += 1
-                backendLog
-                    .debug(
-                        "prefix cache hit model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public)"
-                    )
-            } else {
-                cacheStats.misses += 1
-                cacheStats.prefixCacheMisses += 1
-                backendLog
-                    .debug(
-                        "prefix cache miss model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public)"
-                    )
-            }
-            existingCacheInfo = prefixCacheInfo
-        }
-
-        if sessionCacheInfo.0 != nil {
-            backendLog
-                .debug(
-                    "reusing session cache session=\(parameters.sessionId ?? "", privacy: .public) model=\(modelName, privacy: .public)"
-                )
-        }
-
-        if
-            existingCacheInfo.0 == nil,
-            !requestHasImages,
-            prefixTokens.isEmpty,
-            !kvCacheStore.hasPrefixCache(modelName: modelName, hash: extendedPrefixHash)
-        {
-            scheduleWarmupIfNeeded(
-                entry: entry,
-                modelName: modelName,
-                systemContent: systemContent,
-                tools: tools,
-                toolChoice: toolChoice,
-                hash: extendedPrefixHash,
-                runtimeConfig: runtimeConfig
-            )
-        }
-
-        let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
-
-        nonisolated(unsafe) let existingCache = existingCacheInfo.0
-        let cachedTokens = existingCacheInfo.1
         let logprobChannel: LogprobSideChannel? = parameters.topLogprobs.map { _ in LogprobSideChannel() }
 
         let draftEntry: ModelEntry? = if
@@ -296,18 +207,20 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         let thinkingContext: [String: any Sendable]? = parameters.enableThinking.map { ["enable_thinking": $0] }
 
+        let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
+
         do {
             await progressTracker.prefillWillStart(tokenCount: 0)
             await metalGate.enter()
             let (
                 rawStream,
                 tokenizer,
-                cache,
+                _,
                 promptTokens,
                 generationTask,
                 toolCallFormat,
-                snapshotCache,
-                snapshotTokens,
+                _,
+                _,
                 cachedTokenCount
             ) = try await MLXGenerationEngine.prepareAndGenerate(
                 container: entry.container,
@@ -315,13 +228,14 @@ public actor MLXGenerationBackend: GenerationBackend {
                 buildToolsSpec: buildTools,
                 generation: parameters,
                 runtime: runtimeConfig,
-                existingCache: existingCache,
-                cachedTokens: cachedTokens,
+                existingCache: nil,
+                cachedTokens: nil,
                 draftContainer: draftEntry?.container,
                 numDraftTokens: parameters.numDraftTokens,
                 logprobChannel: logprobChannel,
                 wiredMemoryTicket: ticketPlan.ticket,
-                additionalContext: thinkingContext
+                additionalContext: thinkingContext,
+                cacheCoordinator: entry.container.cacheCoordinator
             )
             let gatedGenerationTask = Task<Void, Never> {
                 await withTaskCancellationHandler {
@@ -333,72 +247,10 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
             await progressTracker.prefillWillStart(tokenCount: promptTokens.count)
 
-            if let sessionId = parameters.sessionId {
-                let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
-                let tokensToStore = snapshotTokens ?? promptTokens
-                let arraysToEval = cacheToStore.flatMap(\.state)
-                if !arraysToEval.isEmpty {
-                    await Task.yield()
-                    eval(arraysToEval)
-                }
-                let cacheOffset = effectiveCacheOffset(cacheToStore)
-                backendLog
-                    .debug(
-                        "kvcache put session=\(sessionId, privacy: .public) model=\(modelName, privacy: .public) tokens=\(tokensToStore.count) offset=\(cacheOffset)"
-                    )
-                kvCacheStore.putCache(
-                    sessionId: sessionId,
-                    cache: cacheToStore,
-                    tokens: tokensToStore,
-                    modelName: modelName
-                )
-                kvCacheStore.ensureBudget(KVCacheStore.computeBudget(modelWeightsBytes: totalWeightsBytes()))
-            }
-
-            if existingCacheInfo.0 == nil, !requestHasImages {
-                let cacheToStore = snapshotCache ?? KVCacheStore.deepCopyCache(cache)
-                let tokensToStore = snapshotTokens ?? promptTokens
-                guard effectiveCacheOffset(cacheToStore) > 0 else {
-                    let preInjectedTag = detectedPreInjectedReasoningTag(
-                        promptTokens: promptTokens, tokenizer: tokenizer
-                    )
-                    return StreamAccumulator.accumulate(
-                        events: rawStream,
-                        tokenizer: tokenizer,
-                        stopSequences: stopSeqs,
-                        tools: tools,
-                        toolCallFormat: toolCallFormat,
-                        toolsSpec: toolsSpec,
-                        promptTokenCount: promptTokens.count,
-                        cachedTokenCount: cachedTokenCount,
-                        generationTask: gatedGenerationTask,
-                        progressTracker: progressTracker,
-                        logprobChannel: logprobChannel,
-                        preInjectedReasoningTag: preInjectedTag
-                    ).asAsyncThrowingStream()
-                }
-                let arraysToEval = cacheToStore.flatMap(\.state)
-                if !arraysToEval.isEmpty {
-                    await Task.yield()
-                    eval(arraysToEval)
-                }
-                kvCacheStore.putPrefixCache(
-                    cacheToStore,
-                    tokens: tokensToStore,
-                    modelName: modelName,
-                    hash: extendedPrefixHash
-                )
-                warmedPrefixHashes.insert("\(modelName):\(extendedPrefixHash)")
-                backendLog
-                    .debug(
-                        "prefix cache stored from request model=\(modelName, privacy: .public) hash=\(extendedPrefixHash, privacy: .public) tokens=\(tokensToStore.count)"
-                    )
-            }
-
             let preInjectedTag = detectedPreInjectedReasoningTag(
                 promptTokens: promptTokens, tokenizer: tokenizer
             )
-            let events = StreamAccumulator.accumulate(
+            return StreamAccumulator.accumulate(
                 events: rawStream,
                 tokenizer: tokenizer,
                 stopSequences: stopSeqs,
@@ -412,50 +264,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                 logprobChannel: logprobChannel,
                 preInjectedReasoningTag: preInjectedTag
             ).asAsyncThrowingStream()
-
-            if existingCacheInfo.0 != nil {
-                return wrapWithCacheInvalidation(
-                    events,
-                    sessionId: parameters.sessionId,
-                    modelName: modelName,
-                    prefixHash: extendedPrefixHash
-                )
-            }
-
-            return events
         } catch {
             await metalGate.exit()
             await progressTracker.prefillDidFinish()
-            if existingCacheInfo.0 != nil, !isRetry {
-                invalidateCaches(sessionId: parameters.sessionId, modelName: modelName, prefixHash: extendedPrefixHash)
-                return try await runGeneration(
-                    requestId: requestId,
-                    modelPath: modelPath,
-                    modelName: modelName,
-                    messages: messages,
-                    parameters: GenerationParameters(
-                        temperature: parameters.temperature,
-                        maxTokens: parameters.maxTokens,
-                        topPOverride: parameters.topPOverride,
-                        topKOverride: parameters.topKOverride,
-                        minPOverride: parameters.minPOverride,
-                        repetitionPenalty: parameters.repetitionPenalty,
-                        presencePenalty: parameters.presencePenalty,
-                        frequencyPenalty: parameters.frequencyPenalty,
-                        sessionId: parameters.sessionId,
-                        cacheHint: parameters.cacheHint,
-                        priority: parameters.priority,
-                        draftModelId: parameters.draftModelId,
-                        draftModelPath: parameters.draftModelPath,
-                        numDraftTokens: parameters.numDraftTokens,
-                        topLogprobs: parameters.topLogprobs
-                    ),
-                    stopSequences: stopSequences,
-                    tools: tools,
-                    toolChoice: toolChoice,
-                    isRetry: true
-                )
-            }
             throw error
         }
     }
@@ -480,6 +291,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                 try await VLMModelFactory.shared.loadContainer(from: url, using: #huggingFaceTokenizerLoader())
             } else {
                 try await loadModelContainer(from: url, using: #huggingFaceTokenizerLoader())
+            }
+            if container.cacheCoordinator == nil {
+                await container.enableCachingAsync()
             }
             let weightsSizeBytes = computeWeightsSizeBytes(at: url)
             return ModelEntry(
@@ -516,7 +330,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 .prefix(overflow)
                 .map(\.self)
             for modelName in lruNames {
-                kvCacheStore.invalidateModel(modelName)
+                modelCache[modelName]?.container.cacheCoordinator?.clear()
                 modelCache.removeValue(forKey: modelName)
                 idleEvictionTasks[modelName]?.cancel()
                 idleEvictionTasks.removeValue(forKey: modelName)
@@ -547,7 +361,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         guard let lastUsed = lastUsedAt[name] else { return }
         let elapsed = Date().timeIntervalSince(lastUsed)
         guard elapsed >= Double(timeoutSeconds) else { return }
-        kvCacheStore.invalidateModel(name)
+        modelCache[name]?.container.cacheCoordinator?.clear()
         modelCache.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)
         idleEvictionTasks.removeValue(forKey: name)
@@ -588,133 +402,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         )
         cachedConfig = config
         return config
-    }
-
-    private func scheduleWarmupIfNeeded(
-        entry: ModelEntry,
-        modelName: String,
-        systemContent: String,
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?,
-        hash: String,
-        runtimeConfig: RuntimeConfig
-    ) {
-        guard !warmedPrefixHashes.contains("\(modelName):\(hash)") else { return }
-        warmedPrefixHashes.insert("\(modelName):\(hash)")
-        cacheStats.warmups += 1
-        backendLog
-            .debug(
-                "prefix warmup scheduled model=\(modelName, privacy: .public) hash=\(hash, privacy: .public)"
-            )
-        Task(priority: .background) {
-            await buildPrefixCache(
-                entry: entry,
-                modelName: modelName,
-                systemContent: systemContent,
-                tools: tools,
-                toolChoice: toolChoice,
-                hash: hash,
-                runtimeConfig: runtimeConfig
-            )
-        }
-    }
-
-    private func buildPrefixCache(
-        entry: ModelEntry,
-        modelName: String,
-        systemContent: String,
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?,
-        hash: String,
-        runtimeConfig: RuntimeConfig
-    ) async {
-        let warmupMessages: [MLXLMCommon.Chat.Message] = [
-            .init(role: .system, content: systemContent, images: [], videos: []),
-            .init(role: .user, content: "Hi", images: [], videos: [])
-        ]
-        let generation = GenerationParameters(temperature: 0, maxTokens: 1)
-        let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
-        nonisolated(unsafe) let capturedWarmupMessages = warmupMessages
-        let capturedToolsSpec = toolsSpec
-
-        await metalGate.enter()
-        do {
-            let (
-                stream,
-                _,
-                cache,
-                promptTokens,
-                generationTask,
-                _,
-                snapshotCache,
-                snapshotTokens,
-                _
-            ) = try await MLXGenerationEngine.prepareAndGenerate(
-                container: entry.container,
-                buildChat: { capturedWarmupMessages },
-                buildToolsSpec: { capturedToolsSpec },
-                generation: generation,
-                runtime: runtimeConfig,
-                existingCache: [any KVCache]?.none,
-                cachedTokens: [Int]?.none
-            )
-            for await _ in stream {}
-            await generationTask.value
-
-            let cacheToStore = snapshotCache ?? cache
-            let tokensToStore = snapshotTokens ?? promptTokens
-
-            guard effectiveCacheOffset(cacheToStore) > 0 else {
-                await metalGate.exit()
-                return
-            }
-
-            let arraysToEval = cacheToStore.flatMap(\.state)
-            if !arraysToEval.isEmpty {
-                await Task.yield()
-                eval(arraysToEval)
-            }
-
-            kvCacheStore.putPrefixCache(cacheToStore, tokens: tokensToStore, modelName: modelName, hash: hash)
-            backendLog
-                .debug(
-                    "prefix cache stored model=\(modelName, privacy: .public) hash=\(hash, privacy: .public) tokens=\(tokensToStore.count)"
-                )
-        } catch {}
-        await metalGate.exit()
-    }
-
-    private func invalidateCaches(sessionId: String?, modelName: String, prefixHash: String) {
-        if let sessionId { kvCacheStore.invalidate(sessionId: sessionId) }
-        kvCacheStore.invalidatePrefixCache(modelName: modelName, hash: prefixHash)
-        warmedPrefixHashes.remove("\(modelName):\(prefixHash)")
-        cacheStats.invalidations += 1
-        backendLog
-            .debug(
-                "prefix cache invalidated model=\(modelName, privacy: .public) hash=\(prefixHash, privacy: .public)"
-            )
-    }
-
-    private func wrapWithCacheInvalidation(
-        _ stream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
-        sessionId: String?,
-        modelName: String,
-        prefixHash: String
-    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        let (wrapped, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
-        let task = Task {
-            do {
-                for try await event in stream {
-                    continuation.yield(event)
-                }
-                continuation.finish()
-            } catch {
-                invalidateCaches(sessionId: sessionId, modelName: modelName, prefixHash: prefixHash)
-                continuation.finish(throwing: error)
-            }
-        }
-        continuation.onTermination = { @Sendable _ in task.cancel() }
-        return wrapped
     }
 
     public func prefixCacheStats() async -> PrefixCacheStats {

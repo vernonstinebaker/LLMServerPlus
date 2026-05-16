@@ -21,6 +21,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
     private let progressTracker: any InferenceProgress
     private let clearCache: @Sendable () -> Void
     private let logprobChannel: LogprobSideChannel?
+    private let preInjectedReasoningTag: String?
 
     public static func accumulate(
         events: AsyncStream<TokenGeneration>,
@@ -34,7 +35,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         generationTask: Task<Void, Never>? = nil,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
         clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() },
-        logprobChannel: LogprobSideChannel? = nil
+        logprobChannel: LogprobSideChannel? = nil,
+        preInjectedReasoningTag: String? = nil
     ) -> StreamAccumulator {
         StreamAccumulator(
             events: events,
@@ -48,7 +50,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             generationTask: generationTask,
             progressTracker: progressTracker,
             clearCache: clearCache,
-            logprobChannel: logprobChannel
+            logprobChannel: logprobChannel,
+            preInjectedReasoningTag: preInjectedReasoningTag
         )
     }
 
@@ -78,7 +81,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             generationTask: generationTask,
             progressTracker: progressTracker,
             clearCache: clearCache,
-            logprobChannel: logprobChannel
+            logprobChannel: logprobChannel,
+            preInjectedReasoningTag: preInjectedReasoningTag
         )
     }
 
@@ -104,7 +108,7 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         private var stableDecodedSoFar = ""
         private var finished = false
         private var pendingEvents: [ModelRuntimeEvent] = []
-        private var reasoningDetector = ReasoningDetection()
+        private var reasoningDetector: ReasoningDetection
         private let logprobChannel: LogprobSideChannel?
 
         private let maxStopLength: Int
@@ -122,7 +126,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             generationTask: Task<Void, Never>?,
             progressTracker: any InferenceProgress = NullInferenceProgress(),
             clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() },
-            logprobChannel: LogprobSideChannel? = nil
+            logprobChannel: LogprobSideChannel? = nil,
+            preInjectedReasoningTag: String? = nil
         ) {
             self.eventIterator = eventIterator
             self.tokenizer = tokenizer
@@ -138,6 +143,11 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
             self.progressTracker = progressTracker
             self.clearCache = clearCache
             self.logprobChannel = logprobChannel
+            if let tag = preInjectedReasoningTag {
+                reasoningDetector = ReasoningDetection(preInjectedTag: tag)
+            } else {
+                reasoningDetector = ReasoningDetection()
+            }
             maxStopLength = stopSequences.map(\.count).max() ?? 0
             checksStops = !stopSequences.isEmpty
         }
@@ -459,7 +469,8 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         generationTask: Task<Void, Never>?,
         progressTracker: any InferenceProgress = NullInferenceProgress(),
         clearCache: @escaping @Sendable () -> Void = { Memory.clearCache() },
-        logprobChannel: LogprobSideChannel? = nil
+        logprobChannel: LogprobSideChannel? = nil,
+        preInjectedReasoningTag: String? = nil
     ) {
         self.events = events
         self.tokenizer = tokenizer
@@ -473,5 +484,6 @@ public struct StreamAccumulator: AsyncSequence, Sendable {
         self.progressTracker = progressTracker
         self.clearCache = clearCache
         self.logprobChannel = logprobChannel
+        self.preInjectedReasoningTag = preInjectedReasoningTag
     }
 }

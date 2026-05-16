@@ -127,11 +127,13 @@ public enum OpenAIModels {
         public let name: String?
         public let toolCalls: [ToolCall]?
         public let toolCallId: String?
+        public let reasoningContent: String?
 
         private enum CodingKeys: String, CodingKey {
             case role, content, name
             case toolCalls = "tool_calls"
             case toolCallId = "tool_call_id"
+            case reasoningContent = "reasoning_content"
         }
 
         public init(
@@ -139,13 +141,15 @@ public enum OpenAIModels {
             content: MessageContent? = nil,
             name: String? = nil,
             toolCalls: [ToolCall]? = nil,
-            toolCallId: String? = nil
+            toolCallId: String? = nil,
+            reasoningContent: String? = nil
         ) {
             self.role = role
             self.content = content
             self.name = name
             self.toolCalls = toolCalls
             self.toolCallId = toolCallId
+            self.reasoningContent = reasoningContent
         }
     }
 

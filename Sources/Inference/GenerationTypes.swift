@@ -67,6 +67,9 @@ public struct GenerationParameters: Sendable {
     public let draftModelPath: String?
     public let numDraftTokens: Int
     public let topLogprobs: Int?
+    /// When non-nil, passed to the chat template via `additionalContext["enable_thinking"]`.
+    /// `true` → model thinks before responding; `false` → model skips thinking block.
+    public let enableThinking: Bool?
 
     public init(
         temperature: Float?,
@@ -83,7 +86,8 @@ public struct GenerationParameters: Sendable {
         draftModelId: String? = nil,
         draftModelPath: String? = nil,
         numDraftTokens: Int = 2,
-        topLogprobs: Int? = nil
+        topLogprobs: Int? = nil,
+        enableThinking: Bool? = nil
     ) {
         self.temperature = temperature
         self.maxTokens = maxTokens
@@ -100,6 +104,7 @@ public struct GenerationParameters: Sendable {
         self.draftModelPath = draftModelPath
         self.numDraftTokens = numDraftTokens
         self.topLogprobs = topLogprobs
+        self.enableThinking = enableThinking
     }
 }
 
@@ -216,6 +221,7 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
 
 public struct UsageResult: Sendable {
     public let text: String
+    public let reasoningText: String
     public let promptTokens: Int
     public let completionTokens: Int
     public let cachedTokens: Int
@@ -224,6 +230,7 @@ public struct UsageResult: Sendable {
 
     public init(
         text: String,
+        reasoningText: String = "",
         promptTokens: Int,
         completionTokens: Int,
         cachedTokens: Int = 0,
@@ -231,6 +238,7 @@ public struct UsageResult: Sendable {
         logprobs: [TokenLogprobData] = []
     ) {
         self.text = text
+        self.reasoningText = reasoningText
         self.promptTokens = promptTokens
         self.completionTokens = completionTokens
         self.cachedTokens = cachedTokens

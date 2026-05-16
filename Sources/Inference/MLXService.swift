@@ -89,7 +89,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             draftModelId: request.draftModel,
             draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
             numDraftTokens: request.numDraftTokens ?? 2,
-            topLogprobs: request.topLogprobs
+            topLogprobs: request.topLogprobs,
+            enableThinking: request.includeReasoning
         )
 
         do {
@@ -121,7 +122,11 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 model: request.model,
                 choices: [OpenAIModels.Choice(
                     index: 0,
-                    message: OpenAIModels.ChatMessage(role: "assistant", content: .text(result.text)),
+                    message: OpenAIModels.ChatMessage(
+                        role: "assistant",
+                        content: .text(result.text),
+                        reasoningContent: result.reasoningText.isEmpty ? nil : result.reasoningText
+                    ),
                     finishReason: "stop",
                     logprobs: choiceLogprobs
                 )],
@@ -178,7 +183,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 draftModelId: request.draftModel,
                 draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
                 numDraftTokens: request.numDraftTokens ?? 2,
-                topLogprobs: request.topLogprobs
+                topLogprobs: request.topLogprobs,
+                enableThinking: request.includeReasoning
             ),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
@@ -216,7 +222,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 draftModelId: request.draftModel,
                 draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
                 numDraftTokens: request.numDraftTokens ?? 2,
-                topLogprobs: request.topLogprobs
+                topLogprobs: request.topLogprobs,
+                enableThinking: request.includeReasoning
             ),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],

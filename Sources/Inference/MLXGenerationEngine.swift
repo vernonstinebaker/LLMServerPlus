@@ -168,7 +168,8 @@ public enum MLXGenerationEngine {
         draftContainer: ModelContainer? = nil,
         numDraftTokens: Int = 2,
         logprobChannel: LogprobSideChannel? = nil,
-        wiredMemoryTicket: WiredMemoryTicket? = nil
+        wiredMemoryTicket: WiredMemoryTicket? = nil,
+        additionalContext: [String: any Sendable]? = nil
     ) async throws -> (
         AsyncStream<MLXLMCommon.TokenGeneration>,
         any Tokenizer,
@@ -182,6 +183,7 @@ public enum MLXGenerationEngine {
     ) {
         nonisolated(unsafe) let capturedExistingCache = existingCache
         let capturedCachedTokens = cachedTokens
+        let capturedAdditionalContext = additionalContext
         let result: ResultBox =
             try await container.perform { (context: MLXLMCommon.ModelContext) in
                 let chat = preprocessImages(in: buildChat())
@@ -199,7 +201,8 @@ public enum MLXGenerationEngine {
                 let fullInput = MLXLMCommon.UserInput(
                     chat: chat,
                     processing: .init(),
-                    tools: toolsSpec
+                    tools: toolsSpec,
+                    additionalContext: capturedAdditionalContext
                 )
                 let fullLMInput = try await context.processor.prepare(input: fullInput)
                 let toolCallFormat = context.configuration.toolCallFormat ?? .json

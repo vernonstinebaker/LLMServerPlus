@@ -536,7 +536,7 @@ public enum MLXGenerationEngine {
                 if let draftContainer, !modelCacheIsNonTrimmable {
                     let capturedNumDraftTokens = numDraftTokens
                     nonisolated(unsafe) let capturedFullLMInput = fullLMInput
-                    nonisolated(unsafe) let capturedContextWithEOS = contextWithEOS
+                    let capturedContextWithEOS = contextWithEOS
                     let speculativeResult: ResultBox = try await draftContainer.perform { draftContext in
                         let speculativeStream = try MLXLMCommon.generateTokens(
                             input: capturedFullLMInput,

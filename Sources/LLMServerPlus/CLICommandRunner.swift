@@ -12,7 +12,6 @@ enum CLICommandRunner {
         let config: ServerConfig
         let server: LLMServer
         let progressTracker: any InferenceProgress
-        let diskCoordinator: CacheDiskCoordinator
     }
 
     // swiftlint:disable:next cyclomatic_complexity
@@ -40,8 +39,7 @@ enum CLICommandRunner {
                     server: handle.server,
                     initialPort: handle.config.port,
                     initialHost: handle.config.listenHost,
-                    progressTracker: handle.progressTracker,
-                    diskCoordinator: handle.diskCoordinator
+                    progressTracker: handle.progressTracker
                 )
                 while true {
                     try? await Task.sleep(for: .seconds(3600))
@@ -115,8 +113,7 @@ enum CLICommandRunner {
         server: LLMServer,
         initialPort: Int,
         initialHost: String,
-        progressTracker: any InferenceProgress,
-        diskCoordinator: CacheDiskCoordinator
+        progressTracker: any InferenceProgress
     ) {
         signal(SIGHUP, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .global())
@@ -128,12 +125,10 @@ enum CLICommandRunner {
                 let localService = MLXService(
                     modelsDirectory: newConfig.modelsDirectory,
                     progressTracker: progressTracker,
-                    diskCoordinator: diskCoordinator,
                     maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                     maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                     maxCachedModels: newConfig.maxCachedModels,
-                    maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
                     maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
                     kvCachePolicy: newConfig.kvCachePolicy,
                     localTopP: newConfig.localTopP,
@@ -189,16 +184,13 @@ enum CLICommandRunner {
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
         await WiredMemoryIntegration.configureWiredLimit(megabytes: config.localWiredLimitMB)
         let progressTracker = InferenceProgressManager()
-        let diskCoordinator = CacheDiskCoordinator()
         let localService = MLXService(
             modelsDirectory: config.modelsDirectory,
             progressTracker: progressTracker,
-            diskCoordinator: diskCoordinator,
             maxConcurrentInferenceSlots: config.maxConcurrentInferenceSlots,
             maxInferenceQueueDepth: config.maxInferenceQueueDepth,
             idleTimeoutSeconds: config.modelIdleTimeoutSeconds,
             maxCachedModels: config.maxCachedModels,
-            maxPrefixCachesPerModel: config.maxPrefixCachesPerModel,
             maxPrefixKeyTokens: config.maxPrefixKeyTokens,
             kvCachePolicy: config.kvCachePolicy,
             localTopP: config.localTopP,
@@ -226,12 +218,10 @@ enum CLICommandRunner {
             let newLocalService = MLXService(
                 modelsDirectory: newConfig.modelsDirectory,
                 progressTracker: progressTracker,
-                diskCoordinator: diskCoordinator,
                 maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                 maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                 idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                 maxCachedModels: newConfig.maxCachedModels,
-                maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
                 maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
                 kvCachePolicy: newConfig.kvCachePolicy,
                 localTopP: newConfig.localTopP,
@@ -252,12 +242,10 @@ enum CLICommandRunner {
                 let newLocalService = MLXService(
                     modelsDirectory: newConfig.modelsDirectory,
                     progressTracker: progressTracker,
-                    diskCoordinator: diskCoordinator,
                     maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
                     maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                     maxCachedModels: newConfig.maxCachedModels,
-                    maxPrefixCachesPerModel: newConfig.maxPrefixCachesPerModel,
                     maxPrefixKeyTokens: newConfig.maxPrefixKeyTokens,
                     kvCachePolicy: newConfig.kvCachePolicy,
                     localTopP: newConfig.localTopP,
@@ -297,8 +285,7 @@ enum CLICommandRunner {
         return EmbeddedServerHandle(
             config: config.with(port: actualPort),
             server: server,
-            progressTracker: progressTracker,
-            diskCoordinator: diskCoordinator
+            progressTracker: progressTracker
         )
     }
 

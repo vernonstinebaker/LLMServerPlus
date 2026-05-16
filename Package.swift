@@ -16,12 +16,12 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
-        .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.31.3"),
-        .package(url: "https://github.com/ml-explore/mlx-swift-lm", from: "3.31.3"),
+        .package(url: "https://github.com/osaurus-ai/mlx-swift", revision: "0a56f9041d56b4b8161f67a6cbd540ae66efc9fd"),
+        .package(url: "https://github.com/osaurus-ai/vmlx-swift-lm", branch: "main"),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
-        .package(url: "https://github.com/huggingface/swift-transformers", from: "1.3.0"),
-        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.3.5"),
+        .package(url: "https://github.com/osaurus-ai/swift-transformers", from: "1.3.0"),
+        .package(url: "https://github.com/osaurus-ai/Jinja.git", from: "2.0.0"),
         .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins", from: "0.63.2"),
         .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.61.0")
     ],
@@ -38,13 +38,13 @@ let package = Package(
                 "LLMServerModels",
                 .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "MLX", package: "mlx-swift"),
-                .product(name: "MLXLLM", package: "mlx-swift-lm"),
-                .product(name: "MLXVLM", package: "mlx-swift-lm"),
-                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
-                .product(name: "MLXHuggingFace", package: "mlx-swift-lm"),
+                .product(name: "MLXLLM", package: "vmlx-swift-lm"),
+                .product(name: "MLXVLM", package: "vmlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "vmlx-swift-lm"),
+                .product(name: "MLXHuggingFace", package: "vmlx-swift-lm"),
                 .product(name: "HuggingFace", package: "swift-huggingface"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
-                .product(name: "Jinja", package: "swift-jinja")
+                .product(name: "Jinja", package: "jinja")
             ],
             path: "Sources/Inference",
             plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]

@@ -2,6 +2,10 @@
 
 Instructions for AI agents working on LLMServerPlus.
 
+## Open TODOs
+
+- **Fix stateless GLM compiled-decode reset.** When `enableCompiledBatchDecode=true`, the compiled decode path resets between stateless sessions — GLM turn 1 in stateless mode takes ~129s vs ~26s in session-reuse mode. The `SoloFastPath` creates a fresh `KVCache` per session, invalidating the compiled trace. Root cause: the `compile()` in `BatchEngine.setupCompiledDecode()` creates a new compiled forward per `TokenIterator` but the MLX compile cache key may not reuse across containers. Fix: persist the compiled forward at the `ModelContainer` level, or skip solo fast path for stateless requests until the compile cache is warmed.
+
 ## Project Context
 
 LLMServerPlus is a focused macOS application that serves local MLX models and proxies to remote providers (OpenAI, Gemini, Anthropic-compatible). It exposes OpenAI-compatible (`/v1/chat/completions`) and Anthropic-compatible (`/v1/messages`) API endpoints.

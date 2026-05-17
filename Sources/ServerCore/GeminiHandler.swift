@@ -51,7 +51,7 @@ public struct GeminiHandler {
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
         corsHeaders: [(String, String)]
-    ) async {
+    ) async -> (promptTokens: Int?, completionTokens: Int?) {
         guard
             let body,
             let request = try? JSONCoding.decode(GeminiModels.GenerateContentRequest.self, from: body) else
@@ -59,7 +59,7 @@ public struct GeminiHandler {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return
+            return (nil, nil)
         }
 
         let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
@@ -69,8 +69,16 @@ public struct GeminiHandler {
 
         do {
             let stream = try await modelService.streamChat(request: openAIRequest)
+            var promptTokens: Int?
+            var completionTokens: Int?
+            var outputTokens = 0
 
             for try await chunk in stream {
+                if let usage = chunk.usage {
+                    promptTokens = usage.promptTokens
+                    completionTokens = usage.completionTokens
+                }
+
                 for choice in chunk.choices {
                     if let content = choice.delta.content, !content.isEmpty {
                         let streamChunk = GeminiModels.StreamChunk(
@@ -81,8 +89,9 @@ public struct GeminiHandler {
                         )
                         guard SSEStream.writeChunk(streamChunk, context: context, eventLoop: eventLoop) else {
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return
+                            return (promptTokens, completionTokens ?? outputTokens)
                         }
+                        outputTokens += 1
                     }
                     if let toolCalls = choice.delta.toolCalls, !toolCalls.isEmpty {
                         let parts = toolCalls.map { tc in
@@ -99,7 +108,7 @@ public struct GeminiHandler {
                         )
                         guard SSEStream.writeChunk(streamChunk, context: context, eventLoop: eventLoop) else {
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return
+                            return (promptTokens, completionTokens ?? outputTokens)
                         }
                     }
                     if choice.finishReason != nil {
@@ -111,10 +120,10 @@ public struct GeminiHandler {
                         )
                         guard SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop) else {
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return
+                            return (promptTokens, completionTokens ?? outputTokens)
                         }
                         SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                        return
+                        return (promptTokens, completionTokens ?? outputTokens)
                     }
                 }
             }
@@ -127,9 +136,10 @@ public struct GeminiHandler {
             )
             guard SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop) else {
                 SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                return
+                return (promptTokens, completionTokens ?? outputTokens)
             }
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return (promptTokens, completionTokens ?? outputTokens)
         } catch SchedulerError.queueFull {
             SSEStream.writeError(
                 "Server queue is full. Retry after \(bp.retryAfterSeconds) seconds.",
@@ -137,9 +147,11 @@ public struct GeminiHandler {
                 eventLoop: eventLoop
             )
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return (nil, nil)
         } catch {
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return (nil, nil)
         }
     }
 

@@ -4,7 +4,7 @@ Instructions for AI agents working on LLMServerPlus.
 
 ## Open TODOs
 
-- **Fix stateless GLM compiled-decode reset.** When `enableCompiledBatchDecode=true`, the compiled decode path resets between stateless sessions — GLM turn 1 in stateless mode takes ~129s vs ~26s in session-reuse mode. The `SoloFastPath` creates a fresh `KVCache` per session, invalidating the compiled trace. Root cause: the `compile()` in `BatchEngine.setupCompiledDecode()` creates a new compiled forward per `TokenIterator` but the MLX compile cache key may not reuse across containers. Fix: persist the compiled forward at the `ModelContainer` level, or skip solo fast path for stateless requests until the compile cache is warmed.
+- **Fix stateless GLM compiled-decode reset.** When `enableCompiledBatchDecode=true`, the compiled decode path resets between stateless sessions — GLM turn 1 in stateless mode takes ~129s vs ~26s in session-reuse mode. Root cause: GPU memory fragmentation from back-to-back model loads, not a compile-cache miss (the compile is cached per `ModelContainer` across `TokenIterator` instances). Previous models' GPU buffers fragment the Metal heap and cause 5× generation slowdown under pressure. Fix: `purgeGPU()` — double `Stream.gpu.synchronize()` + `Memory.clearCache()` — in `loadContainer` post-store, `prepareForModelSwitch`, `unloadModel`, and `evictIfIdle` to aggressively defragment GPU memory after model switching.
 
 ## Project Context
 

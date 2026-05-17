@@ -328,14 +328,16 @@ public actor MLXGenerationBackend: GenerationBackend {
             for modelName in lruNames {
                 modelCache[modelName]?.container.cacheCoordinator?.clear()
                 modelCache.removeValue(forKey: modelName)
+                if let engine = batchEngines[modelName] {
+                    await engine.shutdown()
+                }
+                batchEngines.removeValue(forKey: modelName)
                 idleEvictionTasks[modelName]?.cancel()
                 idleEvictionTasks.removeValue(forKey: modelName)
                 lastUsedAt.removeValue(forKey: modelName)
             }
             cachedConfig = nil
-            Stream.gpu.synchronize()
-            Memory.clearCache()
-            Stream.gpu.synchronize()
+            purgeGPU()
         }
     }
 
@@ -364,6 +366,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         guard elapsed >= Double(timeoutSeconds) else { return }
         modelCache[name]?.container.cacheCoordinator?.clear()
         modelCache.removeValue(forKey: name)
+        if let engine = batchEngines[name] {
+            await engine.shutdown()
+        }
+        batchEngines.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)
         idleEvictionTasks.removeValue(forKey: name)
         cachedConfig = nil

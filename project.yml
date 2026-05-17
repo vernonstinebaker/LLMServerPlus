@@ -11,6 +11,9 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
+  configs:
+    Release:
+      ARCHS: arm64
 
 packages:
   LLMServerPlusPackage:

@@ -9,6 +9,7 @@ default.profraw
 *.profraw
 *.profdata
 results/
+mlx/
 
 # Python virtualenvs and caches
 .bench-venv/

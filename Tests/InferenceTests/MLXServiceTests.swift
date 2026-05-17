@@ -1061,6 +1061,84 @@ struct MLXServiceTests {
         #expect(generation?.topLogprobs == nil)
     }
 
+    @Test("draftStrategy is propagated from request when draft_strategy=dflash")
+    func draftStrategyDFlashPropagated() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftStrategy: "dflash",
+            drafterPath: "/tmp/drafter",
+            blockSize: 8
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftStrategy == .dflash(blockSize: 8))
+    }
+
+    @Test("draftStrategy is propagated from request when draft_strategy=ddtree")
+    func draftStrategyDDTreePropagated() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftStrategy: "ddtree",
+            drafterPath: "/tmp/drafter",
+            blockSize: 4,
+            branchingBudget: 32
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftStrategy == .ddtree(branchingBudget: 32, blockSize: 4))
+    }
+
+    @Test("draftStrategyDefaults to nil when absent from request")
+    func draftStrategyNilWhenAbsent() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftStrategy == nil)
+    }
+
+    @Test("dflash sets draftModelPath from drafterPath")
+    func dflashUsesDrafterPath() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftStrategy: "dflash",
+            drafterPath: "/custom/drafter",
+            blockSize: 8
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftModelPath == "/custom/drafter")
+    }
+
     @Test("completeChat populates Choice.logprobs from tokenLogprobs events")
     func completeChatPopulatesChoiceLogprobs() async throws {
         let root = try makeModelRoot()

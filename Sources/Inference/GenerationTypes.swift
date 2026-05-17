@@ -36,19 +36,25 @@ public enum SchedulerError: Error, Sendable {
     case queueFull
 }
 
-public enum GenerationScheduler {
-    private static let bytesPerSlot: Int = 2 * 1024 * 1024 * 1024
-    private static let maxSlotCap: Int = 16
+public enum DraftStrategy: Sendable, Equatable {
+    case autoregressive(numDraftTokens: Int)
+    case dflash(blockSize: Int)
+    case ddtree(branchingBudget: Int, blockSize: Int)
 
-    public static func maxSlots(headroomBytes: Int) -> Int {
-        guard headroomBytes > 0 else { return 1 }
-        let derived = headroomBytes / bytesPerSlot
-        return max(1, min(derived, maxSlotCap))
+    public var usesBlockDiffusion: Bool {
+        switch self {
+        case .dflash, .ddtree: true
+        case .autoregressive: false
+        }
     }
-}
 
-struct GenerationSlot {
-    let task: Task<Void, Never>
+    public var kindName: String {
+        switch self {
+        case .autoregressive: "autoregressive"
+        case .dflash: "dflash"
+        case .ddtree: "ddtree"
+        }
+    }
 }
 
 public struct GenerationParameters: Sendable {
@@ -70,6 +76,7 @@ public struct GenerationParameters: Sendable {
     /// When non-nil, passed to the chat template via `additionalContext["enable_thinking"]`.
     /// `true` → model thinks before responding; `false` → model skips thinking block.
     public let enableThinking: Bool?
+    public let draftStrategy: DraftStrategy?
 
     public init(
         temperature: Float?,
@@ -87,7 +94,8 @@ public struct GenerationParameters: Sendable {
         draftModelPath: String? = nil,
         numDraftTokens: Int = 2,
         topLogprobs: Int? = nil,
-        enableThinking: Bool? = nil
+        enableThinking: Bool? = nil,
+        draftStrategy: DraftStrategy? = nil
     ) {
         self.temperature = temperature
         self.maxTokens = maxTokens
@@ -105,6 +113,7 @@ public struct GenerationParameters: Sendable {
         self.numDraftTokens = numDraftTokens
         self.topLogprobs = topLogprobs
         self.enableThinking = enableThinking
+        self.draftStrategy = draftStrategy
     }
 }
 

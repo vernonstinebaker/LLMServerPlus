@@ -1,4 +1,3 @@
-import CoreImage
 import Foundation
 import HuggingFace
 import LLMServerModels
@@ -7,10 +6,7 @@ import MLXHuggingFace
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
-import OSLog
 import Tokenizers
-
-private let backendLog = Logger(subsystem: "LLMServerPlus", category: "MLXGenerationBackend")
 
 public actor MLXGenerationBackend: GenerationBackend {
     private struct ModelEntry {
@@ -18,14 +14,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         let weightsSizeBytes: Int64
     }
 
-    private struct GenerationTicketPlan {
-        let ticket: WiredMemoryTicket?
-    }
-
     private var modelCache: [String: ModelEntry] = [:]
+    private var batchEngines: [String: BatchEngine] = [:]
     private var loadingTasks: [String: Task<ModelEntry, Error>] = [:]
     private var cachedConfig: RuntimeConfig?
-    private let progressTracker: any InferenceProgress
     private var lastUsedAt: [String: Date] = [:]
     private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
     private let idleTimeoutSeconds: Int
@@ -33,25 +25,16 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let kvCachePolicy: KVCachePolicy
     private let runtimeOverrides: RuntimeConfig.Overrides
     private var cacheStats: PrefixCacheStats = .init()
-    private let maxPrefixKeyTokens: Int
-    private let metalGate: MetalGate
-
     public init(
-        progressTracker: any InferenceProgress = NullInferenceProgress(),
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
-        maxPrefixKeyTokens: Int = 512,
         kvCachePolicy: KVCachePolicy = .auto,
-        runtimeOverrides: RuntimeConfig.Overrides = .init(),
-        metalGate: MetalGate = MetalGate()
+        runtimeOverrides: RuntimeConfig.Overrides = .init()
     ) {
-        self.progressTracker = progressTracker
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
         self.kvCachePolicy = kvCachePolicy
         self.runtimeOverrides = runtimeOverrides
-        self.maxPrefixKeyTokens = maxPrefixKeyTokens
-        self.metalGate = metalGate
     }
 
     public func unloadModel(name: String) async {
@@ -62,11 +45,13 @@ public actor MLXGenerationBackend: GenerationBackend {
         modelCache.removeValue(forKey: name)
         loadingTasks[name]?.cancel()
         loadingTasks.removeValue(forKey: name)
-        cachedConfig = nil
-        await metalGate.withAccess {
-            Stream.gpu.synchronize()
-            Memory.clearCache()
+        if let engine = batchEngines[name] {
+            await engine.shutdown()
         }
+        batchEngines.removeValue(forKey: name)
+        cachedConfig = nil
+        Stream.gpu.synchronize()
+        Memory.clearCache()
     }
 
     public func unloadAllModels(except name: String? = nil) async {
@@ -83,11 +68,15 @@ public actor MLXGenerationBackend: GenerationBackend {
             task.cancel()
             loadingTasks.removeValue(forKey: modelName)
         }
-        cachedConfig = nil
-        await metalGate.withAccess {
-            Stream.gpu.synchronize()
-            Memory.clearCache()
+        for modelName in batchEngines.keys where modelName != name {
+            if let engine = batchEngines[modelName] {
+                await engine.shutdown()
+            }
+            batchEngines.removeValue(forKey: modelName)
         }
+        cachedConfig = nil
+        Stream.gpu.synchronize()
+        Memory.clearCache()
     }
 
     public func preloadModel(at path: String, name: String) async throws {
@@ -98,6 +87,110 @@ public actor MLXGenerationBackend: GenerationBackend {
         for entry in modelCache.values {
             entry.container.cacheCoordinator?.clear()
         }
+    }
+
+    private func getOrCreateBatchEngine(for modelName: String, container: ModelContainer) async -> BatchEngine {
+        if let existing = batchEngines[modelName] {
+            let isShutdown = await existing.isShutdown
+            if !isShutdown {
+                return existing
+            }
+        }
+        let engine = await container.makeBatchEngine(maxBatchSize: 1)
+        batchEngines[modelName] = engine
+        return engine
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity
+    private func generateWithBatchEngine(
+        requestId: String,
+        modelName: String,
+        container: ModelContainer,
+        messages: [MLXLMCommon.Chat.Message],
+        parameters: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolsSpec: [[String: any Sendable]]?,
+        thinkingContext: [String: any Sendable]?
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let engine = await getOrCreateBatchEngine(for: modelName, container: container)
+        let runtime = await getConfig()
+        let batchStopSeqs = effectiveStopSequences(stopSequences, tools: tools)
+        var genParams = runtime.makeParameters(
+            temperature: parameters.temperature ?? 0.7,
+            maxTokens: parameters.maxTokens,
+            topP: parameters.topPOverride,
+            topK: parameters.topKOverride,
+            minP: parameters.minPOverride,
+            repetitionPenalty: parameters.repetitionPenalty,
+            presencePenalty: parameters.presencePenalty,
+            frequencyPenalty: parameters.frequencyPenalty
+        )
+        genParams.extraStopStrings = batchStopSeqs
+
+        if let strategy = parameters.draftStrategy {
+            switch strategy {
+            case let .dflash(blockSize):
+                if let drafterPath = parameters.draftModelPath {
+                    genParams.draftStrategy = .dflash(
+                        drafterPath: URL(fileURLWithPath: drafterPath),
+                        blockSize: blockSize
+                    )
+                }
+            case let .ddtree(branchingBudget, blockSize):
+                if let drafterPath = parameters.draftModelPath {
+                    genParams.draftStrategy = .ddtree(
+                        drafterPath: URL(fileURLWithPath: drafterPath),
+                        branchingBudget: branchingBudget,
+                        blockSize: blockSize
+                    )
+                }
+            case .autoregressive:
+                break
+            }
+        }
+
+        nonisolated(unsafe) let capturedMessages = messages
+        let capturedToolsSpec = toolsSpec
+        let capturedThinkingContext = thinkingContext
+        let capturedGenParams = genParams
+
+        let genStream: AsyncStream<Generation> = try await container.perform { context in
+            let fullInput = MLXLMCommon.UserInput(
+                chat: capturedMessages,
+                processing: .init(),
+                tools: capturedToolsSpec,
+                additionalContext: capturedThinkingContext
+            )
+            let lmInput = try await context.processor.prepare(input: fullInput)
+            return await engine.generate(input: lmInput, parameters: capturedGenParams)
+        }
+
+        let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        Task {
+            for await event in genStream {
+                switch event {
+                case let .chunk(text):
+                    continuation.yield(.tokens(text))
+                case let .reasoning(text):
+                    continuation.yield(.reasoning(text))
+                case let .toolCall(tc):
+                    let argsData = try? JSONSerialization
+                        .data(withJSONObject: tc.function.arguments.mapValues { $0.anyValue })
+                    let argsJSON = argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                    continuation.yield(.toolInvocation(name: tc.function.name, argsJSON: argsJSON))
+                case let .info(info):
+                    continuation.yield(.usage(
+                        promptTokens: info.promptTokenCount,
+                        completionTokens: info.generationTokenCount,
+                        cachedTokens: 0,
+                        loopDetected: false
+                    ))
+                }
+            }
+            continuation.finish()
+        }
+        return output
     }
 
     public nonisolated func generate(
@@ -135,17 +228,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         return stream
     }
 
-    /// Detect whether the chat template pre-injected a reasoning open-tag at the end of the prompt.
-    /// Returns the tag name (e.g. `"think"`) when the decoded prompt tail ends with `<tag>` or `<tag>\n`.
-    private func detectedPreInjectedReasoningTag(promptTokens: [Int], tokenizer: any MLXLMCommon.Tokenizer) -> String? {
-        let tailCount = min(24, promptTokens.count)
-        guard tailCount > 0 else { return nil }
-        let tailTokens = Array(promptTokens.suffix(tailCount))
-        let decoded = tokenizer.decode(tokenIds: tailTokens)
-        let trimmed = decoded.hasSuffix("\n") ? String(decoded.dropLast()) : decoded
-        return ["think", "thinking"].first { trimmed.hasSuffix("<\($0)>") }
-    }
-
     private func runGeneration(
         requestId: String,
         modelPath: String,
@@ -160,115 +242,22 @@ public actor MLXGenerationBackend: GenerationBackend {
         if Task.isCancelled { throw CancellationError() }
 
         let entry = try await loadContainer(modelPath: modelPath, name: modelName)
-        let runtimeConfig = await getConfig()
-        let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
-        let toolNames = tools.map(\.function.name)
-        let requestHasImages = messages.contains { !$0.imageURLs.isEmpty }
-
         let mlxMessages = mapOpenAIChatToMLX(messages)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
-        nonisolated(unsafe) let capturedMessages = mlxMessages
-        let capturedToolsSpec = toolsSpec
-        let buildChat: @Sendable () -> [MLXLMCommon.Chat.Message] = { capturedMessages }
-        let buildTools: @Sendable () -> [[String: any Sendable]]? = { capturedToolsSpec }
-
-        let prefixTokens: [Int] = if !requestHasImages, parameters.cacheHint == nil {
-            await (try? MLXGenerationEngine.tokenizeMessages(
-                container: entry.container,
-                buildChat: buildChat,
-                buildToolsSpec: buildTools
-            )) ?? []
-        } else {
-            []
-        }
-        let ticketPlan = makeGenerationTicketPlan(
-            entry: entry,
-            messages: mlxMessages,
-            generation: parameters,
-            promptTokenCount: prefixTokens.count
-        )
-
-        let extendedPrefixHash = parameters.cacheHint ?? computePrefixHash(
-            systemContent: systemContent,
-            toolNames: toolNames,
-            prefixTokens: Array(prefixTokens.prefix(maxPrefixKeyTokens))
-        )
-
-        let logprobChannel: LogprobSideChannel? = parameters.topLogprobs.map { _ in LogprobSideChannel() }
-
-        let draftEntry: ModelEntry? = if
-            let draftPath = parameters.draftModelPath,
-            let draftId = parameters.draftModelId
-        {
-            try? await loadContainer(modelPath: draftPath, name: draftId)
-        } else {
-            nil
-        }
-
+        let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
         let thinkingContext: [String: any Sendable]? = parameters.enableThinking.map { ["enable_thinking": $0] }
 
-        let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
-
-        do {
-            await progressTracker.prefillWillStart(tokenCount: 0)
-            await metalGate.enter()
-            let (
-                rawStream,
-                tokenizer,
-                _,
-                promptTokens,
-                generationTask,
-                toolCallFormat,
-                _,
-                _,
-                cachedTokenCount
-            ) = try await MLXGenerationEngine.prepareAndGenerate(
-                container: entry.container,
-                buildChat: buildChat,
-                buildToolsSpec: buildTools,
-                generation: parameters,
-                runtime: runtimeConfig,
-                existingCache: nil,
-                cachedTokens: nil,
-                draftContainer: draftEntry?.container,
-                numDraftTokens: parameters.numDraftTokens,
-                logprobChannel: logprobChannel,
-                wiredMemoryTicket: ticketPlan.ticket,
-                additionalContext: thinkingContext,
-                cacheCoordinator: entry.container.cacheCoordinator
-            )
-            let gatedGenerationTask = Task<Void, Never> {
-                await withTaskCancellationHandler {
-                    await generationTask.value
-                } onCancel: {
-                    generationTask.cancel()
-                }
-                await metalGate.exit()
-            }
-            await progressTracker.prefillWillStart(tokenCount: promptTokens.count)
-
-            let preInjectedTag = detectedPreInjectedReasoningTag(
-                promptTokens: promptTokens, tokenizer: tokenizer
-            )
-            return StreamAccumulator.accumulate(
-                events: rawStream,
-                tokenizer: tokenizer,
-                stopSequences: stopSeqs,
-                tools: tools,
-                toolCallFormat: toolCallFormat,
-                toolsSpec: toolsSpec,
-                promptTokenCount: promptTokens.count,
-                cachedTokenCount: cachedTokenCount,
-                generationTask: gatedGenerationTask,
-                progressTracker: progressTracker,
-                logprobChannel: logprobChannel,
-                preInjectedReasoningTag: preInjectedTag
-            ).asAsyncThrowingStream()
-        } catch {
-            await metalGate.exit()
-            await progressTracker.prefillDidFinish()
-            throw error
-        }
+        return try await generateWithBatchEngine(
+            requestId: requestId,
+            modelName: modelName,
+            container: entry.container,
+            messages: mlxMessages,
+            parameters: parameters,
+            stopSequences: stopSeqs,
+            tools: tools,
+            toolsSpec: toolsSpec,
+            thinkingContext: thinkingContext
+        )
     }
 
     private func loadContainer(modelPath: String, name: String) async throws -> ModelEntry {
@@ -337,10 +326,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 lastUsedAt.removeValue(forKey: modelName)
             }
             cachedConfig = nil
-            await metalGate.withAccess {
-                Stream.gpu.synchronize()
-                Memory.clearCache()
-            }
+            Stream.gpu.synchronize()
+            Memory.clearCache()
         }
     }
 
@@ -366,31 +353,12 @@ public actor MLXGenerationBackend: GenerationBackend {
         lastUsedAt.removeValue(forKey: name)
         idleEvictionTasks.removeValue(forKey: name)
         cachedConfig = nil
-        await metalGate.withAccess {
-            Stream.gpu.synchronize()
-            Memory.clearCache()
-        }
+        Stream.gpu.synchronize()
+        Memory.clearCache()
     }
 
     private func totalWeightsBytes() -> Int64 {
         modelCache.values.reduce(Int64(0)) { $0 + $1.weightsSizeBytes }
-    }
-
-    private func makeGenerationTicketPlan(
-        entry: ModelEntry,
-        messages: [MLXLMCommon.Chat.Message],
-        generation: GenerationParameters,
-        promptTokenCount: Int
-    ) -> GenerationTicketPlan {
-        let hasVisionInput = messages.contains { !$0.images.isEmpty || !$0.videos.isEmpty }
-        return GenerationTicketPlan(
-            ticket: WiredMemoryIntegration.inferenceTicket(
-                weightsBytes: entry.weightsSizeBytes,
-                promptTokenCount: promptTokenCount,
-                maxTokens: generation.maxTokens,
-                hasVisionInput: hasVisionInput
-            )
-        )
     }
 
     private func getConfig() async -> RuntimeConfig {

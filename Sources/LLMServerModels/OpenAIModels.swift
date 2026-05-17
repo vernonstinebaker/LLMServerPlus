@@ -21,6 +21,10 @@ public enum OpenAIModels {
         public let frequencyPenalty: Double?
         public let draftModel: String?
         public let numDraftTokens: Int?
+        public let draftStrategy: String?
+        public let drafterPath: String?
+        public let blockSize: Int?
+        public let branchingBudget: Int?
         public let logprobs: Bool?
         public let topLogprobs: Int?
 
@@ -39,6 +43,10 @@ public enum OpenAIModels {
             case frequencyPenalty = "frequency_penalty"
             case draftModel = "draft_model"
             case numDraftTokens = "num_draft_tokens"
+            case draftStrategy = "draft_strategy"
+            case drafterPath = "drafter_path"
+            case blockSize = "block_size"
+            case branchingBudget = "branching_budget"
             case topLogprobs = "top_logprobs"
         }
 
@@ -62,6 +70,10 @@ public enum OpenAIModels {
             frequencyPenalty = try container.decodeIfPresent(Double.self, forKey: .frequencyPenalty)
             draftModel = try container.decodeIfPresent(String.self, forKey: .draftModel)
             numDraftTokens = try container.decodeIfPresent(Int.self, forKey: .numDraftTokens)
+            draftStrategy = try container.decodeIfPresent(String.self, forKey: .draftStrategy)
+            drafterPath = try container.decodeIfPresent(String.self, forKey: .drafterPath)
+            blockSize = try container.decodeIfPresent(Int.self, forKey: .blockSize)
+            branchingBudget = try container.decodeIfPresent(Int.self, forKey: .branchingBudget)
             logprobs = try container.decodeIfPresent(Bool.self, forKey: .logprobs)
             topLogprobs = try container.decodeIfPresent(Int.self, forKey: .topLogprobs)
 
@@ -94,6 +106,10 @@ public enum OpenAIModels {
             frequencyPenalty: Double? = nil,
             draftModel: String? = nil,
             numDraftTokens: Int? = nil,
+            draftStrategy: String? = nil,
+            drafterPath: String? = nil,
+            blockSize: Int? = nil,
+            branchingBudget: Int? = nil,
             logprobs: Bool? = nil,
             topLogprobs: Int? = nil
         ) {
@@ -116,6 +132,10 @@ public enum OpenAIModels {
             self.frequencyPenalty = frequencyPenalty
             self.draftModel = draftModel
             self.numDraftTokens = numDraftTokens
+            self.draftStrategy = draftStrategy
+            self.drafterPath = drafterPath
+            self.blockSize = blockSize
+            self.branchingBudget = branchingBudget
             self.logprobs = logprobs
             self.topLogprobs = topLogprobs
         }

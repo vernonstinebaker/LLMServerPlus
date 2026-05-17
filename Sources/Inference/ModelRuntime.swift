@@ -1,32 +1,10 @@
 import Foundation
 import LLMServerModels
 
-// ModelRuntime owns request scheduling, concurrency limits, and queue management.
-// It assigns ephemeral session IDs to stateless requests and tears them down when
-// slots complete. It does not load or cache model weights; all model-lifecycle
-// work is delegated to the injected GenerationBackend.
-
 public actor ModelRuntime {
-    private struct PendingRequest {
-        let id: String
-        let modelPath: String
-        let modelName: String
-        let messages: [OpenAIModels.ChatMessage]
-        let parameters: GenerationParameters
-        let stopSequences: [String]
-        let tools: [OpenAIModels.ToolDefinition]
-        let toolChoice: ToolChoiceOption?
-        let continuation: CheckedContinuation<AsyncThrowingStream<ModelRuntimeEvent, Error>, Error>
-        var priority: RequestPriority {
-            parameters.priority
-        }
-    }
-
     private let generationBackend: any GenerationBackend
-    private let maxConcurrentSlots: Int
     private let maxQueueDepth: Int
-    private var activeSlots: [String: GenerationSlot] = [:]
-    private var pendingRequests: [PendingRequest] = []
+    private var activeTasks: [String: Task<Void, Never>] = [:]
     private var ephemeralSessionIds: [String: String] = [:]
 
     public init(
@@ -35,17 +13,14 @@ public actor ModelRuntime {
         maxQueueDepth: Int = 10
     ) {
         self.generationBackend = generationBackend
-        self.maxConcurrentSlots = maxConcurrentSlots
         self.maxQueueDepth = maxQueueDepth
     }
 
     public func unloadModel(name: String) async {
-        await cancelAllGenerations()
         await generationBackend.unloadModel(name: name)
     }
 
     public func unloadAllModels(except name: String? = nil) async {
-        await cancelAllGenerations()
         await generationBackend.unloadAllModels(except: name)
     }
 
@@ -225,28 +200,23 @@ public actor ModelRuntime {
     }
 
     public func cancelAllGenerations() async {
-        for slot in activeSlots.values {
-            slot.task.cancel()
+        for task in activeTasks.values {
+            task.cancel()
         }
-        activeSlots.removeAll()
+        activeTasks.removeAll()
 
         for (_, ephemeralId) in ephemeralSessionIds {
             await generationBackend.invalidateSession(id: ephemeralId)
         }
         ephemeralSessionIds.removeAll()
-
-        for pending in pendingRequests {
-            pending.continuation.resume(throwing: CancellationError())
-        }
-        pendingRequests.removeAll()
     }
 
     public func activeSlotCount() -> Int {
-        activeSlots.count
+        activeTasks.count
     }
 
     public func pendingQueueDepth() -> Int {
-        pendingRequests.count
+        0
     }
 
     private func scheduleGeneration(
@@ -260,140 +230,87 @@ public actor ModelRuntime {
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         if Task.isCancelled { throw CancellationError() }
 
-        if activeSlots.count < maxConcurrentSlots {
-            return try await withCheckedThrowingContinuation { continuation in
-                let requestId = UUID().uuidString
-                let pending = PendingRequest(
-                    id: requestId,
-                    modelPath: modelPath,
-                    modelName: modelName,
-                    messages: messages,
-                    parameters: parameters,
-                    stopSequences: stopSequences,
-                    tools: tools,
-                    toolChoice: toolChoice,
-                    continuation: continuation
-                )
-                dispatchSlot(pending: pending)
-            }
-        }
-
-        guard pendingRequests.count < maxQueueDepth else {
-            throw SchedulerError.queueFull
-        }
-
         let requestId = UUID().uuidString
-        return try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let newRequest = PendingRequest(
-                    id: requestId,
+        let effectiveParameters = resolveParameters(parameters, requestId: requestId)
+
+        let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        let backend = generationBackend
+        let task = Task {
+            await withTaskCancellationHandler {
+                let iterator = backend.generate(
+                    requestId: requestId,
                     modelPath: modelPath,
                     modelName: modelName,
                     messages: messages,
-                    parameters: parameters,
+                    parameters: effectiveParameters,
                     stopSequences: stopSequences,
                     tools: tools,
-                    toolChoice: toolChoice,
-                    continuation: continuation
+                    toolChoice: toolChoice
                 )
-                let insertIndex = pendingRequests.lastIndex(where: { $0.priority >= newRequest.priority })
-                    .map { $0 + 1 } ?? 0
-                pendingRequests.insert(newRequest, at: insertIndex)
-            }
-        } onCancel: { [weak self] in
-            Task { [weak self] in await self?.cancelPendingRequest(id: requestId) }
-        }
-    }
-
-    private func cancelPendingRequest(id: String) {
-        guard let index = pendingRequests.firstIndex(where: { $0.id == id }) else { return }
-        let pending = pendingRequests.remove(at: index)
-        pending.continuation.resume(throwing: CancellationError())
-    }
-
-    private func slotDidFinish(id: String) {
-        activeSlots.removeValue(forKey: id)
-        if let ephemeralId = ephemeralSessionIds.removeValue(forKey: id) {
-            Task { await generationBackend.invalidateSession(id: ephemeralId) }
-        }
-        promoteNextPending()
-    }
-
-    private func promoteNextPending() {
-        guard !pendingRequests.isEmpty, activeSlots.count < maxConcurrentSlots else { return }
-        let pending = pendingRequests.removeFirst()
-        dispatchSlot(pending: pending)
-    }
-
-    private func dispatchSlot(pending: PendingRequest) {
-        let requestId = pending.id
-        let (forwardedStream, forwardContinuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
-
-        let effectiveParameters: GenerationParameters
-        if pending.parameters.sessionId == nil {
-            let ephemeralId = UUID().uuidString
-            ephemeralSessionIds[requestId] = ephemeralId
-            effectiveParameters = GenerationParameters(
-                temperature: pending.parameters.temperature,
-                maxTokens: pending.parameters.maxTokens,
-                topPOverride: pending.parameters.topPOverride,
-                topKOverride: pending.parameters.topKOverride,
-                minPOverride: pending.parameters.minPOverride,
-                repetitionPenalty: pending.parameters.repetitionPenalty,
-                presencePenalty: pending.parameters.presencePenalty,
-                frequencyPenalty: pending.parameters.frequencyPenalty,
-                sessionId: ephemeralId,
-                cacheHint: pending.parameters.cacheHint,
-                priority: pending.parameters.priority,
-                draftModelId: pending.parameters.draftModelId,
-                draftModelPath: pending.parameters.draftModelPath,
-                numDraftTokens: pending.parameters.numDraftTokens,
-                topLogprobs: pending.parameters.topLogprobs,
-                enableThinking: pending.parameters.enableThinking
-            )
-        } else {
-            effectiveParameters = pending.parameters
-        }
-
-        let slotTask = Task {
-            do {
-                let source = generationBackend.generate(
-                    requestId: requestId,
-                    modelPath: pending.modelPath,
-                    modelName: pending.modelName,
-                    messages: pending.messages,
-                    parameters: effectiveParameters,
-                    stopSequences: pending.stopSequences,
-                    tools: pending.tools,
-                    toolChoice: pending.toolChoice
-                )
-                for try await event in source {
-                    try Task.checkCancellation()
-                    forwardContinuation.yield(event)
+                do {
+                    for try await event in iterator {
+                        try Task.checkCancellation()
+                        continuation.yield(event)
+                    }
+                    continuation.finish()
+                } catch is CancellationError {
+                    continuation.finish()
+                } catch {
+                    continuation.finish(throwing: error)
                 }
-                forwardContinuation.finish()
-            } catch is CancellationError {
-                forwardContinuation.finish()
-            } catch {
-                forwardContinuation.finish(throwing: error)
+            } onCancel: {
+                continuation.finish()
             }
-            let actor = self
-            await actor.slotDidFinish(id: requestId)
+            await self.cleanupGeneration(requestId: requestId)
         }
+        continuation.onTermination = { @Sendable _ in task.cancel() }
+        activeTasks[requestId] = task
+        return stream
+    }
 
-        forwardContinuation.onTermination = { @Sendable _ in slotTask.cancel() }
-        activeSlots[requestId] = GenerationSlot(task: slotTask)
-        pending.continuation.resume(returning: forwardedStream)
+    private func cleanupGeneration(requestId: String) async {
+        activeTasks.removeValue(forKey: requestId)
+        if let ephemeralId = ephemeralSessionIds.removeValue(forKey: requestId) {
+            await generationBackend.invalidateSession(id: ephemeralId)
+        }
+    }
+
+    private func resolveParameters(
+        _ parameters: GenerationParameters,
+        requestId: String
+    ) -> GenerationParameters {
+        guard parameters.sessionId == nil else { return parameters }
+        let ephemeralId = UUID().uuidString
+        ephemeralSessionIds[requestId] = ephemeralId
+        return GenerationParameters(
+            temperature: parameters.temperature,
+            maxTokens: parameters.maxTokens,
+            topPOverride: parameters.topPOverride,
+            topKOverride: parameters.topKOverride,
+            minPOverride: parameters.minPOverride,
+            repetitionPenalty: parameters.repetitionPenalty,
+            presencePenalty: parameters.presencePenalty,
+            frequencyPenalty: parameters.frequencyPenalty,
+            sessionId: ephemeralId,
+            cacheHint: parameters.cacheHint,
+            priority: parameters.priority,
+            draftModelId: parameters.draftModelId,
+            draftModelPath: parameters.draftModelPath,
+            numDraftTokens: parameters.numDraftTokens,
+            topLogprobs: parameters.topLogprobs,
+            enableThinking: parameters.enableThinking,
+            draftStrategy: parameters.draftStrategy
+        )
     }
 }
 
 extension ModelRuntime: ModelRuntimeServing {
     public func pendingQueueDepth() async -> Int {
-        pendingRequests.count
+        0
     }
 
     public func activeSlotCount() async -> Int {
-        activeSlots.count
+        activeTasks.count
     }
 
     public func queueCapacity() async -> Int {
@@ -401,15 +318,15 @@ extension ModelRuntime: ModelRuntimeServing {
     }
 
     public func slotCapacity() async -> Int {
-        maxConcurrentSlots
+        maxQueueDepth
     }
 
     public func queueStatusSnapshot() async -> QueueStatusSnapshot {
         QueueStatusSnapshot(
-            queueDepth: pendingRequests.count,
-            activeSlots: activeSlots.count,
+            queueDepth: 0,
+            activeSlots: activeTasks.count,
             queueCapacity: maxQueueDepth,
-            slotCapacity: maxConcurrentSlots
+            slotCapacity: maxQueueDepth
         )
     }
 

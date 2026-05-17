@@ -139,6 +139,7 @@ public struct RuntimeConfig: Sendable {
             frequencyPenalty: frequencyPenalty
         )
         p.prefillStepSize = prefillStep
+        p.enableCompiledBatchDecode = true
         return p
     }
 }

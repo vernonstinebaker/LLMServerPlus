@@ -18,12 +18,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         modelsDirectory: String,
         discovery: ModelDiscovery = ModelDiscovery(),
         runtime: (any ModelRuntimeServing)? = nil,
-        progressTracker: any InferenceProgress = NullInferenceProgress(),
         maxConcurrentInferenceSlots: Int = 1,
         maxInferenceQueueDepth: Int = 10,
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
-        maxPrefixKeyTokens: Int = 512,
         kvCachePolicy: KVCachePolicy = .auto,
         localTopP: Float? = nil,
         localKVBits: Int? = nil,
@@ -37,10 +35,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             self.runtime = runtime
         } else {
             let backend = MLXGenerationBackend(
-                progressTracker: progressTracker,
                 idleTimeoutSeconds: idleTimeoutSeconds,
                 maxCachedModels: maxCachedModels,
-                maxPrefixKeyTokens: maxPrefixKeyTokens,
                 kvCachePolicy: kvCachePolicy,
                 runtimeOverrides: .init(
                     topP: localTopP,
@@ -82,11 +78,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
             presencePenalty: request.presencePenalty.map(Float.init),
             frequencyPenalty: request.frequencyPenalty.map(Float.init),
             sessionId: request.sessionId,
-            draftModelId: request.draftModel,
-            draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
+            draftModelId: request.draftStrategy.map { _ in request.drafterPath } ?? request.draftModel,
+            draftModelPath: request.draftStrategy.map { _ in request.drafterPath }
+                ?? request.draftModel.flatMap { resolveModelPath($0) },
             numDraftTokens: request.numDraftTokens ?? 2,
             topLogprobs: request.topLogprobs,
-            enableThinking: request.includeReasoning
+            enableThinking: request.includeReasoning,
+            draftStrategy: Self.draftStrategy(for: request)
         )
 
         do {
@@ -176,11 +174,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 presencePenalty: request.presencePenalty.map(Float.init),
                 frequencyPenalty: request.frequencyPenalty.map(Float.init),
                 sessionId: request.sessionId,
-                draftModelId: request.draftModel,
-                draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
+                draftModelId: request.draftStrategy.map { _ in request.drafterPath } ?? request.draftModel,
+                draftModelPath: request.draftStrategy.map { _ in request.drafterPath }
+                    ?? request.draftModel.flatMap { resolveModelPath($0) },
                 numDraftTokens: request.numDraftTokens ?? 2,
                 topLogprobs: request.topLogprobs,
-                enableThinking: request.includeReasoning
+                enableThinking: request.includeReasoning,
+                draftStrategy: Self.draftStrategy(for: request)
             ),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
@@ -429,6 +429,23 @@ public final class MLXService: ModelService, @unchecked Sendable {
             delta: .init(toolCalls: toolCalls(from: invocation, fallback: toolInvocations)),
             finishReason: "tool_calls"
         )
+    }
+
+    private static func draftStrategy(for request: OpenAIModels.ChatCompletionRequest)
+        -> DraftStrategy?
+    {
+        guard let ds = request.draftStrategy else { return nil }
+        switch ds {
+        case "dflash":
+            return .dflash(blockSize: request.blockSize ?? 4)
+        case "ddtree":
+            return .ddtree(
+                branchingBudget: request.branchingBudget ?? 16,
+                blockSize: request.blockSize ?? 4
+            )
+        default:
+            return nil
+        }
     }
 
     private func toolCalls(

@@ -50,8 +50,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
         batchEngines.removeValue(forKey: name)
         cachedConfig = nil
-        Stream.gpu.synchronize()
-        Memory.clearCache()
+        purgeGPU()
     }
 
     public func unloadAllModels(except name: String? = nil) async {
@@ -75,8 +74,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             batchEngines.removeValue(forKey: modelName)
         }
         cachedConfig = nil
-        Stream.gpu.synchronize()
-        Memory.clearCache()
+        purgeGPU()
     }
 
     public func preloadModel(at path: String, name: String) async throws {
@@ -303,6 +301,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             if let systemMax = GPU.maxRecommendedWorkingSetBytes() {
                 Memory.cacheLimit = cacheLimitForLoad(weightsSizeBytes: entry.weightsSizeBytes, systemMax: systemMax)
             }
+            purgeGPU()
             return entry
         } catch {
             loadingTasks[name] = nil
@@ -328,7 +327,14 @@ public actor MLXGenerationBackend: GenerationBackend {
             cachedConfig = nil
             Stream.gpu.synchronize()
             Memory.clearCache()
+            Stream.gpu.synchronize()
         }
+    }
+
+    private func purgeGPU() {
+        Stream.gpu.synchronize()
+        Memory.clearCache()
+        Stream.gpu.synchronize()
     }
 
     private func scheduleIdleEviction(for name: String) {
@@ -353,8 +359,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         lastUsedAt.removeValue(forKey: name)
         idleEvictionTasks.removeValue(forKey: name)
         cachedConfig = nil
-        Stream.gpu.synchronize()
-        Memory.clearCache()
+        purgeGPU()
     }
 
     private func totalWeightsBytes() -> Int64 {

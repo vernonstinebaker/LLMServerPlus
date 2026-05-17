@@ -126,6 +126,14 @@ public actor MLXGenerationBackend: GenerationBackend {
         )
         genParams.extraStopStrings = batchStopSeqs
 
+        let configName = await container.configuration.name
+        if
+            modelName.lowercased().contains("gemma-4")
+            || configName.lowercased().contains("gemma-4")
+        {
+            genParams.enableCompiledBatchDecode = false
+        }
+
         if let strategy = parameters.draftStrategy {
             switch strategy {
             case let .dflash(blockSize):

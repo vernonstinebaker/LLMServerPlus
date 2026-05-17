@@ -361,6 +361,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
     }
 
+    // swiftlint:disable:next cyclomatic_complexity
     private func handleChatRoutes(
         _ route: Router.Route,
         head: HTTPRequestHead,
@@ -426,13 +427,19 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case let .geminiStreamGenerateContent(model):
             log.isInference = true
             log.model = model
-            await geminiHandler.handleStreamGenerateContent(
+            let usage = await geminiHandler.handleStreamGenerateContent(
                 model: model,
                 body: bodyData,
                 context: ctxBound,
                 eventLoop: loop,
                 corsHeaders: cors
             )
+            log.promptTokens = usage.promptTokens
+            log.completionTokens = usage.completionTokens
+            if let ct = usage.completionTokens, ct > 0 {
+                let d = Date().timeIntervalSince(requestStart)
+                if d > 0 { log.tokensPerSecond = Double(ct) / d }
+            }
             loop.execute { ctxBound.value.close(promise: nil) }
             return true
         default:

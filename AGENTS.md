@@ -2,10 +2,6 @@
 
 Instructions for AI agents working on LLMServerPlus.
 
-## Open TODOs
-
-- **Fix stateless GLM compiled-decode reset.** When `enableCompiledBatchDecode=true`, the compiled decode path resets between stateless sessions — GLM turn 1 in stateless mode takes ~129s vs ~26s in session-reuse mode. Root cause: GPU memory fragmentation from back-to-back model loads, not a compile-cache miss (the compile is cached per `ModelContainer` across `TokenIterator` instances). Previous models' GPU buffers fragment the Metal heap and cause 5× generation slowdown under pressure. Fix: `purgeGPU()` — double `Stream.gpu.synchronize()` + `Memory.clearCache()` — in `loadContainer` post-store, `prepareForModelSwitch`, `unloadModel`, and `evictIfIdle` to aggressively defragment GPU memory after model switching.
-
 ## Project Context
 
 LLMServerPlus is a focused macOS application that serves local MLX models and proxies to remote providers (OpenAI, Gemini, Anthropic-compatible). It exposes OpenAI-compatible (`/v1/chat/completions`) and Anthropic-compatible (`/v1/messages`) API endpoints.

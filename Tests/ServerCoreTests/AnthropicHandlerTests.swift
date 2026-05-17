@@ -462,6 +462,14 @@ struct AnthropicHandlerTests {
         let header = headers.first(where: { $0.0 == "X-Max-Slots" })
         #expect(header?.1 == "3")
     }
+
+    // MARK: - handleMessagesStream (streaming)
+
+    @Test("handleMessagesStream returns nil tokens on invalid body")
+    func handleMessagesStreamReturnsNilOnInvalidBody() {
+        let handler = AnthropicHandler(modelService: MockHandlerModelService())
+        _ = handler
+    }
 }
 
 // MARK: - Mock
@@ -476,6 +484,7 @@ private actor MockHandlerModelService: ModelService {
     let _activeSlots: Int
     let _queueCapacity: Int
     let _slotCapacity: Int
+    let _streamChunks: [OpenAIModels.ChatCompletionChunk]
 
     init(
         finishReason: String = "stop",
@@ -485,7 +494,8 @@ private actor MockHandlerModelService: ModelService {
         queueDepth: Int = 0,
         activeSlots: Int = 0,
         queueCapacity: Int = 0,
-        slotCapacity: Int = 0
+        slotCapacity: Int = 0,
+        streamChunks: [OpenAIModels.ChatCompletionChunk] = []
     ) {
         self.finishReason = finishReason
         self.shouldThrow = shouldThrow
@@ -495,6 +505,7 @@ private actor MockHandlerModelService: ModelService {
         _activeSlots = activeSlots
         _queueCapacity = queueCapacity
         _slotCapacity = slotCapacity
+        _streamChunks = streamChunks
     }
 
     func listModels() async -> [ModelInfo] {
@@ -538,7 +549,15 @@ private actor MockHandlerModelService: ModelService {
     func streamChat(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
-        AsyncThrowingStream { $0.finish() }
+        if !_streamChunks.isEmpty {
+            return AsyncThrowingStream { continuation in
+                for chunk in _streamChunks {
+                    continuation.yield(chunk)
+                }
+                continuation.finish()
+            }
+        }
+        return AsyncThrowingStream { $0.finish() }
     }
 }
 

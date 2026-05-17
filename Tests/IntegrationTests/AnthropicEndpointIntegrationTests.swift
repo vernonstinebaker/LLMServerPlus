@@ -140,6 +140,38 @@ struct AnthropicEndpointIntegrationTests {
         #expect(body.contains("message_stop"))
     }
 
+    @Test("messages endpoint streaming populates inference log context")
+    func messagesEndpointStreamingPopulatesLogContext() async throws {
+        let service = AnthropicEndpointModelService()
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var streamReq = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
+        streamReq.httpMethod = "POST"
+        streamReq.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        streamReq.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "mlx-community/test-model",
+            maxTokens: 32,
+            messages: [.init(role: "user", content: .text("Hello"))],
+            stream: true
+        ))
+        _ = try? await URLSession.shared.data(for: streamReq)
+
+        var logReq = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/log/inference")))
+        logReq.httpMethod = "GET"
+        let (logData, logResponse) = try await URLSession.shared.data(for: logReq)
+        let http = try #require(logResponse as? HTTPURLResponse)
+        #expect(http.statusCode == 200)
+
+        let resp = try JSONCoding.decode(RequestLogResponse.self, from: logData)
+        let entry = try #require(resp.entries.first { $0.path == "/messages" })
+        #expect(entry.model == "mlx-community/test-model")
+        #expect(entry.completionTokens == 3)
+        let tps = try #require(entry.tokensPerSecond)
+        #expect(tps > 0)
+    }
+
     @Test("messages endpoint forwards anthropic top_k")
     func messagesEndpointForwardsTopK() async throws {
         let service = AnthropicEndpointModelService()
@@ -241,7 +273,8 @@ private actor AnthropicEndpointModelService: ModelService {
                                 arguments: #"{"location":"London"}"#
                             )
                         )
-                    ]))]
+                    ]))],
+                    usage: .init(promptTokens: 10, completionTokens: 1, totalTokens: 11)
                 ))
                 continuation.finish()
             }
@@ -263,7 +296,8 @@ private actor AnthropicEndpointModelService: ModelService {
                 id: "anthropic-stream-1",
                 created: 0,
                 model: request.model,
-                choices: [.init(index: 0, delta: .init(), finishReason: "stop")]
+                choices: [.init(index: 0, delta: .init(), finishReason: "stop")],
+                usage: .init(promptTokens: 10, completionTokens: 3, totalTokens: 13)
             ))
             continuation.finish()
         }

@@ -508,12 +508,18 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         let req = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0) }
         log.model = req?.model
         if req?.stream == true {
-            await anthropicHandler.handleMessagesStream(
+            let usage = await anthropicHandler.handleMessagesStream(
                 body: bodyData,
                 context: ctxBound,
                 eventLoop: loop,
                 corsHeaders: cors
             )
+            log.promptTokens = usage.promptTokens
+            log.completionTokens = usage.completionTokens
+            if let ct = usage.completionTokens, ct > 0 {
+                let d = Date().timeIntervalSince(requestStart)
+                if d > 0 { log.tokensPerSecond = Double(ct) / d }
+            }
             loop.execute { ctxBound.value.close(promise: nil) }
         } else {
             let (status, json, extraHeaders) = await anthropicHandler.handleMessages(body: bodyData)

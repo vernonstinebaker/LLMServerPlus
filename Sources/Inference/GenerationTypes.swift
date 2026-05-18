@@ -20,6 +20,7 @@ public protocol GenerationBackend: Sendable {
     func preloadModel(at path: String, name: String) async throws
     func prefixCacheStats() async -> PrefixCacheStats
     func concurrencySnapshot() async -> BackendConcurrencySnapshot?
+    func usesBackendScheduling() async -> Bool
 }
 
 public struct BackendConcurrencySnapshot: Sendable, Equatable {
@@ -42,6 +43,10 @@ public extension GenerationBackend {
 
     func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
         nil
+    }
+
+    func usesBackendScheduling() async -> Bool {
+        false
     }
 }
 

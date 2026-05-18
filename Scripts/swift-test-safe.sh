@@ -4,6 +4,11 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 TEST_BUNDLE_PATH="$ROOT_DIR/.build/arm64-apple-macosx/debug/LLMServerPlusPackageTests.xctest/Contents/MacOS/LLMServerPlusPackageTests"
+XCODE_DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+SWIFTPM_TESTING_HELPER="$XCODE_DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper"
+SWIFT_RUNTIME_DIR="$XCODE_DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx"
+TEST_FRAMEWORK_PATHS="$XCODE_DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/Library/Frameworks:$XCODE_DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks:$SWIFT_RUNTIME_DIR"
+TEST_LIBRARY_PATHS="$XCODE_DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/usr/lib:$SWIFT_RUNTIME_DIR"
 LOCK_DIR="$ROOT_DIR/.swift-test-lock"
 LOCK_PID_FILE="$LOCK_DIR/pid"
 
@@ -61,4 +66,22 @@ trap 'cleanup_orphaned_helpers; cleanup_lock' EXIT INT TERM
 cleanup_orphaned_helpers
 acquire_lock
 
-swift test "$@"
+use_direct_helper=false
+for arg in "$@"; do
+    if [[ "$arg" == "--skip-build" ]]; then
+        use_direct_helper=true
+        break
+    fi
+done
+
+if [[ "$use_direct_helper" == true && -x "$SWIFTPM_TESTING_HELPER" && -x "$TEST_BUNDLE_PATH" ]]; then
+    DYLD_FRAMEWORK_PATH="$TEST_FRAMEWORK_PATHS" \
+    DYLD_LIBRARY_PATH="$TEST_LIBRARY_PATHS" \
+    "$SWIFTPM_TESTING_HELPER" \
+        --test-bundle-path "$TEST_BUNDLE_PATH" \
+        "$@" \
+        "$TEST_BUNDLE_PATH" \
+        --testing-library swift-testing
+else
+    swift test "$@"
+fi

@@ -257,7 +257,26 @@ public actor ModelRuntime {
             }
         }
 
-        if activeTasks.count < maxConcurrentSlots {
+        if await generationBackend.usesBackendScheduling() {
+            let ingressLimit = maxConcurrentSlots + maxQueueDepth
+            guard activeTasks.count < ingressLimit else {
+                ephemeralSessionIds.removeValue(forKey: requestId)
+                continuation.finish(throwing: SchedulerError.queueFull)
+                throw SchedulerError.queueFull
+            }
+
+            startGeneration(
+                requestId: requestId,
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                parameters: effectiveParameters,
+                stopSequences: stopSequences,
+                tools: tools,
+                toolChoice: toolChoice,
+                continuation: continuation
+            )
+        } else if activeTasks.count < maxConcurrentSlots {
             startGeneration(
                 requestId: requestId,
                 modelPath: modelPath,
@@ -414,7 +433,10 @@ public actor ModelRuntime {
 
 extension ModelRuntime: ModelRuntimeServing {
     public func pendingQueueDepth() async -> Int {
-        pendingRequests.count
+        if await generationBackend.usesBackendScheduling() {
+            return await generationBackend.concurrencySnapshot()?.pendingCount ?? 0
+        }
+        return pendingRequests.count
     }
 
     public func activeSlotCount() async -> Int {
@@ -431,8 +453,14 @@ extension ModelRuntime: ModelRuntimeServing {
 
     public func queueStatusSnapshot() async -> QueueStatusSnapshot {
         let backendSnapshot = await generationBackend.concurrencySnapshot()
+        let queueDepth: Int
+        if await generationBackend.usesBackendScheduling() {
+            queueDepth = backendSnapshot?.pendingCount ?? 0
+        } else {
+            queueDepth = pendingRequests.count
+        }
         return QueueStatusSnapshot(
-            queueDepth: pendingRequests.count,
+            queueDepth: queueDepth,
             activeSlots: backendSnapshot?.activeCount ?? activeTasks.count,
             queueCapacity: maxQueueDepth,
             slotCapacity: maxConcurrentSlots

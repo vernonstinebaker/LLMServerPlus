@@ -406,9 +406,11 @@ struct SchedulerQueueDepthTests {
 
 private actor MetricsBackend: GenerationBackend {
     let snapshot: BackendConcurrencySnapshot?
+    let usesBackendSchedulingFlag: Bool
 
-    init(snapshot: BackendConcurrencySnapshot?) {
+    init(snapshot: BackendConcurrencySnapshot?, usesBackendScheduling: Bool = false) {
         self.snapshot = snapshot
+        self.usesBackendSchedulingFlag = usesBackendScheduling
     }
 
     nonisolated func generate(
@@ -427,13 +429,20 @@ private actor MetricsBackend: GenerationBackend {
     func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
         snapshot
     }
+
+    func usesBackendScheduling() async -> Bool {
+        usesBackendSchedulingFlag
+    }
 }
 
 struct SchedulerMetricsTests {
-    @Test("ModelRuntimeServing queue snapshot keeps outer queue depth while using backend active slots")
-    func queueSnapshotUsesOuterQueueDepthAndBackendActiveSlots() async {
+    @Test("ModelRuntimeServing queue snapshot uses backend queue depth for backend-scheduled runtimes")
+    func queueSnapshotUsesBackendQueueDepthForBackendScheduledRuntime() async {
         let runtime = ModelRuntime(
-            generationBackend: MetricsBackend(snapshot: .init(pendingCount: 2, activeCount: 1)),
+            generationBackend: MetricsBackend(
+                snapshot: .init(pendingCount: 2, activeCount: 1),
+                usesBackendScheduling: true
+            ),
             maxConcurrentSlots: 4,
             maxQueueDepth: 10
         )
@@ -441,16 +450,19 @@ struct SchedulerMetricsTests {
 
         let snapshot = await serving.queueStatusSnapshot()
 
-        #expect(snapshot.queueDepth == 0)
+        #expect(snapshot.queueDepth == 2)
         #expect(snapshot.activeSlots == 1)
         #expect(snapshot.queueCapacity == 10)
         #expect(snapshot.slotCapacity == 4)
     }
 
-    @Test("ModelRuntimeServing pending queue depth excludes backend internal waiters")
-    func pendingQueueDepthExcludesBackendInternalWaiters() async {
+    @Test("ModelRuntimeServing pending queue depth uses backend metrics for backend-scheduled runtimes")
+    func pendingQueueDepthUsesBackendMetricsForBackendScheduledRuntime() async {
         let runtime = ModelRuntime(
-            generationBackend: MetricsBackend(snapshot: .init(pendingCount: 2, activeCount: 1)),
+            generationBackend: MetricsBackend(
+                snapshot: .init(pendingCount: 2, activeCount: 1),
+                usesBackendScheduling: true
+            ),
             maxConcurrentSlots: 4,
             maxQueueDepth: 10
         )
@@ -459,7 +471,7 @@ struct SchedulerMetricsTests {
         let depth = await serving.pendingQueueDepth()
         let active = await serving.activeSlotCount()
 
-        #expect(depth == 0)
+        #expect(depth == 2)
         #expect(active == 1)
     }
 

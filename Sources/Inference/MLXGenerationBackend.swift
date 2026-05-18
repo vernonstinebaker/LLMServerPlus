@@ -462,6 +462,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
         return BackendConcurrencySnapshot(pendingCount: pendingCount, activeCount: activeCount)
     }
+
+    public func usesBackendScheduling() async -> Bool {
+        true
+    }
 }
 
 #if DEBUG

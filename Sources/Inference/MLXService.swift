@@ -11,13 +11,13 @@ private struct ModelQuantizationConfig: Decodable {
 
 public final class MLXService: ModelService, @unchecked Sendable {
     private let discovery: ModelDiscovery
-    private let runtime: any ModelRuntimeServing
+    private let runtime: any GenerationSessionManaging
     private let modelsDirectory: String
 
     public init(
         modelsDirectory: String,
         discovery: ModelDiscovery = ModelDiscovery(),
-        runtime: (any ModelRuntimeServing)? = nil,
+        runtime: (any GenerationSessionManaging)? = nil,
         maxConcurrentInferenceSlots: Int = 1,
         maxInferenceQueueDepth: Int = 10,
         idleTimeoutSeconds: Int = 0,
@@ -48,7 +48,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     prefillStep: localPrefillStepSize
                 )
             )
-            self.runtime = ModelRuntime(
+            self.runtime = GenerationSessionManager(
                 generationBackend: backend,
                 maxConcurrentSlots: maxConcurrentInferenceSlots,
                 maxQueueDepth: maxInferenceQueueDepth

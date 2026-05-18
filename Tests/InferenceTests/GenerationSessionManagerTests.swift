@@ -69,7 +69,7 @@ private actor EventStubBackend: GenerationBackend {
     }
 }
 
-struct ModelRuntimeTests {
+struct GenerationSessionManagerTests {
     @Test("vision model detection checks config hints")
     func detectsVisionModel() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
@@ -189,7 +189,7 @@ struct ModelRuntimeTests {
             .reasoning("because"),
             .tokens("answer")
         ])
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
         let stream = try await runtime.streamEventsWithTools(
             modelPath: "/fake",
             modelName: "m",
@@ -212,7 +212,7 @@ struct ModelRuntimeTests {
             .reasoning("because"),
             .tokens("answer")
         ])
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
         let stream = try await runtime.streamWithTools(
             modelPath: "/fake",
             modelName: "m",
@@ -234,7 +234,7 @@ struct ModelRuntimeTests {
         let backend = EventStubBackend(events: [
             .toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)
         ])
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
         let stream = try await runtime.streamEventsWithTools(
             modelPath: "/fake",
             modelName: "m",
@@ -257,7 +257,7 @@ struct ModelRuntimeTests {
             .reasoning("deep thought"),
             .tokens("the answer")
         ])
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
         let result = try await runtime.respondWithTools(
             modelPath: "/fake",
             modelName: "m",
@@ -275,7 +275,7 @@ struct ModelRuntimeTests {
         let backend = EventStubBackend(events: [
             .reasoning("only reasoning here")
         ])
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
         let result = try await runtime.respondWithTools(
             modelPath: "/fake",
             modelName: "m",
@@ -293,7 +293,7 @@ struct ModelRuntimeTests {
         let backend = EventStubBackend(events: [
             .toolInvocation(name: "search", argsJSON: #"{"q":"x"}"#)
         ])
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
         do {
             _ = try await runtime.respondWithTools(
                 modelPath: "/fake",
@@ -316,7 +316,7 @@ struct ModelRuntimeTests {
             .toolInvocation(name: "search", argsJSON: #"{"q":"x"}"#),
             .toolInvocation(name: "lookup_weather", argsJSON: #"{"city":"SF"}"#)
         ])
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
         do {
             _ = try await runtime.respondWithTools(
                 modelPath: "/fake",
@@ -340,7 +340,7 @@ struct ModelRuntimeTests {
     @Test("dispatchSlot preserves enableThinking: false through ephemeral session path")
     func dispatchSlotPreservesEnableThinkingFalse() async throws {
         let backend = CapturingBackend()
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
 
         // No sessionId → dispatchSlot creates ephemeral GenerationParameters copy
         let stream = try await runtime.streamEventsWithTools(
@@ -364,7 +364,7 @@ struct ModelRuntimeTests {
     @Test("dispatchSlot preserves enableThinking: true through ephemeral session path")
     func dispatchSlotPreservesEnableThinkingTrue() async throws {
         let backend = CapturingBackend()
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
 
         let stream = try await runtime.streamEventsWithTools(
             modelPath: "/fake",
@@ -385,7 +385,7 @@ struct ModelRuntimeTests {
     @Test("dispatchSlot preserves enableThinking: nil through ephemeral session path")
     func dispatchSlotPreservesEnableThinkingNil() async throws {
         let backend = CapturingBackend()
-        let runtime = ModelRuntime(generationBackend: backend)
+        let runtime = GenerationSessionManager(generationBackend: backend)
 
         let stream = try await runtime.streamEventsWithTools(
             modelPath: "/fake",

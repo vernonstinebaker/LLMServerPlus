@@ -40,10 +40,10 @@ private func withBatchingTimeout<T: Sendable>(
 }
 
 struct VMLXBatchingTests {
-    @Test("ModelRuntime direct pass-through when no slot management")
+    @Test("GenerationSessionManager direct pass-through when no slot management")
     func directPassThrough() async {
         let backend = RecordingBackend()
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: backend,
             maxConcurrentSlots: 4,
             maxQueueDepth: 10
@@ -52,20 +52,19 @@ struct VMLXBatchingTests {
         #expect(await runtime.pendingQueueDepth() == 0)
     }
 
-    @Test("ModelRuntime queues requests up to queue depth")
-    func queueDepth() async throws {
+    @Test("GenerationSessionManager enforces ingress cap without an outer queue")
+    func ingressCapWithoutOuterQueue() async throws {
         let backend = SlowBackend(delay: 0.5)
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: backend,
             maxConcurrentSlots: 1,
             maxQueueDepth: 2
         )
-        // Fire 3 requests — 1 active, 2 queued, 3rd should throw
         let modelPath = "/tmp/test-model"
         let modelName = "test-model"
         let msg = OpenAIModels.ChatMessage(role: "user", content: .text("hi"))
-        _ = Task {
-            try? await runtime.streamEventsWithTools(
+        let first = Task {
+            let stream = try await runtime.streamWithTools(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
@@ -74,10 +73,10 @@ struct VMLXBatchingTests {
                 tools: [],
                 toolChoice: .auto
             )
+            _ = try? await collectBatchingStream(stream)
         }
-        try await Task.sleep(for: .milliseconds(100))
-        _ = Task {
-            try? await runtime.streamEventsWithTools(
+        let second = Task {
+            let stream = try await runtime.streamWithTools(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
@@ -86,10 +85,26 @@ struct VMLXBatchingTests {
                 tools: [],
                 toolChoice: .auto
             )
+            _ = try? await collectBatchingStream(stream)
+        }
+        let third = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: [msg],
+                generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
+                stopSequences: [],
+                tools: [],
+                toolChoice: .auto
+            )
+            _ = try? await collectBatchingStream(stream)
         }
         try await Task.sleep(for: .milliseconds(50))
-        _ = Task {
-            try? await runtime.streamEventsWithTools(
+        #expect(await runtime.pendingQueueDepth() == 0)
+        #expect(await runtime.activeSlotCount() == 3)
+
+        do {
+            _ = try await runtime.streamWithTools(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
@@ -98,10 +113,12 @@ struct VMLXBatchingTests {
                 tools: [],
                 toolChoice: .auto
             )
+            Issue.record("Expected SchedulerError.queueFull")
+        } catch SchedulerError.queueFull {
+            _ = await first.result
+            _ = await second.result
+            _ = await third.result
         }
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(await runtime.pendingQueueDepth() <= 2)
-        #expect(await runtime.activeSlotCount() <= 1)
     }
 
     @Test("RuntimeConfig enables compiled batch decode for BatchEngine path")
@@ -120,7 +137,7 @@ struct VMLXBatchingTests {
     @Test("batch-aware runtime dispatches requests directly to backend engine")
     func batchAwareRuntimeDispatchesWithoutOuterSlotGate() async throws {
         let backend = BatchAwareBlockingBackend()
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: backend,
             maxConcurrentSlots: 1,
             maxQueueDepth: 10
@@ -176,7 +193,7 @@ struct VMLXBatchingTests {
     @Test("batch-aware runtime reports backend queue and active metrics")
     func batchAwareRuntimeReportsBackendMetrics() async {
         let backend = SnapshotBackend(snapshot: .init(pendingCount: 2, activeCount: 1))
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: backend,
             maxConcurrentSlots: 4,
             maxQueueDepth: 10
@@ -195,7 +212,7 @@ struct VMLXBatchingTests {
     @Test("batch-aware runtime still sheds requests when ingress cap is exceeded")
     func batchAwareRuntimeStillEnforcesIngressCap() async throws {
         let backend = BatchAwareBlockingBackend()
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: backend,
             maxConcurrentSlots: 1,
             maxQueueDepth: 1
@@ -269,7 +286,7 @@ struct VMLXBatchingTests {
     @Test("abandoning stream releases backend work promptly", .timeLimit(.minutes(1)))
     func abandoningStreamReleasesBackendWorkPromptly() async throws {
         let backend = TerminationAwareBackend()
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: backend,
             maxConcurrentSlots: 1,
             maxQueueDepth: 10
@@ -371,10 +388,6 @@ private actor SnapshotBackend: GenerationBackend {
     func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
         snapshot
     }
-
-    func usesBackendScheduling() async -> Bool {
-        true
-    }
 }
 
 private actor BatchAwareBlockingBackend: GenerationBackend {
@@ -434,10 +447,6 @@ private actor BatchAwareBlockingBackend: GenerationBackend {
 
     func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
         .init(pendingCount: 0, activeCount: 0)
-    }
-
-    func usesBackendScheduling() async -> Bool {
-        true
     }
 }
 
@@ -500,9 +509,5 @@ private actor TerminationAwareBackend: GenerationBackend {
 
     func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
         .init(pendingCount: 0, activeCount: 0)
-    }
-
-    func usesBackendScheduling() async -> Bool {
-        true
     }
 }

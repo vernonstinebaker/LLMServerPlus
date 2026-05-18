@@ -20,7 +20,6 @@ public protocol GenerationBackend: Sendable {
     func preloadModel(at path: String, name: String) async throws
     func prefixCacheStats() async -> PrefixCacheStats
     func concurrencySnapshot() async -> BackendConcurrencySnapshot?
-    func usesBackendScheduling() async -> Bool
 }
 
 public struct BackendConcurrencySnapshot: Sendable, Equatable {
@@ -43,10 +42,6 @@ public extension GenerationBackend {
 
     func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
         nil
-    }
-
-    func usesBackendScheduling() async -> Bool {
-        false
     }
 }
 
@@ -274,7 +269,7 @@ public struct UsageResult: Sendable {
     }
 }
 
-public protocol ModelRuntimeServing: Sendable {
+public protocol GenerationSessionManaging: Sendable {
     func respondWithTools(
         modelPath: String,
         modelName: String,
@@ -323,7 +318,7 @@ public protocol ModelRuntimeServing: Sendable {
     func prefixCacheStats() async -> PrefixCacheStats
 }
 
-public extension ModelRuntimeServing {
+public extension GenerationSessionManaging {
     func pendingQueueDepth() async -> Int {
         0
     }

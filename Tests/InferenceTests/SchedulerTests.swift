@@ -76,8 +76,8 @@ private actor ControllableBackend: GenerationBackend {
 
 private func makeRuntime(
     backend: some GenerationBackend
-) -> ModelRuntime {
-    ModelRuntime(
+) -> GenerationSessionManager {
+    GenerationSessionManager(
         generationBackend: backend,
         maxConcurrentSlots: 2,
         maxQueueDepth: 10
@@ -168,8 +168,8 @@ struct SchedulerConcurrencyTests {
 }
 
 struct SchedulerCancellationTests {
-    @Test("cancelling an active task allows remaining tasks to complete")
-    func cancelledSlotPromotesQueued() async throws {
+    @Test("cancelling one active task does not prevent another active task from completing")
+    func cancellingOneActiveTaskLeavesPeersRunning() async throws {
         let backend = ControllableBackend()
         let runtime = makeRuntime(backend: backend)
 
@@ -196,10 +196,11 @@ struct SchedulerCancellationTests {
             return true
         }
 
+        _ = await backend.waitForCall()
+
         t1.cancel()
         try await Task.sleep(nanoseconds: 10_000_000)
 
-        _ = await backend.waitForCall()
         await backend.releaseAll()
         let secondCompleted = try await t2.value
         #expect(secondCompleted)
@@ -248,10 +249,10 @@ struct SchedulerCancellationTests {
 }
 
 struct SchedulerQueueDepthTests {
-    @Test("queue depth reflects requests waiting behind occupied slots")
-    func pendingQueueDepthReflectsWaitingRequests() async throws {
+    @Test("pending queue depth stays zero without backend queue metrics")
+    func pendingQueueDepthStaysZeroWithoutBackendSnapshot() async throws {
         let backend = ControllableBackend()
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: backend,
             maxConcurrentSlots: 1,
             maxQueueDepth: 2
@@ -267,7 +268,7 @@ struct SchedulerQueueDepthTests {
             _ = try? await collectAll(stream)
         }
 
-        let firstId = await backend.waitForCall()
+        _ = await backend.waitForCall()
 
         let second = Task {
             let stream = try await runtime.streamWithTools(
@@ -279,23 +280,23 @@ struct SchedulerQueueDepthTests {
             _ = try? await collectAll(stream)
         }
 
+        _ = await backend.waitForCall()
+
         try await Task.sleep(nanoseconds: 20_000_000)
-        #expect(await runtime.activeSlotCount() == 1)
-        #expect(await runtime.pendingQueueDepth() == 1)
+        #expect(await runtime.activeSlotCount() == 2)
+        #expect(await runtime.pendingQueueDepth() == 0)
         #expect(await runtime.slotCapacity() == 1)
         #expect(await runtime.queueCapacity() == 2)
 
-        await backend.release(id: firstId)
-        let secondId = await backend.waitForCall()
-        await backend.release(id: secondId)
+        await backend.releaseAll()
         try? await first.value
         try? await second.value
     }
 
-    @Test("queue full is thrown after active slots and queue are saturated")
-    func queueFullThrowsWhenQueueLimitExceeded() async throws {
+    @Test("queue full is thrown after ingress capacity is saturated")
+    func queueFullThrowsWhenIngressLimitExceeded() async throws {
         let backend = ControllableBackend()
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: backend,
             maxConcurrentSlots: 1,
             maxQueueDepth: 1
@@ -311,7 +312,7 @@ struct SchedulerQueueDepthTests {
             _ = try? await collectAll(stream)
         }
 
-        let firstId = await backend.waitForCall()
+        _ = await backend.waitForCall()
 
         let second = Task {
             let stream = try await runtime.streamWithTools(
@@ -322,6 +323,8 @@ struct SchedulerQueueDepthTests {
             )
             _ = try? await collectAll(stream)
         }
+
+        _ = await backend.waitForCall()
 
         try await Task.sleep(nanoseconds: 20_000_000)
 
@@ -334,83 +337,21 @@ struct SchedulerQueueDepthTests {
             )
             Issue.record("Expected SchedulerError.queueFull")
         } catch SchedulerError.queueFull {
-            #expect(await runtime.pendingQueueDepth() == 1)
+            #expect(await runtime.pendingQueueDepth() == 0)
+            #expect(await runtime.activeSlotCount() == 2)
         }
 
-        await backend.release(id: firstId)
-        let secondId = await backend.waitForCall()
-        await backend.release(id: secondId)
+        await backend.releaseAll()
         try? await first.value
         try? await second.value
-    }
-
-    @Test("higher priority queued requests are promoted ahead of lower priority requests")
-    func higherPriorityQueuedRequestsRunFirst() async throws {
-        let backend = ControllableBackend()
-        let runtime = ModelRuntime(
-            generationBackend: backend,
-            maxConcurrentSlots: 1,
-            maxQueueDepth: 3
-        )
-
-        let first = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
-                messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
-            _ = try? await collectAll(stream)
-        }
-
-        let firstId = await backend.waitForCall()
-
-        let low = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
-                messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .low),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
-            _ = try? await collectAll(stream)
-        }
-
-        let high = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
-                messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .high),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
-            _ = try? await collectAll(stream)
-        }
-
-        try await Task.sleep(nanoseconds: 20_000_000)
-        #expect(await runtime.pendingQueueDepth() == 2)
-
-        await backend.release(id: firstId)
-
-        let secondId = await backend.waitForCall()
-        #expect(await backend.priority(for: secondId) == .high)
-        await backend.release(id: secondId)
-
-        let thirdId = await backend.waitForCall()
-        #expect(await backend.priority(for: thirdId) == .low)
-        await backend.release(id: thirdId)
-
-        try? await first.value
-        try? await low.value
-        try? await high.value
     }
 }
 
 private actor MetricsBackend: GenerationBackend {
     let snapshot: BackendConcurrencySnapshot?
-    let usesBackendSchedulingFlag: Bool
 
-    init(snapshot: BackendConcurrencySnapshot?, usesBackendScheduling: Bool = false) {
+    init(snapshot: BackendConcurrencySnapshot?) {
         self.snapshot = snapshot
-        self.usesBackendSchedulingFlag = usesBackendScheduling
     }
 
     nonisolated func generate(
@@ -429,24 +370,17 @@ private actor MetricsBackend: GenerationBackend {
     func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
         snapshot
     }
-
-    func usesBackendScheduling() async -> Bool {
-        usesBackendSchedulingFlag
-    }
 }
 
 struct SchedulerMetricsTests {
-    @Test("ModelRuntimeServing queue snapshot uses backend queue depth for backend-scheduled runtimes")
-    func queueSnapshotUsesBackendQueueDepthForBackendScheduledRuntime() async {
-        let runtime = ModelRuntime(
-            generationBackend: MetricsBackend(
-                snapshot: .init(pendingCount: 2, activeCount: 1),
-                usesBackendScheduling: true
-            ),
+    @Test("GenerationSessionManaging queue snapshot uses backend queue depth when available")
+    func queueSnapshotUsesBackendQueueDepthWhenAvailable() async {
+        let runtime = GenerationSessionManager(
+            generationBackend: MetricsBackend(snapshot: .init(pendingCount: 2, activeCount: 1)),
             maxConcurrentSlots: 4,
             maxQueueDepth: 10
         )
-        let serving: any ModelRuntimeServing = runtime
+        let serving: any GenerationSessionManaging = runtime
 
         let snapshot = await serving.queueStatusSnapshot()
 
@@ -456,17 +390,14 @@ struct SchedulerMetricsTests {
         #expect(snapshot.slotCapacity == 4)
     }
 
-    @Test("ModelRuntimeServing pending queue depth uses backend metrics for backend-scheduled runtimes")
-    func pendingQueueDepthUsesBackendMetricsForBackendScheduledRuntime() async {
-        let runtime = ModelRuntime(
-            generationBackend: MetricsBackend(
-                snapshot: .init(pendingCount: 2, activeCount: 1),
-                usesBackendScheduling: true
-            ),
+    @Test("GenerationSessionManaging pending queue depth uses backend metrics when available")
+    func pendingQueueDepthUsesBackendMetricsWhenAvailable() async {
+        let runtime = GenerationSessionManager(
+            generationBackend: MetricsBackend(snapshot: .init(pendingCount: 2, activeCount: 1)),
             maxConcurrentSlots: 4,
             maxQueueDepth: 10
         )
-        let serving: any ModelRuntimeServing = runtime
+        let serving: any GenerationSessionManaging = runtime
 
         let depth = await serving.pendingQueueDepth()
         let active = await serving.activeSlotCount()
@@ -475,14 +406,14 @@ struct SchedulerMetricsTests {
         #expect(active == 1)
     }
 
-    @Test("ModelRuntimeServing falls back to local counts when backend has no concurrency snapshot")
+    @Test("GenerationSessionManaging falls back to local counts when backend has no concurrency snapshot")
     func queueSnapshotFallsBackToLocalCounts() async throws {
-        let runtime = ModelRuntime(
+        let runtime = GenerationSessionManager(
             generationBackend: MetricsBackend(snapshot: nil),
             maxConcurrentSlots: 1,
             maxQueueDepth: 2
         )
-        let serving: any ModelRuntimeServing = runtime
+        let serving: any GenerationSessionManaging = runtime
 
         let snapshot = await serving.queueStatusSnapshot()
 

@@ -310,7 +310,7 @@ struct MLXServiceTests {
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
 
         let backend = BlockingBackend()
-        let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 2)
+        let runtime = GenerationSessionManager(generationBackend: backend, maxConcurrentSlots: 2)
         let service = MLXService(modelsDirectory: root, runtime: runtime)
 
         let request = OpenAIModels.ChatCompletionRequest(
@@ -867,7 +867,7 @@ struct MLXServiceTests {
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
 
         let backend = SlowStreamingBackend()
-        let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 2)
+        let runtime = GenerationSessionManager(generationBackend: backend, maxConcurrentSlots: 2)
         let service = MLXService(modelsDirectory: root, runtime: runtime)
 
         do {
@@ -912,7 +912,7 @@ struct MLXServiceTests {
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
 
         let backend = SlowStreamingBackend()
-        let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 2)
+        let runtime = GenerationSessionManager(generationBackend: backend, maxConcurrentSlots: 2)
         let service = MLXService(modelsDirectory: root, runtime: runtime)
 
         do {
@@ -1337,7 +1337,7 @@ struct MLXServiceTests {
     }
 }
 
-private actor StubRuntime: ModelRuntimeServing {
+private actor StubRuntime: GenerationSessionManaging {
     enum Response {
         case success(String)
         case failure(ServiceToolInvocation)

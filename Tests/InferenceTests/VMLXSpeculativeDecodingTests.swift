@@ -54,10 +54,10 @@ struct VMLXSpeculativeDecodingTests {
         #expect(DraftStrategy.autoregressive(numDraftTokens: 4) != DraftStrategy.dflash(blockSize: 4))
     }
 
-    @Test("Strategy is forwarded through ModelRuntime.resolveParameters")
+    @Test("Strategy is forwarded through GenerationSessionManager.resolveParameters")
     func strategyForwardedThroughRuntime() async {
         let backend = MockGenerationBackend()
-        let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 1, maxQueueDepth: 10)
+        let runtime = GenerationSessionManager(generationBackend: backend, maxConcurrentSlots: 1, maxQueueDepth: 10)
 
         let strategy = DraftStrategy.dflash(blockSize: 4)
         let params = GenerationParameters(

@@ -80,6 +80,12 @@ sudo xcodebuild -runFirstLaunch
 
 `swift build` and `swift test` are still the correct tools for normal development and CI.
 
+Use this split:
+
+- `swift test` for normal package tests that do not require live MLX inference
+- `Scripts/xcode-mlx.sh test` for MLX-backed package tests
+- `Scripts/xcode-mlx.sh test-ui` for macOS UI tests
+
 ## Usage
 
 ### CLI
@@ -268,12 +274,12 @@ LLMSERVERPLUS_CONFIG_PATH=/custom/config.json llmserverplus serve
 swift test                          # Full test suite (mock inference, no live models)
 Scripts/swift-test-safe.sh          # Same, but cleans up orphaned SwiftPM test helpers on exit
 
-# Live MLX smoke tests (requires Xcode build)
-Scripts/xcode-mlx.sh build
-LLMSERVERPLUS_XCODE_BINARY="$PWD/.build-xcode/Build/Products/Debug/llmserverplus" \
-LLMSERVERPLUS_XCODE_FRAMEWORKS="$PWD/.build-xcode/Build/Products/Debug/PackageFrameworks" \
-LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS=1 \
-swift test --filter LiveInferenceIntegrationTests
+# MLX-backed package tests (builds with Xcode, stages Metal resources, then runs swift test --skip-build)
+Scripts/xcode-mlx.sh test
+Scripts/xcode-mlx.sh test --filter LiveInferenceIntegrationTests
+
+# macOS UI tests
+Scripts/xcode-mlx.sh test-ui
 
 # Real MCP tests (opt-in)
 LLMSERVERPLUS_ENABLE_REAL_MCP_TESTS=1 swift test --filter MCPIntegrationTests

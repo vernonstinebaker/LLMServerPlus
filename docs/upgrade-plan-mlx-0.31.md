@@ -1,5 +1,9 @@
 # MLX 0.31 Upgrade & Feature Integration Plan
 
+> Historical note: this document predates the current `osaurus-ai/vmlx-swift-lm` migration work.
+> The live migration plan is `VMLX-MIGRATION.md`. Treat the steps below as historical background,
+> not as the current source of truth for dependency or runtime architecture decisions.
+
 This document provides a detailed, step-by-step TDD implementation plan for upgrading
 mlx-swift to 0.31.3 and integrating key features from mlx-lm 0.31.x and mlx-swift-lm 3.31.x.
 

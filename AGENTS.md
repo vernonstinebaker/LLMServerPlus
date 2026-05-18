@@ -27,7 +27,8 @@ A task is **not done** until all of the following are true:
 - `swift test` compiles all test targets
 
 ### 2. Tests Pass
-- `swift test` passes with zero failures
+- `swift test` passes with zero failures for the default package test suite
+- `Scripts/xcode-mlx.sh test` passes for MLX-backed live package tests when the change touches live local inference
 - New functionality requires tests per the tiers below
 
 ### 3. Test Coverage Requirements
@@ -117,6 +118,8 @@ swift run llmserverplus status             # Check server status
 
 # Xcode build (required for live MLX inference)
 Scripts/xcode-mlx.sh build
+Scripts/xcode-mlx.sh test                  # MLX-backed package tests
+Scripts/xcode-mlx.sh test-ui               # macOS UI tests
 Scripts/xcode-mlx.sh run serve --port 5801 --models-dir /Volumes/EnvoyUltra/models --expose
 Scripts/xcode-mlx.sh run serve --port 5802 --models-dir /Volumes/EnvoyUltra/models  # test instance
 

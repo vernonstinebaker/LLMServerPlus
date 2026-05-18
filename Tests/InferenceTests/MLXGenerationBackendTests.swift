@@ -110,6 +110,13 @@ struct MLXGenerationBackendTests {
         #expect(stored == 30)
     }
 
+    @Test("maxConcurrentInferenceSlots is stored on init")
+    func storesMaxConcurrentInferenceSlots() async {
+        let backend = MLXGenerationBackend(maxConcurrentInferenceSlots: 4)
+        let stored = await backend._testMaxConcurrentInferenceSlots()
+        #expect(stored == 4)
+    }
+
     @Test("no idle eviction task is created for a model when timeout is zero")
     func noIdleEvictionTaskWhenTimeoutZero() async {
         let backend = MLXGenerationBackend(idleTimeoutSeconds: 0)
@@ -164,8 +171,8 @@ struct MLXGenerationBackendTests {
         #expect(stats.prefixCacheMisses == 0)
     }
 
-    @Test("prefixCacheStats() miss counter is not incremented when model load fails")
-    func prefixCacheStatsMissNotIncrementedOnLoadFailure() async throws {
+    @Test("prefixCacheStats() remains zero when model load fails")
+    func prefixCacheStatsRemainsZeroOnLoadFailure() async throws {
         let backend = MLXGenerationBackend()
         let stream = backend.generate(
             requestId: "miss-test",
@@ -179,27 +186,22 @@ struct MLXGenerationBackendTests {
         )
         do { for try await _ in stream {} } catch {}
         let stats = await backend.prefixCacheStats()
-        #expect(stats.misses == 0, "miss counter is only incremented after successful model load")
+        #expect(stats.misses == 0)
         #expect(stats.hits == 0)
         #expect(stats.sessionCacheMisses == 0)
         #expect(stats.prefixCacheMisses == 0)
     }
 
-    @Test("prefixCacheStats() tracks session and prefix counters separately")
-    func prefixCacheStatsTracksSeparateCounters() async {
+    @Test("prefixCacheStats() does not expose synthetic counters")
+    func prefixCacheStatsDoesNotExposeSyntheticCounters() async {
         let backend = MLXGenerationBackend()
 
-        await backend._testRecordSessionCacheHit()
-        await backend._testRecordSessionCacheMiss()
-        await backend._testRecordPrefixCacheHit()
-        await backend._testRecordPrefixCacheMiss()
-
         let stats = await backend.prefixCacheStats()
-        #expect(stats.hits == 2)
-        #expect(stats.misses == 2)
-        #expect(stats.sessionCacheHits == 1)
-        #expect(stats.sessionCacheMisses == 1)
-        #expect(stats.prefixCacheHits == 1)
-        #expect(stats.prefixCacheMisses == 1)
+        #expect(stats.hits == 0)
+        #expect(stats.misses == 0)
+        #expect(stats.sessionCacheHits == 0)
+        #expect(stats.sessionCacheMisses == 0)
+        #expect(stats.prefixCacheHits == 0)
+        #expect(stats.prefixCacheMisses == 0)
     }
 }

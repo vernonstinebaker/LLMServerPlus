@@ -157,6 +157,92 @@ struct MLXServiceTests {
         #expect(generation?.minPOverride == 0.14)
     }
 
+    @Test("completeChat priority is propagated into runtime generation parameters")
+    func completeChatPriorityPropagation() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ), priority: .high)
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.priority == .high)
+    }
+
+    @Test("streamChat priority is propagated into runtime generation parameters")
+    func streamChatPriorityPropagation() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ), priority: .low)
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.priority == .low)
+    }
+
+    @Test("streamNormalizedEvents priority is propagated into runtime generation parameters")
+    func streamNormalizedEventsPriorityPropagation() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ), priority: .high)
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.priority == .high)
+    }
+
+    @Test("completeChat disables thinking by default in runtime generation parameters")
+    func completeChatDisablesThinkingByDefault() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.enableThinking == false)
+    }
+
+    @Test("completeChat enables thinking when include_reasoning is true")
+    func completeChatEnablesThinkingWhenRequested() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            includeReasoning: true
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.enableThinking == true)
+    }
+
     @Test("MLXService accepts maxConcurrentInferenceSlots parameter")
     func acceptsConcurrencyParameter() async {
         let service = MLXService(modelsDirectory: "/tmp", maxConcurrentInferenceSlots: 4)
@@ -784,18 +870,22 @@ struct MLXServiceTests {
         let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 2)
         let service = MLXService(modelsDirectory: root, runtime: runtime)
 
-        let stream = try await service.streamChat(request: .init(
-            model: "org/model",
-            messages: [.init(role: "user", content: .text("hi"))]
-        ))
+        do {
+            let stream = try await service.streamChat(request: .init(
+                model: "org/model",
+                messages: [.init(role: "user", content: .text("hi"))]
+            ))
 
-        let consumeTask = Task {
-            for try await chunk in stream where chunk.choices.first?.delta.content != nil {
-                return
+            let consumeTask = Task {
+                for try await chunk in stream where chunk.choices.first?.delta.content != nil {
+                    return
+                }
             }
+
+            try await Task.sleep(for: .milliseconds(200))
+            consumeTask.cancel()
+            _ = await consumeTask.result
         }
-        try await Task.sleep(for: .milliseconds(200))
-        consumeTask.cancel()
 
         let slotReleased = try await withThrowingTaskGroup(of: Bool.self) { group in
             group.addTask {
@@ -825,18 +915,22 @@ struct MLXServiceTests {
         let runtime = ModelRuntime(generationBackend: backend, maxConcurrentSlots: 2)
         let service = MLXService(modelsDirectory: root, runtime: runtime)
 
-        let stream = try await service.streamNormalizedEvents(request: .init(
-            model: "org/model",
-            messages: [.init(role: "user", content: .text("hi"))]
-        ))
+        do {
+            let stream = try await service.streamNormalizedEvents(request: .init(
+                model: "org/model",
+                messages: [.init(role: "user", content: .text("hi"))]
+            ))
 
-        let consumeTask = Task {
-            for try await event in stream {
-                if case .content = event { return }
+            let consumeTask = Task {
+                for try await event in stream {
+                    if case .content = event { return }
+                }
             }
+
+            try await Task.sleep(for: .milliseconds(200))
+            consumeTask.cancel()
+            _ = await consumeTask.result
         }
-        try await Task.sleep(for: .milliseconds(200))
-        consumeTask.cancel()
 
         let slotReleased = try await withThrowingTaskGroup(of: Bool.self) { group in
             group.addTask {
@@ -1117,6 +1211,29 @@ struct MLXServiceTests {
 
         let generation = await runtime.lastGeneration
         #expect(generation?.draftStrategy == nil)
+    }
+
+    @Test("streamNormalizedEvents propagates draftStrategy from request")
+    func streamNormalizedEventsDraftStrategyPropagated() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftStrategy: "dflash",
+            drafterPath: "/tmp/drafter",
+            blockSize: 8
+        ))
+
+        for try await _ in stream {}
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftStrategy == .dflash(blockSize: 8))
+        #expect(generation?.draftModelPath == "/tmp/drafter")
     }
 
     @Test("dflash sets draftModelPath from drafterPath")

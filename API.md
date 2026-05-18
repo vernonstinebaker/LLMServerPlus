@@ -93,7 +93,7 @@ Public paths exempt from auth: `/health`, `/` (HEAD/GET).
 | Header | Description |
 |---|---|
 | `X-Session-ID` | Reuse KV cache across turns. Omit for a stateless (ephemeral) session. |
-| `X-Priority` | `high`, `normal` (default), or `low`. Affects queue dispatch order. |
+| `X-Request-Priority` | `high`, `normal` (default), or `low`. Affects local inference queue dispatch order. |
 
 ### Response headers (inference)
 

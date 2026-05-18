@@ -83,14 +83,38 @@ struct RequestHandlerTests {
         #expect(body.contains("prefixCacheHits"))
         #expect(body.contains("prefixCacheMisses"))
     }
+
+    @Test("chat completions route forwards X-Request-Priority to model service")
+    func chatCompletionsRouteForwardsRequestPriorityHeader() async throws {
+        let modelService = StubModelService()
+        let channel = try await makeChannel(rateLimiter: nil, modelService: modelService)
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("X-Request-Priority", "high")],
+            body: body
+        )
+
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+        #expect(await modelService.lastPriority == .high)
+    }
 }
 
 // MARK: - Helpers
 
-private func makeChannel(rateLimiter: RateLimiter?) async throws -> NIOAsyncTestingChannel {
+private func makeChannel(
+    rateLimiter: RateLimiter?,
+    modelService: StubModelService = StubModelService()
+) async throws -> NIOAsyncTestingChannel {
     let loop = NIOAsyncTestingEventLoop()
     let config = ServerConfig(port: 8080, listenHost: "127.0.0.1")
-    let modelService = StubModelService()
     let channel = try await NIOAsyncTestingChannel(loop: loop) { channel in
         let handler = RequestHandler(
             modelService: modelService,
@@ -108,10 +132,24 @@ private func makeChannel(rateLimiter: RateLimiter?) async throws -> NIOAsyncTest
     return channel
 }
 
-private func sendRequest(channel: NIOAsyncTestingChannel, method: HTTPMethod, uri: String) async throws {
+private func sendRequest(
+    channel: NIOAsyncTestingChannel,
+    method: HTTPMethod,
+    uri: String,
+    headers: [(String, String)] = [],
+    body: Data? = nil
+) async throws {
     var head = HTTPRequestHead(version: .http1_1, method: method, uri: uri)
     head.headers.add(name: "Host", value: "localhost")
+    for (name, value) in headers {
+        head.headers.add(name: name, value: value)
+    }
     try await channel.writeInbound(HTTPServerRequestPart.head(head))
+    if let body {
+        var buffer = ByteBufferAllocator().buffer(capacity: body.count)
+        buffer.writeBytes(body)
+        try await channel.writeInbound(HTTPServerRequestPart.body(.init(buffer: buffer)))
+    }
     try await channel.writeInbound(HTTPServerRequestPart.end(nil))
 }
 
@@ -142,6 +180,8 @@ private func pollBody(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) as
 }
 
 private actor StubModelService: ModelService {
+    private(set) var lastPriority: RequestPriority?
+
     func listModels() async -> [ModelInfo] {
         []
     }
@@ -158,7 +198,18 @@ private actor StubModelService: ModelService {
         request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
     ) async throws -> OpenAIModels.ChatCompletionResponse {
-        throw StubError.notImplemented
+        lastPriority = priority
+        return OpenAIModels.ChatCompletionResponse(
+            id: "test-id",
+            created: 0,
+            model: request.model,
+            choices: [.init(
+                index: 0,
+                message: .init(role: "assistant", content: .text("ok")),
+                finishReason: "stop"
+            )],
+            usage: .init(promptTokens: 1, completionTokens: 1, totalTokens: 2)
+        )
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {

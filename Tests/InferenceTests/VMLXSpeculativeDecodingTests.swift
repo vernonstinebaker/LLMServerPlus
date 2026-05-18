@@ -100,7 +100,6 @@ private final class MockGenerationBackend: GenerationBackend, @unchecked Sendabl
     }
 
     func preloadModel(at path: String, name: String) async throws {}
-    func invalidateSession(id: String) async {}
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
     }

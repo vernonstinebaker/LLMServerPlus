@@ -483,24 +483,13 @@ struct SchedulerMetricsTests {
 
 private actor SessionSpyBackend: GenerationBackend {
     private(set) var recordedSessions: [String: String?] = [:]
-    private(set) var invalidatedSessions: [String] = []
     private var arrivals: [String] = []
     private var waiters: [CheckedContinuation<String, Never>] = []
     private var blockers: [String: CheckedContinuation<Void, Never>] = [:]
-    private var invalidationWaiters: [CheckedContinuation<String, Never>] = []
 
     func waitForCall() async -> String {
         if !arrivals.isEmpty { return arrivals.removeFirst() }
         return await withCheckedContinuation { waiters.append($0) }
-    }
-
-    func waitForInvalidation() async -> String {
-        if !invalidatedSessions.isEmpty { return invalidatedSessions.removeFirst() }
-        return await withCheckedContinuation { invalidationWaiters.append($0) }
-    }
-
-    func invalidatedSessionsSnapshot() -> [String] {
-        invalidatedSessions
     }
 
     func releaseAll() {
@@ -513,15 +502,6 @@ private actor SessionSpyBackend: GenerationBackend {
     func release(id: String) {
         blockers[id]?.resume()
         blockers.removeValue(forKey: id)
-    }
-
-    func invalidateSession(id: String) {
-        if let waiter = invalidationWaiters.first {
-            invalidationWaiters.removeFirst()
-            waiter.resume(returning: id)
-        } else {
-            invalidatedSessions.append(id)
-        }
     }
 
     private func register(requestId: String, sessionId: String?) async {
@@ -723,10 +703,9 @@ struct SchedulerEphemeralSessionTests {
         _ = try await collectAll(stream)
 
         #expect(!ephemeralId.isEmpty)
-        #expect(await spy.invalidatedSessionsSnapshot().isEmpty)
     }
 
-    @Test("cancelAllGenerations still invalidates tracked ephemeral sessions")
+    @Test("cancelAllGenerations clears tracked ephemeral sessions without backend invalidation")
     func ephemeralSessionIdCleanedUpAfterCancel() async {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)
@@ -747,8 +726,5 @@ struct SchedulerEphemeralSessionTests {
         await runtime.cancelAllGenerations()
         await spy.releaseAll()
         try? await t.value
-
-        let invalidated = await spy.waitForInvalidation()
-        #expect(!invalidated.isEmpty, "cancelAllGenerations must invalidate the ephemeral session")
     }
 }

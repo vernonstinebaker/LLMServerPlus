@@ -76,6 +76,10 @@ stage_swiftpm_metal_resources() {
   cp "$source" "$test_bundle_resources/default.metallib"
 }
 
+swift_test_safe() {
+  "$ROOT/Scripts/swift-test-safe.sh" "$@"
+}
+
 xctestrun_path() {
   local matches=()
   while IFS= read -r path; do
@@ -131,10 +135,10 @@ case "${1:-}" in
     swift build --build-tests
     stage_swiftpm_metal_resources
     if [[ $# -eq 0 ]]; then
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test --skip-build --skip LiveInferenceIntegrationTests
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test --skip-build --filter LiveInferenceIntegrationTests
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift_test_safe --skip-build --skip LiveInferenceIntegrationTests
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift_test_safe --skip-build --filter LiveInferenceIntegrationTests
     else
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test --skip-build "$@"
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift_test_safe --skip-build "$@"
     fi
     ;;
   test-ui)

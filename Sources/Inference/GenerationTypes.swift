@@ -18,7 +18,6 @@ public protocol GenerationBackend: Sendable {
     func unloadModel(name: String) async
     func unloadAllModels(except name: String?) async
     func preloadModel(at path: String, name: String) async throws
-    func invalidateSession(id: String) async
     func prefixCacheStats() async -> PrefixCacheStats
     func concurrencySnapshot() async -> BackendConcurrencySnapshot?
 }
@@ -37,7 +36,6 @@ public extension GenerationBackend {
     func unloadModel(name _: String) async {}
     func unloadAllModels(except _: String?) async {}
     func preloadModel(at _: String, name _: String) async throws {}
-    func invalidateSession(id _: String) async {}
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
     }

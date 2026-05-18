@@ -130,18 +130,11 @@ struct MLXGenerationBackendTests {
             ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1",
             let modelPath = ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MODEL_PATH"] else { return }
 
+        let mlxTestLock = lockSerializedMLXTest()
+        defer { mlxTestLock.unlock() }
+
         let backend = MLXGenerationBackend(idleTimeoutSeconds: 1)
-        let stream = backend.generate(
-            requestId: "idle-evict-test",
-            modelPath: modelPath,
-            modelName: "test-model",
-            messages: [.init(role: "user", content: .text("hi"))],
-            parameters: GenerationParameters(temperature: nil, maxTokens: 1),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
-        for try await _ in stream {}
+        try await backend.preloadModel(at: modelPath, name: "test-model")
 
         let cachedBefore = await backend._testCachedModelNames()
         #expect(cachedBefore.contains("test-model"), "Model should be in cache after generation")

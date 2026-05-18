@@ -224,10 +224,6 @@ public actor ModelRuntime {
             task.cancel()
         }
         activeTasks.removeAll()
-
-        for (_, ephemeralId) in ephemeralSessionIds {
-            await generationBackend.invalidateSession(id: ephemeralId)
-        }
         ephemeralSessionIds.removeAll()
     }
 

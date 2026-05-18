@@ -21,6 +21,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var lastUsedAt: [String: Date] = [:]
     private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
     private var activeGenerations: [String: Int] = [:]
+    private var cacheInvalidationCount = 0
     private let idleTimeoutSeconds: Int
     private let maxCachedModels: Int
     private let maxConcurrentInferenceSlots: Int
@@ -45,7 +46,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         idleEvictionTasks[name]?.cancel()
         idleEvictionTasks.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)
-        modelCache[name]?.container.cacheCoordinator?.clear()
+        clearCacheCoordinator(for: name)
         modelCache.removeValue(forKey: name)
         loadingTasks[name]?.cancel()
         loadingTasks.removeValue(forKey: name)
@@ -64,7 +65,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             lastUsedAt.removeValue(forKey: modelName)
         }
         for modelName in modelCache.keys where modelName != name {
-            modelCache[modelName]?.container.cacheCoordinator?.clear()
+            clearCacheCoordinator(for: modelName)
             modelCache.removeValue(forKey: modelName)
         }
         for (modelName, task) in loadingTasks where modelName != name {
@@ -83,10 +84,6 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     public func preloadModel(at path: String, name: String) async throws {
         _ = try await loadContainer(modelPath: path, name: name)
-    }
-
-    public func invalidateSession(id: String) async {
-        _ = id
     }
 
     private func getOrCreateBatchEngine(for modelName: String, container: ModelContainer) async -> BatchEngine {
@@ -331,7 +328,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 .prefix(overflow)
                 .map(\.self)
             for modelName in lruNames {
-                modelCache[modelName]?.container.cacheCoordinator?.clear()
+                clearCacheCoordinator(for: modelName)
                 modelCache.removeValue(forKey: modelName)
                 if let engine = batchEngines[modelName] {
                     await engine.shutdown()
@@ -387,7 +384,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         guard let lastUsed = lastUsedAt[name] else { return }
         let elapsed = Date().timeIntervalSince(lastUsed)
         guard elapsed >= Double(timeoutSeconds) else { return }
-        modelCache[name]?.container.cacheCoordinator?.clear()
+        clearCacheCoordinator(for: name)
         modelCache.removeValue(forKey: name)
         if let engine = batchEngines[name] {
             await engine.shutdown()
@@ -403,6 +400,14 @@ public actor MLXGenerationBackend: GenerationBackend {
         modelCache.values.reduce(Int64(0)) { $0 + $1.weightsSizeBytes }
     }
 
+    private func clearCacheCoordinator(for name: String) {
+        guard let coordinator = modelCache[name]?.container.cacheCoordinator else {
+            return
+        }
+        coordinator.clear()
+        cacheInvalidationCount += 1
+    }
+
     private func getConfig() async -> RuntimeConfig {
         if let cachedConfig { return cachedConfig }
         let config = await RuntimeConfig.snapshot(
@@ -415,7 +420,37 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     public func prefixCacheStats() async -> PrefixCacheStats {
-        PrefixCacheStats()
+        var prefixCacheHits = 0
+        var prefixCacheMisses = 0
+        var sessionCacheHits = 0
+        var sessionCacheMisses = 0
+        var warmups = 0
+
+        for entry in modelCache.values {
+            guard let coordinator = entry.container.cacheCoordinator else {
+                continue
+            }
+            if let pagedStats = coordinator.pagedCache?.stats {
+                prefixCacheHits += pagedStats.cacheHits
+                prefixCacheMisses += pagedStats.cacheMisses
+            }
+            if let diskCache = coordinator.diskCache {
+                sessionCacheHits += diskCache.hits
+                sessionCacheMisses += diskCache.misses
+            }
+            warmups += coordinator.ssmStateCache.reDerives
+        }
+
+        return PrefixCacheStats(
+            hits: prefixCacheHits + sessionCacheHits,
+            misses: prefixCacheMisses + sessionCacheMisses,
+            warmups: warmups,
+            invalidations: cacheInvalidationCount,
+            sessionCacheHits: sessionCacheHits,
+            sessionCacheMisses: sessionCacheMisses,
+            prefixCacheHits: prefixCacheHits,
+            prefixCacheMisses: prefixCacheMisses
+        )
     }
 
     public func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
@@ -454,6 +489,16 @@ public actor MLXGenerationBackend: GenerationBackend {
         // periphery:ignore
         func _testMaxConcurrentInferenceSlots() -> Int {
             maxConcurrentInferenceSlots
+        }
+
+        // periphery:ignore
+        func _testCacheCoordinator(for name: String) -> CacheCoordinator? {
+            modelCache[name]?.container.cacheCoordinator
+        }
+
+        // periphery:ignore
+        func _testCacheInvalidationCount() -> Int {
+            cacheInvalidationCount
         }
     }
 #endif

@@ -52,8 +52,8 @@ struct VMLXBatchingTests {
         #expect(await runtime.pendingQueueDepth() == 0)
     }
 
-    @Test("GenerationSessionManager enforces ingress cap without an outer queue")
-    func ingressCapWithoutOuterQueue() async throws {
+    @Test("GenerationSessionManager queues requests up to queue depth")
+    func queueDepth() async throws {
         let backend = SlowBackend(delay: 0.5)
         let runtime = GenerationSessionManager(
             generationBackend: backend,
@@ -100,8 +100,8 @@ struct VMLXBatchingTests {
             _ = try? await collectBatchingStream(stream)
         }
         try await Task.sleep(for: .milliseconds(50))
-        #expect(await runtime.pendingQueueDepth() == 0)
-        #expect(await runtime.activeSlotCount() == 3)
+        #expect(await runtime.pendingQueueDepth() == 2)
+        #expect(await runtime.activeSlotCount() == 1)
 
         do {
             _ = try await runtime.streamWithTools(
@@ -134,8 +134,8 @@ struct VMLXBatchingTests {
         #expect(parameters.compiledBatchBuckets == [1, 2, 4])
     }
 
-    @Test("batch-aware runtime dispatches requests directly to backend engine")
-    func batchAwareRuntimeDispatchesWithoutOuterSlotGate() async throws {
+    @Test("batch-aware runtime dispatches queued requests when slots free")
+    func batchAwareRuntimeDispatchesQueuedRequestsWhenSlotsFree() async throws {
         let backend = BatchAwareBlockingBackend()
         let runtime = GenerationSessionManager(
             generationBackend: backend,
@@ -172,12 +172,16 @@ struct VMLXBatchingTests {
             let id1 = try await withBatchingTimeout(.seconds(2), "first backend dispatch") {
                 await backend.waitForCall()
             }
+            #expect(await runtime.pendingQueueDepth() == 1)
+
+            await backend.release(id: id1)
+
             let id2 = try await withBatchingTimeout(.seconds(2), "second backend dispatch") {
                 await backend.waitForCall()
             }
             #expect(id1 != id2)
 
-            await backend.releaseAll()
+            await backend.release(id: id2)
             _ = try await first.value
             _ = try await second.value
         } catch {
@@ -244,12 +248,10 @@ struct VMLXBatchingTests {
         }
 
         do {
-            _ = try await withBatchingTimeout(.seconds(2), "first ingress-capped dispatch") {
+            let firstId = try await withBatchingTimeout(.seconds(2), "first ingress-capped dispatch") {
                 await backend.waitForCall()
             }
-            _ = try await withBatchingTimeout(.seconds(2), "second ingress-capped dispatch") {
-                await backend.waitForCall()
-            }
+            #expect(await runtime.pendingQueueDepth() == 1)
 
             do {
                 _ = try await runtime.streamWithTools(
@@ -263,6 +265,10 @@ struct VMLXBatchingTests {
                 )
                 Issue.record("Expected SchedulerError.queueFull")
             } catch SchedulerError.queueFull {
+                await backend.release(id: firstId)
+                _ = try await withBatchingTimeout(.seconds(2), "queued ingress-capped dispatch") {
+                    await backend.waitForCall()
+                }
                 await backend.releaseAll()
                 _ = await first.result
                 _ = await second.result
@@ -412,6 +418,11 @@ private actor BatchAwareBlockingBackend: GenerationBackend {
             call.continuation.resume()
         }
         activeCalls.removeAll()
+    }
+
+    func release(id: String) {
+        activeCalls[id]?.continuation.resume()
+        activeCalls.removeValue(forKey: id)
     }
 
     private func registerAndBlock(id: String) async {

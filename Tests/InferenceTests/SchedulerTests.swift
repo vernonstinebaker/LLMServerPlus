@@ -249,8 +249,8 @@ struct SchedulerCancellationTests {
 }
 
 struct SchedulerQueueDepthTests {
-    @Test("pending queue depth stays zero without backend queue metrics")
-    func pendingQueueDepthStaysZeroWithoutBackendSnapshot() async throws {
+    @Test("pending queue depth reflects requests waiting behind occupied slots")
+    func pendingQueueDepthReflectsWaitingRequests() async throws {
         let backend = ControllableBackend()
         let runtime = GenerationSessionManager(
             generationBackend: backend,
@@ -268,7 +268,7 @@ struct SchedulerQueueDepthTests {
             _ = try? await collectAll(stream)
         }
 
-        _ = await backend.waitForCall()
+        let firstId = await backend.waitForCall()
 
         let second = Task {
             let stream = try await runtime.streamWithTools(
@@ -280,21 +280,21 @@ struct SchedulerQueueDepthTests {
             _ = try? await collectAll(stream)
         }
 
-        _ = await backend.waitForCall()
-
         try await Task.sleep(nanoseconds: 20_000_000)
-        #expect(await runtime.activeSlotCount() == 2)
-        #expect(await runtime.pendingQueueDepth() == 0)
+        #expect(await runtime.activeSlotCount() == 1)
+        #expect(await runtime.pendingQueueDepth() == 1)
         #expect(await runtime.slotCapacity() == 1)
         #expect(await runtime.queueCapacity() == 2)
 
-        await backend.releaseAll()
+        await backend.release(id: firstId)
+        let secondId = await backend.waitForCall()
+        await backend.release(id: secondId)
         try? await first.value
         try? await second.value
     }
 
-    @Test("queue full is thrown after ingress capacity is saturated")
-    func queueFullThrowsWhenIngressLimitExceeded() async throws {
+    @Test("queue full is thrown after active slots and queue are saturated")
+    func queueFullThrowsWhenQueueLimitExceeded() async throws {
         let backend = ControllableBackend()
         let runtime = GenerationSessionManager(
             generationBackend: backend,
@@ -312,7 +312,7 @@ struct SchedulerQueueDepthTests {
             _ = try? await collectAll(stream)
         }
 
-        _ = await backend.waitForCall()
+        let firstId = await backend.waitForCall()
 
         let second = Task {
             let stream = try await runtime.streamWithTools(
@@ -323,8 +323,6 @@ struct SchedulerQueueDepthTests {
             )
             _ = try? await collectAll(stream)
         }
-
-        _ = await backend.waitForCall()
 
         try await Task.sleep(nanoseconds: 20_000_000)
 
@@ -337,13 +335,74 @@ struct SchedulerQueueDepthTests {
             )
             Issue.record("Expected SchedulerError.queueFull")
         } catch SchedulerError.queueFull {
-            #expect(await runtime.pendingQueueDepth() == 0)
-            #expect(await runtime.activeSlotCount() == 2)
+            #expect(await runtime.pendingQueueDepth() == 1)
+            #expect(await runtime.activeSlotCount() == 1)
         }
 
-        await backend.releaseAll()
+        await backend.release(id: firstId)
+        let secondId = await backend.waitForCall()
+        await backend.release(id: secondId)
         try? await first.value
         try? await second.value
+    }
+
+    @Test("higher priority queued requests are promoted ahead of lower priority requests")
+    func higherPriorityQueuedRequestsRunFirst() async throws {
+        let backend = ControllableBackend()
+        let runtime = GenerationSessionManager(
+            generationBackend: backend,
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 3
+        )
+
+        let first = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let firstId = await backend.waitForCall()
+
+        let low = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .low),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let high = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .high),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(await runtime.pendingQueueDepth() == 2)
+
+        await backend.release(id: firstId)
+
+        let secondId = await backend.waitForCall()
+        #expect(await backend.priority(for: secondId) == .high)
+        await backend.release(id: secondId)
+
+        let thirdId = await backend.waitForCall()
+        #expect(await backend.priority(for: thirdId) == .low)
+        await backend.release(id: thirdId)
+
+        try? await first.value
+        try? await low.value
+        try? await high.value
     }
 }
 

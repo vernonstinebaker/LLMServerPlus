@@ -7,6 +7,19 @@ public actor GenerationSessionManager {
     private let maxQueueDepth: Int
     private var activeTasks: [String: Task<Void, Never>] = [:]
     private var ephemeralSessionIds: [String: String] = [:]
+    private var pendingRequests: [PendingRequest] = []
+
+    private struct PendingRequest {
+        let requestId: String
+        let modelPath: String
+        let modelName: String
+        let messages: [OpenAIModels.ChatMessage]
+        let parameters: GenerationParameters
+        let stopSequences: [String]
+        let tools: [OpenAIModels.ToolDefinition]
+        let toolChoice: ToolChoiceOption?
+        let continuation: AsyncThrowingStream<ModelRuntimeEvent, Error>.Continuation
+    }
 
     public init(
         generationBackend: some GenerationBackend,
@@ -202,6 +215,11 @@ public actor GenerationSessionManager {
     }
 
     public func cancelAllGenerations() async {
+        for pending in pendingRequests {
+            pending.continuation.finish()
+        }
+        pendingRequests.removeAll()
+
         for task in activeTasks.values {
             task.cancel()
         }
@@ -214,7 +232,7 @@ public actor GenerationSessionManager {
     }
 
     public func pendingQueueDepth() -> Int {
-        0
+        pendingRequests.count
     }
 
     private func scheduleGeneration(
@@ -239,24 +257,37 @@ public actor GenerationSessionManager {
             }
         }
 
-        let ingressLimit = maxConcurrentSlots + maxQueueDepth
-        guard activeTasks.count < ingressLimit else {
-            ephemeralSessionIds.removeValue(forKey: requestId)
-            continuation.finish(throwing: SchedulerError.queueFull)
-            throw SchedulerError.queueFull
-        }
+        if activeTasks.count < maxConcurrentSlots {
+            startGeneration(
+                requestId: requestId,
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                parameters: effectiveParameters,
+                stopSequences: stopSequences,
+                tools: tools,
+                toolChoice: toolChoice,
+                continuation: continuation
+            )
+        } else {
+            guard pendingRequests.count < maxQueueDepth else {
+                ephemeralSessionIds.removeValue(forKey: requestId)
+                continuation.finish(throwing: SchedulerError.queueFull)
+                throw SchedulerError.queueFull
+            }
 
-        startGeneration(
-            requestId: requestId,
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: messages,
-            parameters: effectiveParameters,
-            stopSequences: stopSequences,
-            tools: tools,
-            toolChoice: toolChoice,
-            continuation: continuation
-        )
+            enqueuePendingRequest(PendingRequest(
+                requestId: requestId,
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                parameters: effectiveParameters,
+                stopSequences: stopSequences,
+                tools: tools,
+                toolChoice: toolChoice,
+                continuation: continuation
+            ))
+        }
 
         return stream
     }
@@ -264,6 +295,7 @@ public actor GenerationSessionManager {
     private func cleanupGeneration(requestId: String) async {
         activeTasks.removeValue(forKey: requestId)
         ephemeralSessionIds.removeValue(forKey: requestId)
+        startPendingRequestsIfCapacityAllows()
     }
 
     private func startGeneration(
@@ -313,7 +345,41 @@ public actor GenerationSessionManager {
     }
 
     private func cancelRequest(requestId: String) async {
+        if let index = pendingRequests.firstIndex(where: { $0.requestId == requestId }) {
+            let pending = pendingRequests.remove(at: index)
+            pending.continuation.finish()
+            ephemeralSessionIds.removeValue(forKey: requestId)
+            return
+        }
+
         activeTasks[requestId]?.cancel()
+    }
+
+    private func startPendingRequestsIfCapacityAllows() {
+        while activeTasks.count < maxConcurrentSlots, !pendingRequests.isEmpty {
+            let pending = pendingRequests.removeFirst()
+            startGeneration(
+                requestId: pending.requestId,
+                modelPath: pending.modelPath,
+                modelName: pending.modelName,
+                messages: pending.messages,
+                parameters: pending.parameters,
+                stopSequences: pending.stopSequences,
+                tools: pending.tools,
+                toolChoice: pending.toolChoice,
+                continuation: pending.continuation
+            )
+        }
+    }
+
+    private func enqueuePendingRequest(_ pending: PendingRequest) {
+        if let insertionIndex = pendingRequests.firstIndex(where: {
+            $0.parameters.priority < pending.parameters.priority
+        }) {
+            pendingRequests.insert(pending, at: insertionIndex)
+        } else {
+            pendingRequests.append(pending)
+        }
     }
 
     private func resolveParameters(
@@ -347,11 +413,15 @@ public actor GenerationSessionManager {
 
 extension GenerationSessionManager: GenerationSessionManaging {
     public func pendingQueueDepth() async -> Int {
-        await generationBackend.concurrencySnapshot()?.pendingCount ?? 0
+        let localPending = pendingRequests.count
+        let backendPending = await generationBackend.concurrencySnapshot()?.pendingCount ?? 0
+        return localPending + backendPending
     }
 
     public func activeSlotCount() async -> Int {
-        await generationBackend.concurrencySnapshot()?.activeCount ?? activeTasks.count
+        let localActive = activeTasks.count
+        let backendActive = await generationBackend.concurrencySnapshot()?.activeCount ?? 0
+        return max(localActive, backendActive)
     }
 
     public func queueCapacity() async -> Int {
@@ -363,10 +433,12 @@ extension GenerationSessionManager: GenerationSessionManaging {
     }
 
     public func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        let localPending = pendingRequests.count
+        let localActive = activeTasks.count
         let backendSnapshot = await generationBackend.concurrencySnapshot()
         return QueueStatusSnapshot(
-            queueDepth: backendSnapshot?.pendingCount ?? 0,
-            activeSlots: backendSnapshot?.activeCount ?? activeTasks.count,
+            queueDepth: localPending + (backendSnapshot?.pendingCount ?? 0),
+            activeSlots: max(localActive, backendSnapshot?.activeCount ?? 0),
             queueCapacity: maxQueueDepth,
             slotCapacity: maxConcurrentSlots
         )

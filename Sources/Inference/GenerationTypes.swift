@@ -20,6 +20,17 @@ public protocol GenerationBackend: Sendable {
     func preloadModel(at path: String, name: String) async throws
     func invalidateSession(id: String) async
     func prefixCacheStats() async -> PrefixCacheStats
+    func concurrencySnapshot() async -> BackendConcurrencySnapshot?
+}
+
+public struct BackendConcurrencySnapshot: Sendable, Equatable {
+    public let pendingCount: Int
+    public let activeCount: Int
+
+    public init(pendingCount: Int, activeCount: Int) {
+        self.pendingCount = pendingCount
+        self.activeCount = activeCount
+    }
 }
 
 public extension GenerationBackend {
@@ -29,6 +40,10 @@ public extension GenerationBackend {
     func invalidateSession(id _: String) async {}
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
+    }
+
+    func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
+        nil
     }
 }
 

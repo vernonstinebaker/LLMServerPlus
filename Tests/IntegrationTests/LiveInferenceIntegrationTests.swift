@@ -70,13 +70,18 @@ struct LiveInferenceIntegrationTests {
         try? FileManager.default.removeItem(at: logURL)
 
         let process = Process()
-        let outputPipe = try await startServer(
+        try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
-            port: serverPort
+            port: serverPort,
+            logURL: logURL
         )
-        defer { stopServer(process) }
+        defer {
+            if process.isRunning {
+                stopServer(process)
+            }
+        }
 
         let modelsURL = try #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/models"))
         let (modelsData, modelsResponse) = try await URLSession.shared.data(from: modelsURL)
@@ -112,8 +117,7 @@ struct LiveInferenceIntegrationTests {
         }
         #expect(!content.isEmpty)
 
-        let logData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        try logData.write(to: logURL)
+        stopServer(process)
     }
 
     @Test("xcode built server preserves tool transcript follow-up context")
@@ -128,14 +132,13 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18083
         let process = Process()
-        let outputPipe = try await startServer(
+        try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
             port: serverPort
         )
         defer { stopServer(process) }
-        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
         request.httpMethod = "POST"
@@ -179,14 +182,13 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18084
         let process = Process()
-        let outputPipe = try await startServer(
+        try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
             port: serverPort
         )
         defer { stopServer(process) }
-        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
         request.httpMethod = "POST"
@@ -215,14 +217,13 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18086
         let process = Process()
-        let outputPipe = try await startServer(
+        try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
             port: serverPort
         )
         defer { stopServer(process) }
-        _ = outputPipe
 
         let sessionID = "live-session-reuse"
         let model = "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
@@ -257,14 +258,13 @@ struct LiveInferenceIntegrationTests {
 
         let serverPort = 18087
         let process = Process()
-        let outputPipe = try await startServer(
+        try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
             port: serverPort
         )
         defer { stopServer(process) }
-        _ = outputPipe
 
         let sessionID = "live-hybrid-session"
         let model = "mlx-community/Qwen3.5-9B-MLX-4bit"
@@ -382,7 +382,7 @@ struct LiveInferenceIntegrationTests {
         try config.save(to: configDirectory.appendingPathComponent("config.json").path)
 
         let process = Process()
-        let outputPipe = try await startServer(
+        try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
@@ -390,7 +390,6 @@ struct LiveInferenceIntegrationTests {
             extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
         )
         defer { stopServer(process) }
-        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:18085/v1/chat/completions")))
         request.httpMethod = "POST"
@@ -441,7 +440,7 @@ struct LiveInferenceIntegrationTests {
         try config.save(to: configDirectory.appendingPathComponent("config.json").path)
 
         let process = Process()
-        let outputPipe = try await startServer(
+        try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
@@ -449,7 +448,6 @@ struct LiveInferenceIntegrationTests {
             extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
         )
         defer { stopServer(process) }
-        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
         request.httpMethod = "POST"
@@ -502,7 +500,7 @@ struct LiveInferenceIntegrationTests {
         try config.save(to: configDirectory.appendingPathComponent("config.json").path)
 
         let process = Process()
-        let outputPipe = try await startServer(
+        try await startServer(
             process: process,
             executablePath: executablePath,
             frameworkPath: frameworkPath,
@@ -510,7 +508,6 @@ struct LiveInferenceIntegrationTests {
             extraEnvironment: ["LLMSERVERPLUS_CONFIG_DIR": configDirectory.path]
         )
         defer { stopServer(process) }
-        _ = outputPipe
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/messages")))
         request.httpMethod = "POST"
@@ -535,8 +532,10 @@ struct LiveInferenceIntegrationTests {
         executablePath: String,
         frameworkPath: String,
         port: Int,
+        logURL: URL? = nil,
         extraEnvironment: [String: String] = [:]
-    ) async throws -> Pipe {
+    ) async throws {
+        await stopServerIfReachable(port: port)
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = ["serve", "--port", String(port), "--models-dir", modelsDirectory]
         process.environment = ProcessInfo.processInfo.environment.merging([
@@ -544,12 +543,17 @@ struct LiveInferenceIntegrationTests {
             "DYLD_LIBRARY_PATH": frameworkPath
         ].merging(extraEnvironment) { _, new in new }) { _, new in new }
 
-        let outputPipe = Pipe()
-        process.standardOutput = outputPipe
-        process.standardError = outputPipe
+        if let logURL {
+            FileManager.default.createFile(atPath: logURL.path, contents: nil)
+            let logHandle = try FileHandle(forWritingTo: logURL)
+            process.standardOutput = logHandle
+            process.standardError = logHandle
+        } else {
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+        }
         try process.run()
         try await waitForServerReady(port: port)
-        return outputPipe
     }
 
     private func waitForServerReady(port: Int) async throws {
@@ -589,11 +593,45 @@ struct LiveInferenceIntegrationTests {
         #expect(http.statusCode == 200)
     }
 
+    private func stopServerIfReachable(port: Int) async {
+        guard let shutdownURL = URL(string: "http://127.0.0.1:\(port)/v1/shutdown") else {
+            return
+        }
+
+        var request = URLRequest(url: shutdownURL)
+        request.httpMethod = "POST"
+        _ = try? await URLSession.shared.data(for: request)
+    }
+
     private func stopServer(_ process: Process) {
+        if process.isRunning,
+           let args = process.arguments,
+           let portIndex = args.firstIndex(of: "--port"),
+           portIndex + 1 < args.count,
+           let port = Int(args[portIndex + 1])
+        {
+            sendShutdownSignal(port: port)
+        }
+
         if process.isRunning {
             process.terminate()
             process.waitUntilExit()
         }
+    }
+
+    private func sendShutdownSignal(port: Int) {
+        guard let shutdownURL = URL(string: "http://127.0.0.1:\(port)/v1/shutdown") else {
+            return
+        }
+
+        var request = URLRequest(url: shutdownURL)
+        request.httpMethod = "POST"
+        let semaphore = DispatchSemaphore(value: 0)
+        let task = URLSession.shared.dataTask(with: request) { _, _, _ in
+            semaphore.signal()
+        }
+        task.resume()
+        _ = semaphore.wait(timeout: .now() + 2)
     }
 
     private func textContent(from content: OpenAIModels.MessageContent?) -> String {

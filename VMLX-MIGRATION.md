@@ -67,30 +67,17 @@ git checkout feat/vmlx-swift-lm
 
 **Goal:** Point Package.swift at vmlx-swift-lm and its companion forks. Zero code changes in source files. The build must pass with the same test results.
 
-**1a. Write test: dependency availability**
+**1a. Write tests: dependency availability**
 
-Add a compile-time test that verifies the vmlx-specific features compile and link. This serves as a smoke test that the fork is correctly resolved.
+Add small behavioral tests that exercise vmlx-specific API defaults and cache configuration wiring. This proves the fork is actually linked and exposes the expected runtime surface, instead of relying on compile-only tautologies.
 
 File: `Tests/InferenceTests/VMLXSmokeTests.swift`
 
-```swift
-import Testing
-import MLX
-import MLXLLM
-import MLXLMCommon
+Current coverage should include checks like:
 
-// Compile-time verification that vmlx-swift-lm symbols are available.
-// These are types/APIs added by the fork on top of upstream.
-struct VMLXSmokeTests {
-    @Test("BatchEngine type is available from vmlx fork")
-    func batchEngineTypeAvailable() {
-        // BatchEngine is a vmlx addition — just verify the type name compiles
-        // by constructing via the ModelContainer extension.
-        // If this compiles, the fork resolved correctly.
-        #expect(Bool(true), "Compile-time check — if this test compiles, MLXLLM linked")
-    }
-}
-```
+- `GenerateParameters()` exposes expected vmlx defaults such as `enableCompiledBatchDecode`, `compiledBatchBuckets`, `kvMode`, and `draftStrategy`
+- `CacheCoordinatorConfig.resolveKVPolicy(...)` applies vmlx default KV policy resolution
+- `PagedCacheManager` and `CacheCoordinator` reflect configured block sizing and cache wiring
 
 **1b. Update Package.swift**
 
@@ -160,6 +147,8 @@ For `LLMServerPlus` target — note that `MLX` is now available transitively thr
 
 > **Important:** Swift 6.2 allows using modules from transitive dependencies. If the build fails with "no such module 'MLX'", add `osaurus-ai/mlx-swift` as an explicit root dependency and re-add `.product(name: "MLX", package: "mlx-swift")` to LLMServerPlus.
 
+> **Important:** If `vmlx-swift-lm` is checked out in SwiftPM `edited` state, `Package.resolved` may not gain a normal `vmlx-swift-lm` pin until the edit is removed. In that state, treat `.build/workspace-state.json` as the source of truth for the active revision.
+
 **1c. Build and test**
 
 ```bash
@@ -168,7 +157,7 @@ swift build 2>&1 | tail -30
 swift test 2>&1 | tail -30
 ```
 
-Expected: build succeeds, all Phase 0 tests pass, new smoke test compiles and passes.
+Expected: build succeeds, all Phase 0 tests pass, and the new behavioral VMLX tests pass.
 
 **1d. Lint**
 

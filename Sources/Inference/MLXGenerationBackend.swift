@@ -20,19 +20,23 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var cachedConfig: RuntimeConfig?
     private var lastUsedAt: [String: Date] = [:]
     private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
+    private var activeGenerations: [String: Int] = [:]
     private let idleTimeoutSeconds: Int
     private let maxCachedModels: Int
+    private let maxConcurrentInferenceSlots: Int
     private let kvCachePolicy: KVCachePolicy
     private let runtimeOverrides: RuntimeConfig.Overrides
-    private var cacheStats: PrefixCacheStats = .init()
+
     public init(
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
+        maxConcurrentInferenceSlots: Int = 1,
         kvCachePolicy: KVCachePolicy = .auto,
         runtimeOverrides: RuntimeConfig.Overrides = .init()
     ) {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
+        self.maxConcurrentInferenceSlots = max(1, maxConcurrentInferenceSlots)
         self.kvCachePolicy = kvCachePolicy
         self.runtimeOverrides = runtimeOverrides
     }
@@ -82,9 +86,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     public func invalidateSession(id: String) async {
-        for entry in modelCache.values {
-            entry.container.cacheCoordinator?.clear()
-        }
+        _ = id
     }
 
     private func getOrCreateBatchEngine(for modelName: String, container: ModelContainer) async -> BatchEngine {
@@ -94,7 +96,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 return existing
             }
         }
-        let engine = await container.makeBatchEngine(maxBatchSize: 1)
+        let engine = await container.makeBatchEngine(maxBatchSize: maxConcurrentInferenceSlots)
         batchEngines[modelName] = engine
         return engine
     }
@@ -247,6 +249,9 @@ public actor MLXGenerationBackend: GenerationBackend {
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         if Task.isCancelled { throw CancellationError() }
 
+        markGenerationStarted(for: modelName)
+        defer { markGenerationFinished(for: modelName) }
+
         let entry = try await loadContainer(modelPath: modelPath, name: modelName)
         let mlxMessages = mapOpenAIChatToMLX(messages)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
@@ -347,6 +352,23 @@ public actor MLXGenerationBackend: GenerationBackend {
         Stream.gpu.synchronize()
     }
 
+    private func markGenerationStarted(for name: String) {
+        activeGenerations[name, default: 0] += 1
+        idleEvictionTasks[name]?.cancel()
+        idleEvictionTasks.removeValue(forKey: name)
+    }
+
+    private func markGenerationFinished(for name: String) {
+        let remaining = max(0, (activeGenerations[name] ?? 0) - 1)
+        if remaining == 0 {
+            activeGenerations.removeValue(forKey: name)
+            lastUsedAt[name] = Date()
+            scheduleIdleEviction(for: name)
+        } else {
+            activeGenerations[name] = remaining
+        }
+    }
+
     private func scheduleIdleEviction(for name: String) {
         idleEvictionTasks[name]?.cancel()
         idleEvictionTasks.removeValue(forKey: name)
@@ -361,6 +383,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     private func evictIfIdle(name: String, timeoutSeconds: Int) async {
+        guard activeGenerations[name] == nil else { return }
         guard let lastUsed = lastUsedAt[name] else { return }
         let elapsed = Date().timeIntervalSince(lastUsed)
         guard elapsed >= Double(timeoutSeconds) else { return }
@@ -392,7 +415,17 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     public func prefixCacheStats() async -> PrefixCacheStats {
-        cacheStats
+        PrefixCacheStats()
+    }
+
+    public func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
+        var pendingCount = 0
+        var activeCount = 0
+        for engine in batchEngines.values {
+            pendingCount += await engine.pendingCount
+            activeCount += await engine.activeCount
+        }
+        return BackendConcurrencySnapshot(pendingCount: pendingCount, activeCount: activeCount)
     }
 }
 
@@ -419,27 +452,8 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
 
         // periphery:ignore
-        func _testRecordSessionCacheHit() {
-            cacheStats.hits += 1
-            cacheStats.sessionCacheHits += 1
-        }
-
-        // periphery:ignore
-        func _testRecordSessionCacheMiss() {
-            cacheStats.misses += 1
-            cacheStats.sessionCacheMisses += 1
-        }
-
-        // periphery:ignore
-        func _testRecordPrefixCacheHit() {
-            cacheStats.hits += 1
-            cacheStats.prefixCacheHits += 1
-        }
-
-        // periphery:ignore
-        func _testRecordPrefixCacheMiss() {
-            cacheStats.misses += 1
-            cacheStats.prefixCacheMisses += 1
+        func _testMaxConcurrentInferenceSlots() -> Int {
+            maxConcurrentInferenceSlots
         }
     }
 #endif

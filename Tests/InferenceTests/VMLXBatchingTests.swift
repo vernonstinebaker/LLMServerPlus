@@ -70,9 +70,17 @@ struct VMLXBatchingTests {
         #expect(await runtime.activeSlotCount() <= 1)
     }
 
-    @Test("MetalGate removal — BatchEngine substitution compiles")
-    func batchEngineCompileCheck() {
-        #expect(Bool(true), "Compile-time check — BatchEngine types available through MLXLMCommon")
+    @Test("RuntimeConfig enables compiled batch decode for BatchEngine path")
+    func runtimeConfigEnablesCompiledBatchDecode() {
+        let config = RuntimeConfig(topP: 0.9, kvBits: nil, kvGroup: 64, quantStart: 0, maxKV: 8192, prefillStep: 1024)
+
+        let parameters = config.makeParameters(
+            temperature: 0.4,
+            maxTokens: 123
+        )
+
+        #expect(parameters.enableCompiledBatchDecode)
+        #expect(parameters.compiledBatchBuckets == [1, 2, 4])
     }
 }
 

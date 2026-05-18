@@ -37,6 +37,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             let backend = MLXGenerationBackend(
                 idleTimeoutSeconds: idleTimeoutSeconds,
                 maxCachedModels: maxCachedModels,
+                maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
                 kvCachePolicy: kvCachePolicy,
                 runtimeOverrides: .init(
                     topP: localTopP,
@@ -63,29 +64,19 @@ public final class MLXService: ModelService, @unchecked Sendable {
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
         .ChatCompletionResponse
     {
+        try await completeChat(request: request, priority: .normal)
+    }
+
+    public func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
         try validateModelConfig(at: modelPath)
 
-        let generation = GenerationParameters(
-            temperature: Float(request.temperature ?? 0.7),
-            maxTokens: request.maxTokens ?? 2048,
-            topPOverride: request.topP.map(Float.init),
-            topKOverride: request.topK,
-            minPOverride: request.minP.map(Float.init),
-            repetitionPenalty: request.repetitionPenalty.map(Float.init),
-            presencePenalty: request.presencePenalty.map(Float.init),
-            frequencyPenalty: request.frequencyPenalty.map(Float.init),
-            sessionId: request.sessionId,
-            draftModelId: request.draftStrategy.map { _ in request.drafterPath } ?? request.draftModel,
-            draftModelPath: request.draftStrategy.map { _ in request.drafterPath }
-                ?? request.draftModel.flatMap { resolveModelPath($0) },
-            numDraftTokens: request.numDraftTokens ?? 2,
-            topLogprobs: request.topLogprobs,
-            enableThinking: request.includeReasoning,
-            draftStrategy: Self.draftStrategy(for: request)
-        )
+        let generation = generationParameters(for: request, priority: priority)
 
         do {
             let result = try await runtime.respondWithToolsAndUsage(
@@ -155,6 +146,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
     public func streamChat(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
+        try await streamChat(request: request, priority: .normal)
+    }
+
+    public func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
@@ -164,24 +162,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             modelPath: modelPath,
             modelName: request.model,
             messages: request.messages,
-            generation: GenerationParameters(
-                temperature: Float(request.temperature ?? 0.7),
-                maxTokens: request.maxTokens ?? 2048,
-                topPOverride: request.topP.map(Float.init),
-                topKOverride: request.topK,
-                minPOverride: request.minP.map(Float.init),
-                repetitionPenalty: request.repetitionPenalty.map(Float.init),
-                presencePenalty: request.presencePenalty.map(Float.init),
-                frequencyPenalty: request.frequencyPenalty.map(Float.init),
-                sessionId: request.sessionId,
-                draftModelId: request.draftStrategy.map { _ in request.drafterPath } ?? request.draftModel,
-                draftModelPath: request.draftStrategy.map { _ in request.drafterPath }
-                    ?? request.draftModel.flatMap { resolveModelPath($0) },
-                numDraftTokens: request.numDraftTokens ?? 2,
-                topLogprobs: request.topLogprobs,
-                enableThinking: request.includeReasoning,
-                draftStrategy: Self.draftStrategy(for: request)
-            ),
+            generation: generationParameters(for: request, priority: priority),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
             toolChoice: request.toolChoice?.runtimeChoice
@@ -196,6 +177,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
     public func streamNormalizedEvents(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
     {
+        try await streamNormalizedEvents(request: request, priority: .normal)
+    }
+
+    public func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
@@ -205,22 +193,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             modelPath: modelPath,
             modelName: request.model,
             messages: request.messages,
-            generation: GenerationParameters(
-                temperature: Float(request.temperature ?? 0.7),
-                maxTokens: request.maxTokens ?? 2048,
-                topPOverride: request.topP.map(Float.init),
-                topKOverride: request.topK,
-                minPOverride: request.minP.map(Float.init),
-                repetitionPenalty: request.repetitionPenalty.map(Float.init),
-                presencePenalty: request.presencePenalty.map(Float.init),
-                frequencyPenalty: request.frequencyPenalty.map(Float.init),
-                sessionId: request.sessionId,
-                draftModelId: request.draftModel,
-                draftModelPath: request.draftModel.flatMap { resolveModelPath($0) },
-                numDraftTokens: request.numDraftTokens ?? 2,
-                topLogprobs: request.topLogprobs,
-                enableThinking: request.includeReasoning
-            ),
+            generation: generationParameters(for: request, priority: priority),
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
             toolChoice: request.toolChoice?.runtimeChoice
@@ -288,6 +261,32 @@ public final class MLXService: ModelService, @unchecked Sendable {
         guard supported.contains(bits) else {
             throw MLXServiceError.unsupportedQuantization(bits)
         }
+    }
+
+    private func generationParameters(
+        for request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) -> GenerationParameters {
+        GenerationParameters(
+            temperature: Float(request.temperature ?? 0.7),
+            maxTokens: request.maxTokens ?? 2048,
+            topPOverride: request.topP.map(Float.init),
+            topKOverride: request.topK,
+            minPOverride: request.minP.map(Float.init),
+            repetitionPenalty: request.repetitionPenalty.map(Float.init),
+            presencePenalty: request.presencePenalty.map(Float.init),
+            frequencyPenalty: request.frequencyPenalty.map(Float.init),
+            sessionId: request.sessionId,
+            cacheHint: nil,
+            priority: priority,
+            draftModelId: request.draftStrategy.map { _ in request.drafterPath } ?? request.draftModel,
+            draftModelPath: request.draftStrategy.map { _ in request.drafterPath }
+                ?? request.draftModel.flatMap { resolveModelPath($0) },
+            numDraftTokens: request.numDraftTokens ?? 2,
+            topLogprobs: request.topLogprobs,
+            enableThinking: request.includeReasoning ?? false,
+            draftStrategy: Self.draftStrategy(for: request)
+        )
     }
 
     private func makeChatChunkStream(
@@ -567,9 +566,26 @@ public final class MLXService: ModelService, @unchecked Sendable {
         to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
     ) -> Bool {
         if case .terminated = continuation.yield(event) {
+            withUnsafeCurrentTask { task in
+                task?.cancel()
+            }
             return false
         }
         return true
+    }
+
+    private static func normalizedEvent(from event: ModelRuntimeEvent) -> NormalizedStreamEvent? {
+        switch event {
+        case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
+            .usage(
+                promptTokens: promptTokens,
+                completionTokens: completionTokens,
+                cachedTokens: cachedTokens,
+                loopDetected: loopDetected
+            )
+        default:
+            event.normalized
+        }
     }
 }
 

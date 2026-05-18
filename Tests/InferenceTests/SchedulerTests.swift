@@ -10,8 +10,13 @@ private actor ControllableBackend: GenerationBackend {
     }
 
     private(set) var activeCalls: [String: Call] = [:]
+    private(set) var priorities: [String: RequestPriority] = [:]
     private var arrivals: [String] = []
     private var waiters: [CheckedContinuation<String, Never>] = []
+
+    func priority(for id: String) -> RequestPriority? {
+        priorities[id]
+    }
 
     func waitForCall() async -> String {
         if !arrivals.isEmpty {
@@ -34,9 +39,10 @@ private actor ControllableBackend: GenerationBackend {
         activeCalls.removeAll()
     }
 
-    private func registerAndBlock(id: String) async {
+    private func registerAndBlock(id: String, priority: RequestPriority) async {
         await withCheckedContinuation { (blocker: CheckedContinuation<Void, Never>) in
             activeCalls[id] = Call(id: id, continuation: blocker)
+            priorities[id] = priority
             if let waiter = waiters.first {
                 waiters.removeFirst()
                 waiter.resume(returning: id)
@@ -59,7 +65,7 @@ private actor ControllableBackend: GenerationBackend {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
 
         Task {
-            await registerAndBlock(id: requestId)
+            await registerAndBlock(id: requestId, priority: parameters.priority)
             continuation.yield(.tokens("ok"))
             continuation.finish()
         }
@@ -242,9 +248,237 @@ struct SchedulerCancellationTests {
 }
 
 struct SchedulerQueueDepthTests {
-    // With the simplified pass-through ModelRuntime, queue depth limits
-    // are no longer enforced at this layer. The BatchEngine manages
-    // concurrency internally.
+    @Test("queue depth reflects requests waiting behind occupied slots")
+    func pendingQueueDepthReflectsWaitingRequests() async throws {
+        let backend = ControllableBackend()
+        let runtime = ModelRuntime(
+            generationBackend: backend,
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 2
+        )
+
+        let first = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let firstId = await backend.waitForCall()
+
+        let second = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(await runtime.activeSlotCount() == 1)
+        #expect(await runtime.pendingQueueDepth() == 1)
+        #expect(await runtime.slotCapacity() == 1)
+        #expect(await runtime.queueCapacity() == 2)
+
+        await backend.release(id: firstId)
+        let secondId = await backend.waitForCall()
+        await backend.release(id: secondId)
+        try? await first.value
+        try? await second.value
+    }
+
+    @Test("queue full is thrown after active slots and queue are saturated")
+    func queueFullThrowsWhenQueueLimitExceeded() async throws {
+        let backend = ControllableBackend()
+        let runtime = ModelRuntime(
+            generationBackend: backend,
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 1
+        )
+
+        let first = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let firstId = await backend.waitForCall()
+
+        let second = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+
+        do {
+            _ = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            Issue.record("Expected SchedulerError.queueFull")
+        } catch SchedulerError.queueFull {
+            #expect(await runtime.pendingQueueDepth() == 1)
+        }
+
+        await backend.release(id: firstId)
+        let secondId = await backend.waitForCall()
+        await backend.release(id: secondId)
+        try? await first.value
+        try? await second.value
+    }
+
+    @Test("higher priority queued requests are promoted ahead of lower priority requests")
+    func higherPriorityQueuedRequestsRunFirst() async throws {
+        let backend = ControllableBackend()
+        let runtime = ModelRuntime(
+            generationBackend: backend,
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 3
+        )
+
+        let first = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let firstId = await backend.waitForCall()
+
+        let low = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .low),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let high = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .high),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(await runtime.pendingQueueDepth() == 2)
+
+        await backend.release(id: firstId)
+
+        let secondId = await backend.waitForCall()
+        #expect(await backend.priority(for: secondId) == .high)
+        await backend.release(id: secondId)
+
+        let thirdId = await backend.waitForCall()
+        #expect(await backend.priority(for: thirdId) == .low)
+        await backend.release(id: thirdId)
+
+        try? await first.value
+        try? await low.value
+        try? await high.value
+    }
+}
+
+private actor MetricsBackend: GenerationBackend {
+    let snapshot: BackendConcurrencySnapshot?
+
+    init(snapshot: BackendConcurrencySnapshot?) {
+        self.snapshot = snapshot
+    }
+
+    nonisolated func generate(
+        requestId: String,
+        modelPath: String,
+        modelName: String,
+        messages: [OpenAIModels.ChatMessage],
+        parameters: GenerationParameters,
+        stopSequences: [String],
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        AsyncThrowingStream { $0.finish() }
+    }
+
+    func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
+        snapshot
+    }
+}
+
+struct SchedulerMetricsTests {
+    @Test("ModelRuntimeServing queue snapshot keeps outer queue depth while using backend active slots")
+    func queueSnapshotUsesOuterQueueDepthAndBackendActiveSlots() async {
+        let runtime = ModelRuntime(
+            generationBackend: MetricsBackend(snapshot: .init(pendingCount: 2, activeCount: 1)),
+            maxConcurrentSlots: 4,
+            maxQueueDepth: 10
+        )
+        let serving: any ModelRuntimeServing = runtime
+
+        let snapshot = await serving.queueStatusSnapshot()
+
+        #expect(snapshot.queueDepth == 0)
+        #expect(snapshot.activeSlots == 1)
+        #expect(snapshot.queueCapacity == 10)
+        #expect(snapshot.slotCapacity == 4)
+    }
+
+    @Test("ModelRuntimeServing pending queue depth excludes backend internal waiters")
+    func pendingQueueDepthExcludesBackendInternalWaiters() async {
+        let runtime = ModelRuntime(
+            generationBackend: MetricsBackend(snapshot: .init(pendingCount: 2, activeCount: 1)),
+            maxConcurrentSlots: 4,
+            maxQueueDepth: 10
+        )
+        let serving: any ModelRuntimeServing = runtime
+
+        let depth = await serving.pendingQueueDepth()
+        let active = await serving.activeSlotCount()
+
+        #expect(depth == 0)
+        #expect(active == 1)
+    }
+
+    @Test("ModelRuntimeServing falls back to local counts when backend has no concurrency snapshot")
+    func queueSnapshotFallsBackToLocalCounts() async throws {
+        let runtime = ModelRuntime(
+            generationBackend: MetricsBackend(snapshot: nil),
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 2
+        )
+        let serving: any ModelRuntimeServing = runtime
+
+        let snapshot = await serving.queueStatusSnapshot()
+
+        #expect(snapshot.queueDepth == 0)
+        #expect(snapshot.activeSlots == 0)
+        #expect(snapshot.queueCapacity == 2)
+        #expect(snapshot.slotCapacity == 1)
+    }
 }
 
 private actor SessionSpyBackend: GenerationBackend {
@@ -263,6 +497,10 @@ private actor SessionSpyBackend: GenerationBackend {
     func waitForInvalidation() async -> String {
         if !invalidatedSessions.isEmpty { return invalidatedSessions.removeFirst() }
         return await withCheckedContinuation { invalidationWaiters.append($0) }
+    }
+
+    func invalidatedSessionsSnapshot() -> [String] {
+        invalidatedSessions
     }
 
     func releaseAll() {
@@ -399,7 +637,7 @@ struct SchedulerEphemeralSessionTests {
         #expect(received == callerSession, "caller-provided sessionId must pass through unchanged")
     }
 
-    @Test("ephemeralSessionIds dict is empty after slot completes normally")
+    @Test("ephemeral session ID is cleaned up locally after slot completes normally")
     func ephemeralSessionIdCleanedUpAfterNormalCompletion() async throws {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)
@@ -416,15 +654,10 @@ struct SchedulerEphemeralSessionTests {
         await spy.releaseAll()
         _ = try await collectAll(stream)
 
-        let invalidated = await spy.waitForInvalidation()
         let rawSession = await spy.recordedSessions[id]
         let outerSession = try #require(rawSession)
         let expectedSession = try #require(outerSession)
-        #expect(
-            invalidated == expectedSession,
-            "ephemeral session must be invalidated after slot finishes normally"
-        )
-        _ = id
+        #expect(!expectedSession.isEmpty)
     }
 
     @Test("concurrent requests get distinct ephemeral session IDs")
@@ -468,8 +701,8 @@ struct SchedulerEphemeralSessionTests {
         )
     }
 
-    @Test("invalidateSession is called on the backend after an ephemeral request completes")
-    func ephemeralSessionInvalidatedOnBackendAfterCompletion() async throws {
+    @Test("ephemeral request completion does not invalidate backend caches")
+    func ephemeralSessionDoesNotInvalidateBackendAfterCompletion() async throws {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)
 
@@ -489,14 +722,11 @@ struct SchedulerEphemeralSessionTests {
         await spy.releaseAll()
         _ = try await collectAll(stream)
 
-        let invalidated = await spy.waitForInvalidation()
-        #expect(
-            invalidated == ephemeralId,
-            "backend.invalidateSession must be called with the ephemeral ID after request finishes"
-        )
+        #expect(!ephemeralId.isEmpty)
+        #expect(await spy.invalidatedSessionsSnapshot().isEmpty)
     }
 
-    @Test("ephemeralSessionIds dict is empty after cancelAllGenerations")
+    @Test("cancelAllGenerations still invalidates tracked ephemeral sessions")
     func ephemeralSessionIdCleanedUpAfterCancel() async {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)

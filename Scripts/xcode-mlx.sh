@@ -22,12 +22,58 @@ build() {
   xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation -skipMacroValidation ARCHS=arm64 build
 }
 
+build_for_testing() {
+  xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation -skipMacroValidation ARCHS=arm64 build-for-testing
+}
+
 binary_path() {
   printf '%s\n' "$DERIVED_DATA_PATH/Build/Products/$CONFIGURATION/llmserverplus"
 }
 
 framework_path() {
   printf '%s\n' "$DERIVED_DATA_PATH/Build/Products/$CONFIGURATION/PackageFrameworks"
+}
+
+swiftpm_build_dir() {
+  local candidates=(
+    "$ROOT/.build/arm64-apple-macosx/debug"
+    "$ROOT/.build/debug"
+  )
+
+  local candidate
+  for candidate in "${candidates[@]}"; do
+    if [[ -d "$candidate" ]]; then
+      printf '%s\n' "$candidate"
+      return 0
+    fi
+  done
+
+  printf 'Missing SwiftPM debug build directory under %s/.build\n' "$ROOT" >&2
+  exit 1
+}
+
+stage_swiftpm_metal_resources() {
+  local source="$DERIVED_DATA_PATH/Build/Products/$CONFIGURATION/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+  local build_dir
+  local test_macos_dir
+  local test_bundle_resources
+
+  [[ -f "$source" ]] || { printf 'Missing MLX metallib at %s\n' "$source" >&2; exit 1; }
+
+  build_dir="$(swiftpm_build_dir)"
+  cp "$source" "$build_dir/mlx.metallib"
+
+  mkdir -p "$build_dir/mlx-swift_Cmlx.bundle/Contents/Resources"
+  cp "$source" "$build_dir/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+
+  test_macos_dir="$build_dir/LLMServerPlusPackageTests.xctest/Contents/MacOS"
+  if [[ -d "$test_macos_dir" ]]; then
+    cp "$source" "$test_macos_dir/mlx.metallib"
+  fi
+
+  test_bundle_resources="$build_dir/LLMServerPlusPackageTests.xctest/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
+  mkdir -p "$test_bundle_resources"
+  cp "$source" "$test_bundle_resources/default.metallib"
 }
 
 xctestrun_path() {
@@ -55,8 +101,8 @@ Usage:
   Scripts/xcode-mlx.sh build [--release]
   Scripts/xcode-mlx.sh env [--release]
   Scripts/xcode-mlx.sh run [--release] <llmserverplus args...>
-  Scripts/xcode-mlx.sh test-live [--release] [swift test args...]
-  Scripts/xcode-mlx.sh test-xcui [--release]
+  Scripts/xcode-mlx.sh test [--release] [swift test args...]
+  Scripts/xcode-mlx.sh test-ui [--release]
 EOF
 }
 
@@ -78,14 +124,21 @@ case "${1:-}" in
     require_build_outputs
     DYLD_FRAMEWORK_PATH="$(framework_path)" DYLD_LIBRARY_PATH="$(framework_path)" "$(binary_path)" "$@"
     ;;
-  test-live)
+  test)
     shift
     build
     require_build_outputs
-    LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test "$@"
+    swift build --build-tests
+    stage_swiftpm_metal_resources
+    if [[ $# -eq 0 ]]; then
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test --skip-build --skip LiveInferenceIntegrationTests
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test --skip-build --filter LiveInferenceIntegrationTests
+    else
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift test --skip-build "$@"
+    fi
     ;;
-  test-xcui)
-    xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation build-for-testing
+  test-ui)
+    build_for_testing
     xcodebuild -xctestrun "$(xctestrun_path)" -destination "$DESTINATION" test-without-building
     ;;
   *)

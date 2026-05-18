@@ -115,7 +115,12 @@ let package = Package(
         ),
         .testTarget(
             name: "InferenceTests",
-            dependencies: ["Inference", "LLMServerModels"],
+            dependencies: [
+                "Inference",
+                "LLMServerModels",
+                .product(name: "MLXLMCommon", package: "vmlx-swift-lm"),
+                .product(name: "MLXEmbedders", package: "vmlx-swift-lm")
+            ],
             path: "Tests/InferenceTests"
         ),
         .testTarget(

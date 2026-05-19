@@ -145,6 +145,22 @@ struct AnthropicHandlerTests {
         #expect(received?.minP == nil)
     }
 
+    @Test("handleMessages passes explicit priority to service")
+    func handleMessagesPassesPriority() async throws {
+        let service = MockHandlerModelService()
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let body = try JSONCoding.encode(request)
+        _ = await handler.handleMessages(body: body, priority: .high)
+
+        #expect(await service.lastPriority == .high)
+    }
+
     // MARK: - Tool forwarding
 
     @Test("handleMessages translates Anthropic tools to OpenAI tools")
@@ -476,6 +492,7 @@ struct AnthropicHandlerTests {
 
 private actor MockHandlerModelService: ModelService {
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
+    private(set) var lastPriority: RequestPriority?
     let finishReason: String
     let shouldThrow: Bool
     let throwQueueFull: Bool
@@ -528,8 +545,12 @@ private actor MockHandlerModelService: ModelService {
         _slotCapacity
     }
 
-    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
+        lastPriority = priority
         if throwQueueFull { throw SchedulerError.queueFull }
         if shouldThrow { throw MockError.intentional }
         let effectiveFinishReason = toolCallsResponse != nil ? "tool_calls" : finishReason
@@ -546,9 +567,16 @@ private actor MockHandlerModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request, priority: .normal)
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        lastRequest = request
+        lastPriority = priority
         if !_streamChunks.isEmpty {
             return AsyncThrowingStream { continuation in
                 for chunk in _streamChunks {
@@ -558,6 +586,12 @@ private actor MockHandlerModelService: ModelService {
             }
         }
         return AsyncThrowingStream { $0.finish() }
+    }
+
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
+        try await streamChat(request: request, priority: .normal)
     }
 }
 

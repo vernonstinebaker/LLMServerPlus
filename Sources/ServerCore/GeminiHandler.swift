@@ -12,7 +12,11 @@ public struct GeminiHandler {
         self.modelService = modelService
     }
 
-    public func handleGenerateContent(model: String, body: Data?) async -> (
+    public func handleGenerateContent(
+        model: String,
+        body: Data?,
+        priority: RequestPriority = .normal
+    ) async -> (
         status: HTTPResponseStatus,
         json: String,
         headers: [(String, String)]
@@ -30,7 +34,7 @@ public struct GeminiHandler {
         let bp = await modelService.backpressureHeaders()
 
         do {
-            let response = try await modelService.completeChat(request: openAIRequest)
+            let response = try await modelService.completeChat(request: openAIRequest, priority: priority)
             let geminiResponse = GeminiFormatMapper.openAIToGeminiResponse(response)
             return try (.ok, JSONCoding.encodeString(geminiResponse), bp.headers)
         } catch SchedulerError.queueFull {
@@ -48,6 +52,7 @@ public struct GeminiHandler {
     public func handleStreamGenerateContent(
         model: String,
         body: Data?,
+        priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
         corsHeaders: [(String, String)]
@@ -68,7 +73,7 @@ public struct GeminiHandler {
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)
 
         do {
-            let stream = try await modelService.streamChat(request: openAIRequest)
+            let stream = try await modelService.streamChat(request: openAIRequest, priority: priority)
             var promptTokens: Int?
             var completionTokens: Int?
             var outputTokens = 0

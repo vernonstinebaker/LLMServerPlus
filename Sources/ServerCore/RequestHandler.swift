@@ -388,6 +388,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case .anthropicMessages:
             log.isInference = true
             await handleAnthropicChatRoute(
+                head: head,
                 bodyData: bodyData,
                 ctxBound: ctxBound,
                 loop: loop,
@@ -399,7 +400,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case let .geminiGenerateContent(model):
             log.isInference = true
             log.model = model
-            let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(model: model, body: bodyData)
+            let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
+            let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(
+                model: model,
+                body: bodyData,
+                priority: priority
+            )
             log.status = status
             if
                 let data = json.data(using: .utf8),
@@ -427,9 +433,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case let .geminiStreamGenerateContent(model):
             log.isInference = true
             log.model = model
+            let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
             let usage = await geminiHandler.handleStreamGenerateContent(
                 model: model,
                 body: bodyData,
+                priority: priority,
                 context: ctxBound,
                 eventLoop: loop,
                 corsHeaders: cors
@@ -505,6 +513,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     }
 
     private func handleAnthropicChatRoute(
+        head: HTTPRequestHead,
         bodyData: Data?,
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
@@ -512,11 +521,13 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         log: inout LogContext,
         requestStart: Date
     ) async {
+        let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
         let req = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0) }
         log.model = req?.model
         if req?.stream == true {
             let usage = await anthropicHandler.handleMessagesStream(
                 body: bodyData,
+                priority: priority,
                 context: ctxBound,
                 eventLoop: loop,
                 corsHeaders: cors
@@ -529,7 +540,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             }
             loop.execute { ctxBound.value.close(promise: nil) }
         } else {
-            let (status, json, extraHeaders) = await anthropicHandler.handleMessages(body: bodyData)
+            let (status, json, extraHeaders) = await anthropicHandler.handleMessages(
+                body: bodyData,
+                priority: priority
+            )
             log.status = status
             if
                 let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(

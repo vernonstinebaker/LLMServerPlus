@@ -23,5 +23,4 @@ clean:
 	rm -rf .build
 
 install-hooks:
-	cp scripts/pre-commit.sh .git/hooks/pre-commit
-	chmod +x .git/hooks/pre-commit
+	install -m 755 Scripts/pre-commit.sh .git/hooks/pre-commit

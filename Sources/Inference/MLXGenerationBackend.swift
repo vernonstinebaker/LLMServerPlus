@@ -465,7 +465,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 }
 
-#if DEBUG
+#if DEBUG || ENABLE_TESTING
     extension MLXGenerationBackend {
         // periphery:ignore
         func _testCachedModelNames() -> Set<String> {

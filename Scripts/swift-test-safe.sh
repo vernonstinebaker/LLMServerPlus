@@ -1,16 +1,35 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-TEST_BUNDLE_PATH="$ROOT_DIR/.build/arm64-apple-macosx/debug/LLMServerPlusPackageTests.xctest/Contents/MacOS/LLMServerPlusPackageTests"
-XCODE_DEVELOPER_DIR="/Applications/Xcode.app/Contents/Developer"
+SWIFTPM_CONFIGURATION="${LLMSERVERPLUS_SWIFTPM_CONFIGURATION:-debug}"
+XCODE_DEVELOPER_DIR="${DEVELOPER_DIR:-$(xcode-select -p)}"
 SWIFTPM_TESTING_HELPER="$XCODE_DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/libexec/swift/pm/swiftpm-testing-helper"
 SWIFT_RUNTIME_DIR="$XCODE_DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx"
 TEST_FRAMEWORK_PATHS="$XCODE_DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/Library/Frameworks:$XCODE_DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/Library/PrivateFrameworks:$SWIFT_RUNTIME_DIR"
 TEST_LIBRARY_PATHS="$XCODE_DEVELOPER_DIR/Platforms/MacOSX.platform/Developer/usr/lib:$SWIFT_RUNTIME_DIR"
 LOCK_DIR="$ROOT_DIR/.swift-test-lock"
 LOCK_PID_FILE="$LOCK_DIR/pid"
+
+test_bundle_path() {
+    local candidates=(
+        "$ROOT_DIR/.build/arm64-apple-macosx/$SWIFTPM_CONFIGURATION/LLMServerPlusPackageTests.xctest/Contents/MacOS/LLMServerPlusPackageTests"
+        "$ROOT_DIR/.build/$SWIFTPM_CONFIGURATION/LLMServerPlusPackageTests.xctest/Contents/MacOS/LLMServerPlusPackageTests"
+    )
+
+    local candidate
+    for candidate in "${candidates[@]}"; do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return
+        fi
+    done
+
+    printf '%s\n' "${candidates[0]}"
+}
+
+TEST_BUNDLE_PATH="$(test_bundle_path)"
 
 cleanup_lock() {
     if [[ ! -d "$LOCK_DIR" ]]; then

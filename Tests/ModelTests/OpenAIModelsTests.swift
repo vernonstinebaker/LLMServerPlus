@@ -414,4 +414,37 @@ struct OpenAIModelsTests {
         #expect(decoded.topK == 32)
         #expect(decoded.minP == 0.2)
     }
+
+    @Test("EmbeddingRequest decodes string input")
+    func embeddingRequestDecodesStringInput() throws {
+        let json = Data(#"{"model":"embed-model","input":"hello","encoding_format":"float"}"#.utf8)
+        let request = try JSONCoding.decode(OpenAIModels.EmbeddingRequest.self, from: json)
+        #expect(request.model == "embed-model")
+        #expect(request.encodingFormat == "float")
+        #expect(request.input.values == ["hello"])
+    }
+
+    @Test("EmbeddingRequest decodes array input")
+    func embeddingRequestDecodesArrayInput() throws {
+        let json = Data(#"{"model":"embed-model","input":["a","b"]}"#.utf8)
+        let request = try JSONCoding.decode(OpenAIModels.EmbeddingRequest.self, from: json)
+        #expect(request.input.values == ["a", "b"])
+    }
+
+    @Test("EmbeddingResponse round-trips")
+    func embeddingResponseRoundTrips() throws {
+        let response = OpenAIModels.EmbeddingResponse(
+            data: [
+                .init(embedding: [0.1, 0.2], index: 0),
+                .init(embedding: [0.3, 0.4], index: 1)
+            ],
+            model: "embed-model",
+            usage: .init(promptTokens: 4, completionTokens: 0, totalTokens: 4)
+        )
+        let data = try JSONCoding.encode(response)
+        let decoded = try JSONCoding.decode(OpenAIModels.EmbeddingResponse.self, from: data)
+        #expect(decoded.model == "embed-model")
+        #expect(decoded.data.count == 2)
+        #expect(decoded.usage.totalTokens == 4)
+    }
 }

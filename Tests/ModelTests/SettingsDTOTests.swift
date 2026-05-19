@@ -40,6 +40,32 @@ struct SettingsDTOTests {
         #expect(decoded.localWiredLimitMB == nil)
     }
 
+    @Test("SettingsDTO round-trips distributedInference from ServerConfig")
+    func dtoRoundTripsDistributedInference() {
+        let distributed = DistributedInferenceConfig(
+            mode: .replica,
+            discoveryEnabled: true,
+            trustMode: .allowlist,
+            allowedPeerFingerprints: ["peer-a"],
+            staticPeers: [.init(host: "10.0.0.2", port: 7000)]
+        )
+        let config = ServerConfig(distributedInference: distributed)
+        let dto = SettingsDTO(from: config)
+        #expect(dto.distributedInference == distributed)
+        let applied = dto.apply(to: ServerConfig())
+        #expect(applied.distributedInference == distributed)
+    }
+
+    @Test("SettingsDTO decode without distributedInference defaults to config default")
+    func dtoDecodeWithoutDistributedInference() throws {
+        let json = Data(
+            #"{"port":5801,"modelsDirectory":"/tmp","allowedOrigins":["*"],"trustLoopback":true,"listenHost":"127.0.0.1","mcpEnabled":false,"logLevel":"info","modelIdleTimeoutSeconds":600,"maxCachedModels":2,"maxConcurrentInferenceSlots":1,"maxInferenceQueueDepth":10}"#
+                .utf8
+        )
+        let decoded = try JSONCoding.decode(SettingsDTO.self, from: json)
+        #expect(decoded.distributedInference == .init())
+    }
+
     @Test("SettingsPatchDTO apply localWiredLimitMB to config")
     func patchAppliesWiredLimit() {
         var patch = SettingsPatchDTO()
@@ -64,6 +90,45 @@ struct SettingsDTOTests {
         let config = ServerConfig(localWiredLimitMB: 4096)
         let result = patch.apply(to: config)
         #expect(result.localWiredLimitMB == 4096)
+    }
+
+    @Test("SettingsPatchDTO apply distributedInference to config")
+    func patchAppliesDistributedInference() {
+        let distributed = DistributedInferenceConfig(
+            mode: .auto,
+            discoveryEnabled: true,
+            trustMode: .allowlist,
+            allowedPeerFingerprints: ["peer-a"],
+            staticPeers: [.init(host: "10.0.0.2", port: 7000)]
+        )
+        var patch = SettingsPatchDTO()
+        patch.distributedInference = distributed
+        let result = patch.apply(to: ServerConfig())
+        #expect(result.distributedInference == distributed)
+    }
+
+    @Test("SettingsPatchDTO absent distributedInference preserves existing value")
+    func patchAbsentDistributedInferencePreserves() {
+        let distributed = DistributedInferenceConfig(mode: .replica, discoveryEnabled: true)
+        let patch = SettingsPatchDTO()
+        let result = patch.apply(to: ServerConfig(distributedInference: distributed))
+        #expect(result.distributedInference == distributed)
+    }
+
+    @Test("SettingsPatchDTO encode/decode round-trip with distributedInference")
+    func patchDistributedInferenceRoundTrip() throws {
+        let distributed = DistributedInferenceConfig(
+            mode: .wired,
+            discoveryEnabled: false,
+            trustMode: .denyAll,
+            allowedPeerFingerprints: ["peer-a", "peer-b"],
+            staticPeers: [.init(host: "node-a", port: 9000)]
+        )
+        var patch = SettingsPatchDTO()
+        patch.distributedInference = distributed
+        let data = try JSONCoding.encode(patch)
+        let decoded = try JSONCoding.decode(SettingsPatchDTO.self, from: data)
+        #expect(decoded.distributedInference == distributed)
     }
 
     @Test("SettingsPatchDTO encode/decode round-trip with localWiredLimitMB value")

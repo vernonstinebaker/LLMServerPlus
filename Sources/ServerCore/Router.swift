@@ -6,6 +6,7 @@ public enum Router {
         case health
         case head
         case models
+        case embeddings
         case chatCompletions
         case anthropicMessages
         case geminiGenerateContent(model: String)
@@ -42,6 +43,7 @@ public enum Router {
         case v1MCPServerHealth(name: String)
         case v1QueueStatus
         case v1DiagnosticsCache
+        case v1DiagnosticsDistributed
         case notFound
     }
 
@@ -70,6 +72,8 @@ public enum Router {
             return .health
         case (.GET, "/models"):
             return .models
+        case (.POST, "/embeddings"):
+            return .embeddings
         case (.GET, "/models/health"):
             return .v1ModelsHealth
         case (.GET, "/models/local"):
@@ -130,6 +134,8 @@ public enum Router {
             return .v1QueueStatus
         case (.GET, "/diagnostics/cache"):
             return .v1DiagnosticsCache
+        case (.GET, "/diagnostics/distributed"):
+            return .v1DiagnosticsDistributed
         default:
             if method == .POST {
                 if let model = extractGeminiModel(path, suffix: ":generateContent") {

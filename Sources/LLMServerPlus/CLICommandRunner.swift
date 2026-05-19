@@ -188,7 +188,8 @@ enum CLICommandRunner {
             localKVGroupSize: config.localKVGroupSize,
             localQuantizedKVStart: config.localQuantizedKVStart,
             localMaxKVSize: config.localMaxKVSize,
-            localPrefillStepSize: config.localPrefillStepSize
+            localPrefillStepSize: config.localPrefillStepSize,
+            distributedInference: config.distributedInference
         )
         let providers = buildProviders(from: config)
         let service: any ModelService = providers.isEmpty
@@ -217,7 +218,8 @@ enum CLICommandRunner {
                 localKVGroupSize: newConfig.localKVGroupSize,
                 localQuantizedKVStart: newConfig.localQuantizedKVStart,
                 localMaxKVSize: newConfig.localMaxKVSize,
-                localPrefillStepSize: newConfig.localPrefillStepSize
+                localPrefillStepSize: newConfig.localPrefillStepSize,
+                distributedInference: newConfig.distributedInference
             )
             let newProviders = buildProviders(from: newConfig)
             return newProviders.isEmpty
@@ -239,7 +241,8 @@ enum CLICommandRunner {
                     localKVGroupSize: newConfig.localKVGroupSize,
                     localQuantizedKVStart: newConfig.localQuantizedKVStart,
                     localMaxKVSize: newConfig.localMaxKVSize,
-                    localPrefillStepSize: newConfig.localPrefillStepSize
+                    localPrefillStepSize: newConfig.localPrefillStepSize,
+                    distributedInference: newConfig.distributedInference
                 )
                 return { await newLocalService.listModels() }
             }

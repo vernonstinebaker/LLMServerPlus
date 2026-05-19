@@ -73,7 +73,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         )
 
         mcpServersHandler = MCPServersHandler(currentConfig: getConfig, mutate: throwingMutator, mcpService: mcpService)
-        diagnosticsHandler = DiagnosticsHandler(statsProvider: { await modelService.prefixCacheStats() })
+        diagnosticsHandler = DiagnosticsHandler(
+            statsProvider: { await modelService.prefixCacheStats() },
+            distributedProvider: { await modelService.distributedInferenceDiagnostics() }
+        )
     }
 
     private final class RequestState {
@@ -356,6 +359,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
+        case .v1DiagnosticsDistributed:
+            log.shouldLog = false
+            let (status, body) = await diagnosticsHandler.handleDistributedDiagnostics()
+            log.status = status
+            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
         default:
             return false
         }
@@ -373,6 +382,17 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         requestStart: Date
     ) async -> Bool {
         switch route {
+        case .embeddings:
+            log.isInference = true
+            await handleOpenAIEmbeddingsRoute(
+                head: head,
+                bodyData: bodyData,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: cors,
+                log: &log
+            )
+            return true
         case .chatCompletions:
             log.isInference = true
             await handleOpenAIChatRoute(
@@ -452,6 +472,38 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             return true
         default:
             return false
+        }
+    }
+
+    private func handleOpenAIEmbeddingsRoute(
+        head: HTTPRequestHead,
+        bodyData: Data?,
+        ctxBound: NIOLoopBound<ChannelHandlerContext>,
+        loop: EventLoop,
+        cors: [(String, String)],
+        log: inout LogContext
+    ) async {
+        let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
+        let request = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.EmbeddingRequest.self, from: $0) }
+        log.model = request?.model
+        let (status, json, extraHeaders) = await openAIHandler.handleEmbeddings(body: bodyData, priority: priority)
+        log.status = status
+        if
+            let data = json.data(using: .utf8),
+            let response = try? JSONCoding.decode(OpenAIModels.EmbeddingResponse.self, from: data)
+        {
+            log.promptTokens = response.usage.promptTokens
+            log.completionTokens = response.usage.completionTokens
+        }
+        loop.execute {
+            let ctx = ctxBound.value
+            guard ctx.channel.isActive else { return }
+            self.writeResponse(
+                context: ctx,
+                status: status,
+                headers: cors + [("Content-Type", "application/json")] + extraHeaders,
+                body: json
+            )
         }
     }
 

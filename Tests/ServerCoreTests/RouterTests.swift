@@ -22,6 +22,7 @@ struct RouterTests {
         #expect(Router.route(method: .GET, path: "/models") == .models)
         #expect(Router.route(method: .GET, path: "/mcp/status") == .mcpStatus)
         #expect(Router.route(method: .GET, path: "/mcp/tools") == .mcpTools)
+        #expect(Router.route(method: .POST, path: "/embeddings") == .embeddings)
         #expect(Router.route(method: .POST, path: "/chat/completions") == .chatCompletions)
         #expect(Router.route(method: .POST, path: "/messages") == .anthropicMessages)
         #expect(Router.route(method: .POST, path: "/mcp/call") == .mcpCall)
@@ -96,6 +97,13 @@ struct RouterTests {
         #expect(Router.route(method: .GET, path: "/diagnostics/cache") == .v1DiagnosticsCache)
         #expect(Router.normalize("/v1/diagnostics/cache") == "/diagnostics/cache")
         #expect(Router.route(method: .POST, path: "/diagnostics/cache") == .notFound)
+    }
+
+    @Test("GET /diagnostics/distributed routes to v1DiagnosticsDistributed")
+    func routeDiagnosticsDistributed() {
+        #expect(Router.route(method: .GET, path: "/diagnostics/distributed") == .v1DiagnosticsDistributed)
+        #expect(Router.normalize("/v1/diagnostics/distributed") == "/diagnostics/distributed")
+        #expect(Router.route(method: .POST, path: "/diagnostics/distributed") == .notFound)
     }
 
     @Test("GET /mcp/sse routes to v1MCPSse")

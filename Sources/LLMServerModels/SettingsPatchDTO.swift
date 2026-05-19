@@ -23,6 +23,7 @@ public struct SettingsPatchDTO: Codable {
     public var localMaxKVSize: Int??
     public var localPrefillStepSize: Int??
     public var localWiredLimitMB: Int??
+    public var distributedInference: DistributedInferenceConfig?
 
     public init(
         port: Int? = nil,
@@ -46,7 +47,8 @@ public struct SettingsPatchDTO: Codable {
         localQuantizedKVStart: Int?? = nil,
         localMaxKVSize: Int?? = nil,
         localPrefillStepSize: Int?? = nil,
-        localWiredLimitMB: Int?? = nil
+        localWiredLimitMB: Int?? = nil,
+        distributedInference: DistributedInferenceConfig? = nil
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory
@@ -70,6 +72,7 @@ public struct SettingsPatchDTO: Codable {
         self.localMaxKVSize = localMaxKVSize
         self.localPrefillStepSize = localPrefillStepSize
         self.localWiredLimitMB = localWiredLimitMB
+        self.distributedInference = distributedInference
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -78,7 +81,7 @@ public struct SettingsPatchDTO: Codable {
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              maxPrefixCachesPerModel, maxPrefixKeyTokens, kvCachePolicy,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
-             localWiredLimitMB
+             localWiredLimitMB, distributedInference
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,6 +135,7 @@ public struct SettingsPatchDTO: Codable {
         } else {
             localWiredLimitMB = nil
         }
+        distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
         if c.contains(.authToken) {
             authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
         } else {
@@ -162,6 +166,7 @@ public struct SettingsPatchDTO: Codable {
         try encode(localMaxKVSize, into: &c, forKey: .localMaxKVSize)
         try encode(localPrefillStepSize, into: &c, forKey: .localPrefillStepSize)
         try encode(localWiredLimitMB, into: &c, forKey: .localWiredLimitMB)
+        try c.encodeIfPresent(distributedInference, forKey: .distributedInference)
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -187,7 +192,8 @@ public struct SettingsPatchDTO: Codable {
             localQuantizedKVStart: localQuantizedKVStart,
             localMaxKVSize: localMaxKVSize,
             localPrefillStepSize: localPrefillStepSize,
-            localWiredLimitMB: localWiredLimitMB
+            localWiredLimitMB: localWiredLimitMB,
+            distributedInference: distributedInference
         )
     }
 

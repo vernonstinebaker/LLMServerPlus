@@ -20,13 +20,14 @@ public struct SettingsDTO: Codable {
     public var localMaxKVSize: Int?
     public var localPrefillStepSize: Int?
     public var localWiredLimitMB: Int?
+    public var distributedInference: DistributedInferenceConfig
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
-             localWiredLimitMB
+             localWiredLimitMB, distributedInference
     }
 
     public init(from config: ServerConfig) {
@@ -49,6 +50,7 @@ public struct SettingsDTO: Codable {
         localMaxKVSize = config.localMaxKVSize
         localPrefillStepSize = config.localPrefillStepSize
         localWiredLimitMB = config.localWiredLimitMB
+        distributedInference = config.distributedInference
     }
 
     public init(from decoder: Decoder) throws {
@@ -76,6 +78,8 @@ public struct SettingsDTO: Codable {
         localMaxKVSize = try c.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
         localPrefillStepSize = try c.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
         localWiredLimitMB = try c.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
+        distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
+            ?? defaults.distributedInference
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -98,7 +102,8 @@ public struct SettingsDTO: Codable {
             localQuantizedKVStart: .some(localQuantizedKVStart),
             localMaxKVSize: .some(localMaxKVSize),
             localPrefillStepSize: .some(localPrefillStepSize),
-            localWiredLimitMB: .some(localWiredLimitMB)
+            localWiredLimitMB: .some(localWiredLimitMB),
+            distributedInference: distributedInference
         )
     }
 }

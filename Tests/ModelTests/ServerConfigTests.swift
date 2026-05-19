@@ -27,6 +27,9 @@ struct ServerConfigTests {
         #expect(config.localMaxKVSize == nil)
         #expect(config.localPrefillStepSize == nil)
         #expect(config.localWiredLimitMB == nil)
+        #expect(config.distributedInference.mode == .off)
+        #expect(config.distributedInference.discoveryEnabled == false)
+        #expect(config.distributedInference.trustMode == .tofu)
     }
 
     @Test("Custom initialization")
@@ -66,7 +69,14 @@ struct ServerConfigTests {
             localKVGroupSize: 128,
             localQuantizedKVStart: 1024,
             localMaxKVSize: 16384,
-            localPrefillStepSize: 2048
+            localPrefillStepSize: 2048,
+            distributedInference: .init(
+                mode: .replica,
+                discoveryEnabled: true,
+                trustMode: .allowlist,
+                allowedPeerFingerprints: ["peer-a"],
+                staticPeers: [.init(host: "10.0.0.2", port: 7000)]
+            )
         )
         let data = try JSONCoding.encode(config)
         let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
@@ -84,6 +94,11 @@ struct ServerConfigTests {
         #expect(decoded.localQuantizedKVStart == 1024)
         #expect(decoded.localMaxKVSize == 16384)
         #expect(decoded.localPrefillStepSize == 2048)
+        #expect(decoded.distributedInference.mode == .replica)
+        #expect(decoded.distributedInference.discoveryEnabled == true)
+        #expect(decoded.distributedInference.trustMode == .allowlist)
+        #expect(decoded.distributedInference.allowedPeerFingerprints == ["peer-a"])
+        #expect(decoded.distributedInference.staticPeers == [.init(host: "10.0.0.2", port: 7000)])
     }
 
     @Test("with() returns new instance with changed values")
@@ -272,6 +287,13 @@ struct ServerConfigTests {
         #expect(decoded.localWiredLimitMB == nil)
     }
 
+    @Test("decoding config without distributed_inference falls back to defaults")
+    func distributedInferenceBackwardCompat() throws {
+        let json = Data(#"{"port":5801}"#.utf8)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.distributedInference == .init())
+    }
+
     @Test("with local runtime overrides produces updated copy")
     func withLocalRuntimeOverrides() {
         let config = ServerConfig()
@@ -292,5 +314,20 @@ struct ServerConfigTests {
         #expect(modified.localPrefillStepSize == 1024)
         #expect(modified.localWiredLimitMB == 8192)
         #expect(config.localTopP == nil)
+    }
+
+    @Test("with distributedInference produces updated copy")
+    func withDistributedInference() {
+        let config = ServerConfig()
+        let distributed = DistributedInferenceConfig(
+            mode: .pipelined,
+            discoveryEnabled: true,
+            trustMode: .denyAll,
+            allowedPeerFingerprints: ["abc"],
+            staticPeers: [.init(host: "host.local", port: 5801)]
+        )
+        let modified = config.with(distributedInference: distributed)
+        #expect(modified.distributedInference == distributed)
+        #expect(config.distributedInference == .init())
     }
 }

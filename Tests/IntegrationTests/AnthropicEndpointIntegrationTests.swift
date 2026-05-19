@@ -69,6 +69,31 @@ struct AnthropicEndpointIntegrationTests {
         #expect(body.contains("message_stop"))
     }
 
+    @Test("messages streaming endpoint forwards X-Request-Priority")
+    func messagesStreamingForwardsPriorityHeader() async throws {
+        let service = AnthropicEndpointModelService()
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("high", forHTTPHeaderField: "X-Request-Priority")
+        request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "mlx-community/test-model",
+            maxTokens: 32,
+            messages: [.init(role: "user", content: .text("Hello"))],
+            stream: true
+        ))
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+
+        #expect(http.statusCode == 200)
+        #expect(await service.lastPriority == .high)
+    }
+
     @Test("messages endpoint translates tool_calls response to Anthropic tool_use blocks")
     func messagesEndpointToolCallsResponse() async throws {
         let service = AnthropicEndpointModelService(respondWithToolCalls: true)
@@ -201,11 +226,36 @@ struct AnthropicEndpointIntegrationTests {
         #expect(lastRequest?.topK == 23)
         #expect(lastRequest?.minP == nil)
     }
+
+    @Test("messages endpoint forwards X-Request-Priority")
+    func messagesEndpointForwardsPriorityHeader() async throws {
+        let service = AnthropicEndpointModelService()
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/messages")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("low", forHTTPHeaderField: "X-Request-Priority")
+        request.httpBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "mlx-community/test-model",
+            maxTokens: 32,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        ))
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+
+        #expect(http.statusCode == 200)
+        #expect(await service.lastPriority == .low)
+    }
 }
 
 private actor AnthropicEndpointModelService: ModelService {
     let respondWithToolCalls: Bool
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
+    private(set) var lastPriority: RequestPriority?
 
     init(respondWithToolCalls: Bool = false) {
         self.respondWithToolCalls = respondWithToolCalls
@@ -215,8 +265,12 @@ private actor AnthropicEndpointModelService: ModelService {
         []
     }
 
-    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
+        lastPriority = priority
         if respondWithToolCalls {
             return OpenAIModels.ChatCompletionResponse(
                 id: "anthropic-tool-response",
@@ -249,10 +303,16 @@ private actor AnthropicEndpointModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request, priority: .normal)
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         lastRequest = request
+        lastPriority = priority
         if respondWithToolCalls {
             return AsyncThrowingStream { continuation in
                 continuation.yield(.init(
@@ -301,5 +361,11 @@ private actor AnthropicEndpointModelService: ModelService {
             ))
             continuation.finish()
         }
+    }
+
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
+        try await streamChat(request: request, priority: .normal)
     }
 }

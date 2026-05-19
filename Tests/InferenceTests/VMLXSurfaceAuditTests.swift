@@ -11,10 +11,13 @@ struct VMLXSurfaceAuditTests {
     }
 
     @Test("vmlx UserInput supports image, video, and audio media containers")
-    func userInputSupportsAllMediaContainers() {
-        let image = UserInput.Image.url(URL(string: "https://example.com/image.png")!)
-        let video = UserInput.Video.url(URL(string: "https://example.com/video.mp4")!)
-        let audio = UserInput.Audio.url(URL(string: "https://example.com/audio.mp3")!)
+    func userInputSupportsAllMediaContainers() throws {
+        let imageURL = try #require(URL(string: "https://example.com/image.png"))
+        let videoURL = try #require(URL(string: "https://example.com/video.mp4"))
+        let audioURL = try #require(URL(string: "https://example.com/audio.mp3"))
+        let image = UserInput.Image.url(imageURL)
+        let video = UserInput.Video.url(videoURL)
+        let audio = UserInput.Audio.url(audioURL)
 
         let input = UserInput(
             prompt: "describe media",

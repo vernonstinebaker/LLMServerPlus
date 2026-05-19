@@ -373,9 +373,8 @@ public actor GenerationSessionManager {
     }
 
     private func enqueuePendingRequest(_ pending: PendingRequest) {
-        if let insertionIndex = pendingRequests.firstIndex(where: {
-            $0.parameters.priority < pending.parameters.priority
-        }) {
+        let priority = pending.parameters.priority
+        if let insertionIndex = pendingRequests.firstIndex(where: { $0.parameters.priority < priority }) {
             pendingRequests.insert(pending, at: insertionIndex)
         } else {
             pendingRequests.append(pending)

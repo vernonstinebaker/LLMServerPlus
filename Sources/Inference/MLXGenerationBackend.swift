@@ -100,7 +100,6 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     // swiftlint:disable:next cyclomatic_complexity
     private func generateWithBatchEngine(
-        requestId: String,
         modelName: String,
         container: ModelContainer,
         messages: [MLXLMCommon.Chat.Message],
@@ -199,7 +198,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     public nonisolated func generate(
-        requestId: String,
+        requestId _: String,
         modelPath: String,
         modelName: String,
         messages: [OpenAIModels.ChatMessage],
@@ -212,7 +211,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         let task = Task {
             do {
                 let source = try await runGeneration(
-                    requestId: requestId,
                     modelPath: modelPath,
                     modelName: modelName,
                     messages: messages,
@@ -234,15 +232,13 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     private func runGeneration(
-        requestId: String,
         modelPath: String,
         modelName: String,
         messages: [OpenAIModels.ChatMessage],
         parameters: GenerationParameters,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?,
-        isRetry: Bool = false
+        toolChoice: ToolChoiceOption?
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         if Task.isCancelled { throw CancellationError() }
 
@@ -256,7 +252,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         let thinkingContext: [String: any Sendable]? = parameters.enableThinking.map { ["enable_thinking": $0] }
 
         return try await generateWithBatchEngine(
-            requestId: requestId,
             modelName: modelName,
             container: entry.container,
             messages: mlxMessages,

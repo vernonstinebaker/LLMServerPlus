@@ -5,7 +5,7 @@ import OrderedCollections
 
 public protocol GenerationBackend: Sendable {
     func generate(
-        requestId: String,
+        requestId _: String,
         modelPath: String,
         modelName: String,
         messages: [OpenAIModels.ChatMessage],

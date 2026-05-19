@@ -98,6 +98,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         return engine
     }
 
+    private func shouldEnableCompiledBatchDecode() -> Bool {
+        maxConcurrentInferenceSlots == 1
+    }
+
     // swiftlint:disable:next cyclomatic_complexity
     private func generateWithBatchEngine(
         modelName: String,
@@ -120,7 +124,8 @@ public actor MLXGenerationBackend: GenerationBackend {
             minP: parameters.minPOverride,
             repetitionPenalty: parameters.repetitionPenalty,
             presencePenalty: parameters.presencePenalty,
-            frequencyPenalty: parameters.frequencyPenalty
+            frequencyPenalty: parameters.frequencyPenalty,
+            enableCompiledBatchDecode: shouldEnableCompiledBatchDecode()
         )
         genParams.extraStopStrings = batchStopSeqs
 
@@ -167,7 +172,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                 additionalContext: capturedThinkingContext
             )
             let lmInput = try await context.processor.prepare(input: fullInput)
-            return await engine.generate(input: lmInput, parameters: capturedGenParams)
+            nonisolated(unsafe) let sendableInput = lmInput
+            return await engine.generate(input: sendableInput, parameters: capturedGenParams)
         }
 
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
@@ -484,6 +490,11 @@ public actor MLXGenerationBackend: GenerationBackend {
         // periphery:ignore
         func _testMaxConcurrentInferenceSlots() -> Int {
             maxConcurrentInferenceSlots
+        }
+
+        // periphery:ignore
+        func _testShouldEnableCompiledBatchDecode() -> Bool {
+            shouldEnableCompiledBatchDecode()
         }
 
         // periphery:ignore

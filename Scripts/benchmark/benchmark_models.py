@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
 """
+Internal implementation for ``Scripts/benchmark/run_bench.sh``.
+
+Use ``Scripts/benchmark/run_bench.sh`` as the public benchmark entrypoint.
+
 Osaurus-style 3-turn local inference benchmark for LLMServerPlus.
 
 Protocol:
@@ -801,6 +805,7 @@ def print_summary_table(summaries: List[ConcurrentSummary]) -> None:
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
+        prog="Scripts/benchmark/run_bench.sh",
         description="Run an Osaurus-style 3-turn benchmark against LLMServerPlus"
     )
     parser.add_argument(

@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PROJECT_PATH="$ROOT/LLMServerPlus.xcodeproj"
 DERIVED_DATA_PATH="$ROOT/.build-xcode"
 SCHEME="LLMServerPlusUI"
 DESTINATION="platform=macOS"
@@ -18,12 +19,32 @@ for arg in "$@"; do
 done
 set -- "${ARGS[@]+"${ARGS[@]}"}"
 
+SWIFTPM_CONFIGURATION="$(printf '%s' "$CONFIGURATION" | tr '[:upper:]' '[:lower:]')"
+
+ensure_project() {
+  if [[ -d "$PROJECT_PATH" ]]; then
+    return
+  fi
+
+  if ! command -v xcodegen >/dev/null 2>&1; then
+    printf 'Missing %s and xcodegen is not installed. Run `brew install xcodegen` and `xcodegen generate`.\n' "$PROJECT_PATH" >&2
+    exit 1
+  fi
+
+  (
+    cd "$ROOT"
+    xcodegen generate >/dev/null
+  )
+}
+
 build() {
-  xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation -skipMacroValidation ARCHS=arm64 build
+  ensure_project
+  xcodebuild -project "$PROJECT_PATH" -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation -skipMacroValidation ARCHS=arm64 build
 }
 
 build_for_testing() {
-  xcodebuild -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation -skipMacroValidation ARCHS=arm64 build-for-testing
+  ensure_project
+  xcodebuild -project "$PROJECT_PATH" -scheme "$SCHEME" -destination "$DESTINATION" -configuration "$CONFIGURATION" -derivedDataPath "$DERIVED_DATA_PATH" -skipPackagePluginValidation -skipMacroValidation ARCHS=arm64 build-for-testing
 }
 
 binary_path() {
@@ -36,8 +57,8 @@ framework_path() {
 
 swiftpm_build_dir() {
   local candidates=(
-    "$ROOT/.build/arm64-apple-macosx/debug"
-    "$ROOT/.build/debug"
+    "$ROOT/.build/arm64-apple-macosx/$SWIFTPM_CONFIGURATION"
+    "$ROOT/.build/$SWIFTPM_CONFIGURATION"
   )
 
   local candidate
@@ -48,7 +69,7 @@ swiftpm_build_dir() {
     fi
   done
 
-  printf 'Missing SwiftPM debug build directory under %s/.build\n' "$ROOT" >&2
+  printf 'Missing SwiftPM %s build directory under %s/.build\n' "$SWIFTPM_CONFIGURATION" "$ROOT" >&2
   exit 1
 }
 
@@ -132,13 +153,17 @@ case "${1:-}" in
     shift
     build
     require_build_outputs
-    swift build --build-tests
+    swift_build_args=(swift build --build-tests)
+    if [[ "$SWIFTPM_CONFIGURATION" == "release" ]]; then
+      swift_build_args+=( -c release -Xswiftc -enable-testing -Xswiftc -D -Xswiftc ENABLE_TESTING )
+    fi
+    "${swift_build_args[@]}"
     stage_swiftpm_metal_resources
     if [[ $# -eq 0 ]]; then
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift_test_safe --skip-build --skip LiveInferenceIntegrationTests
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift_test_safe --skip-build --filter LiveInferenceIntegrationTests
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" swift_test_safe --skip-build --skip LiveInferenceIntegrationTests
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" swift_test_safe --skip-build --filter LiveInferenceIntegrationTests
     else
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" swift_test_safe --skip-build "$@"
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" swift_test_safe --skip-build "$@"
     fi
     ;;
   test-ui)

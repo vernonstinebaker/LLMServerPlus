@@ -43,7 +43,7 @@ try:
 except Exception:
     print(
         "This script requires the 'httpx' package. Install with:\n"
-        "  pip install -r scripts/benchmark/requirements-bench.txt",
+        "  pip install -r Scripts/benchmark/requirements-bench.txt",
         file=sys.stderr,
     )
     raise

@@ -17,7 +17,23 @@ struct DiagnosticsHandlerTests {
             prefixCacheHits: 3,
             prefixCacheMisses: 1
         )
-        let handler = DiagnosticsHandler(statsProvider: { stats })
+        let handler = DiagnosticsHandler(
+            statsProvider: { stats },
+            distributedProvider: {
+                DistributedInferenceDiagnostics(
+                    configuredMode: .off,
+                    effectiveMode: "local-only",
+                    discoveryEnabled: false,
+                    staticPeerCount: 0,
+                    trustMode: .tofu,
+                    jacclAvailable: false,
+                    anyDistributedBackendAvailable: false,
+                    executionReady: false,
+                    recommendedAction: "disabled",
+                    notes: []
+                )
+            }
+        )
         let (status, body) = await handler.handleCacheStats()
         #expect(status == .ok)
         let data = try #require(body.data(using: .utf8))
@@ -34,11 +50,49 @@ struct DiagnosticsHandlerTests {
 
     @Test("handleCacheStats with zero stats returns all zeros")
     func handleCacheStatsZeroStats() async throws {
-        let handler = DiagnosticsHandler(statsProvider: { PrefixCacheStats() })
+        let handler = DiagnosticsHandler(
+            statsProvider: { PrefixCacheStats() },
+            distributedProvider: {
+                DistributedInferenceDiagnostics(
+                    configuredMode: .off,
+                    effectiveMode: "local-only",
+                    discoveryEnabled: false,
+                    staticPeerCount: 0,
+                    trustMode: .tofu,
+                    jacclAvailable: false,
+                    anyDistributedBackendAvailable: false,
+                    executionReady: false,
+                    recommendedAction: "disabled",
+                    notes: []
+                )
+            }
+        )
         let (status, body) = await handler.handleCacheStats()
         #expect(status == .ok)
         let data = try #require(body.data(using: .utf8))
         let decoded = try JSONDecoder().decode(PrefixCacheStats.self, from: data)
         #expect(decoded == PrefixCacheStats())
+    }
+
+    @Test("handleDistributedDiagnostics returns encoded diagnostics")
+    func handleDistributedDiagnosticsReturnsOk() async throws {
+        let diagnostics = DistributedInferenceDiagnostics(
+            configuredMode: .auto,
+            effectiveMode: "evaluation-only",
+            discoveryEnabled: true,
+            staticPeerCount: 2,
+            trustMode: .allowlist,
+            jacclAvailable: true,
+            anyDistributedBackendAvailable: true,
+            executionReady: false,
+            recommendedAction: "evaluate",
+            notes: ["note"]
+        )
+        let handler = DiagnosticsHandler(statsProvider: { PrefixCacheStats() }, distributedProvider: { diagnostics })
+        let (status, body) = await handler.handleDistributedDiagnostics()
+        #expect(status == .ok)
+        let data = try #require(body.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(DistributedInferenceDiagnostics.self, from: data)
+        #expect(decoded == diagnostics)
     }
 }

@@ -25,6 +25,14 @@ public struct ModelServiceRouter: ModelService {
         }
     }
 
+    public func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        let service = resolveService(for: request.model)
+        return try await service.createEmbeddings(request: request, priority: priority)
+    }
+
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
         .ChatCompletionResponse
     {
@@ -70,6 +78,10 @@ public struct ModelServiceRouter: ModelService {
         await localService.prefixCacheStats()
     }
 
+    public func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
+        await localService.distributedInferenceDiagnostics()
+    }
+
     private func resolveService(for modelId: String) -> any ModelService {
         for (name, provider) in providers.sorted(by: { $0.key.count > $1.key.count })
             where modelId.hasPrefix("\(name)/")
@@ -85,6 +97,13 @@ private struct ProviderAdapter: ModelService {
 
     func listModels() async -> [ModelInfo] {
         await (try? provider.listModels()) ?? []
+    }
+
+    func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority _: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        throw NSError(domain: "LLMServerPlus.ProviderAdapter", code: 501)
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {

@@ -156,6 +156,51 @@ struct OpenAIHandlerTests {
         #expect(received == .normal)
     }
 
+    @Test("handleEmbeddings with nil body returns 400")
+    func handleEmbeddingsNilBody() async {
+        let handler = OpenAIHandler(modelService: MockOpenAIModelService())
+        let (status, json, _) = await handler.handleEmbeddings(body: nil, priority: .normal)
+        #expect(status.code == 400)
+        #expect(json.contains("Missing request body"))
+    }
+
+    @Test("handleEmbeddings with invalid body returns 400")
+    func handleEmbeddingsInvalidBody() async {
+        let handler = OpenAIHandler(modelService: MockOpenAIModelService())
+        let (status, _, _) = await handler.handleEmbeddings(body: Data("{}".utf8), priority: .normal)
+        #expect(status.code == 400)
+    }
+
+    @Test("handleEmbeddings success returns 200 and forwards priority")
+    func handleEmbeddingsSuccess() async throws {
+        let service = MockOpenAIModelService()
+        let handler = OpenAIHandler(modelService: service)
+        let body = try JSONCoding.encode(OpenAIModels.EmbeddingRequest(
+            model: "embed-model",
+            input: .multiple(["hello", "world"]),
+            encodingFormat: "float"
+        ))
+
+        let (status, json, _) = await handler.handleEmbeddings(body: body, priority: .high)
+        #expect(status.code == 200)
+        #expect(json.contains("embed-model"))
+        let request = await service.lastEmbeddingRequest
+        let priority = await service.lastEmbeddingPriority
+        #expect(request?.input.values == ["hello", "world"])
+        #expect(priority == .high)
+    }
+
+    @Test("handleEmbeddings returns 429 when queue is full")
+    func handleEmbeddingsQueueFull() async throws {
+        let service = MockOpenAIModelService(shouldThrow: .queueFull)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try JSONCoding.encode(OpenAIModels.EmbeddingRequest(model: "embed-model", input: .single("hello")))
+        let (status, _, headers) = await handler.handleEmbeddings(body: body, priority: .normal)
+        #expect(status.code == 429)
+        let retryAfter = headers.first(where: { $0.0.lowercased() == "retry-after" })
+        #expect(retryAfter != nil)
+    }
+
     // MARK: - Phase 11: Reasoning-aware opt-in path
 
     @Test("streamNormalizedEvents request with include_reasoning encodes correctly")
@@ -458,6 +503,8 @@ private actor MockOpenAIModelService: ModelService {
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
     private(set) var lastStreamNormalizedRequest: OpenAIModels.ChatCompletionRequest?
+    private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
+    private(set) var lastEmbeddingPriority: RequestPriority?
     let shouldThrow: ThrowBehavior?
     let _queueDepth: Int
     let _activeSlots: Int
@@ -486,6 +533,30 @@ private actor MockOpenAIModelService: ModelService {
 
     func listModels() async -> [ModelInfo] {
         []
+    }
+
+    func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        lastEmbeddingRequest = request
+        lastEmbeddingPriority = priority
+        switch shouldThrow {
+        case .generic: throw MockServiceError.intentional
+        case .queueFull: throw SchedulerError.queueFull
+        case nil: break
+        }
+        return OpenAIModels.EmbeddingResponse(
+            data: request.input.values.indices.map { index in
+                .init(embedding: [Float(index), Float(index + 1)], index: index)
+            },
+            model: request.model,
+            usage: .init(
+                promptTokens: request.input.values.count,
+                completionTokens: 0,
+                totalTokens: request.input.values.count
+            )
+        )
     }
 
     func queueDepth() async -> Int {

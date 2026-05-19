@@ -169,18 +169,59 @@ struct ModelServiceRouterTests {
         let result = await router.prefixCacheStats()
         #expect(result == stats)
     }
+
+    @Test("createEmbeddings() delegates to local service and preserves priority")
+    func createEmbeddingsDelegatesToLocalService() async throws {
+        let local = TestModelService(models: [])
+        let router = ModelServiceRouter(localService: local, providers: [:])
+
+        let response = try await router.createEmbeddings(
+            request: .init(model: "mlx-community/embed-model", input: .multiple(["a", "b"])),
+            priority: .high
+        )
+
+        let request = await local.lastEmbeddingRequest
+        let priority = await local.lastEmbeddingPriority
+        #expect(request?.model == "mlx-community/embed-model")
+        #expect(request?.input.values == ["a", "b"])
+        #expect(priority == .high)
+        #expect(response.data.count == 2)
+    }
+
+    @Test("distributedInferenceDiagnostics() delegates to local service")
+    func distributedInferenceDiagnosticsDelegatesToLocalService() async {
+        let diagnostics = DistributedInferenceDiagnostics(
+            configuredMode: .replica,
+            effectiveMode: "evaluation-only",
+            discoveryEnabled: true,
+            staticPeerCount: 2,
+            trustMode: .allowlist,
+            jacclAvailable: true,
+            anyDistributedBackendAvailable: true,
+            executionReady: false,
+            recommendedAction: "evaluate",
+            notes: ["note"]
+        )
+        let local = TestModelService(models: [], distributedDiagnostics: diagnostics)
+        let router = ModelServiceRouter(localService: local, providers: [:])
+        let result = await router.distributedInferenceDiagnostics()
+        #expect(result == diagnostics)
+    }
 }
 
 private actor TestModelService: ModelService {
     let models: [ModelInfo]
     var lastCompletedRequest: OpenAIModels.ChatCompletionRequest?
     var lastStreamChatRequest: OpenAIModels.ChatCompletionRequest?
+    var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
+    var lastEmbeddingPriority: RequestPriority?
     private let queueDepthValue: Int
     private let activeSlotCountValue: Int
     private let queueCapacityValue: Int
     private let slotCapacityValue: Int
     private let queueStatusSnapshotValue: QueueStatusSnapshot
     private let prefixCacheStatsValue: PrefixCacheStats
+    private let distributedDiagnosticsValue: DistributedInferenceDiagnostics
 
     init(
         models: [ModelInfo],
@@ -189,7 +230,8 @@ private actor TestModelService: ModelService {
         queueCapacity: Int = 0,
         slotCapacity: Int = 0,
         queueStatusSnapshot: QueueStatusSnapshot? = nil,
-        prefixCacheStats: PrefixCacheStats = PrefixCacheStats()
+        prefixCacheStats: PrefixCacheStats = PrefixCacheStats(),
+        distributedDiagnostics: DistributedInferenceDiagnostics? = nil
     ) {
         self.models = models
         queueDepthValue = queueDepth
@@ -204,6 +246,19 @@ private actor TestModelService: ModelService {
                 slotCapacity: slotCapacity
             )
         prefixCacheStatsValue = prefixCacheStats
+        distributedDiagnosticsValue = distributedDiagnostics
+            ?? DistributedInferenceDiagnostics(
+                configuredMode: .off,
+                effectiveMode: "local-only",
+                discoveryEnabled: false,
+                staticPeerCount: 0,
+                trustMode: .tofu,
+                jacclAvailable: false,
+                anyDistributedBackendAvailable: false,
+                executionReady: false,
+                recommendedAction: "disabled",
+                notes: []
+            )
     }
 
     func listModels() async -> [ModelInfo] {
@@ -232,6 +287,29 @@ private actor TestModelService: ModelService {
 
     func prefixCacheStats() async -> PrefixCacheStats {
         prefixCacheStatsValue
+    }
+
+    func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
+        distributedDiagnosticsValue
+    }
+
+    func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        lastEmbeddingRequest = request
+        lastEmbeddingPriority = priority
+        return OpenAIModels.EmbeddingResponse(
+            data: request.input.values.indices.map { index in
+                .init(embedding: [Float(index), Float(index + 1)], index: index)
+            },
+            model: request.model,
+            usage: .init(
+                promptTokens: request.input.values.count,
+                completionTokens: 0,
+                totalTokens: request.input.values.count
+            )
+        )
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {

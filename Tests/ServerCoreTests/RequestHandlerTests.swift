@@ -84,6 +84,47 @@ struct RequestHandlerTests {
         #expect(body.contains("prefixCacheMisses"))
     }
 
+    @Test("GET /v1/diagnostics/distributed dispatches and returns 200")
+    func diagnosticsDistributedRouteResponds200() async throws {
+        let channel = try await makeChannel(rateLimiter: nil)
+        try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/distributed")
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+    }
+
+    @Test("GET /v1/diagnostics/distributed body contains effectiveMode")
+    func diagnosticsDistributedBodyContainsEffectiveMode() async throws {
+        let channel = try await makeChannel(rateLimiter: nil)
+        try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/distributed")
+        let body = try await pollBody(channel: channel)
+        #expect(body.contains("effectiveMode"))
+        #expect(body.contains("local-only"))
+    }
+
+    @Test("embeddings route forwards X-Request-Priority to model service")
+    func embeddingsRouteForwardsRequestPriorityHeader() async throws {
+        let modelService = StubModelService()
+        let channel = try await makeChannel(rateLimiter: nil, modelService: modelService)
+        let body = try JSONCoding.encode(OpenAIModels.EmbeddingRequest(
+            model: "embed-model",
+            input: .multiple(["a", "b"])
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/embeddings",
+            headers: [("Content-Type", "application/json"), ("X-Request-Priority", "high")],
+            body: body
+        )
+
+        let status = try await pollStatus(channel: channel)
+        let responseBody = try await pollBody(channel: channel)
+        #expect(status == .ok)
+        #expect(await modelService.lastEmbeddingPriority == .high)
+        #expect(responseBody.contains("embed-model"))
+    }
+
     @Test("chat completions route forwards X-Request-Priority to model service")
     func chatCompletionsRouteForwardsRequestPriorityHeader() async throws {
         let modelService = StubModelService()
@@ -225,9 +266,28 @@ private func pollBody(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) as
 
 private actor StubModelService: ModelService {
     private(set) var lastPriority: RequestPriority?
+    private(set) var lastEmbeddingPriority: RequestPriority?
 
     func listModels() async -> [ModelInfo] {
         []
+    }
+
+    func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        lastEmbeddingPriority = priority
+        return OpenAIModels.EmbeddingResponse(
+            data: request.input.values.indices.map { index in
+                .init(embedding: [Float(index)], index: index)
+            },
+            model: request.model,
+            usage: .init(
+                promptTokens: request.input.values.count,
+                completionTokens: 0,
+                totalTokens: request.input.values.count
+            )
+        )
     }
 
     func queueDepth() async -> Int {

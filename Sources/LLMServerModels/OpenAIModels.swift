@@ -231,6 +231,94 @@ public enum OpenAIModels {
         }
     }
 
+    public enum EmbeddingInput: Codable, Sendable, Equatable {
+        case single(String)
+        case multiple([String])
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.singleValueContainer()
+            if let text = try? container.decode(String.self) {
+                self = .single(text)
+            } else {
+                self = try .multiple(container.decode([String].self))
+            }
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.singleValueContainer()
+            switch self {
+            case let .single(text):
+                try container.encode(text)
+            case let .multiple(texts):
+                try container.encode(texts)
+            }
+        }
+
+        public var values: [String] {
+            switch self {
+            case let .single(text):
+                [text]
+            case let .multiple(texts):
+                texts
+            }
+        }
+    }
+
+    public struct EmbeddingRequest: Codable, Sendable, Equatable {
+        public let model: String
+        public let input: EmbeddingInput
+        public let encodingFormat: String?
+        public let priority: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case model, input, priority
+            case encodingFormat = "encoding_format"
+        }
+
+        public init(
+            model: String,
+            input: EmbeddingInput,
+            encodingFormat: String? = nil,
+            priority: String? = nil
+        ) {
+            self.model = model
+            self.input = input
+            self.encodingFormat = encodingFormat
+            self.priority = priority
+        }
+    }
+
+    public struct EmbeddingData: Codable, Sendable, Equatable {
+        public let object: String
+        public let embedding: [Float]
+        public let index: Int
+
+        public init(object: String = "embedding", embedding: [Float], index: Int) {
+            self.object = object
+            self.embedding = embedding
+            self.index = index
+        }
+    }
+
+    public struct EmbeddingResponse: Codable, Sendable {
+        public let object: String
+        public let data: [EmbeddingData]
+        public let model: String
+        public let usage: Usage
+
+        public init(
+            object: String = "list",
+            data: [EmbeddingData],
+            model: String,
+            usage: Usage
+        ) {
+            self.object = object
+            self.data = data
+            self.model = model
+            self.usage = usage
+        }
+    }
+
     public struct FunctionDef: Codable, Sendable {
         public let name: String
         public let description: String?

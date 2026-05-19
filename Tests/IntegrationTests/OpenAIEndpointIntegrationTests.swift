@@ -236,12 +236,80 @@ struct OpenAIEndpointIntegrationTests {
         #expect(http.statusCode == 200)
         #expect(await service.lastPriority == .high)
     }
+
+    @Test("embeddings endpoint returns embeddings payload")
+    func embeddingsEndpointReturnsPayload() async throws {
+        let service = EndpointModelService(models: [])
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/embeddings")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.EmbeddingRequest(
+            model: "mlx-community/embed-model",
+            input: .multiple(["hello", "world"]),
+            encodingFormat: "float"
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(OpenAIModels.EmbeddingResponse.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.model == "mlx-community/embed-model")
+        #expect(payload.data.count == 2)
+        #expect(await service.lastEmbeddingPriority == .normal)
+    }
+
+    @Test("embeddings endpoint forwards X-Request-Priority")
+    func embeddingsEndpointForwardsPriorityHeader() async throws {
+        let service = EndpointModelService(models: [])
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/embeddings")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("high", forHTTPHeaderField: "X-Request-Priority")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.EmbeddingRequest(
+            model: "mlx-community/embed-model",
+            input: .single("hello")
+        ))
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+
+        #expect(http.statusCode == 200)
+        #expect(await service.lastEmbeddingPriority == .high)
+    }
+
+    @Test("distributed diagnostics endpoint returns diagnostics payload")
+    func distributedDiagnosticsEndpointReturnsPayload() async throws {
+        let service = EndpointModelService(models: [])
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let (data, response) = try await URLSession.shared
+            .data(from: #require(URL(string: "http://127.0.0.1:\(port)/v1/diagnostics/distributed")))
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(DistributedInferenceDiagnostics.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.effectiveMode == "local-only")
+        #expect(payload.executionReady == false)
+    }
 }
 
 private actor EndpointModelService: ModelService {
     let models: [ModelInfo]
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
+    private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
+    private(set) var lastEmbeddingPriority: RequestPriority?
 
     init(models: [ModelInfo]) {
         self.models = models
@@ -249,6 +317,25 @@ private actor EndpointModelService: ModelService {
 
     func listModels() async -> [ModelInfo] {
         models
+    }
+
+    func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        lastEmbeddingRequest = request
+        lastEmbeddingPriority = priority
+        return OpenAIModels.EmbeddingResponse(
+            data: request.input.values.indices.map { index in
+                .init(embedding: [Float(index), Float(index + 1)], index: index)
+            },
+            model: request.model,
+            usage: .init(
+                promptTokens: request.input.values.count,
+                completionTokens: 0,
+                totalTokens: request.input.values.count
+            )
+        )
     }
 
     func completeChat(
@@ -306,5 +393,20 @@ private actor EndpointModelService: ModelService {
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
         try await streamChat(request: request, priority: .normal)
+    }
+
+    func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
+        DistributedInferenceDiagnostics(
+            configuredMode: .off,
+            effectiveMode: "local-only",
+            discoveryEnabled: false,
+            staticPeerCount: 0,
+            trustMode: .tofu,
+            jacclAvailable: false,
+            anyDistributedBackendAvailable: false,
+            executionReady: false,
+            recommendedAction: "disabled",
+            notes: []
+        )
     }
 }

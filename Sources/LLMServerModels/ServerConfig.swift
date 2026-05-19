@@ -25,6 +25,7 @@ public struct ServerConfig: Codable, Sendable {
     public var localMaxKVSize: Int?
     public var localPrefillStepSize: Int?
     public var localWiredLimitMB: Int?
+    public var distributedInference: DistributedInferenceConfig
 
     public static let defaultPort = 5801
 
@@ -53,6 +54,7 @@ public struct ServerConfig: Codable, Sendable {
         case localMaxKVSize
         case localPrefillStepSize
         case localWiredLimitMB
+        case distributedInference = "distributed_inference"
     }
 
     public static var defaultModelsDirectory: String {
@@ -100,7 +102,8 @@ public struct ServerConfig: Codable, Sendable {
         localQuantizedKVStart: Int? = nil,
         localMaxKVSize: Int? = nil,
         localPrefillStepSize: Int? = nil,
-        localWiredLimitMB: Int? = nil
+        localWiredLimitMB: Int? = nil,
+        distributedInference: DistributedInferenceConfig = .init()
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -126,6 +129,7 @@ public struct ServerConfig: Codable, Sendable {
         self.localMaxKVSize = localMaxKVSize
         self.localPrefillStepSize = localPrefillStepSize
         self.localWiredLimitMB = localWiredLimitMB
+        self.distributedInference = distributedInference
     }
 
     public func with(
@@ -152,7 +156,8 @@ public struct ServerConfig: Codable, Sendable {
         localQuantizedKVStart: Int?? = nil,
         localMaxKVSize: Int?? = nil,
         localPrefillStepSize: Int?? = nil,
-        localWiredLimitMB: Int?? = nil
+        localWiredLimitMB: Int?? = nil,
+        distributedInference: DistributedInferenceConfig? = nil
     ) -> ServerConfig {
         ServerConfig(
             port: port ?? self.port,
@@ -178,7 +183,8 @@ public struct ServerConfig: Codable, Sendable {
             localQuantizedKVStart: localQuantizedKVStart ?? self.localQuantizedKVStart,
             localMaxKVSize: localMaxKVSize ?? self.localMaxKVSize,
             localPrefillStepSize: localPrefillStepSize ?? self.localPrefillStepSize,
-            localWiredLimitMB: localWiredLimitMB ?? self.localWiredLimitMB
+            localWiredLimitMB: localWiredLimitMB ?? self.localWiredLimitMB,
+            distributedInference: distributedInference ?? self.distributedInference
         )
     }
 
@@ -218,6 +224,10 @@ public struct ServerConfig: Codable, Sendable {
         localMaxKVSize = try container.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
         localPrefillStepSize = try container.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
         localWiredLimitMB = try container.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
+        distributedInference = try container.decodeIfPresent(
+            DistributedInferenceConfig.self,
+            forKey: .distributedInference
+        ) ?? .init()
     }
 
     public var localHost: String {

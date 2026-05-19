@@ -1,3 +1,5 @@
+import Foundation
+
 public struct QueueStatusSnapshot: Sendable, Equatable {
     public let queueDepth: Int
     public let activeSlots: Int
@@ -14,6 +16,8 @@ public struct QueueStatusSnapshot: Sendable, Equatable {
 
 public protocol ModelService: Sendable {
     func listModels() async -> [ModelInfo]
+    func createEmbeddings(request: OpenAIModels.EmbeddingRequest, priority: RequestPriority) async throws
+        -> OpenAIModels.EmbeddingResponse
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse
     func completeChat(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws
         -> OpenAIModels.ChatCompletionResponse
@@ -31,9 +35,16 @@ public protocol ModelService: Sendable {
     func slotCapacity() async -> Int
     func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
+    func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics
 }
 
 public extension ModelService {
+    func createEmbeddings(request: OpenAIModels.EmbeddingRequest, priority: RequestPriority) async throws
+        -> OpenAIModels.EmbeddingResponse
+    {
+        throw NSError(domain: "LLMServerPlus", code: 501)
+    }
+
     func completeChat(
         request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
@@ -106,5 +117,20 @@ public extension ModelService {
 
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
+    }
+
+    func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
+        DistributedInferenceDiagnostics(
+            configuredMode: .off,
+            effectiveMode: "local-only",
+            discoveryEnabled: false,
+            staticPeerCount: 0,
+            trustMode: .tofu,
+            jacclAvailable: false,
+            anyDistributedBackendAvailable: false,
+            executionReady: false,
+            recommendedAction: "Distributed inference is disabled.",
+            notes: []
+        )
     }
 }

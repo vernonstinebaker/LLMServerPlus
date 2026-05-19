@@ -1,5 +1,11 @@
+import Darwin
 import Foundation
 import LLMServerModels
+import MLX
+import MLXEmbedders
+import MLXHuggingFace
+@preconcurrency import MLXLMCommon
+import Tokenizers
 
 private struct ModelQuantizationConfig: Decodable {
     struct Quantization: Decodable {
@@ -10,9 +16,75 @@ private struct ModelQuantizationConfig: Decodable {
 }
 
 public final class MLXService: ModelService, @unchecked Sendable {
+    private enum DistributedRuntimeProbe {
+        private typealias ProbeFunction = @convention(c) (UnsafePointer<CChar>?) -> Bool
+
+        static func backendAvailable(named backend: String?) -> Bool {
+            guard let handle = dlopen(nil, RTLD_NOW) else {
+                return false
+            }
+            defer { dlclose(handle) }
+            guard let symbol = dlsym(handle, "mlx_distributed_is_available") else {
+                return false
+            }
+            let function = unsafeBitCast(symbol, to: ProbeFunction.self)
+            guard let backend else {
+                return function(nil)
+            }
+            return backend.withCString { function($0) }
+        }
+    }
+
+    private actor EmbeddingRuntime {
+        private var containers: [String: MLXEmbedders.ModelContainer] = [:]
+
+        func embeddings(
+            modelPath: String,
+            texts: [String]
+        ) async throws -> ([[Float]], Int) {
+            let container = try await container(for: modelPath)
+            return await container.perform { model, tokenizer, pooling in
+                let tokenized = texts.map { tokenizer.encode(text: $0, addSpecialTokens: true) }
+                let maxLength = tokenized.reduce(into: 1) { current, tokens in
+                    current = max(current, tokens.count)
+                }
+                let eosTokenId = tokenizer.eosTokenId ?? 0
+                let padded = MLX.stacked(tokenized.map { tokens in
+                    MLXArray(tokens + Array(repeating: eosTokenId, count: maxLength - tokens.count))
+                })
+                let mask = (padded .!= eosTokenId)
+                let tokenTypes = MLXArray.zeros(like: padded)
+                let result = pooling(
+                    model(padded, positionIds: nil, tokenTypeIds: tokenTypes, attentionMask: mask),
+                    mask: mask,
+                    normalize: true,
+                    applyLayerNorm: true
+                )
+                result.eval()
+                let embeddings = result.map { $0.asArray(Float.self) }
+                let promptTokens = tokenized.reduce(0) { $0 + $1.count }
+                return (embeddings, promptTokens)
+            }
+        }
+
+        private func container(for modelPath: String) async throws -> MLXEmbedders.ModelContainer {
+            if let existing = containers[modelPath] {
+                return existing
+            }
+            let loaded = try await MLXEmbedders.loadModelContainer(
+                from: URL(fileURLWithPath: modelPath),
+                using: #huggingFaceTokenizerLoader()
+            )
+            containers[modelPath] = loaded
+            return loaded
+        }
+    }
+
     private let discovery: ModelDiscovery
     private let runtime: any GenerationSessionManaging
     private let modelsDirectory: String
+    private let distributedInference: DistributedInferenceConfig
+    private let embeddingRuntime = EmbeddingRuntime()
 
     public init(
         modelsDirectory: String,
@@ -28,7 +100,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         localKVGroupSize: Int? = nil,
         localQuantizedKVStart: Int? = nil,
         localMaxKVSize: Int? = nil,
-        localPrefillStepSize: Int? = nil
+        localPrefillStepSize: Int? = nil,
+        distributedInference: DistributedInferenceConfig = .init()
     ) {
         self.discovery = discovery
         if let runtime {
@@ -55,10 +128,40 @@ public final class MLXService: ModelService, @unchecked Sendable {
             )
         }
         self.modelsDirectory = modelsDirectory
+        self.distributedInference = distributedInference
     }
 
     public func listModels() async -> [ModelInfo] {
         discovery.scanModels(at: modelsDirectory)
+    }
+
+    public func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority _: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        guard let modelPath = resolveModelPath(request.model) else {
+            throw MLXServiceError.modelNotFound(request.model)
+        }
+
+        let inputs = request.input.values
+        guard !inputs.isEmpty else {
+            throw MLXServiceError.emptyEmbeddingInput
+        }
+
+        let encodingFormat = request.encodingFormat?.lowercased() ?? "float"
+        guard encodingFormat == "float" else {
+            throw MLXServiceError.unsupportedEmbeddingEncodingFormat(encodingFormat)
+        }
+
+        let (vectors, promptTokens) = try await embeddingRuntime.embeddings(modelPath: modelPath, texts: inputs)
+        let data = vectors.enumerated().map { index, embedding in
+            OpenAIModels.EmbeddingData(embedding: embedding, index: index)
+        }
+        return OpenAIModels.EmbeddingResponse(
+            data: data,
+            model: request.model,
+            usage: .init(promptTokens: promptTokens, completionTokens: 0, totalTokens: promptTokens)
+        )
     }
 
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
@@ -229,6 +332,30 @@ public final class MLXService: ModelService, @unchecked Sendable {
         await runtime.prefixCacheStats()
     }
 
+    public func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
+        let anyBackend = DistributedRuntimeProbe.backendAvailable(named: nil)
+        let jacclAvailable = DistributedRuntimeProbe.backendAvailable(named: "jaccl")
+        let mode = distributedInference.mode
+        let executionReady = false
+        let notes = distributedNotes(
+            mode: mode,
+            jacclAvailable: jacclAvailable,
+            anyBackendAvailable: anyBackend
+        )
+        return DistributedInferenceDiagnostics(
+            configuredMode: mode,
+            effectiveMode: mode == .off ? "local-only" : "evaluation-only",
+            discoveryEnabled: distributedInference.discoveryEnabled,
+            staticPeerCount: distributedInference.staticPeers.count,
+            trustMode: distributedInference.trustMode,
+            jacclAvailable: jacclAvailable,
+            anyDistributedBackendAvailable: anyBackend,
+            executionReady: executionReady,
+            recommendedAction: distributedRecommendation(for: mode, anyBackendAvailable: anyBackend),
+            notes: notes
+        )
+    }
+
     private func resolveModelPath(_ modelID: String) -> String? {
         let parts = modelID.split(separator: "/").map(String.init)
         let url = parts.reduce(URL(fileURLWithPath: modelsDirectory)) { partial, component in
@@ -287,6 +414,49 @@ public final class MLXService: ModelService, @unchecked Sendable {
             enableThinking: request.includeReasoning ?? false,
             draftStrategy: Self.draftStrategy(for: request)
         )
+    }
+
+    private func distributedRecommendation(for mode: DistributedInferenceMode, anyBackendAvailable: Bool) -> String {
+        switch mode {
+        case .off:
+            "Distributed inference is disabled."
+        case .auto, .replica:
+            anyBackendAvailable
+                ? "Host supports distributed backends; use diagnostics output to validate peers before enabling execution."
+                : "Host lacks a ready distributed backend; keep execution local until the environment is prepared."
+        case .pipelined:
+            "Pipelined mode should be treated as experimental evaluation only until peer orchestration is added."
+        case .wired:
+            "Wired tensor-parallel mode remains upstream-limited; keep it in evaluation only."
+        }
+    }
+
+    private func distributedNotes(
+        mode: DistributedInferenceMode,
+        jacclAvailable: Bool,
+        anyBackendAvailable: Bool
+    ) -> [String] {
+        var notes: [String] = []
+        if mode != .off {
+            notes.append("LLMServerPlus currently exposes distributed inference as diagnostics/evaluation only.")
+            notes
+                .append(
+                    "Request execution remains local until upstream vmlx distributed runtime support is production-ready."
+                )
+        }
+        if !anyBackendAvailable {
+            notes.append("No distributed MLX backend is currently available on this host.")
+        }
+        if mode == .wired {
+            notes.append("vmlx wired/tensor-parallel execution is not fully implemented upstream.")
+        }
+        if mode == .pipelined {
+            notes.append("vmlx TLS pipelined transport is currently limited and should be treated as experimental.")
+        }
+        if jacclAvailable {
+            notes.append("JACCL capability probe passed on this host.")
+        }
+        return notes
     }
 
     private func makeChatChunkStream(
@@ -578,6 +748,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
 public enum MLXServiceError: Error, Sendable, Equatable, CustomStringConvertible {
     case modelNotFound(String)
     case unsupportedQuantization(Int)
+    case emptyEmbeddingInput
+    case unsupportedEmbeddingEncodingFormat(String)
 
     public var description: String {
         switch self {
@@ -585,6 +757,10 @@ public enum MLXServiceError: Error, Sendable, Equatable, CustomStringConvertible
             "Model not found: \(name)"
         case let .unsupportedQuantization(bits):
             "Model uses \(bits)-bit quantization which is not supported by MLX (supported: 2, 3, 4, 5, 6, 8)"
+        case .emptyEmbeddingInput:
+            "Embedding input must contain at least one string."
+        case let .unsupportedEmbeddingEncodingFormat(format):
+            "Embedding encoding_format '\(format)' is not supported. Only 'float' is supported."
         }
     }
 }

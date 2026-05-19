@@ -59,6 +59,37 @@ public struct OpenAIHandler {
         }
     }
 
+    public func handleEmbeddings(
+        body: Data?,
+        priority: RequestPriority = .normal
+    ) async -> (status: HTTPResponseStatus, json: String, headers: [(String, String)]) {
+        guard let body else {
+            return (.badRequest, errorJSON("Missing request body"), [])
+        }
+
+        guard let request = try? JSONCoding.decode(OpenAIModels.EmbeddingRequest.self, from: body) else {
+            return (.badRequest, errorJSON("Invalid request body"), [])
+        }
+
+        let bp = await modelService.backpressureHeaders()
+
+        do {
+            let response = try await modelService.createEmbeddings(request: request, priority: priority)
+            guard let json = try? JSONCoding.encodeString(response) else {
+                return (.internalServerError, errorJSON("Failed to encode response"), bp.headers)
+            }
+            return (.ok, json, bp.headers)
+        } catch SchedulerError.queueFull {
+            return (
+                .tooManyRequests,
+                errorJSON("Server queue is full. Retry after \(bp.retryAfterSeconds) seconds."),
+                bp.withRetryAfter
+            )
+        } catch {
+            return (.internalServerError, errorJSON(String(describing: error)), bp.headers)
+        }
+    }
+
     public func handleChatCompletionStream(
         body: Data?,
         priority: RequestPriority = .normal,

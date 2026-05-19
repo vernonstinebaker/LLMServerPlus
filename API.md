@@ -322,7 +322,14 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "localQuantizedKVStart": null,
   "localMaxKVSize": null,
   "localPrefillStepSize": null,
-  "localWiredLimitMB": null
+  "localWiredLimitMB": null,
+  "distributedInference": {
+    "mode": "off",
+    "discoveryEnabled": false,
+    "trustMode": "tofu",
+    "allowedPeerFingerprints": [],
+    "staticPeers": []
+  }
 }
 ```
 
@@ -345,6 +352,15 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `localMaxKVSize`: Override the maximum KV-cache size.
 - `localPrefillStepSize`: Override the prefill chunk size used for long prompts.
 - `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 15+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
+- `distributedInference`: Distributed inference configuration surface.
+
+`distributedInference` fields:
+
+- `mode`: `"off"`, `"auto"`, `"replica"`, `"pipelined"`, or `"wired"`.
+- `discoveryEnabled`: Enable peer discovery for evaluation and diagnostics.
+- `trustMode`: `"tofu"`, `"allowlist"`, or `"denyAll"`.
+- `allowedPeerFingerprints`: Explicit allowlist used when `trustMode` is `allowlist`.
+- `staticPeers`: Manually configured peers as `{ "host": string, "port": int }` entries.
 
 These fields affect local MLX inference only. They do not affect remote provider requests.
 

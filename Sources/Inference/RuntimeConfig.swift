@@ -121,7 +121,8 @@ public struct RuntimeConfig: Sendable {
         minP: Float? = nil,
         repetitionPenalty: Float? = nil,
         presencePenalty: Float? = nil,
-        frequencyPenalty: Float? = nil
+        frequencyPenalty: Float? = nil,
+        enableCompiledBatchDecode: Bool = true
     ) -> MLXLMCommon.GenerateParameters {
         var p = MLXLMCommon.GenerateParameters(
             maxTokens: maxTokens,
@@ -139,7 +140,7 @@ public struct RuntimeConfig: Sendable {
             frequencyPenalty: frequencyPenalty
         )
         p.prefillStepSize = prefillStep
-        p.enableCompiledBatchDecode = true
+        p.enableCompiledBatchDecode = enableCompiledBatchDecode
         return p
     }
 }

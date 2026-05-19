@@ -117,6 +117,15 @@ struct MLXGenerationBackendTests {
         #expect(stored == 4)
     }
 
+    @Test("compiled batch decode stays disabled for multi-slot batch engines")
+    func compiledBatchDecodeDisabledForMultiSlotBatchEngines() async {
+        let singleSlotBackend = MLXGenerationBackend(maxConcurrentInferenceSlots: 1)
+        #expect(await singleSlotBackend._testShouldEnableCompiledBatchDecode())
+
+        let multiSlotBackend = MLXGenerationBackend(maxConcurrentInferenceSlots: 3)
+        #expect(await multiSlotBackend._testShouldEnableCompiledBatchDecode() == false)
+    }
+
     @Test("no idle eviction task is created for a model when timeout is zero")
     func noIdleEvictionTaskWhenTimeoutZero() async {
         let backend = MLXGenerationBackend(idleTimeoutSeconds: 0)

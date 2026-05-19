@@ -1,11 +1,10 @@
 # Local Inference Performance Summary
 
-This document summarizes the benchmark-backed outcome of the local inference evaluation work tracked in `PLAN.md`.
+This document summarizes the benchmark-backed outcome of the local inference evaluation work.
 
 It is intentionally short. For raw benchmark details, artifact naming, and scenario-specific tables, see:
 
 - `NEW-BASELINE.md`
-- `BENCHMARK-BASELINE.md`
 - `results/*.results.json`
 - `results/*.results.csv`
 
@@ -13,8 +12,11 @@ It is intentionally short. For raw benchmark details, artifact naming, and scena
 
 Primary harness:
 
-- `Scripts/benchmark/benchmark_models.py`
 - `Scripts/benchmark/run_bench.sh`
+
+Implementation note:
+
+- `Scripts/benchmark/benchmark_models.py` is the internal implementation behind the shell entrypoint
 
 Benchmark style:
 
@@ -148,18 +150,19 @@ Conclusion:
 
 ## What Osaurus Claims Did Not Materially Translate Yet
 
-### Osaurus forked MLX dependencies
+### Vmlx fork integration
 
-The paired Osaurus fork swap compiled, but it was not a drop-in win in `llmserverplus`.
+`llmserverplus` now runs on the Osaurus `vmlx-swift-lm` / `mlx-swift` fork set.
 
-Observed outcome:
+Observed outcome from the latest production-style reruns:
 
-- runtime aborted on first real generation with a Metal command-buffer assertion
-- meaningful throughput benchmarking was blocked until integration fixes would exist
+- the multi-slot Metal assertion was fixed by disabling compiled batch decode on multi-slot batch engines
+- the current vmlx-based runtime is substantially faster than the older 2026-04-24 full-Xcode baseline
+- the current vmlx-based runtime is not yet a clear speed win versus the stronger 2026-05-17 vmlx-fixed session benchmark set
 
 Conclusion:
 
-- not adopted
+- adopted, but current documentation should treat the main value as correctness plus a strong improvement over the older baseline, not as a settled new performance peak
 
 ### TurboQuant / low-level dependency claims
 
@@ -179,16 +182,17 @@ Current status in `llmserverplus`:
 
 Conclusion:
 
-- treat these as unverified for `llmserverplus` until a concrete dependency diff and benchmark win are demonstrated.
+- treat specific low-level claims as unverified at the app layer until they show up as repeatable benchmark wins in this repo.
 
 ## Bottom Line
 
-The benchmark-backed outcome was narrower than the broad Osaurus release claims.
+The benchmark-backed outcome remains narrower than the broad dependency-level claims.
 
 What clearly mattered in `llmserverplus`:
 
 - upstream MLX refresh
 - Metal serialization guardrails
+- multi-slot compile guardrails for the batched runtime
 - benchmark harness accuracy fixes
 
 What was useful but not a default-speed win:
@@ -200,4 +204,7 @@ What was evaluated and not adopted:
 
 - wired-memory prototype
 - tokenizer-loader rewrite
-- Osaurus forked MLX dependencies
+
+Current benchmark caveat:
+
+- cache diagnostics still read as flat zero in the latest `2026-05-19` reruns even when warm-pass latency improves, so cache-counter instrumentation still needs separate investigation

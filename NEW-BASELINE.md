@@ -6,7 +6,6 @@ It supersedes earlier notes that referenced stale script flags or content-only S
 
 ## Primary Harness
 
-- `Scripts/benchmark/benchmark_models.py`
 - `Scripts/benchmark/run_bench.sh`
 
 The benchmark drives the real OpenAI-compatible endpoint and now supports:
@@ -18,6 +17,10 @@ The benchmark drives the real OpenAI-compatible endpoint and now supports:
 - detection of JSON error payloads even when returned with HTTP 200
 - structured run metadata in the JSON artifact
 - named prompt profiles, including a large-system-prompt mode
+
+Implementation note:
+
+- `Scripts/benchmark/benchmark_models.py` is the internal Python harness behind `run_bench.sh`
 
 ## Output Artifacts
 
@@ -154,7 +157,7 @@ Large-prompt observation:
 
 ### Baseline Takeaways
 
-- The revised harness is now suitable for evaluating future optimization work in `PLAN.md`.
+- The revised harness is now suitable for evaluating future optimization work.
 - Reasoning-aware models are no longer invisible to the benchmark.
 - The repo now has both a normal session baseline and a large-system-prompt baseline, which is the more relevant case for Osaurus-style cache and prefill optimization claims.
 
@@ -318,7 +321,69 @@ Wired-memory takeaway:
 
 - The prototype was stable but did not produce a clear overall win.
 - Small Qwen improvements were offset by slight GLM regressions and effectively flat aggregate behavior.
-- Per `PLAN.md`, the prototype was not retained because the benefit was not strong enough to justify the added complexity.
+- The prototype was not retained because the benefit was not strong enough to justify the added complexity.
+
+## 2026-05-19 Multi-Slot Stability Rerun
+
+**Date:** 2026-05-19  
+**Git commit:** `f2ed9fc40397efab5f3bae95374e7dd335a03dee`  
+**Build path:** Xcode-built binary at `.build-xcode/Build/Products/Debug/llmserverplus`  
+**Hardware:** Apple M4 Pro, 64 GB unified memory  
+**Server config:** port 5802, models dir `/Volumes/EnvoyUltra/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`, `localWiredLimitMB=4096`, `maxInferenceQueueDepth=10`
+
+Purpose:
+
+- validate that the multi-slot vmlx runtime no longer aborts under the comparable `slots=3` production-style server config
+- collect a fresh comparable benchmark set after the runtime fix
+
+Trustworthy artifacts from the rerun:
+
+- `results/2026-05-19-fullscope-session-c3-fixed-c1`
+- `results/2026-05-19-fullscope-large-system-c3-fixed-seq-c1`
+- `results/2026-05-19-fullscope-stateless-c3-fixed-seq-c1`
+
+Artifacts to ignore from the same investigation:
+
+- `results/2026-05-19-fullscope-large-system-c3-fixed-c1`
+- `results/2026-05-19-fullscope-stateless-c3-fixed-c1`
+
+Ignore rationale:
+
+- those two runs were launched in parallel against the same `5802` server and are not valid comparison points
+
+### Summary vs 2026-04-24 full-Xcode baseline
+
+Session-reuse (`prompt_profile=default`):
+
+| Model | 2026-04-24 Mean TTFT | 2026-05-19 Mean TTFT | 2026-04-24 Mean Total | 2026-05-19 Mean Total |
+|---|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 5,005 ms | 2,806 ms | 39,815 ms | 14,053 ms |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 5,007 ms | 2,714 ms | 40,583 ms | 19,099 ms |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 3,547 ms | 1,141 ms | 20,417 ms | 6,962 ms |
+
+Large-system (`prompt_profile=large-system`):
+
+| Model | 2026-04-24 Mean TTFT | 2026-05-19 Mean TTFT | 2026-04-24 Mean Total | 2026-05-19 Mean Total |
+|---|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 5,004 ms | 2,856 ms | 45,016 ms | 13,638 ms |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 5,006 ms | 3,247 ms | 40,842 ms | 20,964 ms |
+
+### Summary vs 2026-05-17 vmlx-fixed session baseline
+
+Session-reuse (`prompt_profile=default`):
+
+| Model | 2026-05-17 Mean TTFT | 2026-05-19 Mean TTFT | 2026-05-17 Mean Total | 2026-05-19 Mean Total |
+|---|---:|---:|---:|---:|
+| `mlx-community/Qwen3.5-9B-MLX-4bit` | 2,750 ms | 2,806 ms | 10,708 ms | 14,053 ms |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,612 ms | 2,714 ms | 17,214 ms | 19,099 ms |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 1,035 ms | 1,141 ms | 5,746 ms | 6,962 ms |
+
+2026-05-19 takeaway:
+
+- the multi-slot runtime stability regression is fixed
+- the current runtime is dramatically better than the older 2026-04-24 full-Xcode baseline
+- the current runtime is slightly slower than the stronger 2026-05-17 vmlx-fixed session benchmark set, so this rerun should be treated as a stability recovery rather than a new performance peak
+- cache diagnostics still remained flat at zero during these runs, even when warm-pass latency improved, so cache-counter instrumentation is still suspect
 
 ## 2026-04-24 Xcode Production Rerun
 

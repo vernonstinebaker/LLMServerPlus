@@ -54,6 +54,7 @@ struct RuntimeConfigTests {
         #expect(parameters.minP == 0.12)
         #expect(parameters.prefillStepSize == 1024)
         #expect(parameters.repetitionPenalty == 1.1)
+        #expect(parameters.enableCompiledBatchDecode)
     }
 
     @Test("policy .int8 forces kvBits to 8 regardless of headroom")
@@ -127,6 +128,19 @@ struct RuntimeConfigTests {
 
         #expect(parameters.presencePenalty == 0.6)
         #expect(parameters.frequencyPenalty == 0.4)
+    }
+
+    @Test("makeParameters can disable compiled batch decode")
+    func makeParametersCanDisableCompiledBatchDecode() {
+        let config = RuntimeConfig(topP: 1.0, kvBits: nil, kvGroup: 64, quantStart: 0, maxKV: nil, prefillStep: 512)
+
+        let parameters = config.makeParameters(
+            temperature: 0.7,
+            maxTokens: 100,
+            enableCompiledBatchDecode: false
+        )
+
+        #expect(parameters.enableCompiledBatchDecode == false)
     }
 
     @Test("explicit kvBits without quantStart uses zero quant start")

@@ -1,8 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Wrapper for scripts/benchmark/benchmark_models.py using the Osaurus 3-turn protocol.
-# Override via env vars:
+# Primary benchmark entrypoint for humans.
+#
+# Usage:
+#   Scripts/benchmark/run_bench.sh [benchmark_models.py flags]
+#
+# If flags are provided, they are passed through directly to the underlying
+# Python harness. If no flags are provided, the script builds the argument list
+# from the environment variables below.
+#
+# Environment-variable mode overrides:
 #   LLMSP_BASE (default http://127.0.0.1:5801)
 #   MAXTOK (default 300)
 #   PAUSE (default 3)
@@ -22,6 +30,10 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 PYTHON_BIN=${PYTHON_BIN:-"python3"}
 BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
+
+if [[ $# -gt 0 ]]; then
+  exec env PYTHONUNBUFFERED=1 "${PYTHON_BIN}" "${BENCH}" "$@"
+fi
 
 LLMSP_BASE=${LLMSP_BASE:-"http://127.0.0.1:5801"}
 MAXTOK=${MAXTOK:-300}

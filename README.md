@@ -295,11 +295,19 @@ Primary entry point:
 Scripts/benchmark/run_bench.sh
 ```
 
+Use `run_bench.sh` as the benchmark CLI. The Python file in the same directory
+is internal implementation.
+
 Useful modes:
 
 ```bash
 # Default 3-turn session-reuse benchmark
 Scripts/benchmark/run_bench.sh
+
+# Same entry point, direct CLI-flag style
+Scripts/benchmark/run_bench.sh \
+  --base-url "http://127.0.0.1:5802" \
+  --model "mlx-community/Qwen3.5-9B-MLX-4bit"
 
 # Large-system-prompt benchmark
 PROMPT_PROFILE=large-system \
@@ -322,11 +330,15 @@ For live MLX inference benchmarking, use the Xcode-built binary path described a
 Benchmark-backed summary of what actually improved and what did not:
 
 - `docs/local-inference-performance.md`
+- `NEW-BASELINE.md`
 
-Latest post-MCP spot check:
+Latest benchmark notes:
 
-- `results/2026-05-12-post-mcp-session-c1.results.json`
-- Compared with `results/2026-04-24-full-xcode-session-c1-c1.results.json`, this post-MCP session benchmark did not show a regression signal on the sampled models.
+- `results/2026-05-19-fullscope-session-c3-fixed-c1.results.json`
+- `results/2026-05-19-fullscope-large-system-c3-fixed-seq-c1.results.json`
+- `results/2026-05-19-fullscope-stateless-c3-fixed-seq-c1.results.json`
+- Compared with the older `2026-04-24` full-Xcode baseline, these reruns are much faster.
+- Compared with the stronger `2026-05-17` vmlx-fixed session benchmark, they are slightly slower, so the latest rerun is best interpreted as a stability recovery rather than a new performance high.
 
 ## Releases
 

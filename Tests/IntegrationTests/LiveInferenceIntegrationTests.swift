@@ -604,12 +604,7 @@ struct LiveInferenceIntegrationTests {
     }
 
     private func stopServer(_ process: Process) {
-        if process.isRunning,
-           let args = process.arguments,
-           let portIndex = args.firstIndex(of: "--port"),
-           portIndex + 1 < args.count,
-           let port = Int(args[portIndex + 1])
-        {
+        if let port = processPort(for: process) {
             sendShutdownSignal(port: port)
         }
 
@@ -617,6 +612,18 @@ struct LiveInferenceIntegrationTests {
             process.terminate()
             process.waitUntilExit()
         }
+    }
+
+    private func processPort(for process: Process) -> Int? {
+        guard process.isRunning, let args = process.arguments else {
+            return nil
+        }
+
+        guard let portIndex = args.firstIndex(of: "--port"), portIndex + 1 < args.count else {
+            return nil
+        }
+
+        return Int(args[portIndex + 1])
     }
 
     private func sendShutdownSignal(port: Int) {

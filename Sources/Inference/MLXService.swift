@@ -573,20 +573,6 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
         return true
     }
-
-    private static func normalizedEvent(from event: ModelRuntimeEvent) -> NormalizedStreamEvent? {
-        switch event {
-        case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
-            .usage(
-                promptTokens: promptTokens,
-                completionTokens: completionTokens,
-                cachedTokens: cachedTokens,
-                loopDetected: loopDetected
-            )
-        default:
-            event.normalized
-        }
-    }
 }
 
 public enum MLXServiceError: Error, Sendable, Equatable, CustomStringConvertible {

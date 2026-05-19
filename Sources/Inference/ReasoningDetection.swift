@@ -3,15 +3,6 @@ import Foundation
 public enum ReasoningSegment: Equatable, Sendable {
     case content(String)
     case reasoning(String)
-
-    var runtimeEvent: ModelRuntimeEvent? {
-        switch self {
-        case let .content(text):
-            text.isEmpty ? nil : .tokens(text)
-        case let .reasoning(text):
-            .reasoning(text)
-        }
-    }
 }
 
 public struct ReasoningDetection: Sendable {

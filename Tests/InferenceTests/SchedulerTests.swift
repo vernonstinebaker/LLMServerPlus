@@ -466,7 +466,7 @@ struct SchedulerMetricsTests {
     }
 
     @Test("GenerationSessionManaging falls back to local counts when backend has no concurrency snapshot")
-    func queueSnapshotFallsBackToLocalCounts() async throws {
+    func queueSnapshotFallsBackToLocalCounts() async {
         let runtime = GenerationSessionManager(
             generationBackend: MetricsBackend(snapshot: nil),
             maxConcurrentSlots: 1,

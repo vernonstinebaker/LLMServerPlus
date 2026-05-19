@@ -172,6 +172,20 @@ struct GeminiHandlerTests {
         #expect(received?.maxTokens == 128)
     }
 
+    @Test("handleGenerateContent passes explicit priority to service")
+    func handleGenerateContentPassesPriority() async throws {
+        let service = MockGeminiModelService()
+        let handler = GeminiHandler(modelService: service)
+
+        let request = GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "Hi")])]
+        )
+        let body = try JSONCoding.encode(request)
+        _ = await handler.handleGenerateContent(model: "gemini-pro", body: body, priority: .low)
+
+        #expect(await service.lastPriority == .low)
+    }
+
     @Test("handleGenerateContent returns 400 for missing body")
     func handleGenerateContentMissingBody() async {
         let handler = GeminiHandler(modelService: MockGeminiModelService())
@@ -283,6 +297,7 @@ struct GeminiHandlerTests {
 
 private actor MockGeminiModelService: ModelService {
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
+    private(set) var lastPriority: RequestPriority?
     let finishReason: String
     let shouldThrow: Bool
     let shouldThrowQueueFull: Bool
@@ -332,8 +347,12 @@ private actor MockGeminiModelService: ModelService {
         _slotCapacity
     }
 
-    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
+        lastPriority = priority
         if shouldThrowQueueFull { throw SchedulerError.queueFull }
         if shouldThrow { throw MockGeminiError.intentional }
         let effectiveFinishReason = toolCallsResponse != nil ? "tool_calls" : finishReason
@@ -350,10 +369,23 @@ private actor MockGeminiModelService: ModelService {
         )
     }
 
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request, priority: .normal)
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        lastRequest = request
+        lastPriority = priority
+        return AsyncThrowingStream { $0.finish() }
+    }
+
     func streamChat(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
-        AsyncThrowingStream { $0.finish() }
+        try await streamChat(request: request, priority: .normal)
     }
 }
 

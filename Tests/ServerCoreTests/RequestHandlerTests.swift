@@ -105,6 +105,50 @@ struct RequestHandlerTests {
         #expect(status == .ok)
         #expect(await modelService.lastPriority == .high)
     }
+
+    @Test("anthropic route forwards X-Request-Priority to model service")
+    func anthropicRouteForwardsRequestPriorityHeader() async throws {
+        let modelService = StubModelService()
+        let channel = try await makeChannel(rateLimiter: nil, modelService: modelService)
+        let body = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "claude-3",
+            maxTokens: 16,
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/messages",
+            headers: [("Content-Type", "application/json"), ("X-Request-Priority", "low")],
+            body: body
+        )
+
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+        #expect(await modelService.lastPriority == .low)
+    }
+
+    @Test("gemini route forwards X-Request-Priority to model service")
+    func geminiRouteForwardsRequestPriorityHeader() async throws {
+        let modelService = StubModelService()
+        let channel = try await makeChannel(rateLimiter: nil, modelService: modelService)
+        let body = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "hi")])]
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1beta/models/gemini-pro:generateContent",
+            headers: [("Content-Type", "application/json"), ("X-Request-Priority", "high")],
+            body: body
+        )
+
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+        #expect(await modelService.lastPriority == .high)
+    }
 }
 
 // MARK: - Helpers

@@ -12,7 +12,10 @@ public struct AnthropicHandler {
         self.modelService = modelService
     }
 
-    public func handleMessages(body: Data?) async -> (
+    public func handleMessages(
+        body: Data?,
+        priority: RequestPriority = .normal
+    ) async -> (
         status: HTTPResponseStatus,
         json: String,
         headers: [(String, String)]
@@ -30,7 +33,7 @@ public struct AnthropicHandler {
         let bp = await modelService.backpressureHeaders()
 
         do {
-            let response = try await modelService.completeChat(request: openAIRequest)
+            let response = try await modelService.completeChat(request: openAIRequest, priority: priority)
             let anthropicResponse = AnthropicFormatMapper.openAIResponseToAnthropic(response, request: request)
             return try (.ok, JSONCoding.encodeString(anthropicResponse), bp.headers)
         } catch SchedulerError.queueFull {
@@ -47,6 +50,7 @@ public struct AnthropicHandler {
     // swiftlint:disable:next cyclomatic_complexity
     public func handleMessagesStream(
         body: Data?,
+        priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
         corsHeaders: [(String, String)]
@@ -103,7 +107,7 @@ public struct AnthropicHandler {
         }
 
         do {
-            let stream = try await modelService.streamChat(request: openAIRequest)
+            let stream = try await modelService.streamChat(request: openAIRequest, priority: priority)
             keepAliveTask.cancel()
             var promptTokens: Int?
             var completionTokens: Int?

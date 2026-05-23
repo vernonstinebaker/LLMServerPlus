@@ -82,6 +82,14 @@ struct GenerationSessionManagerTests {
         let config = #"{"architectures":["Qwen3_5ForConditionalGeneration"],"vision_config":{}}"#
         try config.write(to: directory.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
 
+        // Real vision models must also have a complete preprocessor
+        let preproc = #"{"image_mean":[0.5,0.5,0.5]}"#
+        try preproc.write(
+            to: directory.appendingPathComponent("preprocessor_config.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+
         #expect(isVisionModel(at: directory))
     }
 
@@ -112,6 +120,13 @@ struct GenerationSessionManagerTests {
         let config = #"{"architectures":["SomeTextModel"],"image_token_id":123}"#
         try config.write(to: directory.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
 
+        let preproc = #"{"image_mean":[0.5,0.5,0.5]}"#
+        try preproc.write(
+            to: directory.appendingPathComponent("preprocessor_config.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+
         #expect(isVisionModel(at: directory))
     }
 
@@ -133,7 +148,30 @@ struct GenerationSessionManagerTests {
         """#
         try config.write(to: directory.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
 
+        let preproc = #"{"image_mean":[0.5,0.5,0.5]}"#
+        try preproc.write(
+            to: directory.appendingPathComponent("preprocessor_config.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+
         #expect(isVisionModel(at: directory))
+    }
+
+    @Test("qwen3 text model without preprocessor_config is treated as text-only")
+    func qwen3TextModelNotVision() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString,
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        // unsolth/Qwen3.6 style: config.json has no vision keys, no preprocessor_config.json
+        let config = #"{"architectures":["Qwen3ForCausalLM"]}"#
+        try config.write(to: directory.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+
+        #expect(!isVisionModel(at: directory))
     }
 
     @Test("chat mapping preserves tool call transcript markers")

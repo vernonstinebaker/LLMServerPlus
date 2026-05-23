@@ -60,17 +60,31 @@ public func isVisionModel(at modelURL: URL) -> Bool {
     {
         return false
     }
-    if object.visionConfig || object.imageTokenID != nil || object.videoTokenID != nil {
-        return true
-    }
-    if let architectures = object.architectures {
-        return architectures.contains { architecture in
-            architecture.localizedCaseInsensitiveContains("conditionalgeneration")
-                || architecture.localizedCaseInsensitiveContains("vision")
-                || architecture.localizedCaseInsensitiveContains("vlm")
+
+    // If any vision hint exists in config.json, require a complete preprocessor
+    // that actually contains image_mean. This catches partial VLM configs from
+    // forks such as unsolth/Qwen3.6 that lack the required image preprocessor keys.
+    let hasVisionHint = object.visionConfig
+        || object.imageTokenID != nil
+        || object.videoTokenID != nil
+        || (object.architectures?.contains { arch in
+            arch.localizedCaseInsensitiveContains("conditionalgeneration")
+                || arch.localizedCaseInsensitiveContains("vision")
+                || arch.localizedCaseInsensitiveContains("vlm")
+        } ?? false)
+
+    if hasVisionHint {
+        let preprocURL = modelURL.appendingPathComponent("preprocessor_config.json")
+        guard
+            let preprocData = try? Data(contentsOf: preprocURL),
+            let preprocObj = try? JSONSerialization.jsonObject(with: preprocData) as? [String: Any],
+            preprocObj["image_mean"] != nil else
+        {
+            return false
         }
     }
-    return false
+
+    return hasVisionHint
 }
 
 public func cacheLimitForLoad(weightsSizeBytes: Int64, systemMax: Int) -> Int {

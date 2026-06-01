@@ -5,6 +5,7 @@ import Providers
 public struct ModelServiceRouter: ModelService {
     private let localService: any ModelService
     private let providers: [String: any ProviderService]
+    private let remoteModelCache = RemoteModelListCache()
 
     public init(localService: any ModelService, providers: [String: any ProviderService]) {
         self.localService = localService
@@ -14,8 +15,8 @@ public struct ModelServiceRouter: ModelService {
     public func listModels() async -> [ModelInfo] {
         await withTaskGroup(of: [ModelInfo].self) { group in
             group.addTask { await localService.listModels() }
-            for provider in providers.values {
-                group.addTask { await (try? provider.listModels()) ?? [] }
+            for (name, provider) in providers {
+                group.addTask { await remoteModelCache.models(providerName: name, provider: provider) }
             }
             var all: [ModelInfo] = []
             for await models in group {
@@ -89,6 +90,48 @@ public struct ModelServiceRouter: ModelService {
             return ProviderAdapter(provider: provider)
         }
         return localService
+    }
+}
+
+public actor RemoteModelListCache {
+    private struct CacheEntry {
+        let models: [ModelInfo]
+        let timestamp: Date
+    }
+
+    private let ttl: TimeInterval
+    private var cache: [String: CacheEntry] = [:]
+    private var inFlight: [String: Task<[ModelInfo], Error>] = [:]
+
+    public init(ttl: TimeInterval = 300) {
+        self.ttl = ttl
+    }
+
+    public func models(providerName: String, provider: any ProviderService) async -> [ModelInfo] {
+        let now = Date()
+        if let entry = cache[providerName], now.timeIntervalSince(entry.timestamp) < ttl {
+            return entry.models
+        }
+
+        if let task = inFlight[providerName] {
+            return await resolvedModels(from: task, providerName: providerName)
+        }
+
+        let task = Task { try await provider.listModels() }
+        inFlight[providerName] = task
+        let models = await resolvedModels(from: task, providerName: providerName)
+        inFlight[providerName] = nil
+        return models
+    }
+
+    private func resolvedModels(from task: Task<[ModelInfo], Error>, providerName: String) async -> [ModelInfo] {
+        do {
+            let models = try await task.value
+            cache[providerName] = CacheEntry(models: models, timestamp: Date())
+            return models
+        } catch {
+            return cache[providerName]?.models ?? []
+        }
     }
 }
 

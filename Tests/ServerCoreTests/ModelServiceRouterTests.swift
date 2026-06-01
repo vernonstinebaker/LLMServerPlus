@@ -26,6 +26,61 @@ struct ModelServiceRouterTests {
         #expect(models.map(\.id) == ["local/model", "openai/gpt-4o"])
     }
 
+    @Test("listModels coalesces concurrent remote provider listing")
+    func listModelsCoalescesConcurrentRemoteListing() async {
+        let local = TestModelService(models: [])
+        let remote = CountingProviderService(models: [ModelInfo(
+            id: "openai/gpt-4o",
+            name: "gpt-4o",
+            path: "",
+            sizeBytes: 0
+        )])
+        let router = ModelServiceRouter(localService: local, providers: ["openai": remote])
+
+        async let first = router.listModels()
+        async let second = router.listModels()
+        let models = await first + second
+
+        #expect(models.count { $0.id == "openai/gpt-4o" } == 2)
+        #expect(await remote.listCallCount == 1)
+    }
+
+    @Test("listModels returns cached remote models after refresh failure")
+    func listModelsReturnsCachedRemoteModelsAfterRefreshFailure() async {
+        let remote = CountingProviderService(models: [ModelInfo(
+            id: "openai/gpt-4o",
+            name: "gpt-4o",
+            path: "",
+            sizeBytes: 0
+        )])
+        let cache = RemoteModelListCache(ttl: 0)
+
+        let initial = await cache.models(providerName: "openai", provider: remote)
+        await remote.setShouldFail(true)
+        let cached = await cache.models(providerName: "openai", provider: remote)
+
+        #expect(initial.map(\.id) == ["openai/gpt-4o"])
+        #expect(cached.map(\.id) == ["openai/gpt-4o"])
+        #expect(await remote.listCallCount == 2)
+    }
+
+    @Test("listModels uses cached remote models while cache is fresh")
+    func listModelsUsesFreshRemoteCache() async {
+        let local = TestModelService(models: [])
+        let remote = CountingProviderService(models: [ModelInfo(
+            id: "openai/gpt-4o",
+            name: "gpt-4o",
+            path: "",
+            sizeBytes: 0
+        )])
+        let router = ModelServiceRouter(localService: local, providers: ["openai": remote])
+
+        _ = await router.listModels()
+        _ = await router.listModels()
+
+        #expect(await remote.listCallCount == 1)
+    }
+
     @Test("completeChat routes provider models and strips prefix")
     func completeChatRoutesProvider() async throws {
         let local = TestModelService(models: [])
@@ -379,6 +434,51 @@ private actor TestProviderService: ProviderService {
     {
         lastStreamNormalizedRequest = request
         return AsyncThrowingStream { continuation in
+            continuation.finish()
+        }
+    }
+}
+
+private actor CountingProviderService: ProviderService {
+    let providerName = "openai"
+    private let models: [ModelInfo]
+    private(set) var listCallCount = 0
+    private var shouldFail = false
+
+    init(models: [ModelInfo]) {
+        self.models = models
+    }
+
+    func setShouldFail(_ value: Bool) {
+        shouldFail = value
+    }
+
+    func listModels() async throws -> [ModelInfo] {
+        listCallCount += 1
+        try await Task.sleep(for: .milliseconds(50))
+        if shouldFail {
+            throw ProviderError.requestFailed("model list failed")
+        }
+        return models
+    }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        OpenAIModels.ChatCompletionResponse(
+            id: "provider-response",
+            created: 0,
+            model: request.model,
+            choices: [OpenAIModels.Choice(
+                index: 0,
+                message: .init(role: "assistant", content: .text("ok")),
+                finishReason: "stop"
+            )]
+        )
+    }
+
+    func streamChat(request _: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
+        AsyncThrowingStream { continuation in
             continuation.finish()
         }
     }

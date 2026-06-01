@@ -8,4 +8,14 @@ public extension URLSession {
         config.httpShouldUsePipelining = true
         return URLSession(configuration: config)
     }
+
+    static func makeModelListSession() -> URLSession {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpMaximumConnectionsPerHost = 2
+        config.timeoutIntervalForRequest = 30
+        config.timeoutIntervalForResource = 30
+        config.waitsForConnectivity = false
+        config.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        return URLSession(configuration: config)
+    }
 }

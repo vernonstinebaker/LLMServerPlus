@@ -5,25 +5,28 @@ public struct GeminiProvider: ProviderService {
     public let providerName: String
     private let baseURL: String
     private let apiKey: String
-    private let transport: any HTTPTransport
+    private let chatTransport: any HTTPTransport
+    private let modelListTransport: any HTTPTransport
 
     public init(
         baseURL: String,
         apiKey: String,
         name: String = "gemini",
-        transport: any HTTPTransport = URLSession.shared
+        transport: (any HTTPTransport)? = nil,
+        modelListTransport: (any HTTPTransport)? = nil
     ) {
         providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
-        self.transport = transport
+        chatTransport = transport ?? URLSession.makePooledSession()
+        self.modelListTransport = modelListTransport ?? transport ?? URLSession.makeModelListSession()
     }
 
     public func listModels() async throws -> [ModelInfo] {
         var request = URLRequest(url: URL(string: "\(baseURL)/models?key=\(apiKey)")!)
         request.timeoutInterval = 30
 
-        let (data, response) = try await transport.data(for: request)
+        let (data, response) = try await modelListTransport.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ProviderError.requestFailed("Gemini models list failed (HTTP \(code))")
@@ -65,7 +68,7 @@ public struct GeminiProvider: ProviderService {
             )
         ))
 
-        let (data, response) = try await transport.data(for: httpRequest)
+        let (data, response) = try await chatTransport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
             throw ProviderError.requestFailed("No HTTP response")
         }
@@ -92,7 +95,7 @@ public struct GeminiProvider: ProviderService {
             )
         ))
 
-        let (lineStream, response) = try await transport.byteStream(for: httpRequest)
+        let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ProviderError.requestFailed("Gemini stream failed (HTTP \(code))")
@@ -175,7 +178,7 @@ public struct GeminiProvider: ProviderService {
             )
         ))
 
-        let (lineStream, response) = try await transport.byteStream(for: httpRequest)
+        let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
             throw ProviderError.requestFailed("Gemini stream failed (HTTP \(code))")

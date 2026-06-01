@@ -3,7 +3,7 @@ import LLMServerModels
 import NIOHTTP1
 
 struct ProvidersHandler {
-    static let probeTimeoutSeconds: TimeInterval = 30
+    static let probeTimeoutSeconds: TimeInterval = 5
 
     private let currentConfig: @Sendable () -> ServerConfig
     private let mutate: @Sendable (ServerConfig) async throws -> ServerConfig
@@ -20,18 +20,33 @@ struct ProvidersHandler {
     }
 
     static func probeRequest(for provider: RemoteProviderConfig) -> URLRequest? {
-        guard let baseURL = URL(string: provider.baseURL) else {
+        let trimmedBaseURL = provider.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard let baseURL = URL(string: trimmedBaseURL) else {
             return nil
         }
-        let modelsPath = baseURL.path.hasSuffix("/v1") ? "models" : "v1/models"
+        let normalizedPath = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        let modelsPath = normalizedPath.hasSuffix("v1") ? "models" : "v1/models"
         let modelsURL = baseURL.appendingPathComponent(modelsPath)
         var request = URLRequest(url: modelsURL, timeoutInterval: probeTimeoutSeconds)
         request.httpMethod = "GET"
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         if let key = provider.resolvedAPIKey() {
             request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
         }
         return request
     }
+
+    static func probeSessionConfiguration() -> URLSessionConfiguration {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = probeTimeoutSeconds
+        cfg.timeoutIntervalForResource = probeTimeoutSeconds
+        cfg.httpMaximumConnectionsPerHost = 1
+        cfg.waitsForConnectivity = false
+        cfg.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        return cfg
+    }
+
+    private static let probeSession = URLSession(configuration: probeSessionConfiguration())
 
     private static let defaultProbe: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { provider in
         guard let request = probeRequest(for: provider) else {
@@ -42,15 +57,9 @@ struct ProvidersHandler {
                 lastError: "invalid base URL"
             )
         }
-        let session = URLSession(configuration: {
-            let cfg = URLSessionConfiguration.ephemeral
-            cfg.timeoutIntervalForRequest = probeTimeoutSeconds
-            cfg.timeoutIntervalForResource = probeTimeoutSeconds
-            return cfg
-        }())
         let start = Date()
         do {
-            let (_, response) = try await session.data(for: request)
+            let (_, response) = try await probeSession.data(for: request)
             let latencyMs = Date().timeIntervalSince(start) * 1000
             let reachable = (response as? HTTPURLResponse).map { $0.statusCode < 500 } ?? false
             return ProviderHealthEntry(name: provider.name, reachable: reachable, latencyMs: latencyMs, lastError: nil)

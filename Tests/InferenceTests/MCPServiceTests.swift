@@ -434,6 +434,62 @@ struct MCPServiceTests {
         await manager.stopProxyServer()
     }
 
+    @Test("callTool can route inferred prefixed tool while registry refresh is stale")
+    func callToolRoutesInferredPrefixedToolWhenRegistryIsStale() async throws {
+        let marker = UUID().uuidString
+        let scriptURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("mcp-stale-registry-\(marker).rb")
+        let script = [
+            "#!/usr/bin/env ruby",
+            "require 'json'",
+            "",
+            "$stdout.sync = true",
+            "",
+            "def send(id, result)",
+            "  puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result })",
+            "end",
+            "",
+            "STDIN.each_line do |line|",
+            "  message = JSON.parse(line)",
+            "",
+            "  case message['method']",
+            "  when 'initialize'",
+            "    send(message['id'], {",
+            "      'protocolVersion' => '2025-11-25',",
+            "      'capabilities' => { 'tools' => {} },",
+            "      'serverInfo' => { 'name' => 'stale-registry', 'version' => '1.0.0' },",
+            "    })",
+            "  when 'notifications/initialized'",
+            "    next",
+            "  when 'tools/list'",
+            "    send(message['id'], { 'tools' => [] })",
+            "  when 'tools/call'",
+            "    if message.dig('params', 'name') == 'echo'",
+            "      send(message['id'], { 'content' => [{ 'type' => 'text', 'text' => 'hello' }] })",
+            "      exit 0",
+            "    end",
+            "  end",
+            "end"
+        ].joined(separator: "\n")
+        try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+
+        let server = MCPServerConfig(
+            name: "stale",
+            transport: .stdio,
+            command: scriptURL.path,
+            autoConnect: true
+        )
+        let manager = MCPServiceManager(configuredServers: [server], connectTimeout: .seconds(2))
+
+        let response = try await manager.callTool(name: "stale_echo", arguments: .object(["text": .string("hello")]))
+
+        #expect(response.content.first?.text == "hello")
+
+        await manager.stopProxyServer()
+    }
+
     @Test("callTool preserves structured content and top-level meta from stdio server")
     func callToolPreservesStructuredContentAndMeta() async throws {
         let scriptURL = try makeSTDIOFixtureScript(name: "mcp-rich-result")

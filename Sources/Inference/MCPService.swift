@@ -312,26 +312,28 @@ public final actor MCPServiceManager: MCPService {
     }
 
     public func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {
-        guard let tool = await registeredTool(named: name) else {
+        let registeredTool = await registeredTool(named: name)
+        let fallbackTool = registeredTool == nil ? await fallbackTool(named: name) : nil
+        guard let resolvedTool = registeredTool ?? fallbackTool else {
             throw MCPServiceError.toolNotFound(name)
         }
 
-        guard let server = configuredServers.first(where: { $0.id == tool.serverID }) else {
-            throw MCPServiceError.serverNotConnected(tool.serverName)
+        guard let server = configuredServers.first(where: { $0.id == resolvedTool.serverID }) else {
+            throw MCPServiceError.serverNotConnected(resolvedTool.serverName)
         }
 
-        if connections[tool.serverID] == nil {
+        if connections[resolvedTool.serverID] == nil {
             try await connectIfNeeded(server)
         }
 
-        guard let connection = connections[tool.serverID] else {
-            throw MCPServiceError.serverNotConnected(tool.serverName)
+        guard let connection = connections[resolvedTool.serverID] else {
+            throw MCPServiceError.serverNotConnected(resolvedTool.serverName)
         }
 
         let argsObject = try Self.argumentsObject(from: arguments)
 
         let result = try await callTool(
-            tool.originalName,
+            resolvedTool.originalName,
             arguments: argsObject,
             on: connection.client,
             timeout: server.toolCallTimeoutSeconds
@@ -416,6 +418,52 @@ public final actor MCPServiceManager: MCPService {
         }
 
         return toolsByName[name]
+    }
+
+    private func fallbackTool(named name: String) async -> RegisteredTool? {
+        guard let server = inferredServer(forPrefixedToolName: name) else {
+            return nil
+        }
+
+        if let attempt = connectionAttempts[server.id] {
+            _ = try? await attempt.task.value
+        }
+
+        if connections[server.id] == nil {
+            try? await connectIfNeeded(server)
+        }
+
+        if let registered = toolsByName[name] {
+            return registered
+        }
+
+        let state = states[server.id] ?? MCPServerState(id: server.id)
+        guard connections[server.id] != nil, state.toolCount == 0 else {
+            return nil
+        }
+
+        return RegisteredTool(
+            serverID: server.id,
+            serverName: server.name,
+            prefixedName: name,
+            originalName: originalToolName(fromPrefixedName: name, server: server),
+            title: nil,
+            description: nil,
+            inputSchema: .object([:]),
+            outputSchema: nil,
+            annotations: nil,
+            icons: nil,
+            meta: nil
+        )
+    }
+
+    private func originalToolName(fromPrefixedName name: String, server: MCPServerConfig) -> String {
+        let prefix = server.toolPrefix.isEmpty ? MCPServerConfig.sanitizedToolPrefix(server.name) : server.toolPrefix
+        let prefixWithSeparator = prefix + "_"
+        guard name.hasPrefix(prefixWithSeparator) else {
+            return name
+        }
+        return String(name.dropFirst(prefixWithSeparator.count))
     }
 
     private func inferredServer(forPrefixedToolName name: String) -> MCPServerConfig? {

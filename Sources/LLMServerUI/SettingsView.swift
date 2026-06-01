@@ -305,6 +305,7 @@ public struct SettingsView: View {
                 default: EmptyView()
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 24)
             .padding(.top, 20)
             .padding(.bottom, 24)

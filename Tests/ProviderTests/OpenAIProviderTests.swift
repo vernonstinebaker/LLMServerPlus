@@ -65,6 +65,81 @@ struct OpenAIProviderTests {
         #expect(config.httpShouldUsePipelining == true)
     }
 
+    @Test("modelListSession uses isolated low-pressure URLSessionConfiguration")
+    func modelListSessionConfiguration() {
+        let session = URLSession.makeModelListSession()
+        let config = session.configuration
+        #expect(config.httpMaximumConnectionsPerHost == 2)
+        #expect(config.timeoutIntervalForRequest == 30)
+        #expect(config.timeoutIntervalForResource == 30)
+        #expect(config.waitsForConnectivity == false)
+        #expect(config.requestCachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
+    }
+
+    @Test("listModels uses model list transport while completeChat uses chat transport")
+    func listModelsUsesSeparateTransportFromChat() async throws {
+        let calls = LockedStrings()
+        let chatTransport = TestHTTPTransport(
+            dataHandler: { request in
+                await calls.append("chat:\(request.url?.path ?? "")")
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                let body = try JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "gpt-4o",
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
+                ))
+                return (body, response)
+            },
+            streamHandler: { _ in
+                throw ProviderError.notImplemented
+            }
+        )
+        let modelListTransport = TestHTTPTransport(
+            dataHandler: { request in
+                await calls.append("models:\(request.url?.path ?? "")")
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                let body = try JSONCoding.encode(OpenAIModels.ModelsResponse(data: [
+                    .init(id: "gpt-4o")
+                ]))
+                return (body, response)
+            },
+            streamHandler: { _ in
+                throw ProviderError.notImplemented
+            }
+        )
+
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "secret",
+            transport: chatTransport,
+            modelListTransport: modelListTransport
+        )
+
+        let models = try await provider.listModels()
+        _ = try await provider.completeChat(request: .init(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
+
+        #expect(models.map(\.id) == ["openai/gpt-4o"])
+        #expect(await calls.get() == ["models:/v1/models", "chat:/v1/chat/completions"])
+    }
+
     @Test("completeChat sets Accept-Encoding gzip header")
     func completeChatSetsAcceptEncodingHeader() async throws {
         let headerBox = LockedData()

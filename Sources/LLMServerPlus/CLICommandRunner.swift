@@ -278,10 +278,11 @@ enum CLICommandRunner {
     }
 
     static func buildRemoteLister(from providers: [String: any ProviderService]) -> @Sendable () async -> [ModelInfo] {
-        {
+        let cache = RemoteModelListCache()
+        return {
             await withTaskGroup(of: [ModelInfo].self) { group in
-                for provider in providers.values {
-                    group.addTask { await (try? provider.listModels()) ?? [] }
+                for (name, provider) in providers {
+                    group.addTask { await cache.models(providerName: name, provider: provider) }
                 }
                 var all: [ModelInfo] = []
                 for await models in group {

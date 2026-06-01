@@ -115,6 +115,14 @@ struct ProvidersHandlerTests {
         #expect(request?.url?.absoluteString == "https://openrouter.ai/api/v1/models")
         #expect(request?.httpMethod == "GET")
         #expect(request?.timeoutInterval == ProvidersHandler.probeTimeoutSeconds)
+        #expect(request?.cachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
+    }
+
+    @Test("probeRequest does not duplicate v1 when base URL has trailing slash")
+    func probeRequestNormalizesTrailingSlashV1BaseURL() {
+        let provider = RemoteProviderConfig(name: "openrouter", baseURL: "https://openrouter.ai/api/v1/")
+        let request = ProvidersHandler.probeRequest(for: provider)
+        #expect(request?.url?.absoluteString == "https://openrouter.ai/api/v1/models")
     }
 
     @Test("probeRequest inserts v1 path for non-v1 base URLs")
@@ -123,6 +131,16 @@ struct ProvidersHandlerTests {
         let request = ProvidersHandler.probeRequest(for: provider)
         #expect(request?.url?.absoluteString == "https://api.z.ai/api/coding/paas/v4/v1/models")
         #expect(request?.httpMethod == "GET")
+    }
+
+    @Test("probeSessionConfiguration limits health-check connection pressure")
+    func probeSessionConfigurationLimitsConnectionPressure() {
+        let configuration = ProvidersHandler.probeSessionConfiguration()
+        #expect(configuration.timeoutIntervalForRequest == ProvidersHandler.probeTimeoutSeconds)
+        #expect(configuration.timeoutIntervalForResource == ProvidersHandler.probeTimeoutSeconds)
+        #expect(configuration.httpMaximumConnectionsPerHost == 1)
+        #expect(configuration.waitsForConnectivity == false)
+        #expect(configuration.requestCachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
     }
 
     @Test("GET providers/openai/health returns health for single provider")

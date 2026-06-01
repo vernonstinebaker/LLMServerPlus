@@ -95,6 +95,7 @@ struct MCPServerCard: View {
                             .lineLimit(1)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 Spacer(minLength: 8)
                 if toolCount > 0 {
                     Button {
@@ -113,6 +114,8 @@ struct MCPServerCard: View {
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(Capsule().fill(Color.primary.opacity(0.06)))
+                        .frame(minWidth: 38, minHeight: 28)
+                        .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("mcp.server.disclosure.\(server.name)")
                     .buttonStyle(.plain)
@@ -123,6 +126,8 @@ struct MCPServerCard: View {
                         Image(systemName: "pencil")
                             .font(.system(size: 12))
                             .foregroundStyle(.secondary)
+                            .frame(width: 28, height: 28)
+                            .contentShape(Rectangle())
                     }
                     .accessibilityIdentifier("mcp.server.edit.\(server.name)")
                     .buttonStyle(.plain)
@@ -132,12 +137,15 @@ struct MCPServerCard: View {
                     Image(systemName: "trash")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityIdentifier("mcp.server.delete.\(server.name)")
                 .buttonStyle(.plain)
                 .help("Remove")
             }
             .padding(.vertical, 9)
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if expanded, !tools.isEmpty {
                 Divider().opacity(0.4).padding(.leading, 30)
@@ -178,11 +186,13 @@ struct MCPServerCard: View {
                         Divider().opacity(0.3).padding(.leading, 34)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
 
             Divider().opacity(0.4).padding(.leading, 30)
         }
         .opacity(server.enabled ? 1.0 : 0.65)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func metadataSummary(for tool: MCPToolDescriptor) -> String {

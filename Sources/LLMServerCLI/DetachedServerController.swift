@@ -3,16 +3,13 @@ import LLMServerModels
 import os.log
 
 public struct DetachedServerHandle: Sendable {
-    public let config: ServerConfig
     private let stopClosure: @Sendable () async -> Void
     private let waitForTerminationClosure: @Sendable () async -> Void
 
     public init(
-        config: ServerConfig,
         stop: @escaping @Sendable () async -> Void,
         waitForTermination: @escaping @Sendable () async -> Void = {}
     ) {
-        self.config = config
         stopClosure = stop
         waitForTerminationClosure = waitForTermination
     }
@@ -51,7 +48,6 @@ public enum DetachedServerController {
             guard process.isRunning else { break }
             if await isHealthy(host: host, port: config.port) {
                 return DetachedServerHandle(
-                    config: config,
                     stop: {
                         await stopProcess(process: process, host: host, port: config.port)
                     },
@@ -101,12 +97,7 @@ public enum DetachedServerController {
         }
     }
 
-    public static func stopRunningServer(host: String, port: Int) async {
-        guard let url = URL(string: "http://\(host):\(port)/v1/shutdown") else { return }
-        var request = URLRequest(url: url, timeoutInterval: 2)
-        request.httpMethod = "POST"
-        _ = try? await URLSession.shared.data(for: request)
-    }
+
 
     public static func isHealthy(host: String, port: Int) async -> Bool {
         guard let url = URL(string: "http://\(host):\(port)/health") else { return false }

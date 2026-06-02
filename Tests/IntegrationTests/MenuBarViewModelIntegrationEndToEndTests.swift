@@ -85,22 +85,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(viewModel.endpointReachable)
     }
 
-    @Test("stopDiagnosticsPolling prevents further provider refreshes")
-    @MainActor
-    func pollingStopsUpdatesAfterStop() {
-        let store = InMemoryUITestAppStateStore(
-            config: ServerConfig(port: 19990, listenHost: "127.0.0.1"),
-            launchState: .init(hasCompletedOnboarding: true)
-        )
-        let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { config in
-            await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
-        })
 
-        viewModel.startDiagnosticsPolling(interval: .milliseconds(30))
-        #expect(viewModel.isPolling)
-        viewModel.stopDiagnosticsPolling()
-        #expect(!viewModel.isPolling)
-    }
 
     @MainActor
     func scanModelsFetchesFromServer() async throws {

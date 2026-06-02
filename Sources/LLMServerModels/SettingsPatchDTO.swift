@@ -25,55 +25,7 @@ public struct SettingsPatchDTO: Codable {
     public var localWiredLimitMB: Int??
     public var distributedInference: DistributedInferenceConfig?
 
-    public init(
-        port: Int? = nil,
-        modelsDirectory: String? = nil,
-        authToken: String?? = nil,
-        allowedOrigins: [String]? = nil,
-        trustLoopback: Bool? = nil,
-        listenHost: String? = nil,
-        mcpEnabled: Bool? = nil,
-        logLevel: LogLevel? = nil,
-        modelIdleTimeoutSeconds: Int? = nil,
-        maxCachedModels: Int? = nil,
-        maxConcurrentInferenceSlots: Int? = nil,
-        maxInferenceQueueDepth: Int? = nil,
-        maxPrefixCachesPerModel: Int? = nil,
-        maxPrefixKeyTokens: Int? = nil,
-        kvCachePolicy: KVCachePolicy? = nil,
-        localTopP: Float?? = nil,
-        localKVBits: Int?? = nil,
-        localKVGroupSize: Int?? = nil,
-        localQuantizedKVStart: Int?? = nil,
-        localMaxKVSize: Int?? = nil,
-        localPrefillStepSize: Int?? = nil,
-        localWiredLimitMB: Int?? = nil,
-        distributedInference: DistributedInferenceConfig? = nil
-    ) {
-        self.port = port
-        self.modelsDirectory = modelsDirectory
-        self.authToken = authToken
-        self.allowedOrigins = allowedOrigins
-        self.trustLoopback = trustLoopback
-        self.listenHost = listenHost
-        self.mcpEnabled = mcpEnabled
-        self.logLevel = logLevel
-        self.modelIdleTimeoutSeconds = modelIdleTimeoutSeconds
-        self.maxCachedModels = maxCachedModels
-        self.maxConcurrentInferenceSlots = maxConcurrentInferenceSlots
-        self.maxInferenceQueueDepth = maxInferenceQueueDepth
-        self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
-        self.maxPrefixKeyTokens = maxPrefixKeyTokens
-        self.kvCachePolicy = kvCachePolicy
-        self.localTopP = localTopP
-        self.localKVBits = localKVBits
-        self.localKVGroupSize = localKVGroupSize
-        self.localQuantizedKVStart = localQuantizedKVStart
-        self.localMaxKVSize = localMaxKVSize
-        self.localPrefillStepSize = localPrefillStepSize
-        self.localWiredLimitMB = localWiredLimitMB
-        self.distributedInference = distributedInference
-    }
+    public init() {}
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,

@@ -467,42 +467,34 @@ public actor MLXGenerationBackend: GenerationBackend {
 
 #if DEBUG || ENABLE_TESTING
     extension MLXGenerationBackend {
-        // periphery:ignore
         func _testCachedModelNames() -> Set<String> {
             Set(modelCache.keys)
         }
 
-        // periphery:ignore
         func _testActiveModelCount() -> Int {
             modelCache.count
         }
 
-        // periphery:ignore
         func _testHasIdleEvictionTask(for name: String) -> Bool {
             idleEvictionTasks[name] != nil
         }
 
-        // periphery:ignore
         func _testIdleTimeoutSeconds() -> Int {
             idleTimeoutSeconds
         }
 
-        // periphery:ignore
         func _testMaxConcurrentInferenceSlots() -> Int {
             maxConcurrentInferenceSlots
         }
 
-        // periphery:ignore
         func _testShouldEnableCompiledBatchDecode() -> Bool {
             shouldEnableCompiledBatchDecode()
         }
 
-        // periphery:ignore
         func _testCacheCoordinator(for name: String) -> CacheCoordinator? {
             modelCache[name]?.container.cacheCoordinator
         }
 
-        // periphery:ignore
         func _testCacheInvalidationCount() -> Int {
             cacheInvalidationCount
         }

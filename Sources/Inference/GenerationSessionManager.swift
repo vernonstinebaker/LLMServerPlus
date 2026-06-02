@@ -31,14 +31,17 @@ public actor GenerationSessionManager {
         self.maxQueueDepth = maxQueueDepth
     }
 
+    // periphery:ignore
     public func unloadModel(name: String) async {
         await generationBackend.unloadModel(name: name)
     }
 
+    // periphery:ignore
     public func unloadAllModels(except name: String? = nil) async {
         await generationBackend.unloadAllModels(except: name)
     }
 
+    // periphery:ignore
     public func loadModel(at path: String, name: String) async throws {
         try await generationBackend.preloadModel(at: path, name: name)
     }
@@ -227,10 +230,12 @@ public actor GenerationSessionManager {
         ephemeralSessionIds.removeAll()
     }
 
+    // periphery:ignore
     public func activeSlotCount() -> Int {
         activeTasks.count
     }
 
+    // periphery:ignore
     public func pendingQueueDepth() -> Int {
         pendingRequests.count
     }

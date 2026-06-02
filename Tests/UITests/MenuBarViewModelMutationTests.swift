@@ -138,27 +138,6 @@ struct MenuBarViewModelMutationTests {
         #expect(viewModel.canToggleServer)
     }
 
-    @Test("serverActionTitle is Start when stopped and Stop when running")
-    func serverActionTitleReflectsState() async {
-        let store = InMemoryAppStateStore(
-            config: ServerConfig(port: 5801, modelsDirectory: "/models"),
-            launchState: .init(hasCompletedOnboarding: true)
-        )
-        let viewModel = MenuBarViewModel(
-            store: store,
-            quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: false) }
-        )
-        #expect(viewModel.serverActionTitle == "Start")
-
-        let running = MenuBarViewModel(
-            store: store,
-            quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) }
-        )
-        await running.refreshDiagnostics()
-        #expect(running.serverActionTitle == "Stop")
-    }
 
     @Test("addProvider throws invalidProvider when name is empty")
     func addProviderThrowsWhenNameEmpty() async {

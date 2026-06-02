@@ -15,7 +15,6 @@ struct NullMCPService: MCPService {
         nil
     }
 
-    func refreshServers(_ servers: [MCPServerConfig]) async {}
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [])
     }

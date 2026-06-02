@@ -9,7 +9,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     typealias OutboundOut = HTTPServerResponsePart
 
     private let config: ServerConfig
-    private let rateLimiter: RateLimiter?
     private let logStore: RequestLogStore?
     private let inferenceLogStore: RequestLogStore?
     private let stateRef: NIOLoopBound<RequestState>
@@ -31,7 +30,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         config: ServerConfig,
         eventLoop: EventLoop,
         mcpService: (any MCPService)? = nil,
-        rateLimiter: RateLimiter? = nil,
         logStore: RequestLogStore? = nil,
         inferenceLogStore: RequestLogStore? = nil,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
@@ -42,7 +40,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         diskLoader: (@Sendable () -> ServerConfig?)? = nil
     ) {
         self.config = config
-        self.rateLimiter = rateLimiter
         self.logStore = logStore
         self.inferenceLogStore = inferenceLogStore
         self.mcpService = mcpService ?? NullMCPService()
@@ -84,7 +81,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var requestBodyBuffer: ByteBuffer?
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
         let part = unwrapInboundIn(data)
 
@@ -153,17 +149,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             let requestStart = Date()
 
             Task {
-                if let limiter = rateLimiter, await !limiter.allow() {
-                    self.sendJSON(
-                        status: .tooManyRequests,
-                        body: #"{"error":{"message":"Rate limit exceeded","type":"rate_limit_error"}}"#,
-                        corsHeaders: corsHeaders,
-                        loop: loop,
-                        ctxBound: ctxBound
-                    )
-                    return
-                }
-
                 let logContext = await dispatchRoute(
                     route: route,
                     head: head,

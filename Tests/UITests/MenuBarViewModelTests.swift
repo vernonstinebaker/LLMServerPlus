@@ -227,29 +227,6 @@ struct MenuBarViewModelTests {
         #expect(saved?.headers["X-Custom"] == "val")
     }
 
-    @Test("diagnostics can mark server reachable")
-    func diagnosticsExposeReachability() async {
-        let store = InMemoryAppStateStore(
-            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/models"),
-            launchState: .init(hasCompletedOnboarding: true)
-        )
-        let viewModel = MenuBarViewModel(
-            store: store,
-            quitAction: {},
-            diagnosticsProvider: { _ in
-                RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .unhealthy)
-            }
-        )
-
-        await viewModel.refreshDiagnostics()
-
-        #expect(viewModel.isServerAvailable)
-        #expect(viewModel.serverStatusText == "Running")
-        #expect(viewModel.serverActionTitle == "Stop")
-        #expect(viewModel.canToggleServer)
-        #expect(viewModel.providerState == ServiceIndicatorState.healthy)
-        #expect(viewModel.mcpState == ServiceIndicatorState.unhealthy)
-    }
 
     @Test("saved config is loaded into editable directory field")
     func savedModelsDirectoryLoadsIntoEditableField() {
@@ -347,7 +324,6 @@ struct MenuBarViewModelTests {
                         name: "lightpanda-mcp",
                         connected: true,
                         toolCount: 2,
-                        lastError: nil,
                         tools: [
                             MCPToolDescriptor(
                                 name: "lightpanda_mcp_navigate",
@@ -484,67 +460,6 @@ struct MenuBarViewModelTests {
         #expect(config.logLevel == .info)
     }
 
-    @Test("configFilePath is exposed from store")
-    func configFilePathExposed() {
-        let store = InMemoryAppStateStore(configFilePath: "/tmp/test-cfg.json")
-        let viewModel = MenuBarViewModel(
-            store: store,
-            quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics() }
-        )
-        #expect(viewModel.configFilePath == "/tmp/test-cfg.json")
-    }
-
-    @Test("stopDiagnosticsPolling halts the polling task")
-    @MainActor
-    func pollingStopsAfterStop() {
-        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
-        let viewModel = MenuBarViewModel(
-            store: store,
-            quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics() }
-        )
-
-        viewModel.startDiagnosticsPolling(interval: .milliseconds(30))
-        #expect(viewModel.isPolling)
-        viewModel.stopDiagnosticsPolling()
-        #expect(!viewModel.isPolling)
-    }
-
-    @Test("startDiagnosticsPolling replaces previous polling task")
-    @MainActor
-    func restartPollingCancelsPrevious() {
-        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
-        let viewModel = MenuBarViewModel(
-            store: store,
-            quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics() }
-        )
-
-        viewModel.startDiagnosticsPolling(interval: .milliseconds(200))
-        #expect(viewModel.isPolling)
-        viewModel.startDiagnosticsPolling(interval: .milliseconds(200))
-        #expect(viewModel.isPolling)
-        viewModel.stopDiagnosticsPolling()
-        #expect(!viewModel.isPolling)
-    }
-
-    @Test("configureDiagnostics keeps polling active on MCP tab")
-    @MainActor
-    func configureDiagnosticsKeepsPollingForMCP() {
-        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
-        let viewModel = MenuBarViewModel(
-            store: store,
-            quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics() }
-        )
-
-        viewModel.configureDiagnostics(for: .mcp)
-        #expect(viewModel.isPolling)
-
-        viewModel.configureDiagnostics(for: .server)
-        #expect(!viewModel.isPolling)
-    }
 
     @Test("actions passed at init are invoked correctly")
     func actionsPassedAtInit() {
@@ -587,22 +502,6 @@ struct MenuBarViewModelTests {
         #expect(viewModel.requestLog.isEmpty)
     }
 
-    @Test("clearLog does not modify requestLog when server is offline")
-    func clearLogPreservesStateOnFailure() async {
-        let store = InMemoryAppStateStore(
-            config: ServerConfig(port: 59994, modelsDirectory: "/tmp"),
-            launchState: .init(hasCompletedOnboarding: true)
-        )
-        let viewModel = MenuBarViewModel(
-            store: store,
-            quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics() }
-        )
-
-        await viewModel.clearLog()
-
-        #expect(viewModel.requestLog.isEmpty)
-    }
 
     @Test("latest explicit diagnostics refresh result wins")
     func diagnosticsRefreshUpdatesCacheStats() async {

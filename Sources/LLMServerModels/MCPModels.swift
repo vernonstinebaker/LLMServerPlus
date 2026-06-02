@@ -64,6 +64,10 @@ public struct MCPServerConfig: Codable, Sendable, Equatable, Identifiable {
         toolCallTimeoutSeconds = try (c.decodeIfPresent(TimeInterval.self, forKey: .toolCallTimeoutSeconds)) ?? 45
     }
 
+    private enum CodingKeys: String, CodingKey {
+        case id, name, enabled, transport, command, arguments, environment, url, headers, autoConnect, toolPrefix, toolCallTimeoutSeconds
+    }
+
     public static func sanitizedToolPrefix(_ name: String) -> String {
         let lowered = name.lowercased()
         let replaced = lowered.replacingOccurrences(of: "-", with: "_").replacingOccurrences(of: " ", with: "_")
@@ -81,9 +85,9 @@ public struct MCPServerConfig: Codable, Sendable, Equatable, Identifiable {
 }
 
 public struct MCPServerState: Sendable, Equatable {
+    // periphery:ignore
     public let id: UUID
     public let isConnected: Bool
-    public let isConnecting: Bool
     public let toolCount: Int
     public let toolNames: [String]
     public let lastError: String?
@@ -91,14 +95,12 @@ public struct MCPServerState: Sendable, Equatable {
     public init(
         id: UUID,
         isConnected: Bool = false,
-        isConnecting: Bool = false,
         toolCount: Int = 0,
         toolNames: [String] = [],
         lastError: String? = nil
     ) {
         self.id = id
         self.isConnected = isConnected
-        self.isConnecting = isConnecting
         self.toolCount = toolCount
         self.toolNames = toolNames
         self.lastError = lastError

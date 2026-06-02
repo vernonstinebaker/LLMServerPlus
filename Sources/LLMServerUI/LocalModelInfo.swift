@@ -5,14 +5,11 @@ public struct LocalModelInfo: Identifiable, Equatable, Sendable {
     public let name: String
     public let path: String
     public let sizeBytes: Int64
-    public let isRemote: Bool
-
-    public init(id: String, name: String, path: String, sizeBytes: Int64, isRemote: Bool = false) {
+    public init(id: String, name: String, path: String, sizeBytes: Int64) {
         self.id = id
         self.name = name
         self.path = path
         self.sizeBytes = sizeBytes
-        self.isRemote = isRemote
     }
 
     public var formattedSize: String {

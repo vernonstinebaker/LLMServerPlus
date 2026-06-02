@@ -135,13 +135,7 @@ struct MCPIntegrationTests {
             return
         }
 
-        let manager = MCPServiceManager()
-        defer {
-            Task {
-                await manager.stopProxyServer()
-            }
-        }
-        await manager.refreshServers([
+        let manager = MCPServiceManager(configuredServers: [
             MCPServerConfig(
                 name: "playwright",
                 transport: .streamableHTTP,
@@ -149,6 +143,11 @@ struct MCPIntegrationTests {
                 autoConnect: true
             )
         ])
+        defer {
+            Task {
+                await manager.stopProxyServer()
+            }
+        }
 
         let tools = try await manager.listTools()
         #expect(tools.servers.first?.connected == true)
@@ -164,13 +163,7 @@ struct MCPIntegrationTests {
         let url = try requireEnvironment("LLMSERVERPLUS_MCP_VIKUNJA_URL")
         let token = try requireEnvironment("LLMSERVERPLUS_MCP_VIKUNJA_TOKEN")
 
-        let manager = MCPServiceManager()
-        defer {
-            Task {
-                await manager.stopProxyServer()
-            }
-        }
-        await manager.refreshServers([
+        let manager = MCPServiceManager(configuredServers: [
             MCPServerConfig(
                 name: "vikunja",
                 transport: .stdio,
@@ -182,6 +175,11 @@ struct MCPIntegrationTests {
                 autoConnect: true
             )
         ])
+        defer {
+            Task {
+                await manager.stopProxyServer()
+            }
+        }
 
         let tools = try await manager.listTools()
         #expect(tools.servers.first?.connected == true)
@@ -204,13 +202,7 @@ struct MCPIntegrationTests {
         let username = try requireEnvironment("LLMSERVERPLUS_MCP_WEBDAV_USERNAME")
         let password = try requireEnvironment("LLMSERVERPLUS_MCP_WEBDAV_PASSWORD")
 
-        let manager = MCPServiceManager()
-        defer {
-            Task {
-                await manager.stopProxyServer()
-            }
-        }
-        await manager.refreshServers([
+        let manager = MCPServiceManager(configuredServers: [
             MCPServerConfig(
                 name: "webdav",
                 transport: .stdio,
@@ -223,6 +215,11 @@ struct MCPIntegrationTests {
                 autoConnect: true
             )
         ])
+        defer {
+            Task {
+                await manager.stopProxyServer()
+            }
+        }
 
         let tools = try await manager.listTools()
         #expect(tools.servers.first?.connected == true)

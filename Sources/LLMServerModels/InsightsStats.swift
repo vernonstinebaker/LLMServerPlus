@@ -65,15 +65,5 @@ public struct InsightsStats: Sendable {
         }
     }
 
-    public static func filter(
-        _ entries: [RequestLogEntry],
-        byModel model: String?
-    ) -> [RequestLogEntry] {
-        guard let model else { return entries }
-        return entries.filter { $0.model == model }
-    }
 
-    public static func availableModels(in entries: [RequestLogEntry]) -> [String] {
-        Array(Set(entries.compactMap(\.model))).sorted()
-    }
 }

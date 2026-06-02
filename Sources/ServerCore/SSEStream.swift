@@ -144,15 +144,16 @@ public enum SSEStream {
 
         public init(
             flushThresholdBytes: Int = 1,
-            emitBody: (@Sendable (ByteBuffer) -> Void)?
+            emitBody: @escaping (ByteBuffer) -> Void
         ) {
-            context = nil
-            eventLoop = nil
+            self.context = nil
+            self.eventLoop = nil
             self.flushThresholdBytes = flushThresholdBytes
-            allocator = ByteBufferAllocator()
+            self.allocator = ByteBufferAllocator()
             self.emitBody = emitBody
-            buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
+            self.buffer = allocator.buffer(capacity: 256)
         }
+
 
         public func writeComment(_ comment: String) {
             buffer.writeString(": ")

@@ -20,7 +20,7 @@ let package = Package(
         .package(url: "https://github.com/osaurus-ai/vmlx-swift-lm", branch: "main"),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
-        .package(url: "https://github.com/osaurus-ai/swift-transformers", from: "1.3.0"),
+        .package(url: "https://github.com/osaurus-ai/swift-transformers", revision: "087a66b17e482220b94909c5cf98688383ae481a"),
         .package(url: "https://github.com/osaurus-ai/Jinja.git", from: "2.0.0"),
         .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins", from: "0.63.2"),
         .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.61.0")

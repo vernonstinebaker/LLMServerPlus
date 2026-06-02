@@ -15,11 +15,5 @@ public enum RequestPriority: Int, Sendable, Equatable, Comparable {
         }
     }
 
-    public var openAIString: String {
-        switch self {
-        case .low: "low"
-        case .normal: "normal"
-        case .high: "high"
-        }
-    }
+
 }

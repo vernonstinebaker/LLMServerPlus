@@ -621,7 +621,6 @@ private final actor StubProxyMCPService: MCPService {
         return await transport.handleRequest(request)
     }
 
-    func refreshServers(_: [MCPServerConfig]) async {}
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [])
     }

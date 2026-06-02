@@ -325,7 +325,6 @@ private actor StubReloadMCPService: MCPService {
     private(set) var startCount = 0
     private(set) var stopCount = 0
 
-    func refreshServers(_: [MCPServerConfig]) async {}
 
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [])

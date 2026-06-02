@@ -340,16 +340,7 @@ public enum AnthropicModels {
         }
     }
 
-    public enum StreamEvent: Codable, Sendable {
-        case messageStart(MessageStartEvent)
-        case contentBlockStart(ContentBlockStartEvent)
-        case contentBlockDelta(ContentBlockDeltaEvent)
-        case contentBlockStop(ContentBlockStopEvent)
-        case messageDelta(MessageDeltaEvent)
-        case messageStop
-        case ping
-        case error(ErrorEvent)
-
+    public enum StreamEvent {
         public struct MessageStartEvent: Codable, Sendable {
             public let type: String
             public let message: MessagesResponse
@@ -439,26 +430,6 @@ public enum AnthropicModels {
                 public init(stopReason: String? = nil, stopSequence: String? = nil) {
                     self.stopReason = stopReason
                     self.stopSequence = stopSequence
-                }
-            }
-        }
-
-        public struct ErrorEvent: Codable, Sendable {
-            public let type: String
-            public let error: ErrorDetail
-
-            public init(type: String, error: ErrorDetail) {
-                self.type = type
-                self.error = error
-            }
-
-            public struct ErrorDetail: Codable, Sendable {
-                public let type: String
-                public let message: String
-
-                public init(type: String, message: String) {
-                    self.type = type
-                    self.message = message
                 }
             }
         }

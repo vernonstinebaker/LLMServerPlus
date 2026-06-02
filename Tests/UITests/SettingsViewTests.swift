@@ -97,7 +97,6 @@ struct StatusPanelTests {
         )
         await viewModel.refreshDiagnostics()
         #expect(!viewModel.isServerAvailable)
-        #expect(viewModel.serverStatusText == "Stopped")
     }
 
     @Test("ViewModel reports available when endpoint reachable")

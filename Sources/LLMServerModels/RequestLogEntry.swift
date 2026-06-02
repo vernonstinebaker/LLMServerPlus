@@ -47,8 +47,3 @@ public struct RequestLogResponse: Codable, Sendable {
         self.entries = entries
     }
 }
-
-public enum RequestLogKind: String, Codable, Sendable {
-    case all
-    case inference
-}

@@ -21,12 +21,10 @@ public enum ServiceIndicatorState: Equatable, Sendable {
 
 public struct ProviderDiagnostic: Equatable, Sendable {
     public let name: String
-    public let baseURL: String
     public let state: ServiceIndicatorState
 
-    public init(name: String, baseURL: String, state: ServiceIndicatorState) {
+    public init(name: String, state: ServiceIndicatorState) {
         self.name = name
-        self.baseURL = baseURL
         self.state = state
     }
 }
@@ -35,14 +33,12 @@ public struct MCPServerDiagnostic: Equatable, Sendable {
     public let name: String
     public let connected: Bool
     public let toolCount: Int
-    public let lastError: String?
     public let tools: [MCPToolDescriptor]
 
-    public init(name: String, connected: Bool, toolCount: Int, lastError: String?, tools: [MCPToolDescriptor] = []) {
+    public init(name: String, connected: Bool, toolCount: Int, tools: [MCPToolDescriptor] = []) {
         self.name = name
         self.connected = connected
         self.toolCount = toolCount
-        self.lastError = lastError
         self.tools = tools
     }
 }

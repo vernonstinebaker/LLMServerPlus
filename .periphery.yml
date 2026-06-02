@@ -1,23 +1,16 @@
 # Periphery Configuration for LLMServerPlus
 # https://github.com/peripheryapp/periphery
 
-# This is a Swift Package Manager project
-# Periphery will use 'swift build' to compile
+# Disable retaining public declarations since we build a standalone app
+retain_public: false
 
-# Retain public declarations (our libraries have public APIs)
-retain_public: true
+# Disable access-level checks (keeps focus only on truly unused/dead code)
+disable_redundant_public_analysis: true
 
 # Retain properties on Codable types (used for JSON encoding/decoding)
 retain_codable_properties: true
 
-# Exclude test targets from unused code detection
-exclude_targets:
-  - ModelTests
-  - InferenceTests
-  - ServerCoreTests
-  - ProviderTests
-  - UITests
-  - IntegrationTests
+# Analyze all targets including tests
 
 # Exclude patterns
 report_exclude:

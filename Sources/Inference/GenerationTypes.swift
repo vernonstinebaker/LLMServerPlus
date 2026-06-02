@@ -152,20 +152,6 @@ public struct TokenLogprobData: Sendable, Equatable {
     }
 }
 
-public final class LogprobSideChannel: @unchecked Sendable {
-    private let lock = NSLock()
-    private var entries: [TokenLogprobData] = []
-
-    public init() {}
-
-    public func append(_ entry: TokenLogprobData) {
-        lock.withLock { entries.append(entry) }
-    }
-
-    public subscript(index: Int) -> TokenLogprobData? {
-        lock.withLock { index < entries.count ? entries[index] : nil }
-    }
-}
 
 public enum ToolChoiceOption: Sendable, Equatable {
     case auto
@@ -207,15 +193,7 @@ public enum StreamingToolHint: Sendable {
         argsPrefix + fragment
     }
 
-    public static func decode(_ delta: String) -> String? {
-        guard delta.hasPrefix(toolPrefix) else { return nil }
-        return String(delta.dropFirst(toolPrefix.count))
-    }
 
-    public static func decodeArgs(_ delta: String) -> String? {
-        guard delta.hasPrefix(argsPrefix) else { return nil }
-        return String(delta.dropFirst(argsPrefix.count))
-    }
 }
 
 public enum ModelRuntimeEvent: Sendable, Equatable {
@@ -300,6 +278,7 @@ public protocol GenerationSessionManaging: Sendable {
         toolChoice: ToolChoiceOption?
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>
 
+    // periphery:ignore
     func streamWithTools(
         modelPath: String,
         modelName: String,

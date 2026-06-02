@@ -71,7 +71,6 @@ private struct UITestMCPDiagnostic: Codable {
     let name: String
     let connected: Bool
     let toolCount: Int
-    let lastError: String?
     let tools: [MCPToolDescriptor]
 
     func runtimeValue() -> MCPServerDiagnostic {
@@ -79,7 +78,6 @@ private struct UITestMCPDiagnostic: Codable {
             name: name,
             connected: connected,
             toolCount: toolCount,
-            lastError: lastError,
             tools: tools
         )
     }

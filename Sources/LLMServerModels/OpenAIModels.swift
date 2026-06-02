@@ -217,6 +217,7 @@ public enum OpenAIModels {
 
     public struct ImageURL: Codable, Sendable {
         public let url: String
+        // periphery:ignore
         public init(url: String) {
             self.url = url
         }

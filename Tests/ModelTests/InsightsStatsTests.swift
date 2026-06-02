@@ -225,25 +225,4 @@ struct InsightsStatsTests {
         #expect(sorted[2].statusCode == 500)
     }
 
-    @Test("filterEntries returns all when modelFilter is nil")
-    func filterNilReturnsAll() {
-        let entries = [makeEntry(model: "a"), makeEntry(model: "b"), makeEntry(model: nil)]
-        let filtered = InsightsStats.filter(entries, byModel: nil)
-        #expect(filtered.count == 3)
-    }
-
-    @Test("filterEntries returns only matching model")
-    func filterByModel() {
-        let entries = [makeEntry(model: "a"), makeEntry(model: "b"), makeEntry(model: "a")]
-        let filtered = InsightsStats.filter(entries, byModel: "a")
-        #expect(filtered.count == 2)
-        #expect(filtered.allSatisfy { $0.model == "a" })
-    }
-
-    @Test("availableModels returns sorted unique non-nil model names")
-    func availableModels() {
-        let entries = [makeEntry(model: "b"), makeEntry(model: nil), makeEntry(model: "a"), makeEntry(model: "b")]
-        let models = InsightsStats.availableModels(in: entries)
-        #expect(models == ["a", "b"])
-    }
 }

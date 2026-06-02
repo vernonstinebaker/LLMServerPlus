@@ -5,6 +5,7 @@ import SwiftUI
 public protocol MenuBarActionPerforming: AnyObject {
     func startServerFromUI()
     func stopServerFromUI()
+    // periphery:ignore
     func quitAndStopServerFromUI()
     func showSettings()
     func showOnboarding()

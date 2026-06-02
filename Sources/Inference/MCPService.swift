@@ -8,7 +8,6 @@ import MCP
 #endif
 
 public protocol MCPService: Sendable {
-    func refreshServers(_ servers: [MCPServerConfig]) async
     func status() async throws -> MCPStatusResponse
     func listTools() async throws -> MCPToolsResponse
     func listToolsForServer(_ name: String) async throws -> MCPServerSummary
@@ -227,12 +226,6 @@ public final actor MCPServiceManager: MCPService {
         return await transport.handleRequest(request)
     }
 
-    public func refreshServers(_ servers: [MCPServerConfig]) async {
-        await disconnectAllConnections()
-
-        configuredServers = servers
-        states = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, MCPServerState(id: $0.id)) })
-    }
 
     private func disconnectAllConnections() async {
         let previousConnections = connections
@@ -255,7 +248,6 @@ public final actor MCPServiceManager: MCPService {
         states[server.id] = MCPServerState(
             id: server.id,
             isConnected: false,
-            isConnecting: false,
             toolCount: 0,
             toolNames: [],
             lastError: error.localizedDescription
@@ -506,7 +498,6 @@ public final actor MCPServiceManager: MCPService {
         states[server.id] = MCPServerState(
             id: server.id,
             isConnected: false,
-            isConnecting: true,
             toolCount: 0,
             toolNames: [],
             lastError: nil
@@ -549,7 +540,6 @@ public final actor MCPServiceManager: MCPService {
         states[server.id] = MCPServerState(
             id: server.id,
             isConnected: true,
-            isConnecting: false,
             toolCount: registeredTools.count,
             toolNames: registeredTools.map(\.prefixedName),
             lastError: nil

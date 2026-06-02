@@ -151,10 +151,6 @@ struct CLITests {
         #expect(!healthy)
     }
 
-    @Test("DetachedServerController.stopRunningServer completes without error when offline")
-    func detachedServerControllerStopOffline() async {
-        await DetachedServerController.stopRunningServer(host: "127.0.0.1", port: 59996)
-    }
 
     @Test("parse stress command options")
     func parseStressCommandOptions() {
@@ -171,38 +167,5 @@ struct CLITests {
             models: ["mlx-community/Qwen3.5-27B-8bit", "mlx-community/Qwen3.5-9B-MLX-4bit"],
             cooldownSeconds: 3.5
         ))
-    }
-
-    @Test("server process state running check reflects saved pid")
-    func serverProcessStateRunningCheckReflectsSavedPid() throws {
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        let state = ServerProcessState(
-            pid: getpid(),
-            host: "127.0.0.1",
-            port: ServerConfig.defaultPort,
-            modelsDirectory: "/tmp/models"
-        )
-        try state.save(to: path)
-        defer { try? ServerProcessState.remove(at: path) }
-
-        let loaded = try ServerProcessState.load(from: path).get()
-        #expect(loaded.pid == getpid())
-        #expect(ServerProcessState.isProcessRunning(loaded.pid))
-    }
-
-    @Test("detached server controller reports running state from current pid")
-    func detachedControllerReportsRunningState() throws {
-        let path = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        let state = ServerProcessState(
-            pid: getpid(),
-            host: "127.0.0.1",
-            port: ServerConfig.defaultPort,
-            modelsDirectory: "/tmp/models"
-        )
-        try state.save(to: path)
-        defer { try? ServerProcessState.remove(at: path) }
-
-        let loaded = try ServerProcessState.load(from: path).get()
-        #expect(ServerProcessState.isProcessRunning(loaded.pid))
     }
 }

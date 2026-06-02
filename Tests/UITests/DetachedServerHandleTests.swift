@@ -8,7 +8,6 @@ struct DetachedServerHandleTests {
     func waitForTerminationReturns() async {
         let (stream, continuation) = AsyncStream<Void>.makeStream()
         let handle = DetachedServerHandle(
-            config: ServerConfig(),
             stop: {},
             waitForTermination: { for await _ in stream {} }
         )
@@ -28,7 +27,6 @@ struct DetachedServerHandleTests {
         }
 
         let handle = DetachedServerHandle(
-            config: ServerConfig(),
             stop: {},
             waitForTermination: { for await _ in stream {} }
         )

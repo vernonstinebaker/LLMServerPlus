@@ -38,9 +38,6 @@ public final class MenuBarViewModel: ObservableObject {
     private var pollingTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
 
-    public var isPolling: Bool {
-        pollingTask != nil
-    }
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
@@ -64,14 +61,12 @@ public final class MenuBarViewModel: ObservableObject {
             async let local = MenuBarViewModel.fetchModelsFromServer(
                 host: host,
                 port: port,
-                path: "/models/local",
-                isRemote: false
+                path: "/models/local"
             )
             async let remote = MenuBarViewModel.fetchModelsFromServer(
                 host: host,
                 port: port,
-                path: "/models/remote",
-                isRemote: true
+                path: "/models/remote"
             )
             return await (local: local, remote: remote)
         }
@@ -87,9 +82,6 @@ public final class MenuBarViewModel: ObservableObject {
         endpointReachable
     }
 
-    public var serverActionTitle: String {
-        endpointReachable ? "Stop" : "Start"
-    }
 
     public var canToggleServer: Bool {
         !isBusy
@@ -111,13 +103,6 @@ public final class MenuBarViewModel: ObservableObject {
         "\(config.localHost):\(config.port)"
     }
 
-    public var serverStatusText: String {
-        endpointReachable ? "Running" : "Stopped"
-    }
-
-    public var configFilePath: String {
-        store.configFilePath
-    }
 
     public func refreshDiagnostics() async {
         reloadPersistedConfig()
@@ -137,7 +122,7 @@ public final class MenuBarViewModel: ObservableObject {
         guard endpointReachable else {
             providerState = config.providers.isEmpty ? .unavailable : .unhealthy
             providerDiagnostics = config.providers.map {
-                ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy)
+                ProviderDiagnostic(name: $0.name, state: .unhealthy)
             }
             return
         }
@@ -220,15 +205,6 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
-    public func clearLog() async {
-        guard let url = config.localURL(path: "/log") else { return }
-        guard await Self.clearLog(at: url) else { return }
-        if let inferenceURL = config.localURL(path: "/log/inference") {
-            _ = await Self.clearLog(at: inferenceURL)
-        }
-        requestLog = []
-        inferenceLog = []
-    }
 
     private static func fetchLogResponse(from url: URL) async throws -> RequestLogResponse {
         var request = URLRequest(url: url)
@@ -237,18 +213,6 @@ public final class MenuBarViewModel: ObservableObject {
         return try JSONCoding.decode(RequestLogResponse.self, from: data)
     }
 
-    private static func clearLog(at url: URL) async -> Bool {
-        var request = URLRequest(url: url)
-        request.httpMethod = "DELETE"
-        request.timeoutInterval = 3
-        guard
-            let (_, response) = try? await URLSession.shared.data(for: request),
-            let code = (response as? HTTPURLResponse)?.statusCode else
-        {
-            return false
-        }
-        return (200 ..< 300).contains(code)
-    }
 
     public func resetToDefaults() throws {
         let defaults = ServerConfig(modelsDirectory: config.modelsDirectory)
@@ -499,8 +463,7 @@ public final class MenuBarViewModel: ObservableObject {
     private nonisolated static func fetchModelsFromServer(
         host: String,
         port: Int,
-        path: String,
-        isRemote: Bool
+        path: String
     ) async -> [LocalModelInfo]? {
         guard let url = URL(string: "http://\(host):\(port)\(path)") else { return nil }
         var request = URLRequest(url: url)
@@ -510,7 +473,7 @@ public final class MenuBarViewModel: ObservableObject {
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
             return models.data.map { model in
-                LocalModelInfo(id: model.id, name: model.id, path: "", sizeBytes: 0, isRemote: isRemote)
+                LocalModelInfo(id: model.id, name: model.id, path: "", sizeBytes: 0)
             }
         } catch {
             return nil
@@ -535,8 +498,7 @@ public final class MenuBarViewModel: ObservableObject {
                 id: entry.lastPathComponent,
                 name: entry.lastPathComponent,
                 path: entry.path,
-                sizeBytes: size,
-                isRemote: false
+                sizeBytes: size
             ))
         }
         return result.sorted { $0.id < $1.id }
@@ -594,7 +556,7 @@ public final class MenuBarViewModel: ObservableObject {
     nonisolated static func loadProviderDiagnostics(config: ServerConfig) async -> [ProviderDiagnostic] {
         guard !config.providers.isEmpty else { return [] }
         guard let url = config.localURL(path: "/providers/health") else {
-            return config.providers.map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
+            return config.providers.map { ProviderDiagnostic(name: $0.name, state: .unhealthy) }
         }
 
         var request = URLRequest(url: url)
@@ -603,7 +565,7 @@ public final class MenuBarViewModel: ObservableObject {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
                 return config.providers
-                    .map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
+                    .map { ProviderDiagnostic(name: $0.name, state: .unhealthy) }
             }
             let health = try JSONCoding.decode(ProvidersHealthResponse.self, from: data)
             let entriesByName = Dictionary(uniqueKeysWithValues: health.providers.map { ($0.name, $0) })
@@ -611,12 +573,11 @@ public final class MenuBarViewModel: ObservableObject {
                 let reachable = entriesByName[provider.name]?.reachable == true
                 return ProviderDiagnostic(
                     name: provider.name,
-                    baseURL: provider.baseURL,
                     state: reachable ? .healthy : .unhealthy
                 )
             }
         } catch {
-            return config.providers.map { ProviderDiagnostic(name: $0.name, baseURL: $0.baseURL, state: .unhealthy) }
+            return config.providers.map { ProviderDiagnostic(name: $0.name, state: .unhealthy) }
         }
     }
 
@@ -630,8 +591,7 @@ public final class MenuBarViewModel: ObservableObject {
                         return MCPServerDiagnostic(
                             name: server.name,
                             connected: false,
-                            toolCount: 0,
-                            lastError: "Endpoint unreachable"
+                            toolCount: 0
                         )
                     }
                     var request = URLRequest(url: url)
@@ -642,8 +602,7 @@ public final class MenuBarViewModel: ObservableObject {
                             return MCPServerDiagnostic(
                                 name: server.name,
                                 connected: false,
-                                toolCount: 0,
-                                lastError: nil
+                                toolCount: 0
                             )
                         }
                         let summary = try JSONCoding.decode(MCPServerSummary.self, from: data)
@@ -651,11 +610,10 @@ public final class MenuBarViewModel: ObservableObject {
                             name: summary.name,
                             connected: summary.connected,
                             toolCount: summary.toolCount,
-                            lastError: summary.lastError,
                             tools: summary.tools ?? []
                         )
                     } catch {
-                        return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0, lastError: nil)
+                        return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0)
                     }
                 }
             }

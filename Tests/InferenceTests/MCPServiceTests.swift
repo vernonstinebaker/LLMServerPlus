@@ -598,48 +598,7 @@ struct MCPServiceTests {
         await manager.stopProxyServer()
     }
 
-    @Test("refreshServers removes tools for servers no longer configured")
-    func refreshServersRemovesToolsForRemovedServers() async throws {
-        let firstScriptURL = try makeNamedToolFixtureScript(
-            serverName: "first",
-            toolName: "alpha",
-            responseText: "first"
-        )
-        let secondScriptURL = try makeNamedToolFixtureScript(
-            serverName: "second",
-            toolName: "beta",
-            responseText: "second"
-        )
-        defer {
-            try? FileManager.default.removeItem(at: firstScriptURL)
-            try? FileManager.default.removeItem(at: secondScriptURL)
-        }
 
-        let firstServer = MCPServerConfig(
-            name: "first",
-            transport: .stdio,
-            command: firstScriptURL.path,
-            autoConnect: true
-        )
-        let secondServer = MCPServerConfig(
-            name: "second",
-            transport: .stdio,
-            command: secondScriptURL.path,
-            autoConnect: true
-        )
-        let manager = MCPServiceManager(configuredServers: [firstServer, secondServer], connectTimeout: .seconds(2))
-
-        let initialTools = try await manager.listTools()
-        #expect(initialTools.tools.map(\.name) == ["first_alpha", "second_beta"])
-
-        await manager.refreshServers([secondServer])
-
-        let refreshedTools = try await manager.listTools()
-        #expect(refreshedTools.tools.map(\.name) == ["second_beta"])
-        #expect(refreshedTools.servers.map(\.name) == ["second"])
-
-        await manager.stopProxyServer()
-    }
 
     @Test("disabled server removes its tools from aggregate listing")
     func disabledServerRemovesItsToolsFromAggregateListing() async throws {

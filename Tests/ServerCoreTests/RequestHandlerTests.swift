@@ -10,56 +10,15 @@ import Testing
 struct RequestHandlerTests {
     @Test("health route responds 200 without rate limiter")
     func healthRouteResponds200() async throws {
-        let channel = try await makeChannel(rateLimiter: nil)
+        let channel = try await makeChannel()
         try await sendRequest(channel: channel, method: .GET, uri: "/health")
         let status = try await pollStatus(channel: channel)
         #expect(status == .ok)
-    }
-
-    @Test("rate limiter allows requests within limit")
-    func rateLimiterAllowsWithinLimit() async throws {
-        let limiter = RateLimiter(maxRequests: 2, windowSeconds: 60)
-        let channel = try await makeChannel(rateLimiter: limiter)
-        try await sendRequest(channel: channel, method: .GET, uri: "/health")
-        let status = try await pollStatus(channel: channel)
-        #expect(status == .ok)
-    }
-
-    @Test("rate limiter returns 429 when limit exceeded")
-    func rateLimiterReturns429WhenExceeded() async throws {
-        let limiter = RateLimiter(maxRequests: 1, windowSeconds: 60)
-        _ = await limiter.allow()
-
-        let channel = try await makeChannel(rateLimiter: limiter)
-        try await sendRequest(channel: channel, method: .GET, uri: "/health")
-        let status = try await pollStatus(channel: channel)
-        #expect(status == .tooManyRequests)
-    }
-
-    @Test("rate limiter 429 body contains rate_limit_error type")
-    func rateLimiter429BodyContainsErrorType() async throws {
-        let limiter = RateLimiter(maxRequests: 1, windowSeconds: 60)
-        _ = await limiter.allow()
-
-        let channel = try await makeChannel(rateLimiter: limiter)
-        try await sendRequest(channel: channel, method: .GET, uri: "/health")
-        let body = try await pollBody(channel: channel)
-        #expect(body.contains("rate_limit_error"))
-    }
-
-    @Test("nil rate limiter does not gate requests")
-    func nilRateLimiterDoesNotGateRequests() async throws {
-        for _ in 0 ..< 3 {
-            let channel = try await makeChannel(rateLimiter: nil)
-            try await sendRequest(channel: channel, method: .GET, uri: "/health")
-            let status = try await pollStatus(channel: channel)
-            #expect(status == .ok)
-        }
     }
 
     @Test("GET /v1/diagnostics/cache dispatches and returns 200")
     func diagnosticsCacheRouteResponds200() async throws {
-        let channel = try await makeChannel(rateLimiter: nil)
+        let channel = try await makeChannel()
         try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/cache")
         let status = try await pollStatus(channel: channel)
         #expect(status == .ok)
@@ -67,7 +26,7 @@ struct RequestHandlerTests {
 
     @Test("GET /v1/diagnostics/cache body contains hits field")
     func diagnosticsCacheBodyContainsHits() async throws {
-        let channel = try await makeChannel(rateLimiter: nil)
+        let channel = try await makeChannel()
         try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/cache")
         let body = try await pollBody(channel: channel)
         #expect(body.contains("hits"))
@@ -75,7 +34,7 @@ struct RequestHandlerTests {
 
     @Test("GET /v1/diagnostics/cache body contains explicit session and prefix counters")
     func diagnosticsCacheBodyContainsExplicitCounters() async throws {
-        let channel = try await makeChannel(rateLimiter: nil)
+        let channel = try await makeChannel()
         try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/cache")
         let body = try await pollBody(channel: channel)
         #expect(body.contains("sessionCacheHits"))
@@ -86,7 +45,7 @@ struct RequestHandlerTests {
 
     @Test("GET /v1/diagnostics/distributed dispatches and returns 200")
     func diagnosticsDistributedRouteResponds200() async throws {
-        let channel = try await makeChannel(rateLimiter: nil)
+        let channel = try await makeChannel()
         try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/distributed")
         let status = try await pollStatus(channel: channel)
         #expect(status == .ok)
@@ -94,7 +53,7 @@ struct RequestHandlerTests {
 
     @Test("GET /v1/diagnostics/distributed body contains effectiveMode")
     func diagnosticsDistributedBodyContainsEffectiveMode() async throws {
-        let channel = try await makeChannel(rateLimiter: nil)
+        let channel = try await makeChannel()
         try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/distributed")
         let body = try await pollBody(channel: channel)
         #expect(body.contains("effectiveMode"))
@@ -104,7 +63,7 @@ struct RequestHandlerTests {
     @Test("embeddings route forwards X-Request-Priority to model service")
     func embeddingsRouteForwardsRequestPriorityHeader() async throws {
         let modelService = StubModelService()
-        let channel = try await makeChannel(rateLimiter: nil, modelService: modelService)
+        let channel = try await makeChannel(modelService: modelService)
         let body = try JSONCoding.encode(OpenAIModels.EmbeddingRequest(
             model: "embed-model",
             input: .multiple(["a", "b"])
@@ -128,7 +87,7 @@ struct RequestHandlerTests {
     @Test("chat completions route forwards X-Request-Priority to model service")
     func chatCompletionsRouteForwardsRequestPriorityHeader() async throws {
         let modelService = StubModelService()
-        let channel = try await makeChannel(rateLimiter: nil, modelService: modelService)
+        let channel = try await makeChannel(modelService: modelService)
         let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
             model: "test-model",
             messages: [.init(role: "user", content: .text("hi"))]
@@ -150,7 +109,7 @@ struct RequestHandlerTests {
     @Test("anthropic route forwards X-Request-Priority to model service")
     func anthropicRouteForwardsRequestPriorityHeader() async throws {
         let modelService = StubModelService()
-        let channel = try await makeChannel(rateLimiter: nil, modelService: modelService)
+        let channel = try await makeChannel(modelService: modelService)
         let body = try JSONCoding.encode(AnthropicModels.MessagesRequest(
             model: "claude-3",
             maxTokens: 16,
@@ -173,7 +132,7 @@ struct RequestHandlerTests {
     @Test("gemini route forwards X-Request-Priority to model service")
     func geminiRouteForwardsRequestPriorityHeader() async throws {
         let modelService = StubModelService()
-        let channel = try await makeChannel(rateLimiter: nil, modelService: modelService)
+        let channel = try await makeChannel(modelService: modelService)
         let body = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
             contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "hi")])]
         ))
@@ -195,7 +154,6 @@ struct RequestHandlerTests {
 // MARK: - Helpers
 
 private func makeChannel(
-    rateLimiter: RateLimiter?,
     modelService: StubModelService = StubModelService()
 ) async throws -> NIOAsyncTestingChannel {
     let loop = NIOAsyncTestingEventLoop()
@@ -205,8 +163,7 @@ private func makeChannel(
             modelService: modelService,
             config: config,
             eventLoop: loop,
-            mcpService: nil,
-            rateLimiter: rateLimiter
+            mcpService: nil
         )
         try channel.pipeline.syncOperations.addHandler(handler)
     }

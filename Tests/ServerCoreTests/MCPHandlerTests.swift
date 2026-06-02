@@ -91,7 +91,6 @@ private actor StubMCPService: MCPService {
         nil
     }
 
-    func refreshServers(_ servers: [MCPServerConfig]) async {}
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [.init(id: UUID(), name: "webdav", connected: true, toolCount: 1)])
     }

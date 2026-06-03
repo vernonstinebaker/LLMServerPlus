@@ -52,6 +52,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         loadingTasks.removeValue(forKey: name)
         if let engine = batchEngines[name] {
             await engine.shutdown()
+            try? await Task.sleep(nanoseconds: 150_000_000)
         }
         batchEngines.removeValue(forKey: name)
         cachedConfig = nil
@@ -72,18 +73,27 @@ public actor MLXGenerationBackend: GenerationBackend {
             task.cancel()
             loadingTasks.removeValue(forKey: modelName)
         }
+        var enginesToShutdown: [BatchEngine] = []
         for modelName in batchEngines.keys where modelName != name {
             if let engine = batchEngines[modelName] {
-                await engine.shutdown()
+                enginesToShutdown.append(engine)
             }
             batchEngines.removeValue(forKey: modelName)
+        }
+        for engine in enginesToShutdown {
+            await engine.shutdown()
+        }
+        if !enginesToShutdown.isEmpty {
+            try? await Task.sleep(nanoseconds: 150_000_000)
         }
         cachedConfig = nil
         purgeGPU()
     }
 
     public func preloadModel(at path: String, name: String) async throws {
-        _ = try await loadContainer(modelPath: path, name: name)
+        try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
+            _ = try await self.loadContainer(modelPath: path, name: name)
+        }
     }
 
     private func getOrCreateBatchEngine(for modelName: String, container: ModelContainer) async -> BatchEngine {
@@ -216,17 +226,19 @@ public actor MLXGenerationBackend: GenerationBackend {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let task = Task {
             do {
-                let source = try await runGeneration(
-                    modelPath: modelPath,
-                    modelName: modelName,
-                    messages: messages,
-                    parameters: parameters,
-                    stopSequences: stopSequences,
-                    tools: tools,
-                    toolChoice: toolChoice
-                )
-                for try await event in source {
-                    continuation.yield(event)
+                try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
+                    let source = try await self.runGeneration(
+                        modelPath: modelPath,
+                        modelName: modelName,
+                        messages: messages,
+                        parameters: parameters,
+                        stopSequences: stopSequences,
+                        tools: tools,
+                        toolChoice: toolChoice
+                    )
+                    for try await event in source {
+                        continuation.yield(event)
+                    }
                 }
                 continuation.finish()
             } catch {
@@ -283,21 +295,23 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
 
         let task = Task<ModelEntry, Error> {
-            let url = URL(fileURLWithPath: modelPath)
-            let isVLM = isVisionModel(at: url)
-            let container: ModelContainer = if isVLM {
-                try await VLMModelFactory.shared.loadContainer(from: url, using: #huggingFaceTokenizerLoader())
-            } else {
-                try await loadModelContainer(from: url, using: #huggingFaceTokenizerLoader())
+            try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
+                let url = URL(fileURLWithPath: modelPath)
+                let isVLM = isVisionModel(at: url)
+                let container: ModelContainer = if isVLM {
+                    try await VLMModelFactory.shared.loadContainer(from: url, using: #huggingFaceTokenizerLoader())
+                } else {
+                    try await loadModelContainer(from: url, using: #huggingFaceTokenizerLoader())
+                }
+                if container.cacheCoordinator == nil {
+                    await container.enableCachingAsync()
+                }
+                let weightsSizeBytes = computeWeightsSizeBytes(at: url)
+                return ModelEntry(
+                    container: container,
+                    weightsSizeBytes: weightsSizeBytes
+                )
             }
-            if container.cacheCoordinator == nil {
-                await container.enableCachingAsync()
-            }
-            let weightsSizeBytes = computeWeightsSizeBytes(at: url)
-            return ModelEntry(
-                container: container,
-                weightsSizeBytes: weightsSizeBytes
-            )
         }
 
         loadingTasks[name] = task
@@ -328,16 +342,23 @@ public actor MLXGenerationBackend: GenerationBackend {
                 .sorted { (lastUsedAt[$0] ?? .distantPast) < (lastUsedAt[$1] ?? .distantPast) }
                 .prefix(overflow)
                 .map(\.self)
+            var enginesToShutdown: [BatchEngine] = []
             for modelName in lruNames {
                 clearCacheCoordinator(for: modelName)
                 modelCache.removeValue(forKey: modelName)
                 if let engine = batchEngines[modelName] {
-                    await engine.shutdown()
+                    enginesToShutdown.append(engine)
                 }
                 batchEngines.removeValue(forKey: modelName)
                 idleEvictionTasks[modelName]?.cancel()
                 idleEvictionTasks.removeValue(forKey: modelName)
                 lastUsedAt.removeValue(forKey: modelName)
+            }
+            for engine in enginesToShutdown {
+                await engine.shutdown()
+            }
+            if !enginesToShutdown.isEmpty {
+                try? await Task.sleep(nanoseconds: 150_000_000)
             }
             cachedConfig = nil
             purgeGPU()
@@ -345,8 +366,10 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     private func purgeGPU() {
+        StreamOrDevice.default.stream.synchronize()
         Stream.gpu.synchronize()
         Memory.clearCache()
+        StreamOrDevice.default.stream.synchronize()
         Stream.gpu.synchronize()
     }
 
@@ -389,6 +412,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         modelCache.removeValue(forKey: name)
         if let engine = batchEngines[name] {
             await engine.shutdown()
+            try? await Task.sleep(nanoseconds: 150_000_000)
         }
         batchEngines.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)

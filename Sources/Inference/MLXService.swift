@@ -153,7 +153,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
             throw MLXServiceError.unsupportedEmbeddingEncodingFormat(encodingFormat)
         }
 
-        let (vectors, promptTokens) = try await embeddingRuntime.embeddings(modelPath: modelPath, texts: inputs)
+        let (vectors, promptTokens) = try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
+            try await self.embeddingRuntime.embeddings(modelPath: modelPath, texts: inputs)
+        }
         let data = vectors.enumerated().map { index, embedding in
             OpenAIModels.EmbeddingData(embedding: embedding, index: index)
         }

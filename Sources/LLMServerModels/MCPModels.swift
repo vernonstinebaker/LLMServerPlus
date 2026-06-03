@@ -65,7 +65,8 @@ public struct MCPServerConfig: Codable, Sendable, Equatable, Identifiable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, enabled, transport, command, arguments, environment, url, headers, autoConnect, toolPrefix, toolCallTimeoutSeconds
+        case id, name, enabled, transport, command, arguments, environment, url, headers, autoConnect, toolPrefix,
+             toolCallTimeoutSeconds
     }
 
     public static func sanitizedToolPrefix(_ name: String) -> String {

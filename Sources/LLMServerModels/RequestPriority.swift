@@ -14,6 +14,4 @@ public enum RequestPriority: Int, Sendable, Equatable, Comparable {
         default: self = .normal
         }
     }
-
-
 }

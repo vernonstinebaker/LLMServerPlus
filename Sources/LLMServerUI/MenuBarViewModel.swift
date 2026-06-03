@@ -38,7 +38,6 @@ public final class MenuBarViewModel: ObservableObject {
     private var pollingTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
 
-
     public init(
         store: any AppStateStore = FileAppStateStore(),
         quitAction: @escaping () -> Void,
@@ -82,7 +81,6 @@ public final class MenuBarViewModel: ObservableObject {
         endpointReachable
     }
 
-
     public var canToggleServer: Bool {
         !isBusy
     }
@@ -102,7 +100,6 @@ public final class MenuBarViewModel: ObservableObject {
     public var endpointText: String {
         "\(config.localHost):\(config.port)"
     }
-
 
     public func refreshDiagnostics() async {
         reloadPersistedConfig()
@@ -205,14 +202,12 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
-
     private static func fetchLogResponse(from url: URL) async throws -> RequestLogResponse {
         var request = URLRequest(url: url)
         request.timeoutInterval = 3
         let (data, _) = try await URLSession.shared.data(for: request)
         return try JSONCoding.decode(RequestLogResponse.self, from: data)
     }
-
 
     public func resetToDefaults() throws {
         let defaults = ServerConfig(modelsDirectory: config.modelsDirectory)

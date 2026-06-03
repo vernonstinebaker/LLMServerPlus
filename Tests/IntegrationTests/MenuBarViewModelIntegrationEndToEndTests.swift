@@ -85,8 +85,6 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(viewModel.endpointReachable)
     }
 
-
-
     @MainActor
     func scanModelsFetchesFromServer() async throws {
         let service = MinimalModelService(models: [

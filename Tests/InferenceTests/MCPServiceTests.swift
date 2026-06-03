@@ -598,8 +598,6 @@ struct MCPServiceTests {
         await manager.stopProxyServer()
     }
 
-
-
     @Test("disabled server removes its tools from aggregate listing")
     func disabledServerRemovesItsToolsFromAggregateListing() async throws {
         let enabledScriptURL = try makeNamedToolFixtureScript(

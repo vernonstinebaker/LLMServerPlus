@@ -64,6 +64,4 @@ public struct InsightsStats: Sendable {
             }
         }
     }
-
-
 }

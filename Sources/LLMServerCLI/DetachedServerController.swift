@@ -97,8 +97,6 @@ public enum DetachedServerController {
         }
     }
 
-
-
     public static func isHealthy(host: String, port: Int) async -> Bool {
         guard let url = URL(string: "http://\(host):\(port)/health") else { return false }
         var request = URLRequest(url: url)

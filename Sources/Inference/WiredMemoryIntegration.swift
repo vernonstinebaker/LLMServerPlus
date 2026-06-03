@@ -3,7 +3,7 @@ import MLX
 
 public enum WiredMemoryIntegration {
     // periphery:ignore
-    private static nonisolated(unsafe) var ticket: WiredMemoryTicket?
+    private nonisolated(unsafe) static var ticket: WiredMemoryTicket?
 
     public static func configureWiredLimit(megabytes: Int?) async {
         guard let megabytes, megabytes > 0 else { return }

@@ -138,7 +138,6 @@ struct MenuBarViewModelMutationTests {
         #expect(viewModel.canToggleServer)
     }
 
-
     @Test("addProvider throws invalidProvider when name is empty")
     func addProviderThrowsWhenNameEmpty() async {
         let store = InMemoryAppStateStore(

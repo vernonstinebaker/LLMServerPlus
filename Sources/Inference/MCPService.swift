@@ -226,7 +226,6 @@ public final actor MCPServiceManager: MCPService {
         return await transport.handleRequest(request)
     }
 
-
     private func disconnectAllConnections() async {
         let previousConnections = connections
         let previousAttempts = connectionAttempts

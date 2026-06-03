@@ -152,7 +152,6 @@ public struct TokenLogprobData: Sendable, Equatable {
     }
 }
 
-
 public enum ToolChoiceOption: Sendable, Equatable {
     case auto
     // swiftlint:disable:next discouraged_none_name
@@ -192,8 +191,6 @@ public enum StreamingToolHint: Sendable {
     public static func encodeArgs(_ fragment: String) -> String {
         argsPrefix + fragment
     }
-
-
 }
 
 public enum ModelRuntimeEvent: Sendable, Equatable {

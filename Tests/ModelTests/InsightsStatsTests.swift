@@ -224,5 +224,4 @@ struct InsightsStatsTests {
         #expect(sorted[1].statusCode == 400)
         #expect(sorted[2].statusCode == 500)
     }
-
 }

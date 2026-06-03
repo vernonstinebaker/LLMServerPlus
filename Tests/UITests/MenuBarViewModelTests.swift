@@ -227,7 +227,6 @@ struct MenuBarViewModelTests {
         #expect(saved?.headers["X-Custom"] == "val")
     }
 
-
     @Test("saved config is loaded into editable directory field")
     func savedModelsDirectoryLoadsIntoEditableField() {
         let store = InMemoryAppStateStore(
@@ -460,7 +459,6 @@ struct MenuBarViewModelTests {
         #expect(config.logLevel == .info)
     }
 
-
     @Test("actions passed at init are invoked correctly")
     func actionsPassedAtInit() {
         var stopCalled = false
@@ -501,7 +499,6 @@ struct MenuBarViewModelTests {
 
         #expect(viewModel.requestLog.isEmpty)
     }
-
 
     @Test("latest explicit diagnostics refresh result wins")
     func diagnosticsRefreshUpdatesCacheStats() async {

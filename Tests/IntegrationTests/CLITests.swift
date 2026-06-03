@@ -151,7 +151,6 @@ struct CLITests {
         #expect(!healthy)
     }
 
-
     @Test("parse stress command options")
     func parseStressCommandOptions() {
         let command = CLI.parse([

@@ -31,6 +31,21 @@ LLMServerPlus ships as two independent binaries:
 - MCP stdio server integration (connect external MCP servers to the API)
 - Multiple concurrent server instances on different ports
 
+## Model Compatibility
+
+LLMServerPlus automatically handles certain model format differences:
+
+**gemma4_unified models**: Some Gemma4 model bundles (e.g. `gemma-4-12B-it-8bit`, `gemma-4-12B-it-bf16`) ship with `model_type: "gemma4_unified"` in their `config.json`. The bundled `vmlx-swift-lm` does not include a `gemma4_unified` model class. When loading such a bundle, the server throws a clear error explaining the situation and pointing to the upstream PR needed to add full support.
+
+The server also auto-detects vision models from `processor_config.json` (in addition to the standard `preprocessor_config.json`), which is required for Gemma4 model bundles that ship only the former.
+
+**Supported local model types** (as of the bundled `vmlx-swift-lm`):
+
+- LLM: cohere, gemma, gemma2, gemma3, gemma3_text, gemma3n, gemma4, gemma4_text, glm4, granite, granitemoehybrid, internlm2, llama, mimo, mimo_v2_flash, minicpm, minimax, mistral, mistral4, openelm, phi, phi3, phimoe, qwen2, qwen3, qwen3_5, qwen3_5_text, qwen3_moe, qwen3_next, starcoder2
+- VLM: fastvlm, gemma3, gemma4, glm_ocr, idefics3, lfm2_vl, llava_qwen2, ministral3, mistral3, nemotron_h_omni, paligemma, pixtral, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_vl, smolvlm, zaya1_vl
+
+If a model's `model_type` is not in the above lists, the server returns an `unsupportedModelType` error.
+
 ## Anthropic Compatibility
 
 LLMServerPlus fully supports the Anthropic Messages API format at `POST /v1/messages`, including compatibility with providers and gateways that expose Anthropic-style endpoints for non-Anthropic models.
@@ -296,7 +311,9 @@ Scripts/benchmark/run_bench.sh
 ```
 
 Use `run_bench.sh` as the benchmark CLI. The Python file in the same directory
-is internal implementation.
+is internal implementation. The shell wrapper translates environment variables
+(`LLMSP_BASE`, `PASSES`, `PAUSE`, etc.) to CLI flags for the Python script.
+Extra CLI flags passed to `run_bench.sh` are forwarded directly.
 
 Useful modes:
 
@@ -308,6 +325,9 @@ Scripts/benchmark/run_bench.sh
 Scripts/benchmark/run_bench.sh \
   --base-url "http://127.0.0.1:5802" \
   --model "mlx-community/Qwen3.5-9B-MLX-4bit"
+
+# Against a specific server (run_bench.sh reads LLMSP_BASE env var)
+LLMSP_BASE=http://127.0.0.1:5802 Scripts/benchmark/run_bench.sh
 
 # Large-system-prompt benchmark
 PROMPT_PROFILE=large-system \
@@ -339,6 +359,7 @@ Latest benchmark notes:
 - `results/2026-05-19-fullscope-stateless-c3-fixed-seq-c1.results.json`
 - Compared with the older `2026-04-24` full-Xcode baseline, these reruns are much faster.
 - Compared with the stronger `2026-05-17` vmlx-fixed session benchmark, they are slightly slower, so the latest rerun is best interpreted as a stability recovery rather than a new performance high.
+- `2026-06-06` session-reuse benchmark (2 passes, 10 models, port 5802): 8/10 pass, 2 expected failures (gemma4_unified). TTFT: Phi-4-mini ~1.4s, Ternary-Bonsai ~1.8s, Nemotron-3 ~2.5s, GLM-4.7 ~2.9s, Phi-4-reasoning-plus ~3.9s, DeepSeek-R1 32B ~5.0s, gemma-4-31B ~5.1s, Qwen3.6 27B ~5.1s.
 
 ## Releases
 

@@ -75,13 +75,24 @@ public func isVisionModel(at modelURL: URL) -> Bool {
 
     if hasVisionHint {
         let preprocURL = modelURL.appendingPathComponent("preprocessor_config.json")
-        guard
-            let preprocData = try? Data(contentsOf: preprocURL),
-            let preprocObj = try? JSONSerialization.jsonObject(with: preprocData) as? [String: Any],
-            preprocObj["image_mean"] != nil else
-        {
-            return false
-        }
+        let processorURL = modelURL.appendingPathComponent("processor_config.json")
+        let preprocObj: [String: Any]? = {
+            guard
+                let data = try? Data(contentsOf: preprocURL),
+                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return obj
+        }()
+        let processorObj: [String: Any]? = {
+            guard
+                let data = try? Data(contentsOf: processorURL),
+                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+            return obj
+        }()
+        let hasImageMean =
+            preprocObj?["image_mean"] != nil
+                || processorObj?["image_mean"] != nil
+                || (processorObj?["image_processor"] as? [String: Any])?["image_mean"] != nil
+        guard hasImageMean else { return false }
     }
 
     return hasVisionHint

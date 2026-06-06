@@ -79,6 +79,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private final class RequestState {
         var requestHead: HTTPRequestHead?
         var requestBodyBuffer: ByteBuffer?
+        var requestTask: Task<Void, Never>?
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -148,7 +149,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             let ctxBound = NIOLoopBound(context, eventLoop: loop)
             let requestStart = Date()
 
-            Task {
+            let requestTask = Task {
                 let logContext = await dispatchRoute(
                     route: route,
                     head: head,
@@ -176,6 +177,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     }
                 }
             }
+            stateRef.value.requestTask = requestTask
 
             resetState()
         }
@@ -894,5 +896,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
     func errorCaught(context: ChannelHandlerContext, error: Error) {
         context.close(promise: nil)
+    }
+
+    func channelInactive(context: ChannelHandlerContext) {
+        stateRef.value.requestTask?.cancel()
+        stateRef.value.requestTask = nil
+        context.fireChannelInactive()
     }
 }

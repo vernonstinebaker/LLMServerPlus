@@ -8,6 +8,25 @@ import MLXLLM
 import MLXVLM
 import Tokenizers
 
+public enum ModelLoadError: LocalizedError, Equatable, CustomStringConvertible {
+    case gemma4UnifiedUnsupported(modelPath: String)
+
+    public var errorDescription: String? {
+        switch self {
+        case let .gemma4UnifiedUnsupported(modelPath):
+            "gemma4_unified model at \(modelPath) is not supported by the bundled vmlx-swift-lm. " +
+                "The unified Gemma4 vision architecture (vision_embedder.* with patch_dense, patch_ln1/2, " +
+                "pos_embedding, pos_norm) does not match the standard Gemma4 VLM module (vision_tower.patch_embedder.*). " +
+                "This is a structural difference that requires upstream VLM model support in " +
+                "osaurus-ai/vmlx-swift-lm, not just a config rewrite."
+        }
+    }
+
+    public var description: String {
+        errorDescription ?? "ModelLoadError"
+    }
+}
+
 public actor MLXGenerationBackend: GenerationBackend {
     private struct ModelEntry {
         let container: ModelContainer
@@ -297,20 +316,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         let task = Task<ModelEntry, Error> {
             try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
                 let url = URL(fileURLWithPath: modelPath)
-                let isVLM = isVisionModel(at: url)
-                let container: ModelContainer = if isVLM {
-                    try await VLMModelFactory.shared.loadContainer(from: url, using: #huggingFaceTokenizerLoader())
-                } else {
-                    try await loadModelContainer(from: url, using: #huggingFaceTokenizerLoader())
+                if Self.isGemma4UnifiedModel(at: url) {
+                    throw ModelLoadError.gemma4UnifiedUnsupported(modelPath: modelPath)
                 }
-                if container.cacheCoordinator == nil {
-                    await container.enableCachingAsync()
-                }
-                let weightsSizeBytes = computeWeightsSizeBytes(at: url)
-                return ModelEntry(
-                    container: container,
-                    weightsSizeBytes: weightsSizeBytes
-                )
+                return try await Self.loadModelEntry(from: url)
             }
         }
 
@@ -486,6 +495,118 @@ public actor MLXGenerationBackend: GenerationBackend {
             activeCount += await engine.activeCount
         }
         return BackendConcurrencySnapshot(pendingCount: pendingCount, activeCount: activeCount)
+    }
+
+    static func normalizeGemma4UnifiedConfig(
+        _ config: [String: Any]
+    ) -> [String: Any]? {
+        guard
+            let modelType = config["model_type"] as? String,
+            modelType == "gemma4_unified" else { return nil }
+        var out = config
+        out["model_type"] = "gemma4"
+        out.removeValue(forKey: "audio_config")
+        if out["vision_soft_tokens_per_image"] == nil {
+            out["vision_soft_tokens_per_image"] = 280
+        }
+        return out
+    }
+
+    static func isGemma4UnifiedModel(at modelURL: URL) -> Bool {
+        let configURL = modelURL.appendingPathComponent("config.json")
+        guard
+            let data = try? Data(contentsOf: configURL),
+            let dict = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+        return dict["model_type"] as? String == "gemma4_unified"
+    }
+
+    static func prepareNormalizedModelDirectory(at modelURL: URL) throws -> URL? {
+        let configURL = modelURL.appendingPathComponent("config.json")
+        let originalData: Data
+        do {
+            originalData = try Data(contentsOf: configURL)
+        } catch {
+            return nil
+        }
+        guard
+            let originalDict = try JSONSerialization.jsonObject(with: originalData)
+            as? [String: Any] else { return nil }
+        guard let normalized = normalizeGemma4UnifiedConfig(originalDict) else { return nil }
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "llmserverplus-normalized-\(UUID().uuidString)"
+        )
+        try FileManager.default.createDirectory(
+            at: tempDir, withIntermediateDirectories: true
+        )
+
+        do {
+            let rewrittenData = try JSONSerialization.data(
+                withJSONObject: normalized,
+                options: [.prettyPrinted, .sortedKeys]
+            )
+            try rewrittenData.write(to: tempDir.appendingPathComponent("config.json"))
+
+            let entries = try FileManager.default.contentsOfDirectory(
+                at: modelURL, includingPropertiesForKeys: nil
+            )
+            for entry in entries where entry.lastPathComponent != "config.json" {
+                let dest = tempDir.appendingPathComponent(entry.lastPathComponent)
+                try FileManager.default.createSymbolicLink(
+                    at: dest, withDestinationURL: entry
+                )
+            }
+        } catch {
+            try? FileManager.default.removeItem(at: tempDir)
+            throw error
+        }
+        return tempDir
+    }
+
+    private static func loadModelEntry(from modelURL: URL) async throws -> ModelEntry {
+        let isVLM = isVisionModel(at: modelURL)
+        let normalizedTempDir: URL?
+        let loadURL: URL
+        if isVLM, let tempDir = try prepareNormalizedModelDirectory(at: modelURL) {
+            normalizedTempDir = tempDir
+            loadURL = tempDir
+        } else {
+            normalizedTempDir = nil
+            loadURL = modelURL
+        }
+        let container: ModelContainer
+        do {
+            container = try await loadContainerForURL(
+                loadURL, isVLM: isVLM
+            )
+        } catch {
+            if let tempDir = normalizedTempDir {
+                try? FileManager.default.removeItem(at: tempDir)
+            }
+            throw error
+        }
+        if let tempDir = normalizedTempDir {
+            try? FileManager.default.removeItem(at: tempDir)
+        }
+        if container.cacheCoordinator == nil {
+            await container.enableCachingAsync()
+        }
+        let weightsSizeBytes = computeWeightsSizeBytes(at: modelURL)
+        return ModelEntry(
+            container: container,
+            weightsSizeBytes: weightsSizeBytes
+        )
+    }
+
+    static func loadContainerForURL(_ url: URL, isVLM: Bool) async throws -> ModelContainer {
+        if isVLM {
+            return try await VLMModelFactory.shared.loadContainer(
+                from: url, using: #huggingFaceTokenizerLoader()
+            )
+        }
+        return try await loadModelContainer(
+            from: url, using: #huggingFaceTokenizerLoader()
+        )
     }
 }
 

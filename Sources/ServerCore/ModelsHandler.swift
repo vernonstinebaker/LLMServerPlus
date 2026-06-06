@@ -19,7 +19,9 @@ struct ModelsHandler {
 
     func handleGetLocal() async -> (HTTPResponseStatus, String) {
         let models = await localLister()
-        let entries = models.map { OpenAIModels.ModelEntry(id: $0.id) }
+        let entries = models.map { model in
+            OpenAIModels.ModelEntry(id: model.id, contextLength: model.contextLength)
+        }
         let response = OpenAIModels.ModelsResponse(data: entries)
         guard let json = try? JSONCoding.encodeString(response) else {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
@@ -29,7 +31,9 @@ struct ModelsHandler {
 
     func handleGetRemote() async -> (HTTPResponseStatus, String) {
         let models = await remoteLister()
-        let entries = models.map { OpenAIModels.ModelEntry(id: $0.id) }
+        let entries = models.map { model in
+            OpenAIModels.ModelEntry(id: model.id, contextLength: model.contextLength)
+        }
         let response = OpenAIModels.ModelsResponse(data: entries)
         guard let json = try? JSONCoding.encodeString(response) else {
             return (.internalServerError, #"{"error":"encoding failed"}"#)

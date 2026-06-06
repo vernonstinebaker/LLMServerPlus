@@ -140,6 +140,42 @@ struct OpenAIProviderTests {
         #expect(await calls.get() == ["models:/v1/models", "chat:/v1/chat/completions"])
     }
 
+    @Test("listModels populates contextLength from upstream response")
+    func listModelsPopulatesContextLength() async throws {
+        let modelListTransport = TestHTTPTransport(
+            dataHandler: { request in
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                let body = try JSONCoding.encode(OpenAIModels.ModelsResponse(data: [
+                    .init(id: "grok-4.3", contextLength: 131_072),
+                    .init(id: "llama-3", contextLength: 8192),
+                    .init(id: "no-ctx-model")
+                ]))
+                return (body, response)
+            },
+            streamHandler: { _ in throw ProviderError.notImplemented }
+        )
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "secret",
+            transport: TestHTTPTransport(
+                dataHandler: { _ in fatalError("chat transport should not be called in this test") },
+                streamHandler: { _ in throw ProviderError.notImplemented }
+            ),
+            modelListTransport: modelListTransport
+        )
+
+        let models = try await provider.listModels()
+        #expect(models.map(\.id) == ["openai/grok-4.3", "openai/llama-3", "openai/no-ctx-model"])
+        #expect(models[0].contextLength == 131_072)
+        #expect(models[1].contextLength == 8192)
+        #expect(models[2].contextLength == nil)
+    }
+
     @Test("completeChat sets Accept-Encoding gzip header")
     func completeChatSetsAcceptEncodingHeader() async throws {
         let headerBox = LockedData()

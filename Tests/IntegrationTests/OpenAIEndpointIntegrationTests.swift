@@ -35,6 +35,39 @@ struct OpenAIEndpointIntegrationTests {
         try await server.stop()
     }
 
+    @Test("models endpoint exposes context_length when ModelInfo has it")
+    func modelsEndpointExposesContextLength() async throws {
+        let service = EndpointModelService(models: [
+            ModelInfo(
+                id: "openrouter/grok-4.3",
+                name: "grok-4.3",
+                path: "",
+                sizeBytes: 0,
+                contextLength: 131_072
+            ),
+            ModelInfo(id: "mlx-community/no-ctx", name: "no-ctx", path: "/x", sizeBytes: 1)
+        ])
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let (data, response) = try await URLSession.shared
+            .data(from: #require(URL(string: "http://127.0.0.1:\(port)/v1/models")))
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.data.count == 2)
+        #expect(payload.data[0].id == "openrouter/grok-4.3")
+        #expect(payload.data[0].contextLength == 131_072)
+        #expect(payload.data[1].id == "mlx-community/no-ctx")
+        #expect(payload.data[1].contextLength == nil)
+
+        let raw = try #require(String(data: data, encoding: .utf8))
+        #expect(raw.contains("\"context_length\":131072"))
+        #expect(!raw.contains("\"context_length\":null"))
+    }
+
     @Test("chat completions endpoint supports non-streaming")
     func chatCompletionsNonStreaming() async throws {
         let service = EndpointModelService(models: [])

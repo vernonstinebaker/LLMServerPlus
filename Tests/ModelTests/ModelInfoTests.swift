@@ -39,4 +39,32 @@ struct ModelInfoTests {
         let decoded = try JSONCoding.decode(ModelInfo.self, from: data)
         #expect(decoded == model)
     }
+
+    @Test("ModelInfo contextLength is nil by default")
+    func contextLengthDefaultsToNil() {
+        let model = ModelInfo(id: "org/model", name: "model", path: "/path", sizeBytes: 42)
+        #expect(model.contextLength == nil)
+    }
+
+    @Test("ModelInfo contextLength round-trips through Codable")
+    func contextLengthRoundTrips() throws {
+        let model = ModelInfo(
+            id: "org/model",
+            name: "model",
+            path: "/path",
+            sizeBytes: 42,
+            contextLength: 131_072
+        )
+        let data = try JSONCoding.encode(model)
+        let decoded = try JSONCoding.decode(ModelInfo.self, from: data)
+        #expect(decoded.contextLength == 131_072)
+        #expect(decoded == model)
+    }
+
+    @Test("ModelInfo equality considers contextLength")
+    func equalityConsidersContextLength() {
+        let a = ModelInfo(id: "x", name: "x", path: "/x", sizeBytes: 0, contextLength: 1000)
+        let b = ModelInfo(id: "x", name: "x", path: "/x", sizeBytes: 0, contextLength: 2000)
+        #expect(a != b)
+    }
 }

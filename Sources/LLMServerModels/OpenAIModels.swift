@@ -638,17 +638,26 @@ public enum OpenAIModels {
         public let object: String
         public let created: Int64
         public let ownedBy: String
+        public let contextLength: Int64?
 
         private enum CodingKeys: String, CodingKey {
             case id, object, created
             case ownedBy = "owned_by"
+            case contextLength = "context_length"
         }
 
-        public init(id: String, object: String = "model", created: Int64 = 0, ownedBy: String = "llmserverplus") {
+        public init(
+            id: String,
+            object: String = "model",
+            created: Int64 = 0,
+            ownedBy: String = "llmserverplus",
+            contextLength: Int64? = nil
+        ) {
             self.id = id
             self.object = object
             self.created = created
             self.ownedBy = ownedBy
+            self.contextLength = contextLength
         }
 
         public init(from decoder: Decoder) throws {
@@ -657,6 +666,16 @@ public enum OpenAIModels {
             object = try (c.decodeIfPresent(String.self, forKey: .object)) ?? "model"
             created = try (c.decodeIfPresent(Int64.self, forKey: .created)) ?? 0
             ownedBy = try (c.decodeIfPresent(String.self, forKey: .ownedBy)) ?? "unknown"
+            contextLength = try c.decodeIfPresent(Int64.self, forKey: .contextLength)
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var c = encoder.container(keyedBy: CodingKeys.self)
+            try c.encode(id, forKey: .id)
+            try c.encode(object, forKey: .object)
+            try c.encode(created, forKey: .created)
+            try c.encode(ownedBy, forKey: .ownedBy)
+            try c.encodeIfPresent(contextLength, forKey: .contextLength)
         }
     }
 }

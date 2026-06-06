@@ -174,6 +174,52 @@ struct GenerationSessionManagerTests {
         #expect(!isVisionModel(at: directory))
     }
 
+    @Test("vision model detection accepts processor_config.json with image_mean")
+    func detectsVisionModelFromProcessorConfig() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString,
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let config = #"{"architectures":["Gemma4UnifiedForConditionalGeneration"],"model_type":"gemma4_unified","image_token_id":258880}"#
+        try config.write(to: directory.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+
+        // Newer HF bundles (gemma-4 etc.) ship processor_config.json with
+        // image_mean nested under image_processor, no preprocessor_config.json
+        let processor = #"{"image_processor":{"image_mean":[0.0,0.0,0.0]},"processor_class":"Gemma4UnifiedProcessor"}"#
+        try processor.write(
+            to: directory.appendingPathComponent("processor_config.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        #expect(isVisionModel(at: directory))
+    }
+
+    @Test("vision model detection accepts top-level image_mean in processor_config.json")
+    func detectsVisionModelFromProcessorConfigTopLevel() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString,
+            isDirectory: true
+        )
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let config = #"{"architectures":["SomeVision"],"image_token_id":42}"#
+        try config.write(to: directory.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+
+        let processor = #"{"image_mean":[0.5,0.5,0.5]}"#
+        try processor.write(
+            to: directory.appendingPathComponent("processor_config.json"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        #expect(isVisionModel(at: directory))
+    }
+
     @Test("chat mapping preserves tool call transcript markers")
     func chatMappingPreservesToolTranscript() {
         let messages: [OpenAIModels.ChatMessage] = [

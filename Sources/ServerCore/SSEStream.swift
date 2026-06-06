@@ -12,6 +12,7 @@ public enum SSEStream {
     ) {
         eventLoop.execute {
             let context = context.value
+            guard context.channel.isActive else { return }
             var head = HTTPResponseHead(version: .http1_1, status: .ok)
             var headers = HTTPHeaders()
             headers.add(name: "Content-Type", value: "text/event-stream")
@@ -31,6 +32,7 @@ public enum SSEStream {
     public static func writeChunk(_ json: String, context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
         eventLoop.execute {
             let context = context.value
+            guard context.channel.isActive else { return }
             var buffer = context.channel.allocator.buffer(capacity: json.utf8.count + 20)
             buffer.writeString("data: ")
             buffer.writeString(json)
@@ -57,6 +59,7 @@ public enum SSEStream {
     public static func writeDone(context: NIOLoopBound<ChannelHandlerContext>, eventLoop: EventLoop) {
         eventLoop.execute {
             let context = context.value
+            guard context.channel.isActive else { return }
             var buffer = context.channel.allocator.buffer(capacity: 20)
             buffer.writeString("data: [DONE]\n\n")
             context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
@@ -71,6 +74,7 @@ public enum SSEStream {
     ) {
         eventLoop.execute {
             let context = context.value
+            guard context.channel.isActive else { return }
             var buffer = context.channel.allocator.buffer(capacity: comment.utf8.count + 4)
             buffer.writeString(": ")
             buffer.writeString(comment)

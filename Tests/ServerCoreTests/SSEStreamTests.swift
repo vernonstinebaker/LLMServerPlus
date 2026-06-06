@@ -4,6 +4,39 @@ import NIOHTTP1
 @testable import ServerCore
 import Testing
 
+private final class ContextCaptureHandler: ChannelDuplexHandler {
+    typealias InboundIn = ByteBuffer
+    typealias OutboundIn = HTTPServerResponsePart
+    typealias OutboundOut = HTTPServerResponsePart
+
+    var capturedContext: ChannelHandlerContext?
+
+    func handlerAdded(context: ChannelHandlerContext) {
+        capturedContext = context
+    }
+}
+
+private final class OutboundRecorder: ChannelDuplexHandler {
+    typealias InboundIn = ByteBuffer
+    typealias OutboundIn = HTTPServerResponsePart
+    typealias OutboundOut = HTTPServerResponsePart
+
+    private final class Box: @unchecked Sendable {
+        var parts: [HTTPServerResponsePart] = []
+    }
+
+    private let box = Box()
+
+    var parts: [HTTPServerResponsePart] {
+        box.parts
+    }
+
+    func write(context: ChannelHandlerContext, data: NIOAny, promise: EventLoopPromise<Void>?) {
+        box.parts.append(Self.unwrapOutboundIn(data))
+        context.write(data, promise: promise)
+    }
+}
+
 struct SSEStreamTests {
     @Test("jsonEscape escapes control characters")
     func jsonEscapeEscapesControlCharacters() {
@@ -15,18 +48,6 @@ struct SSEStreamTests {
     func bufferedWriterFlushesCombinedChunk() throws {
         let channel = EmbeddedChannel()
         let eventLoop = channel.eventLoop
-        final class ContextCaptureHandler: ChannelDuplexHandler {
-            typealias InboundIn = ByteBuffer
-            typealias OutboundIn = HTTPServerResponsePart
-            typealias OutboundOut = HTTPServerResponsePart
-
-            var capturedContext: ChannelHandlerContext?
-
-            func handlerAdded(context: ChannelHandlerContext) {
-                capturedContext = context
-            }
-        }
-
         let capture = ContextCaptureHandler()
         try channel.pipeline.syncOperations.addHandler(capture)
         guard let context = capture.capturedContext else {
@@ -92,15 +113,6 @@ struct SSEStreamTests {
     func writeChunkEncodableSuccess() throws {
         let channel = EmbeddedChannel()
         let eventLoop = channel.eventLoop
-        final class ContextCaptureHandler: ChannelDuplexHandler {
-            typealias InboundIn = ByteBuffer
-            typealias OutboundIn = HTTPServerResponsePart
-            typealias OutboundOut = HTTPServerResponsePart
-            var capturedContext: ChannelHandlerContext?
-            func handlerAdded(context: ChannelHandlerContext) {
-                capturedContext = context
-            }
-        }
         let capture = ContextCaptureHandler()
         try channel.pipeline.syncOperations.addHandler(capture)
         guard let context = capture.capturedContext else {
@@ -120,15 +132,6 @@ struct SSEStreamTests {
     func writeChunkEncodableFailure() throws {
         let channel = EmbeddedChannel()
         let eventLoop = channel.eventLoop
-        final class ContextCaptureHandler: ChannelDuplexHandler {
-            typealias InboundIn = ByteBuffer
-            typealias OutboundIn = HTTPServerResponsePart
-            typealias OutboundOut = HTTPServerResponsePart
-            var capturedContext: ChannelHandlerContext?
-            func handlerAdded(context: ChannelHandlerContext) {
-                capturedContext = context
-            }
-        }
         let capture = ContextCaptureHandler()
         try channel.pipeline.syncOperations.addHandler(capture)
         guard let context = capture.capturedContext else {
@@ -144,19 +147,94 @@ struct SSEStreamTests {
         #expect(result == false)
     }
 
+    @Test("writeHeaders is a no-op when the channel is inactive")
+    func writeHeadersSkipsInactiveChannel() async throws {
+        let channel = EmbeddedChannel()
+        let eventLoop = channel.eventLoop
+        let recorder = OutboundRecorder()
+        try channel.pipeline.syncOperations.addHandler(recorder, position: .first)
+        let capture = ContextCaptureHandler()
+        try channel.pipeline.syncOperations.addHandler(capture)
+        guard let context = capture.capturedContext else {
+            Issue.record("Expected captured channel context")
+            return
+        }
+        let bound = NIOLoopBound(context, eventLoop: eventLoop)
+
+        try await channel.close().get()
+        SSEStream.writeHeaders(context: bound, eventLoop: eventLoop, corsHeaders: [])
+        (eventLoop as? EmbeddedEventLoop)?.run()
+
+        #expect(recorder.parts.isEmpty, "Expected no writes on closed channel, got: \(recorder.parts)")
+    }
+
+    @Test("writeChunk is a no-op when the channel is inactive")
+    func writeChunkSkipsInactiveChannel() async throws {
+        let channel = EmbeddedChannel()
+        let eventLoop = channel.eventLoop
+        let recorder = OutboundRecorder()
+        try channel.pipeline.syncOperations.addHandler(recorder, position: .first)
+        let capture = ContextCaptureHandler()
+        try channel.pipeline.syncOperations.addHandler(capture)
+        guard let context = capture.capturedContext else {
+            Issue.record("Expected captured channel context")
+            return
+        }
+        let bound = NIOLoopBound(context, eventLoop: eventLoop)
+
+        try await channel.close().get()
+        SSEStream.writeChunk("{\"x\":1}", context: bound, eventLoop: eventLoop)
+        (eventLoop as? EmbeddedEventLoop)?.run()
+
+        #expect(recorder.parts.isEmpty, "Expected no writes on closed channel, got: \(recorder.parts)")
+    }
+
+    @Test("writeDone is a no-op when the channel is inactive")
+    func writeDoneSkipsInactiveChannel() async throws {
+        let channel = EmbeddedChannel()
+        let eventLoop = channel.eventLoop
+        let recorder = OutboundRecorder()
+        try channel.pipeline.syncOperations.addHandler(recorder, position: .first)
+        let capture = ContextCaptureHandler()
+        try channel.pipeline.syncOperations.addHandler(capture)
+        guard let context = capture.capturedContext else {
+            Issue.record("Expected captured channel context")
+            return
+        }
+        let bound = NIOLoopBound(context, eventLoop: eventLoop)
+
+        try await channel.close().get()
+        SSEStream.writeDone(context: bound, eventLoop: eventLoop)
+        (eventLoop as? EmbeddedEventLoop)?.run()
+
+        #expect(recorder.parts.isEmpty, "Expected no writes on closed channel, got: \(recorder.parts)")
+    }
+
+    @Test("writeComment is a no-op when the channel is inactive")
+    func writeCommentSkipsInactiveChannel() async throws {
+        let channel = EmbeddedChannel()
+        let eventLoop = channel.eventLoop
+        let recorder = OutboundRecorder()
+        try channel.pipeline.syncOperations.addHandler(recorder, position: .first)
+        let capture = ContextCaptureHandler()
+        try channel.pipeline.syncOperations.addHandler(capture)
+        guard let context = capture.capturedContext else {
+            Issue.record("Expected captured channel context")
+            return
+        }
+        let bound = NIOLoopBound(context, eventLoop: eventLoop)
+
+        try await channel.close().get()
+        SSEStream.writeComment("keep-alive", context: bound, eventLoop: eventLoop)
+        (eventLoop as? EmbeddedEventLoop)?.run()
+
+        #expect(recorder.parts.isEmpty, "Expected no writes on closed channel, got: \(recorder.parts)")
+    }
+
     @Test("writeChunk<T> false return stops a guarded stream loop after N chunks")
     func writeChunkGuardBreaksLoopOnFailure() throws {
         let channel = EmbeddedChannel()
         let eventLoop = channel.eventLoop
-        final class ContextCaptureHandler: ChannelDuplexHandler {
-            typealias InboundIn = ByteBuffer
-            typealias OutboundIn = HTTPServerResponsePart
-            typealias OutboundOut = HTTPServerResponsePart
-            var capturedContext: ChannelHandlerContext?
-            func handlerAdded(context: ChannelHandlerContext) {
-                capturedContext = context
-            }
-        }
         let capture = ContextCaptureHandler()
         try channel.pipeline.syncOperations.addHandler(capture)
         guard let context = capture.capturedContext else {

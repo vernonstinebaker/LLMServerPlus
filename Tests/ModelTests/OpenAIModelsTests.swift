@@ -447,4 +447,55 @@ struct OpenAIModelsTests {
         #expect(decoded.data.count == 2)
         #expect(decoded.usage.totalTokens == 4)
     }
+
+    @Test("ModelEntry decodes context_length from JSON")
+    func modelEntryDecodesContextLength() throws {
+        let json = Data("""
+        {
+            "data": [{
+                "id": "openrouter/grok-4.3",
+                "object": "model",
+                "created": 1700000000,
+                "owned_by": "openrouter",
+                "context_length": 131072
+            }]
+        }
+        """.utf8)
+        let resp = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: json)
+        #expect(resp.data[0].id == "openrouter/grok-4.3")
+        #expect(resp.data[0].contextLength == 131_072)
+    }
+
+    @Test("ModelEntry contextLength is nil when JSON omits context_length")
+    func modelEntryContextLengthAbsentByDefault() throws {
+        let json = Data("""
+        {
+            "data": [{
+                "id": "some-model",
+                "owned_by": "llmserverplus"
+            }]
+        }
+        """.utf8)
+        let resp = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: json)
+        #expect(resp.data[0].contextLength == nil)
+    }
+
+    @Test("ModelEntry encodes context_length when present, omits when nil")
+    func modelEntryEncodesContextLengthConditionally() throws {
+        let withContext = OpenAIModels.ModelEntry(
+            id: "gpt-4",
+            object: "model",
+            created: 0,
+            ownedBy: "openai",
+            contextLength: 8192
+        )
+        let dataWith = try JSONCoding.encode(withContext)
+        let jsonWith = try #require(String(data: dataWith, encoding: .utf8))
+        #expect(jsonWith.contains("\"context_length\":8192"))
+
+        let withoutContext = OpenAIModels.ModelEntry(id: "no-ctx")
+        let dataWithout = try JSONCoding.encode(withoutContext)
+        let jsonWithout = try #require(String(data: dataWithout, encoding: .utf8))
+        #expect(!jsonWithout.contains("context_length"))
+    }
 }

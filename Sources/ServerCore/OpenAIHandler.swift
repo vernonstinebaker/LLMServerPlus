@@ -19,7 +19,7 @@ public struct OpenAIHandler {
     public func handleModels() async -> String {
         let localModels = await modelService.listModels()
         let entries = localModels.map { model in
-            OpenAIModels.ModelEntry(id: model.id)
+            OpenAIModels.ModelEntry(id: model.id, contextLength: model.contextLength)
         }
         let response = OpenAIModels.ModelsResponse(data: entries)
         guard let json = try? JSONCoding.encodeString(response) else {

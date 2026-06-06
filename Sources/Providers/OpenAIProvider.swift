@@ -40,7 +40,8 @@ public struct OpenAIProvider: ProviderService {
             name: $0.id,
             path: "",
             sizeBytes: 0,
-            format: .safetensors
+            format: .safetensors,
+            contextLength: $0.contextLength
         )
         }
     }

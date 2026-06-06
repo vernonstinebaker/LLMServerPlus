@@ -35,7 +35,11 @@ LLMServerPlus ships as two independent binaries:
 
 LLMServerPlus automatically handles certain model format differences:
 
-**gemma4_unified models**: Some Gemma4 model bundles (e.g. `gemma-4-12B-it-8bit`, `gemma-4-12B-it-bf16`) ship with `model_type: "gemma4_unified"` in their `config.json`. The bundled `vmlx-swift-lm` does not include a `gemma4_unified` model class. When loading such a bundle, the server throws a clear error explaining the situation and pointing to the upstream PR needed to add full support.
+**gemma4_unified models**: Some Gemma4 model bundles (e.g. `gemma-4-12B-it-8bit`, `gemma-4-12B-it-bf16`) ship with `model_type: "gemma4_unified"` in their `config.json`. The bundled `vmlx-swift-lm` does not include a `gemma4_unified` model class — it only has `gemma4` (used by the 31B bundle, which works).
+
+The difference is structural, not just naming: `gemma4_unified` has `vision_embedder.*` keys (`patch_dense`, `patch_ln1`, `patch_ln2`, `pos_embedding`, `pos_norm`) while the standard Gemma4 VLM expects `vision_tower.patch_embedder.*` (with `input_proj` + `position_embedding_table`). A config rewrite alone cannot bridge this — it requires an upstream VLM model class in `osaurus-ai/vmlx-swift-lm`.
+
+When loading a `gemma4_unified` bundle, the server throws a clear error explaining the situation and pointing to the upstream PR needed to add full support.
 
 The server also auto-detects vision models from `processor_config.json` (in addition to the standard `preprocessor_config.json`), which is required for Gemma4 model bundles that ship only the former.
 

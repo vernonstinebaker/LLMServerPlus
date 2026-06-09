@@ -231,7 +231,7 @@ public enum CLI {
       --expose                       Allow LAN connections
       --max-concurrent-slots <n>     Max concurrent inference slots (default: from config)
       --max-queue-depth <n>          Max queued requests (default: from config)
-      --wired-limit <MB>              Set wired memory limit in MB (macOS 15+)
+      --wired-limit <MB>              Set wired memory limit in MB (macOS 26+)
 
     Stress Options:
       --models-dir <path>    Models directory override

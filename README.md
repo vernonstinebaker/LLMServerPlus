@@ -58,7 +58,7 @@ The important restriction is narrower: LLMServerPlus should not be used as a dir
 
 ## Requirements
 
-- macOS 15 or later
+- macOS 26 or later
 - Apple Silicon (M1 or later)
 - MLX-compatible models downloaded to `~/MLXModels` (or configured directory)
 

@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "LLMServerPlus",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS(.v26)],
     products: [
         .executable(name: "llmserverplus", targets: ["LLMServerPlus"]),
         .executable(name: "LLMServerPlusUI", targets: ["LLMServerPlusUI"]),

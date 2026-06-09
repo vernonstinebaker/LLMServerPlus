@@ -34,7 +34,7 @@ llmserverplus <command> [options]
 | `--port <port>` | `5801` | Server port |
 | `--models-dir <path>` | `~/MLXModels` | Local models directory |
 | `--expose` | off | Allow LAN connections (bind `0.0.0.0`) |
-| `--wired-limit <MB>` | none | Set macOS wired memory limit for model serving (requires macOS 15+) |
+| `--wired-limit <MB>` | none | Set macOS wired memory limit for model serving (requires macOS 26+) |
 
 ### Environment variables
 
@@ -351,7 +351,7 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `localQuantizedKVStart`: Override the token index where quantized KV storage begins.
 - `localMaxKVSize`: Override the maximum KV-cache size.
 - `localPrefillStepSize`: Override the prefill chunk size used for long prompts.
-- `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 15+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
+- `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 26+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
 - `distributedInference`: Distributed inference configuration surface.
 
 `distributedInference` fields:

@@ -55,7 +55,7 @@ Important upstream/fork context as of 2026-06-09:
 
 | Phase | Status | Owner | Last Updated | Goal |
 |---|---|---|---|---|
-| 0 | Not Started |  | 2026-06-09 | Baseline, branch hygiene, benchmark harness |
+| 0 | Done | OpenCode | 2026-06-09 | Baseline, branch hygiene, benchmark harness |
 | 1 | Not Started |  | 2026-06-09 | Pin and rationalize MLX dependencies |
 | 2 | Not Started |  | 2026-06-09 | macOS 26+ baseline migration |
 | 3 | Not Started |  | 2026-06-09 | Backend abstraction cleanup |
@@ -71,7 +71,7 @@ Important upstream/fork context as of 2026-06-09:
 
 ## Phase 0: Baseline And Benchmark Harness
 
-Status: Not Started
+Status: Done
 
 Goal: Establish a reproducible baseline before changing dependencies or runtime behavior.
 
@@ -124,6 +124,11 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Phase created. No baseline run performed in this session.
+- 2026-06-09: Existing benchmark harness audited and accepted for Phase 0. Primary entrypoint is `Scripts/benchmark/run_bench.sh`; implementation is `Scripts/benchmark/benchmark_models.py`; documentation is in `NEW-BASELINE.md`, `README.md`, and `docs/local-inference-performance.md`.
+- 2026-06-09: The existing Python harness already records structured run metadata, hardware details, per-turn results, per-model summaries, TTFT, content/reasoning TTFT, total latency, token counts, model IDs, base URL, prompt profile, concurrency, pass count, and settings payload. No duplicate benchmark DTO or script was added.
+- 2026-06-09: Targeted verification passed: `swift test --filter ModelScanIntegrationTests`.
+- 2026-06-09: Full `swift test` was attempted after the plan commit and failed in `InferenceTests` with `MLX error: Failed to load the default metallib. library not found ... stream.cpp:115`. The failure occurred outside the Phase 0 documentation/harness audit and should be resolved before dependency/runtime phases that require full MLX-backed verification.
+- 2026-06-09: Current dependency state before Phase 1 remains: `vmlx-swift-lm` resolved to `4546a5d720e7013adffdbddd728c6106e4f9e637`; `mlx-swift` pinned to `0a56f9041d56b4b8161f67a6cbd540ae66efc9fd`. `Package.resolved` has an unrelated uncommitted resolver change and was intentionally not included in the Phase 0 plan commit.
 
 ## Phase 1: Pin And Rationalize MLX Dependencies
 

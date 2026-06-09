@@ -487,14 +487,37 @@ public final class MenuBarViewModel: ObservableObject {
 
         var result: [LocalModelInfo] = []
         for entry in entries {
-            guard fm.fileExists(atPath: entry.appendingPathComponent("config.json").path) else { continue }
-            let size = directorySize(at: entry.path, fm: fm)
-            result.append(LocalModelInfo(
-                id: entry.lastPathComponent,
-                name: entry.lastPathComponent,
-                path: entry.path,
-                sizeBytes: size
-            ))
+            if fm.fileExists(atPath: entry.appendingPathComponent("config.json").path) {
+                let size = directorySize(at: entry.path, fm: fm)
+                result.append(LocalModelInfo(
+                    id: entry.lastPathComponent,
+                    name: entry.lastPathComponent,
+                    path: entry.path,
+                    sizeBytes: size
+                ))
+            } else {
+                guard
+                    let repoDirs = try? fm.contentsOfDirectory(
+                        at: entry,
+                        includingPropertiesForKeys: [.isDirectoryKey],
+                        options: [.skipsHiddenFiles]
+                    ) else { continue }
+
+                for repoDir in repoDirs
+                    where fm.fileExists(atPath: repoDir.appendingPathComponent("config.json").path)
+                {
+                    let orgName = entry.lastPathComponent
+                    let repoName = repoDir.lastPathComponent
+                    let id = "\(orgName)/\(repoName)"
+                    let size = directorySize(at: repoDir.path, fm: fm)
+                    result.append(LocalModelInfo(
+                        id: id,
+                        name: id,
+                        path: repoDir.path,
+                        sizeBytes: size
+                    ))
+                }
+            }
         }
         return result.sorted { $0.id < $1.id }
     }

@@ -124,4 +124,35 @@ struct ModelScanIntegrationTests {
         #expect(viewModel.discoveredLocalModels.count == 1)
         #expect(viewModel.discoveredLocalModels.first?.name == "my-model")
     }
+
+    @Test("scanModels discovers nested model directories")
+    func scanModelsFindsNestedModels() async throws {
+        let tmp = FileManager.default.temporaryDirectory
+            .appendingPathComponent("llmtest-nested-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+
+        let orgDir = tmp.appendingPathComponent("mlx-community")
+        let modelDir = orgDir.appendingPathComponent("llama-3.2-1b")
+        try FileManager.default.createDirectory(at: orgDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
+        try Data().write(to: modelDir.appendingPathComponent("config.json"))
+
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 19999, modelsDirectory: tmp.path),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            serverModelsFetcher: { _, _ in (nil, nil) }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(viewModel.discoveredLocalModels.count == 1)
+        #expect(viewModel.discoveredLocalModels.first?.name == "mlx-community/llama-3.2-1b")
+    }
 }

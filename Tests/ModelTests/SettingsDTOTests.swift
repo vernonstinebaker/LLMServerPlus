@@ -30,6 +30,20 @@ struct SettingsDTOTests {
         #expect(decoded.localWiredLimitMB == 8192)
     }
 
+    @Test("SettingsDTO round-trips localStreamMode")
+    func dtoRoundTripsLocalStreamMode() throws {
+        let config = ServerConfig(localStreamMode: .reusedTaskLocalStream)
+        let dto = SettingsDTO(from: config)
+        #expect(dto.localStreamMode == .reusedTaskLocalStream)
+
+        let data = try JSONCoding.encode(dto)
+        let decoded = try JSONCoding.decode(SettingsDTO.self, from: data)
+        #expect(decoded.localStreamMode == .reusedTaskLocalStream)
+
+        let applied = decoded.apply(to: ServerConfig())
+        #expect(applied.localStreamMode == .reusedTaskLocalStream)
+    }
+
     @Test("SettingsDTO decode without localWiredLimitMB defaults to nil")
     func dtoDecodeWithoutWiredLimit() throws {
         let json = Data(
@@ -90,6 +104,21 @@ struct SettingsDTOTests {
         let config = ServerConfig(localWiredLimitMB: 4096)
         let result = patch.apply(to: config)
         #expect(result.localWiredLimitMB == 4096)
+    }
+
+    @Test("SettingsPatchDTO applies localStreamMode")
+    func patchAppliesLocalStreamMode() {
+        var patch = SettingsPatchDTO()
+        patch.localStreamMode = .threadDefaultStream
+        let result = patch.apply(to: ServerConfig())
+        #expect(result.localStreamMode == .threadDefaultStream)
+    }
+
+    @Test("SettingsPatchDTO absent localStreamMode preserves existing value")
+    func patchAbsentLocalStreamModePreserves() {
+        let patch = SettingsPatchDTO()
+        let result = patch.apply(to: ServerConfig(localStreamMode: .reusedTaskLocalStream))
+        #expect(result.localStreamMode == .reusedTaskLocalStream)
     }
 
     @Test("SettingsPatchDTO apply distributedInference to config")

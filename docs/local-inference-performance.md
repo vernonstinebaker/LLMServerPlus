@@ -47,12 +47,12 @@ Kept changes:
 Observed outcome versus the original 2026-04-07 baseline:
 
 - session-reuse benchmark
-  - Qwen3.5-9B TTFT: `4084 ms` -> `3357 ms` (`-17.8%`)
-  - Qwen3.5-9B total: `14949 ms` -> `13854 ms` (`-7.3%`)
+  - `Qwen3.5-9B-MLX-4bit` (model no longer available) TTFT: `4084 ms` -> `3357 ms` (`-17.8%`)
+  - `Qwen3.5-9B-MLX-4bit` (model no longer available) total: `14949 ms` -> `13854 ms` (`-7.3%`)
   - GLM-4.7-Flash TTFT: `2737 ms` -> `2613 ms` (`-4.5%`)
   - GLM-4.7-Flash total: `18528 ms` -> `17006 ms` (`-8.2%`)
 - large-system benchmark
-  - Qwen3.5-9B TTFT: `4644 ms` -> `4543 ms` (`-2.2%`)
+  - `Qwen3.5-9B-MLX-4bit` (model no longer available) TTFT: `4644 ms` -> `4543 ms` (`-2.2%`)
   - GLM-4.7-Flash TTFT: `2656 ms` -> `2648 ms` (`-0.3%`)
   - both tested models improved in total latency by about `4-5%`
 

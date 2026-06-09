@@ -280,6 +280,21 @@ struct ServerConfigTests {
         #expect(decoded.localWiredLimitMB == 4096)
     }
 
+    @Test("localStreamMode round-trips through JSON")
+    func localStreamModeRoundTrip() throws {
+        let config = ServerConfig(localStreamMode: .threadDefaultStream)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.localStreamMode == .threadDefaultStream)
+    }
+
+    @Test("decoding config without localStreamMode falls back to scoped new stream")
+    func localStreamModeBackwardCompat() throws {
+        let json = Data(#"{"port":5801}"#.utf8)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.localStreamMode == .scopedNewStream)
+    }
+
     @Test("decoding config without localWiredLimitMB falls back to nil")
     func localWiredLimitMBBackwardCompat() throws {
         let json = Data(#"{"port":5801}"#.utf8)
@@ -304,7 +319,8 @@ struct ServerConfigTests {
             localQuantizedKVStart: .some(512),
             localMaxKVSize: .some(4096),
             localPrefillStepSize: .some(1024),
-            localWiredLimitMB: .some(8192)
+            localWiredLimitMB: .some(8192),
+            localStreamMode: .threadDefaultStream
         )
         #expect(modified.localTopP == 0.88)
         #expect(modified.localKVBits == 8)
@@ -313,6 +329,7 @@ struct ServerConfigTests {
         #expect(modified.localMaxKVSize == 4096)
         #expect(modified.localPrefillStepSize == 1024)
         #expect(modified.localWiredLimitMB == 8192)
+        #expect(modified.localStreamMode == .threadDefaultStream)
         #expect(config.localTopP == nil)
     }
 

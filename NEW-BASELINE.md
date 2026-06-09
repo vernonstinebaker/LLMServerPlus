@@ -111,7 +111,7 @@ Artifact prefix:
 
 Models:
 
-- `mlx-community/Qwen3.5-9B-MLX-4bit`
+- `Qwen3.5-9B-MLX-4bit` (model no longer available)
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
 
@@ -119,7 +119,7 @@ Per-model summary:
 
 | Model | Mean TTFT | Mean Total | Notes |
 |---|---:|---:|---|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,084 ms | 14,949 ms | Hybrid-cache model; prefix-cache delta `hits=6 misses=3` across the run |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 4,084 ms | 14,949 ms | Hybrid-cache model; prefix-cache delta `hits=6 misses=3` across the run |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,737 ms | 18,528 ms | Pure transformer baseline |
 | `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,100 ms | 6,031 ms | Reasoning stream now measured correctly |
 
@@ -139,19 +139,19 @@ Artifact prefix:
 
 Models:
 
-- `mlx-community/Qwen3.5-9B-MLX-4bit`
+- `Qwen3.5-9B-MLX-4bit` (model no longer available)
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 
 Per-model summary:
 
 | Model | Mean TTFT | Mean Total | Notes |
 |---|---:|---:|---|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,644 ms | 17,271 ms | Larger prompt materially increases prefill cost |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 4,644 ms | 17,271 ms | Larger prompt materially increases prefill cost |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,656 ms | 17,180 ms | Similar total latency, lower warm TTFT than Qwen |
 
 Large-prompt observation:
 
-- Qwen3.5-9B turn TTFTs were `5175 ms`, `5158 ms`, and `3599 ms`.
+- `Qwen3.5-9B-MLX-4bit` turn TTFTs were `5175 ms`, `5158 ms`, and `3599 ms`.
 - GLM turn TTFTs were `5130 ms`, `1450 ms`, and `1387 ms`.
 - Prefix-cache delta for the large-system run was `hits=4 misses=2`.
 
@@ -178,7 +178,7 @@ These reruns were collected sequentially on an isolated benchmark server config 
 
 | Model | Baseline TTFT | New TTFT | Delta | Baseline Total | New Total | Delta |
 |---|---:|---:|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,084 ms | 3,357 ms | -727 ms (-17.8%) | 14,949 ms | 13,854 ms | -1,095 ms (-7.3%) |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 4,084 ms | 3,357 ms | -727 ms (-17.8%) | 14,949 ms | 13,854 ms | -1,095 ms (-7.3%) |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,737 ms | 2,613 ms | -124 ms (-4.5%) | 18,528 ms | 17,006 ms | -1,522 ms (-8.2%) |
 | `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,100 ms | 5,101 ms | +1 ms (+0.0%) | 6,031 ms | 5,561 ms | -470 ms (-7.8%) |
 
@@ -193,7 +193,7 @@ Session-reuse takeaway:
 
 | Model | Baseline TTFT | New TTFT | Delta | Baseline Total | New Total | Delta |
 |---|---:|---:|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,644 ms | 4,543 ms | -101 ms (-2.2%) | 17,271 ms | 16,506 ms | -765 ms (-4.4%) |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 4,644 ms | 4,543 ms | -101 ms (-2.2%) | 17,271 ms | 16,506 ms | -765 ms (-4.4%) |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,656 ms | 2,648 ms | -8 ms (-0.3%) | 17,180 ms | 16,341 ms | -838 ms (-4.9%) |
 
 Large-system takeaway:
@@ -215,10 +215,10 @@ Corrected artifact prefix:
 Observed pass summaries from the corrected two-turn stateless benchmark:
 
 - Pass 1
-  - `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `1951 ms`, mean total `11478 ms`
+  - `Qwen3.5-9B-MLX-4bit` (model no longer available): mean TTFT `1951 ms`, mean total `11478 ms`
   - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `2964 ms`, mean total `17895 ms`
 - Pass 2
-  - `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `1238 ms`, mean total `12280 ms`
+  - `Qwen3.5-9B-MLX-4bit` (model no longer available): mean TTFT `1238 ms`, mean total `12280 ms`
   - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `925 ms`, mean total `13821 ms`
 
 Stateless takeaway:
@@ -249,7 +249,7 @@ Artifacts:
 
 | Model | Post-MetalGate TTFT | Phase 3 TTFT | Delta | Post-MetalGate Total | Phase 3 Total | Delta |
 |---|---:|---:|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 3,357 ms | 3,436 ms | +79 ms (+2.4%) | 13,854 ms | 13,884 ms | +30 ms (+0.2%) |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 3,357 ms | 3,436 ms | +79 ms (+2.4%) | 13,854 ms | 13,884 ms | +30 ms (+0.2%) |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,613 ms | 2,517 ms | -96 ms (-3.7%) | 17,006 ms | 16,214 ms | -792 ms (-4.7%) |
 | `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,101 ms | 5,030 ms | -71 ms (-1.4%) | 5,561 ms | 5,540 ms | -21 ms (-0.4%) |
 
@@ -257,7 +257,7 @@ Artifacts:
 
 | Model | Post-MetalGate TTFT | Phase 3 TTFT | Delta | Post-MetalGate Total | Phase 3 Total | Delta |
 |---|---:|---:|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,543 ms | 4,532 ms | -11 ms (-0.2%) | 16,506 ms | 16,493 ms | -13 ms (-0.1%) |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 4,543 ms | 4,532 ms | -11 ms (-0.2%) | 16,506 ms | 16,493 ms | -13 ms (-0.1%) |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,648 ms | 2,586 ms | -62 ms (-2.3%) | 16,341 ms | 16,291 ms | -50 ms (-0.3%) |
 
 Phase 3 takeaway:
@@ -283,7 +283,7 @@ Per-model summary:
 
 | Model | Mean TTFT | Mean Total | Notes |
 |---|---:|---:|---|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 3,339 ms | 13,799 ms | Small improvement versus the Phase 3 default run |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 3,339 ms | 13,799 ms | Small improvement versus the Phase 3 default run |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,560 ms | 16,019 ms | Small total-latency improvement |
 | `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,062 ms | 5,453 ms | Small total-latency improvement |
 
@@ -306,7 +306,7 @@ Artifacts:
 
 | Model | Phase 3 TTFT | Wired TTFT | Delta | Phase 3 Total | Wired Total | Delta |
 |---|---:|---:|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 3,436 ms | 3,310 ms | -126 ms (-3.7%) | 13,884 ms | 13,647 ms | -237 ms (-1.7%) |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 3,436 ms | 3,310 ms | -126 ms (-3.7%) | 13,884 ms | 13,647 ms | -237 ms (-1.7%) |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,517 ms | 2,621 ms | +104 ms (+4.1%) | 16,214 ms | 16,476 ms | +262 ms (+1.6%) |
 | `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,030 ms | 5,083 ms | +53 ms (+1.1%) | 5,540 ms | 5,456 ms | -84 ms (-1.5%) |
 
@@ -314,7 +314,7 @@ Artifacts:
 
 | Model | Phase 3 TTFT | Wired TTFT | Delta | Phase 3 Total | Wired Total | Delta |
 |---|---:|---:|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,532 ms | 4,539 ms | +7 ms (+0.2%) | 16,493 ms | 16,437 ms | -56 ms (-0.3%) |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 4,532 ms | 4,539 ms | +7 ms (+0.2%) | 16,493 ms | 16,437 ms | -56 ms (-0.3%) |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,586 ms | 2,624 ms | +38 ms (+1.5%) | 16,291 ms | 16,403 ms | +112 ms (+0.7%) |
 
 Wired-memory takeaway:
@@ -357,7 +357,7 @@ Session-reuse (`prompt_profile=default`):
 
 | Model | 2026-04-24 Mean TTFT | 2026-05-19 Mean TTFT | 2026-04-24 Mean Total | 2026-05-19 Mean Total |
 |---|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 5,005 ms | 2,806 ms | 39,815 ms | 14,053 ms |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 5,005 ms | 2,806 ms | 39,815 ms | 14,053 ms |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 5,007 ms | 2,714 ms | 40,583 ms | 19,099 ms |
 | `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 3,547 ms | 1,141 ms | 20,417 ms | 6,962 ms |
 
@@ -365,7 +365,7 @@ Large-system (`prompt_profile=large-system`):
 
 | Model | 2026-04-24 Mean TTFT | 2026-05-19 Mean TTFT | 2026-04-24 Mean Total | 2026-05-19 Mean Total |
 |---|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 5,004 ms | 2,856 ms | 45,016 ms | 13,638 ms |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 5,004 ms | 2,856 ms | 45,016 ms | 13,638 ms |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 5,006 ms | 3,247 ms | 40,842 ms | 20,964 ms |
 
 ### Summary vs 2026-05-17 vmlx-fixed session baseline
@@ -374,7 +374,7 @@ Session-reuse (`prompt_profile=default`):
 
 | Model | 2026-05-17 Mean TTFT | 2026-05-19 Mean TTFT | 2026-05-17 Mean Total | 2026-05-19 Mean Total |
 |---|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 2,750 ms | 2,806 ms | 10,708 ms | 14,053 ms |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 2,750 ms | 2,806 ms | 10,708 ms | 14,053 ms |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,612 ms | 2,714 ms | 17,214 ms | 19,099 ms |
 | `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 1,035 ms | 1,141 ms | 5,746 ms | 6,962 ms |
 
@@ -415,7 +415,7 @@ Ignore rationale:
 
 | Model | Baseline TTFT | New TTFT | Delta | Baseline Total | New Total | Delta |
 |---|---:|---:|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,084 ms | 2,843 ms | -1,241 ms (-30.4%) | 14,949 ms | 13,664 ms | -1,285 ms (-8.6%) |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 4,084 ms | 2,843 ms | -1,241 ms (-30.4%) | 14,949 ms | 13,664 ms | -1,285 ms (-8.6%) |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,737 ms | 2,206 ms | -531 ms (-19.4%) | 18,528 ms | 16,674 ms | -1,854 ms (-10.0%) |
 | `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 5,100 ms | 1,042 ms | -4,058 ms (-79.6%) | 6,031 ms | 5,596 ms | -435 ms (-7.2%) |
 
@@ -429,7 +429,7 @@ Session-reuse cache observation:
 
 | Model | Baseline TTFT | New TTFT | Delta | Baseline Total | New Total | Delta |
 |---|---:|---:|---:|---:|---:|---:|
-| `mlx-community/Qwen3.5-9B-MLX-4bit` | 4,644 ms | 4,339 ms | -305 ms (-6.6%) | 17,271 ms | 16,655 ms | -616 ms (-3.6%) |
+| `Qwen3.5-9B-MLX-4bit` (model no longer available) | 4,644 ms | 4,339 ms | -305 ms (-6.6%) | 17,271 ms | 16,655 ms | -616 ms (-3.6%) |
 | `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,656 ms | 2,249 ms | -407 ms (-15.3%) | 17,180 ms | 16,898 ms | -282 ms (-1.6%) |
 
 Large-system cache observation:
@@ -451,10 +451,10 @@ New rerun artifact prefix:
 Observed pass summaries:
 
 - Pass 1
-- `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `1544 ms`, mean total `12142 ms`
+- `Qwen3.5-9B-MLX-4bit` (model no longer available): mean TTFT `1544 ms`, mean total `12142 ms`
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `2743 ms`, mean total `18577 ms`
 - Pass 2
-- `mlx-community/Qwen3.5-9B-MLX-4bit`: mean TTFT `875 ms`, mean total `12430 ms`
+- `Qwen3.5-9B-MLX-4bit` (model no longer available): mean TTFT `875 ms`, mean total `12430 ms`
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`: mean TTFT `446 ms`, mean total `14100 ms`
 
 Stateless cache observation:

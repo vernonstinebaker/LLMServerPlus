@@ -267,7 +267,7 @@ struct LiveInferenceIntegrationTests {
         defer { stopServer(process) }
 
         let sessionID = "live-hybrid-session"
-        let model = "mlx-community/Qwen3.5-9B-MLX-4bit"
+        let model = "mlx-community/Qwen3.6-27B-8bit"
         let prompts = [
             "In one sentence, explain what a transformer does well.",
             "In one sentence, explain what a state-space model does well.",
@@ -538,9 +538,15 @@ struct LiveInferenceIntegrationTests {
         await stopServerIfReachable(port: port)
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = ["serve", "--port", String(port), "--models-dir", modelsDirectory]
+        let configDirectory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "llmserverplus-live-"
+        )
+        .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: configDirectory, withIntermediateDirectories: true)
         process.environment = ProcessInfo.processInfo.environment.merging([
             "DYLD_FRAMEWORK_PATH": frameworkPath,
-            "DYLD_LIBRARY_PATH": frameworkPath
+            "DYLD_LIBRARY_PATH": frameworkPath,
+            "LLMSERVERPLUS_CONFIG_DIR": configDirectory.path
         ].merging(extraEnvironment) { _, new in new }) { _, new in new }
 
         if let logURL {

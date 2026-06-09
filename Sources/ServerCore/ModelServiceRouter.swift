@@ -79,6 +79,10 @@ public struct ModelServiceRouter: ModelService {
         await localService.prefixCacheStats()
     }
 
+    public func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
+        await localService.localRuntimeDiagnostics()
+    }
+
     public func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
         await localService.distributedInferenceDiagnostics()
     }

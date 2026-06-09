@@ -29,6 +29,7 @@ public enum ModelLoadError: LocalizedError, Equatable, CustomStringConvertible {
 
 public actor MLXGenerationBackend: GenerationBackend {
     public nonisolated let identifier: GenerationBackendIdentifier = .mlx
+    public nonisolated let streamMode: MLXStreamMode
 
     private struct ModelEntry {
         let container: ModelContainer
@@ -54,13 +55,24 @@ public actor MLXGenerationBackend: GenerationBackend {
         maxCachedModels: Int = 1,
         maxConcurrentInferenceSlots: Int = 1,
         kvCachePolicy: KVCachePolicy = .auto,
-        runtimeOverrides: RuntimeConfig.Overrides = .init()
+        runtimeOverrides: RuntimeConfig.Overrides = .init(),
+        streamMode: MLXStreamMode = .scopedNewStream
     ) {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
         self.maxConcurrentInferenceSlots = max(1, maxConcurrentInferenceSlots)
         self.kvCachePolicy = kvCachePolicy
-        self.runtimeOverrides = runtimeOverrides
+        let effectiveStreamMode = runtimeOverrides.streamMode ?? streamMode
+        self.runtimeOverrides = RuntimeConfig.Overrides(
+            topP: runtimeOverrides.topP,
+            kvBits: runtimeOverrides.kvBits,
+            kvGroup: runtimeOverrides.kvGroup,
+            quantStart: runtimeOverrides.quantStart,
+            maxKV: runtimeOverrides.maxKV,
+            prefillStep: runtimeOverrides.prefillStep,
+            streamMode: effectiveStreamMode
+        )
+        self.streamMode = effectiveStreamMode
     }
 
     public func unloadModel(name: String) async {

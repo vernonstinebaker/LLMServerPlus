@@ -116,6 +116,9 @@ enum CLICommandRunner {
             Task {
                 print("Received SIGHUP — reloading config...")
                 let newConfig = loadConfig(port: initialPort, modelsDir: nil, expose: initialHost == "0.0.0.0")
+                let appliedWiredLimitMB = await WiredMemoryIntegration.configureWiredLimit(
+                    megabytes: newConfig.localWiredLimitMB
+                )
                 let providers = buildProviders(from: newConfig)
                 let localService = MLXService(
                     modelsDirectory: newConfig.modelsDirectory,
@@ -129,7 +132,10 @@ enum CLICommandRunner {
                     localKVGroupSize: newConfig.localKVGroupSize,
                     localQuantizedKVStart: newConfig.localQuantizedKVStart,
                     localMaxKVSize: newConfig.localMaxKVSize,
-                    localPrefillStepSize: newConfig.localPrefillStepSize
+                    localPrefillStepSize: newConfig.localPrefillStepSize,
+                    localStreamMode: newConfig.localStreamMode,
+                    appliedWiredLimitMB: appliedWiredLimitMB,
+                    distributedInference: newConfig.distributedInference
                 )
                 let service: any ModelService = providers.isEmpty
                     ? localService
@@ -175,7 +181,7 @@ enum CLICommandRunner {
     }
 
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {
-        await WiredMemoryIntegration.configureWiredLimit(megabytes: config.localWiredLimitMB)
+        let appliedWiredLimitMB = await WiredMemoryIntegration.configureWiredLimit(megabytes: config.localWiredLimitMB)
         let localService = MLXService(
             modelsDirectory: config.modelsDirectory,
             maxConcurrentInferenceSlots: config.maxConcurrentInferenceSlots,
@@ -189,6 +195,8 @@ enum CLICommandRunner {
             localQuantizedKVStart: config.localQuantizedKVStart,
             localMaxKVSize: config.localMaxKVSize,
             localPrefillStepSize: config.localPrefillStepSize,
+            localStreamMode: config.localStreamMode,
+            appliedWiredLimitMB: appliedWiredLimitMB,
             distributedInference: config.distributedInference
         )
         let providers = buildProviders(from: config)
@@ -206,6 +214,9 @@ enum CLICommandRunner {
         }
 
         let modelServiceFactory: @Sendable (ServerConfig) async -> any ModelService = { newConfig in
+            let appliedWiredLimitMB = await WiredMemoryIntegration.configureWiredLimit(
+                megabytes: newConfig.localWiredLimitMB
+            )
             let newLocalService = MLXService(
                 modelsDirectory: newConfig.modelsDirectory,
                 maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
@@ -219,6 +230,8 @@ enum CLICommandRunner {
                 localQuantizedKVStart: newConfig.localQuantizedKVStart,
                 localMaxKVSize: newConfig.localMaxKVSize,
                 localPrefillStepSize: newConfig.localPrefillStepSize,
+                localStreamMode: newConfig.localStreamMode,
+                appliedWiredLimitMB: appliedWiredLimitMB,
                 distributedInference: newConfig.distributedInference
             )
             let newProviders = buildProviders(from: newConfig)
@@ -242,6 +255,11 @@ enum CLICommandRunner {
                     localQuantizedKVStart: newConfig.localQuantizedKVStart,
                     localMaxKVSize: newConfig.localMaxKVSize,
                     localPrefillStepSize: newConfig.localPrefillStepSize,
+                    localStreamMode: newConfig.localStreamMode,
+                    appliedWiredLimitMB: WiredMemoryIntegration
+                        .limitBytes(forMegabytes: newConfig.localWiredLimitMB) == nil
+                        ? nil
+                        : newConfig.localWiredLimitMB,
                     distributedInference: newConfig.distributedInference
                 )
                 return { await newLocalService.listModels() }

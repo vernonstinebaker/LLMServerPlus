@@ -25,6 +25,7 @@ public struct ServerConfig: Codable, Sendable {
     public var localMaxKVSize: Int?
     public var localPrefillStepSize: Int?
     public var localWiredLimitMB: Int?
+    public var localStreamMode: MLXStreamMode
     public var distributedInference: DistributedInferenceConfig
 
     public static let defaultPort = 5801
@@ -54,6 +55,7 @@ public struct ServerConfig: Codable, Sendable {
         case localMaxKVSize
         case localPrefillStepSize
         case localWiredLimitMB
+        case localStreamMode
         case distributedInference = "distributed_inference"
     }
 
@@ -103,6 +105,7 @@ public struct ServerConfig: Codable, Sendable {
         localMaxKVSize: Int? = nil,
         localPrefillStepSize: Int? = nil,
         localWiredLimitMB: Int? = nil,
+        localStreamMode: MLXStreamMode = .scopedNewStream,
         distributedInference: DistributedInferenceConfig = .init()
     ) {
         self.port = port
@@ -129,6 +132,7 @@ public struct ServerConfig: Codable, Sendable {
         self.localMaxKVSize = localMaxKVSize
         self.localPrefillStepSize = localPrefillStepSize
         self.localWiredLimitMB = localWiredLimitMB
+        self.localStreamMode = localStreamMode
         self.distributedInference = distributedInference
     }
 
@@ -157,6 +161,7 @@ public struct ServerConfig: Codable, Sendable {
         localMaxKVSize: Int?? = nil,
         localPrefillStepSize: Int?? = nil,
         localWiredLimitMB: Int?? = nil,
+        localStreamMode: MLXStreamMode? = nil,
         distributedInference: DistributedInferenceConfig? = nil
     ) -> ServerConfig {
         ServerConfig(
@@ -184,6 +189,7 @@ public struct ServerConfig: Codable, Sendable {
             localMaxKVSize: localMaxKVSize ?? self.localMaxKVSize,
             localPrefillStepSize: localPrefillStepSize ?? self.localPrefillStepSize,
             localWiredLimitMB: localWiredLimitMB ?? self.localWiredLimitMB,
+            localStreamMode: localStreamMode ?? self.localStreamMode,
             distributedInference: distributedInference ?? self.distributedInference
         )
     }
@@ -224,6 +230,8 @@ public struct ServerConfig: Codable, Sendable {
         localMaxKVSize = try container.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
         localPrefillStepSize = try container.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
         localWiredLimitMB = try container.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
+        localStreamMode = try container
+            .decodeIfPresent(MLXStreamMode.self, forKey: .localStreamMode) ?? .scopedNewStream
         distributedInference = try container.decodeIfPresent(
             DistributedInferenceConfig.self,
             forKey: .distributedInference

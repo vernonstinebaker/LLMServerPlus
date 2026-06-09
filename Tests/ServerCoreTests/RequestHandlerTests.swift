@@ -60,6 +60,17 @@ struct RequestHandlerTests {
         #expect(body.contains("local-only"))
     }
 
+    @Test("GET /v1/diagnostics/runtime dispatches and returns stream mode")
+    func diagnosticsRuntimeRouteResponds200() async throws {
+        let channel = try await makeChannel()
+        try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/runtime")
+        let status = try await pollStatus(channel: channel)
+        let body = try await pollBody(channel: channel)
+        #expect(status == .ok)
+        #expect(body.contains("streamMode"))
+        #expect(body.contains("scoped_new_stream"))
+    }
+
     @Test("embeddings route forwards X-Request-Priority to model service")
     func embeddingsRouteForwardsRequestPriorityHeader() async throws {
         let modelService = StubModelService()

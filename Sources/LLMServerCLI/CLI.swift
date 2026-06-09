@@ -249,7 +249,7 @@ public enum CLI {
       llmserverplus mcp servers
 
     Model Access:
-      Local:    Use model name directly (e.g., mlx-community/Qwen3.5-9B-MLX-4bit)
+      Local:    Use model name directly (e.g., mlx-community/Qwen3.6-27B-8bit)
       Remote:   Use provider/model format (e.g., openai/gpt-4o, gemini/gemini-2.0-flash)
     """
 }

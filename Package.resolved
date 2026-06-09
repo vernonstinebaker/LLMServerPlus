@@ -1,5 +1,5 @@
 {
-  "originHash" : "ccc19b834314bbf0703f0aaf31edee42ad313a3d1912deddb3cfd35b8621d371",
+  "originHash" : "2f7f0e386c12fb6f26b64ad77efc58a58883af0ec872265456d2e5644261008e",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -95,8 +95,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-nio.git",
       "state" : {
-        "revision" : "57c0a08a331aaea9f5d7a932ad94ef43be942a95",
-        "version" : "2.100.0"
+        "revision" : "77b84ac2cd2ac9e4ac67d19f045fd5b434f56967",
+        "version" : "2.101.0"
       }
     },
     {
@@ -184,7 +184,6 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/osaurus-ai/vmlx-swift-lm",
       "state" : {
-        "branch" : "main",
         "revision" : "4546a5d720e7013adffdbddd728c6106e4f9e637"
       }
     },

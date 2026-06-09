@@ -56,7 +56,7 @@ Important upstream/fork context as of 2026-06-09:
 | Phase | Status | Owner | Last Updated | Goal |
 |---|---|---|---|---|
 | 0 | Done | OpenCode | 2026-06-09 | Baseline, branch hygiene, benchmark harness |
-| 1 | Not Started |  | 2026-06-09 | Pin and rationalize MLX dependencies |
+| 1 | Done | OpenCode | 2026-06-09 | Pin and rationalize MLX dependencies |
 | 2 | Not Started |  | 2026-06-09 | macOS 26+ baseline migration |
 | 3 | Not Started |  | 2026-06-09 | Backend abstraction cleanup |
 | 4 | Not Started |  | 2026-06-09 | MLX stream and wired-memory runtime modernization |
@@ -132,7 +132,7 @@ Phase notes:
 
 ## Phase 1: Pin And Rationalize MLX Dependencies
 
-Status: Not Started
+Status: Done
 
 Goal: Move from floating fork dependencies to a reproducible, tested MLX stack while preserving the Osaurus deltas that still matter.
 
@@ -190,6 +190,10 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Current resolved `vmlx-swift-lm` revision is `4546a5d720e7013adffdbddd728c6106e4f9e637`. Current `mlx-swift` revision is `0a56f9041d56b4b8161f67a6cbd540ae66efc9fd`.
+- 2026-06-09: `Package.swift` was changed from floating `osaurus-ai/vmlx-swift-lm` `branch: "main"` to explicit revision `4546a5d720e7013adffdbddd728c6106e4f9e637`, preserving the currently working dependency surface while making future resolution reproducible.
+- 2026-06-09: `osaurus-ai/mlx-swift` remains pinned to `0a56f9041d56b4b8161f67a6cbd540ae66efc9fd`. That pin is newer than the earlier simple stream/wired-memory patch commit and advances the Osaurus MLX submodule for large allocation tracing, so it was not changed in this phase.
+- 2026-06-09: Broader fork reconciliation remains open. Do not move back to upstream `ml-explore/mlx-swift-lm` until the current full-test MLX metallib failure is resolved and the model/fork delta test matrix is passing.
+- 2026-06-09: Verification passed: `swift build`, `swift test --filter VMLXSurfaceAuditTests`, and `swift test --filter DraftStrategy`. Full `swift test` remains blocked by the Phase 0 metallib load failure in live MLX runtime tests.
 
 ## Phase 2: macOS 26+ Baseline Migration
 

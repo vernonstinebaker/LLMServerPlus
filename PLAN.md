@@ -1,0 +1,839 @@
+# Modern Local AI Runtime Plan
+
+This plan is the source of truth for modernizing LLMServerPlus into a macOS 26+ personal local AI server and menu bar management app. Keep it updated as work progresses. Each phase is intentionally TDD-oriented and includes enough context for a new agent to resume after a broken session.
+
+## How To Use This Plan
+
+- Update the phase status before and after working: `Not Started`, `In Progress`, `Blocked`, or `Done`.
+- Add dated notes under the relevant phase whenever a decision, benchmark result, blocker, or dependency revision changes.
+- Do not start implementation from library release notes alone. First verify whether the feature already exists in this repository.
+- Preserve unrelated user changes. Do not revert files unless explicitly asked.
+- For each implementation task, write or update tests first, watch them fail for the intended reason, then implement the smallest change to pass.
+- Each phase is complete only after its verification commands pass or the skipped command is documented with a concrete reason.
+- If a phase changes API behavior, update `API.md`. If it changes user-facing behavior, update `README.md` and relevant docs.
+
+## Current Audit Snapshot
+
+Last audited: 2026-06-09.
+
+Existing capabilities that must not be replanned as missing:
+
+- The project already uses the Osaurus fork set in `Package.swift`: `osaurus-ai/mlx-swift` and `osaurus-ai/vmlx-swift-lm`.
+- `vmlx-swift-lm` is currently tracked on branch `main` and resolved to `4546a5d720e7013adffdbddd728c6106e4f9e637`.
+- `mlx-swift` is pinned to `0a56f9041d56b4b8161f67a6cbd540ae66efc9fd`.
+- Local inference runs through `Sources/Inference/MLXGenerationBackend.swift` and conforms to `GenerationBackend` in `Sources/Inference/GenerationTypes.swift`.
+- Runtime tuning already exists in `Sources/Inference/RuntimeConfig.swift`: `kvBits`, `kvGroup`, `quantStart`, `maxKV`, `prefillStep`, `topP`, and compiled batch decode flagging.
+- Request-level draft strategy fields already exist and are mapped into MLX generation parameters: `draft_model`, `draft_strategy`, `drafter_path`, `dflash`, and `ddtree`.
+- Cache diagnostics already exist at `/v1/diagnostics/cache` and are consumed by `MenuBarViewModel`.
+- Server config already includes `kvCachePolicy`, local runtime overrides, prefix cache limits, queue depth, max concurrent inference slots, model idle timeout, and `localWiredLimitMB`.
+- Settings UI already exposes advanced local runtime fields, including KV and wired-memory fields.
+- The current README documents `gemma4_unified` as unsupported by the bundled `vmlx-swift-lm` path.
+- `docs/local-inference-performance.md` documents prior benchmark findings and warns that TurboQuant/wired-memory claims have not yet translated into validated app-layer wins.
+
+Important upstream/fork context as of 2026-06-09:
+
+- `osaurus-ai/vmlx-swift-lm` remains meaningfully diverged from `ml-explore/mlx-swift-lm`; do not move back blindly.
+- A GitHub compare summary showed the Osaurus fork diverged with approximately 75 Osaurus-only commits and 64 upstream-only commits.
+- Product-relevant Osaurus deltas include Gemma 4 text/VLM work, Qwen3.5 VLM work, speculative decoding, TurboQuant KV cache additions, compiled paths, model registry exposure, and DSML/tool-template fixes.
+- Product-relevant upstream deltas include official 3.x API cleanup, structured concurrency work, batch/KV fixes, Gemma 4 support, prompt-cache fixes, tool-calling fixes, and documentation.
+- The Osaurus `mlx-swift` fork has useful runtime patches beyond upstream: reusable default streams, zero-overhead `Stream.setDefault`, and public `Memory.setWiredLimit`.
+- WWDC/macOS 26 introduces or expands Foundation Models, `LanguageModelSession`, a common `LanguageModel` protocol, Core AI, `CoreAILanguageModel`, and `MLXLanguageModel`. Treat these as new optional backend surfaces, not as a proven replacement for MLX serving until validated.
+
+## Target Architecture
+
+- macOS 26+ only. No backward-compatibility code for macOS 15/older SDKs after the baseline migration phase.
+- `llmserverplus` remains a CLI/server binary exposing OpenAI-compatible and Anthropic-compatible HTTP APIs.
+- `LLMServerPlusUI.app` remains a menu bar management app that talks to the server only via HTTP.
+- `GenerationBackend` becomes the boundary for multiple local backends:
+  - `MLXLocalBackend`: primary backend for user-downloaded MLX/Hugging Face models.
+  - `FoundationModelsBackend`: Apple system on-device model backend for lightweight local tasks and fallback.
+  - `CoreAIBackend`: experimental backend for macOS 26 Core AI local model loading, enabled only after validation.
+- Model metadata includes backend, capabilities, runtime profile, cache profile, memory profile, and benchmark summary.
+- Runtime management is profile-driven for personal-use simplicity, while advanced overrides remain available.
+
+## Phase Tracker
+
+| Phase | Status | Owner | Last Updated | Goal |
+|---|---|---|---|---|
+| 0 | Not Started |  | 2026-06-09 | Baseline, branch hygiene, benchmark harness |
+| 1 | Not Started |  | 2026-06-09 | Pin and rationalize MLX dependencies |
+| 2 | Not Started |  | 2026-06-09 | macOS 26+ baseline migration |
+| 3 | Not Started |  | 2026-06-09 | Backend abstraction cleanup |
+| 4 | Not Started |  | 2026-06-09 | MLX stream and wired-memory runtime modernization |
+| 5 | Not Started |  | 2026-06-09 | Runtime profiles for speed, memory, KV, and agents |
+| 6 | Not Started |  | 2026-06-09 | Model capability detection and model metadata |
+| 7 | Not Started |  | 2026-06-09 | Speculative decoding productization |
+| 8 | Not Started |  | 2026-06-09 | Foundation Models backend |
+| 9 | Not Started |  | 2026-06-09 | Core AI experimental backend |
+| 10 | Not Started |  | 2026-06-09 | Menu bar app management redesign |
+| 11 | Not Started |  | 2026-06-09 | Diagnostics, observability, and benchmarking APIs |
+| 12 | Not Started |  | 2026-06-09 | Documentation, cleanup, and release hardening |
+
+## Phase 0: Baseline And Benchmark Harness
+
+Status: Not Started
+
+Goal: Establish a reproducible baseline before changing dependencies or runtime behavior.
+
+Why this phase exists:
+
+- Prior docs show several upstream/fork claims were not validated as app-layer wins.
+- Dependency and runtime changes must be judged by repeatable local measurements, not release notes.
+
+TDD tasks:
+
+- Red: Add tests that assert benchmark/result metadata can be encoded and decoded if a benchmark DTO does not already exist.
+- Red: Add tests around existing diagnostics parsing in `MenuBarViewModel` if benchmark fields are added to diagnostics.
+- Green: Add the smallest benchmark result model needed to store time to first token, prompt tokens/sec, decode tokens/sec, peak memory, cache hits, and model/backend identifiers.
+- Refactor: Keep benchmark code out of hot inference paths unless enabled by a script or explicit diagnostics call.
+
+Implementation tasks:
+
+- Inspect existing benchmark scripts and `docs/local-inference-performance.md` before adding anything new.
+- Add or update a script under `Scripts/` for repeatable local benchmark runs if none exists for current needs.
+- Define the baseline model matrix in this plan once local model paths are known:
+  - Qwen text model: TBD
+  - Qwen VLM model: TBD
+  - Gemma 4 text model: TBD
+  - Gemma 4 VLM or unified model: TBD
+  - Embedding model: TBD
+  - MoE model: TBD
+- Record baseline dependency revisions from `Package.resolved` in a dated note under this phase.
+- Run baseline tests and at least one baseline inference benchmark before dependency changes.
+
+Files likely touched:
+
+- `Scripts/`
+- `Tests/InferenceTests/`
+- `Tests/IntegrationTests/`
+- `docs/local-inference-performance.md`
+- `PLAN.md`
+
+Acceptance criteria:
+
+- A new agent can reproduce the baseline from commands documented in this phase or in `docs/local-inference-performance.md`.
+- Baseline includes cold load and warm generation for at least one text model.
+- Results include the exact dependency revisions and machine/OS version.
+
+Verification commands:
+
+- `swift test`
+- `swift build`
+- `Scripts/xcode-mlx.sh test` if live MLX inference paths or benchmark harness code touches MLX-backed tests.
+
+Phase notes:
+
+- 2026-06-09: Phase created. No baseline run performed in this session.
+
+## Phase 1: Pin And Rationalize MLX Dependencies
+
+Status: Not Started
+
+Goal: Move from floating fork dependencies to a reproducible, tested MLX stack while preserving the Osaurus deltas that still matter.
+
+Decision to validate:
+
+- Default path: stay on `vmlx-swift-lm`, but pin a known-good revision instead of `branch: "main"`.
+- Investigative path: create or use a merged fork based on upstream `ml-explore/mlx-swift-lm` 3.x plus required Osaurus deltas.
+- Do not switch back to upstream `mlx-swift-lm` unless tests prove it covers all capabilities we need.
+
+TDD tasks:
+
+- Red: Add dependency-sensitive tests for currently important model types and APIs before changing pins.
+- Red: Add or update tests that verify draft strategy parameters still map to MLX generation parameters.
+- Red: Add tests for Gemma 4 unsupported/error behavior before dependency changes, so behavior changes are explicit.
+- Green: Change dependency pins and adapt code for compile/API changes.
+- Refactor: Remove compatibility shims only after the new dependency stack is stable.
+
+Implementation tasks:
+
+- Replace `.package(url: "https://github.com/osaurus-ai/vmlx-swift-lm", branch: "main")` with a revision pin.
+- Evaluate updating `.package(url: "https://github.com/osaurus-ai/mlx-swift", revision: ...)` to a newer Osaurus revision that includes:
+  - reusable `Stream.withDefaultStream`
+  - `Stream.setDefault` / `Stream.restoreDefault`
+  - `Memory.setWiredLimit`
+- Compare upstream `ml-explore/mlx-swift-lm` current release with Osaurus fork deltas before deciding whether to stay forked or create a merged fork.
+- Update `Package.resolved` through SwiftPM resolution, not by hand editing the JSON.
+- Record exact selected revisions here and in `docs/local-inference-performance.md`.
+
+Files likely touched:
+
+- `Package.swift`
+- `Package.resolved`
+- `Sources/Inference/MLXGenerationBackend.swift`
+- `Sources/Inference/RuntimeConfig.swift`
+- `Tests/InferenceTests/`
+- `Tests/IntegrationTests/`
+- `docs/local-inference-performance.md`
+- `PLAN.md`
+
+Acceptance criteria:
+
+- Dependencies are pinned to explicit revisions or semver versions.
+- `swift build` succeeds.
+- Local model loading tests still pass.
+- Decision is documented: upstream, Osaurus fork, or merged fork.
+
+Verification commands:
+
+- `swift package resolve`
+- `swift build`
+- `swift test`
+- `Scripts/xcode-mlx.sh build`
+- `Scripts/xcode-mlx.sh test` if dependency update touches live MLX behavior.
+
+Phase notes:
+
+- 2026-06-09: Current resolved `vmlx-swift-lm` revision is `4546a5d720e7013adffdbddd728c6106e4f9e637`. Current `mlx-swift` revision is `0a56f9041d56b4b8161f67a6cbd540ae66efc9fd`.
+
+## Phase 2: macOS 26+ Baseline Migration
+
+Status: Not Started
+
+Goal: Make macOS 26+ the supported baseline and remove older-OS constraints that complicate runtime and UI code.
+
+TDD tasks:
+
+- Red: Update tests that assert requirements or generated config docs still mention macOS 15.
+- Green: Update package/platform declarations and docs to macOS 26+.
+- Refactor: Remove availability checks whose only purpose was macOS 15 compatibility after confirming they are not needed for other reasons.
+
+Implementation tasks:
+
+- Change package platform baseline from `.macOS(.v15)` to the SwiftPM-supported macOS 26 representation available in the installed toolchain.
+- Update Xcode project generation settings in `project.yml` if needed.
+- Update `README.md`, `API.md`, and `AGENTS.md` command notes if macOS requirement text changes.
+- Audit `#available` checks and weak-linking comments before deleting anything.
+- Keep CLI/server split intact.
+
+Files likely touched:
+
+- `Package.swift`
+- `project.yml`
+- `README.md`
+- `API.md`
+- `AGENTS.md`
+- tests that assert docs/config requirements
+
+Acceptance criteria:
+
+- Project builds with macOS 26 SDK.
+- Documentation no longer advertises older macOS support.
+- No unnecessary compatibility branches remain for macOS 15-only behavior.
+
+Verification commands:
+
+- `swift build`
+- `swift test`
+- `xcodegen generate` if `project.yml` changes
+- `Scripts/xcode-mlx.sh build`
+
+Phase notes:
+
+- 2026-06-09: User explicitly approved using most up-to-date APIs supported on macOS 26+.
+
+## Phase 3: Backend Abstraction Cleanup
+
+Status: Not Started
+
+Goal: Prepare the codebase for multiple local backends without disrupting existing OpenAI/Anthropic HTTP API behavior.
+
+TDD tasks:
+
+- Red: Add unit tests for backend selection from model metadata/config.
+- Red: Add integration tests that verify existing MLX requests still route through the MLX backend after abstraction changes.
+- Green: Introduce minimal backend registry or selector around existing `GenerationBackend`.
+- Refactor: Rename `MLXGenerationBackend` to `MLXLocalBackend` only if the change reduces ambiguity and can be done cleanly across tests.
+
+Implementation tasks:
+
+- Audit `GenerationBackend`, `GenerationSessionManager`, `MLXService`, and request handlers before editing.
+- Add a backend identifier type, such as `localMLX`, `foundationModels`, and `coreAI`.
+- Keep request/response DTOs stable unless a new diagnostics field is needed.
+- Ensure remote providers remain separate from local generation backends.
+- Add a backend field to diagnostics/model metadata only after tests define expected output.
+
+Files likely touched:
+
+- `Sources/Inference/GenerationTypes.swift`
+- `Sources/Inference/GenerationSessionManager.swift`
+- `Sources/Inference/MLXService.swift`
+- `Sources/Inference/MLXGenerationBackend.swift`
+- `Sources/LLMServerModels/`
+- `Sources/ServerCore/`
+- `Tests/InferenceTests/`
+- `Tests/IntegrationTests/`
+
+Acceptance criteria:
+
+- Existing local MLX text generation still works.
+- Backend selection is test-covered and defaults to MLX for existing local models.
+- No FoundationModels/Core AI implementation is required in this phase.
+
+Verification commands:
+
+- `swift test`
+- `swift build`
+
+Phase notes:
+
+- 2026-06-09: Existing `GenerationBackend` boundary is already a good starting point.
+
+## Phase 4: MLX Stream And Wired-Memory Runtime Modernization
+
+Status: Not Started
+
+Goal: Use newer MLX runtime APIs to reduce per-token overhead and improve memory stability, with benchmarks proving any default changes.
+
+TDD tasks:
+
+- Red: Add tests around backend runtime mode selection: current stream mode, reusable stream mode, zero-overhead default stream mode.
+- Red: Add tests for wired-memory config translation into backend runtime configuration.
+- Green: Add a runtime stream mode abstraction without changing default behavior.
+- Green: Implement persistent stream reuse behind a feature flag/profile.
+- Refactor: Make the default stream mode benchmark-driven, not hard-coded from assumptions.
+
+Implementation tasks:
+
+- Update `mlx-swift` dependency first if the required APIs are not available.
+- Introduce `MLXStreamMode` values:
+  - `scopedNewStream`
+  - `reusedTaskLocalStream`
+  - `threadDefaultStream`
+- Start with `scopedNewStream` as default until benchmarks prove another mode wins.
+- Store persistent streams per loaded model or per `BatchEngine`, not globally, unless thread-local semantics are proven safe.
+- Wire `Memory.setWiredLimit` when available and compare it against the existing `WiredMemoryManager` integration.
+- Add diagnostics showing active stream mode and applied wired limit.
+
+Files likely touched:
+
+- `Sources/Inference/MLXGenerationBackend.swift`
+- `Sources/Inference/WiredMemoryIntegration.swift`
+- `Sources/Inference/RuntimeConfig.swift`
+- `Sources/LLMServerModels/ServerConfig.swift`
+- `Sources/ServerCore/DiagnosticsHandler.swift`
+- `Sources/LLMServerUI/`
+- `Tests/InferenceTests/`
+- `Tests/ServerCoreTests/`
+- `Tests/UITests/`
+
+Acceptance criteria:
+
+- Existing stream behavior remains available.
+- New stream mode is selectable through config or runtime profile.
+- Benchmarks show whether the new mode is faster and stable under `maxConcurrentInferenceSlots` values `1`, `2`, and `4`.
+- No known Metal assertion regressions under multi-slot inference.
+
+Verification commands:
+
+- `swift test`
+- `Scripts/xcode-mlx.sh test`
+- Run benchmark script from Phase 0 across all stream modes.
+
+Phase notes:
+
+- 2026-06-09: Current code uses `Stream.withNewDefaultStream(device: .gpu)` in generation and load paths.
+
+## Phase 5: Runtime Profiles For Speed, Memory, KV, And Agents
+
+Status: Not Started
+
+Goal: Replace scattered advanced knobs with trackable runtime profiles while preserving expert overrides for personal use.
+
+TDD tasks:
+
+- Red: Add unit tests mapping profile names to concrete `RuntimeConfig` values.
+- Red: Add Codable round-trip tests for any new config enum or DTO.
+- Red: Add settings patch tests for profile fields.
+- Green: Implement profile resolution as a pure function before wiring it into server startup.
+- Refactor: Keep override precedence explicit and tested.
+
+Implementation tasks:
+
+- Add runtime profiles:
+  - `fast`: compiled decode where safe, lower context, no KV quant unless needed.
+  - `balanced`: current auto behavior.
+  - `longContext`: quantized KV, larger `maxKV`, larger prefill step.
+  - `agent`: conservative memory, prefix/session cache prioritized, stable tool-call behavior.
+- Add memory profiles:
+  - `auto`
+  - `off`
+  - `manualMB`
+- Add cache profiles:
+  - `minimal`
+  - `balanced`
+  - `aggressive`
+- Keep existing numeric fields as overrides unless the user later asks to remove them.
+- Update settings endpoint and UI to show profile-first controls.
+
+Files likely touched:
+
+- `Sources/LLMServerModels/ServerConfig.swift`
+- `Sources/LLMServerModels/SettingsPatchDTO.swift`
+- `Sources/Inference/RuntimeConfig.swift`
+- `Sources/Inference/MLXService.swift`
+- `Sources/LLMServerUI/SettingsView.swift`
+- `Sources/LLMServerUI/MenuBarViewModel.swift`
+- `API.md`
+- `README.md`
+- tests mirrored to source layout
+
+Acceptance criteria:
+
+- Runtime profiles can be saved, patched, loaded, and applied.
+- Advanced overrides still win over profile defaults where explicitly set.
+- UI exposes profiles without forcing users to edit raw KV values for common cases.
+
+Verification commands:
+
+- `swift test`
+- `swift build`
+- `Scripts/xcode-mlx.sh test-ui` if UI behavior changes are testable through existing UI tests.
+
+Phase notes:
+
+- 2026-06-09: Existing config has all low-level fields needed for profile mapping.
+
+## Phase 6: Model Capability Detection And Metadata
+
+Status: Not Started
+
+Goal: Detect and expose model capabilities so runtime profiles, UI controls, and backend selection are safe by default.
+
+TDD tasks:
+
+- Red: Add tests with temporary model directories and sample `config.json`, `processor_config.json`, `preprocessor_config.json`, tokenizer/chat-template files.
+- Red: Add tests for known model types from README: text, VLM, embedding, Gemma4 unified, Qwen3.5 VLM.
+- Green: Implement pure model capability detection without loading weights.
+- Refactor: Use capability metadata to remove duplicated model-type heuristics where possible.
+
+Implementation tasks:
+
+- Add `ModelCapabilities` fields:
+  - text generation
+  - vision input
+  - embeddings
+  - tool calling
+  - thinking
+  - speculative decoding compatibility
+  - KV quant compatibility
+  - FoundationModels/Core AI eligibility if detectable
+- Add capability output to `/v1/models` or a diagnostics-specific model endpoint.
+- Re-evaluate `gemma4_unified` rejection after dependency updates.
+- If `gemma4_unified` is supported by new dependencies, delete the explicit unsupported error path and update tests/docs.
+- If still unsupported, keep the clear error and expose `unsupportedReason` in model metadata.
+
+Files likely touched:
+
+- `Sources/Inference/ModelDiscovery.swift` or equivalent discovery files
+- `Sources/Inference/MLXGenerationBackend.swift`
+- `Sources/LLMServerModels/ModelInfo.swift`
+- `Sources/ServerCore/OpenAIHandler.swift`
+- `README.md`
+- `API.md`
+- `Tests/InferenceTests/`
+- `Tests/IntegrationTests/`
+
+Acceptance criteria:
+
+- UI and diagnostics can show what a model can do before attempting generation.
+- Unsupported models report actionable reasons.
+- Existing `/v1/models` clients are not broken unless the API change is intentional and documented.
+
+Verification commands:
+
+- `swift test`
+- `swift build`
+
+Phase notes:
+
+- 2026-06-09: README currently documents supported model types manually; this should become generated or test-backed if possible.
+
+## Phase 7: Speculative Decoding Productization
+
+Status: Not Started
+
+Goal: Make DFlash/DDTree useful, discoverable, and benchmark-backed instead of only accepting raw request fields.
+
+TDD tasks:
+
+- Red: Add tests for draft model discovery from model directories.
+- Red: Add tests for profile-to-draft-parameter mapping.
+- Red: Add integration tests proving request-level draft settings still override defaults.
+- Green: Add speculative profile config and safe defaults.
+- Refactor: Keep unsupported model families automatically falling back to autoregressive decode.
+
+Implementation tasks:
+
+- Add speculative profiles:
+  - `off`
+  - `auto`
+  - `dflash`
+  - `ddtree`
+- Add optional per-model draft model path in persisted settings.
+- Auto-detect known draft model naming patterns only after tests define patterns.
+- Add diagnostics fields for active draft strategy and fallback reason.
+- Benchmark Qwen-family models before enabling `auto` for any model family.
+
+Files likely touched:
+
+- `Sources/LLMServerModels/ServerConfig.swift`
+- `Sources/Inference/MLXService.swift`
+- `Sources/Inference/MLXGenerationBackend.swift`
+- `Sources/Inference/ModelDiscovery.swift`
+- `Sources/LLMServerUI/SettingsView.swift`
+- `API.md`
+- tests mirrored to source layout
+
+Acceptance criteria:
+
+- Users can configure speculative decoding without hand-writing request JSON.
+- Unsupported or missing draft models fail soft with clear diagnostics.
+- Benchmarks document whether speculative decoding is a default win for each tested model family.
+
+Verification commands:
+
+- `swift test`
+- `Scripts/xcode-mlx.sh test`
+- Benchmark script from Phase 0 with speculative mode on/off.
+
+Phase notes:
+
+- 2026-06-09: Request-level `draft_strategy` is already parsed and mapped.
+
+## Phase 8: Foundation Models Backend
+
+Status: Not Started
+
+Goal: Add Apple Foundation Models as an optional macOS 26+ local backend for lightweight tasks and fallback, without replacing MLX.
+
+TDD tasks:
+
+- Red: Add protocol-level tests using a fake Foundation Models session adapter.
+- Red: Add routing tests that choose Foundation Models only when explicitly configured.
+- Green: Implement a thin adapter behind `GenerationBackend` using `LanguageModelSession` where available in the macOS 26 SDK.
+- Refactor: Keep Apple-specific imports isolated so server code remains organized.
+
+Implementation tasks:
+
+- Create a new source file such as `Sources/Inference/FoundationModelsBackend.swift`.
+- Define an adapter protocol around `LanguageModelSession` to make unit tests possible without invoking the real system model.
+- Map basic chat messages to Foundation Models prompts.
+- Support streaming only if the API provides stable streaming semantics.
+- Map usage metadata only if Foundation Models exposes reliable token counts.
+- Add explicit limitations in diagnostics: context limits, guardrails, tool-call support, and unsupported parameters.
+- Add a built-in model identifier such as `apple/foundation-local` only if the backend is available.
+
+Files likely touched:
+
+- `Package.swift`
+- `Sources/Inference/FoundationModelsBackend.swift`
+- `Sources/Inference/GenerationTypes.swift`
+- `Sources/Inference/MLXService.swift` or backend registry code from Phase 3
+- `Sources/LLMServerModels/`
+- `Sources/ServerCore/`
+- `Tests/InferenceTests/`
+- `Tests/IntegrationTests/`
+- `README.md`
+- `API.md`
+
+Acceptance criteria:
+
+- Foundation Models backend can be selected explicitly.
+- Existing MLX local model behavior remains unchanged.
+- Unit tests use fakes and do not require Apple Intelligence availability.
+- Live tests are gated behind an environment variable if real system model access is required.
+
+Verification commands:
+
+- `swift test`
+- `swift build`
+- `Scripts/xcode-mlx.sh test` if package linking requires Xcode/MLX path.
+
+Phase notes:
+
+- 2026-06-09: Treat this as optional/fallback. Do not assume it is suitable for long-context coding-agent workloads.
+
+## Phase 9: Core AI Experimental Backend
+
+Status: Not Started
+
+Goal: Evaluate Core AI, `CoreAILanguageModel`, and `MLXLanguageModel` for running local models through Apple-supported macOS 26 APIs.
+
+TDD tasks:
+
+- Red: Add tests for backend availability reporting with Core AI unavailable, unavailable model, and available fake model.
+- Red: Add tests for model metadata marking Core AI support as experimental.
+- Green: Implement a capability-gated backend shell before real model loading.
+- Refactor: Promote to a usable backend only after live model tests pass.
+
+Implementation tasks:
+
+- Study Apple documentation and sample code from WWDC26 before implementation.
+- Create `CoreAIBackend` only if the SDK APIs are present and can compile under the selected toolchain.
+- Start with availability and diagnostics, not generation.
+- Validate whether Qwen/Gemma local model formats used by this project can load through Core AI without conversion.
+- Compare Core AI against MLX for time to first token, decode tokens/sec, memory pressure, and crash behavior.
+- Keep MLX as default unless Core AI is measurably better for a model family.
+
+Files likely touched:
+
+- `Package.swift`
+- `Sources/Inference/CoreAIBackend.swift`
+- `Sources/Inference/GenerationTypes.swift`
+- `Sources/LLMServerModels/`
+- `Sources/ServerCore/DiagnosticsHandler.swift`
+- `Tests/InferenceTests/`
+- docs
+
+Acceptance criteria:
+
+- Core AI availability is visible in diagnostics.
+- Experimental backend cannot be selected accidentally if no compatible model is available.
+- Any real generation support has live benchmark evidence.
+
+Verification commands:
+
+- `swift test`
+- `swift build`
+- Live Core AI test command to be documented after API exploration.
+
+Phase notes:
+
+- 2026-06-09: This phase is intentionally after Foundation Models because Core AI local model support needs direct SDK validation.
+
+## Phase 10: Menu Bar App Management Redesign
+
+Status: Not Started
+
+Goal: Turn the menu bar app into a practical runtime manager: models, backends, memory, profiles, diagnostics, and server lifecycle.
+
+TDD tasks:
+
+- Red: Add or update `MenuBarViewModel` tests for profile selection, model capability display, backend status, benchmark summary, and diagnostics states.
+- Red: Add UI tests for settings persistence and server start/stop if existing test harness supports it.
+- Green: Update view model first, then SwiftUI views.
+- Refactor: Keep UI talking to server via HTTP only.
+
+Implementation tasks:
+
+- Main panel should show:
+  - server status
+  - active model
+  - backend type
+  - runtime profile
+  - tokens/sec and prompt/sec if available
+  - memory pressure and wired limit
+  - queue depth
+  - cache hit rate
+- Model manager should show:
+  - discovered models
+  - capabilities
+  - supported/unsupported status
+  - load/unload/warm actions
+  - default runtime profile per model
+- Settings should prefer profiles over raw fields:
+  - runtime profile
+  - memory profile
+  - cache profile
+  - speculative profile
+  - advanced overrides disclosure
+- Diagnostics panel should show:
+  - cache stats
+  - backend status
+  - recent errors if available
+  - benchmark summary
+  - copyable curl command for local test request
+  - restart/shutdown controls
+
+Files likely touched:
+
+- `Sources/LLMServerUI/MenuBarView.swift`
+- `Sources/LLMServerUI/MenuBarViewModel.swift`
+- `Sources/LLMServerUI/SettingsView.swift`
+- `Sources/LLMServerModels/`
+- `Tests/UITests/`
+- `Tests/IntegrationTests/`
+
+Acceptance criteria:
+
+- Common personal-use operations do not require editing config JSON.
+- Advanced fields remain accessible but no longer dominate the UI.
+- UI tests or view-model tests cover persistence and diagnostics rendering.
+
+Verification commands:
+
+- `swift test`
+- `Scripts/xcode-mlx.sh test-ui`
+- `Scripts/xcode-mlx.sh build`
+
+Phase notes:
+
+- 2026-06-09: Existing settings UI already exposes raw KV/wired fields; redesign should build on it rather than duplicate state.
+
+## Phase 11: Diagnostics, Observability, And Benchmarking APIs
+
+Status: Not Started
+
+Goal: Make runtime behavior visible enough to debug speed/stability without attaching a debugger.
+
+TDD tasks:
+
+- Red: Add endpoint-level integration tests for each new diagnostics endpoint.
+- Red: Add Codable tests for diagnostics DTOs.
+- Green: Implement read-only diagnostics endpoints with mock inference data first.
+- Refactor: Avoid string-built JSON where DTO encoding would be safer.
+
+Implementation tasks:
+
+- Add or extend endpoints:
+  - `GET /v1/diagnostics/runtime`
+  - `GET /v1/diagnostics/models`
+  - `GET /v1/diagnostics/memory`
+  - `GET /v1/diagnostics/benchmarks`
+- Include:
+  - active backend
+  - active model
+  - active profiles
+  - stream mode
+  - wired limit
+  - MLX memory cache limit
+  - queue depth
+  - active slots
+  - cache hits/misses
+  - invalidations
+  - last benchmark summary
+- Keep `/v1/diagnostics/cache` stable unless intentionally replacing it.
+
+Files likely touched:
+
+- `Sources/ServerCore/DiagnosticsHandler.swift`
+- `Sources/ServerCore/RequestHandler.swift`
+- `Sources/LLMServerModels/`
+- `Sources/Inference/`
+- `Sources/LLMServerUI/MenuBarViewModel.swift`
+- `API.md`
+- `Tests/ServerCoreTests/`
+- `Tests/IntegrationTests/`
+
+Acceptance criteria:
+
+- Diagnostics are available without running a generation request.
+- UI consumes diagnostics through typed DTOs where possible.
+- API docs include example JSON.
+
+Verification commands:
+
+- `swift test`
+- `swift build`
+
+Phase notes:
+
+- 2026-06-09: `OpenAIHandler` currently has some manually built diagnostic JSON; review before adding more.
+
+## Phase 12: Documentation, Cleanup, And Release Hardening
+
+Status: Not Started
+
+Goal: Finish the modernization by removing stale docs/code, locking behavior, and validating the full project.
+
+TDD tasks:
+
+- Red: Add tests for any docs-derived generated lists if model support documentation becomes generated.
+- Green: Update docs after code behavior is final.
+- Refactor: Remove old compatibility code, stale settings, and obsolete benchmark claims.
+
+Implementation tasks:
+
+- Update `README.md`:
+  - macOS 26+ requirement
+  - backend options
+  - model profiles
+  - menu bar management flow
+  - known model limitations
+- Update `API.md`:
+  - config schema
+  - diagnostics endpoints
+  - model metadata
+  - backend selection fields
+- Update `docs/local-inference-performance.md` with new benchmark results.
+- Remove stale `gemma4_unified` documentation if support lands.
+- Run full verification matrix.
+
+Acceptance criteria:
+
+- Docs match behavior.
+- No stale warnings contradict current model support.
+- All required verification commands pass or skipped commands are documented with reasons.
+
+Verification commands:
+
+- `swift build`
+- `swift test`
+- `Scripts/xcode-mlx.sh test`
+- `Scripts/xcode-mlx.sh test-ui`
+- `swiftlint --strict`
+- `swiftformat --lint .`
+- `periphery scan`
+
+Phase notes:
+
+- 2026-06-09: Final lint/periphery may uncover unrelated legacy warnings. Fix new warnings introduced by this plan; document pre-existing warnings if not addressed.
+
+## Global Test Matrix
+
+Use this matrix across phases that touch inference, dependencies, model discovery, caching, or backends.
+
+Model families:
+
+- Qwen text: TBD local path
+- Qwen VLM: TBD local path
+- Gemma 4 text: TBD local path
+- Gemma 4 VLM/unified: TBD local path
+- Embedding model: TBD local path
+- MoE model: TBD local path
+- Apple Foundation Models system model: available/unavailable depending on machine
+- Core AI local model: TBD after SDK validation
+
+Workloads:
+
+- Cold model load
+- Warm generation
+- Repeated prefix request
+- Long context prompt
+- Image input request
+- Tool-calling request
+- Concurrent requests with slots `1`, `2`, and `4`
+- Model unload/reload
+- Server shutdown after live tests
+
+Metrics:
+
+- Time to first token
+- Prompt tokens/sec
+- Decode tokens/sec
+- Peak resident memory
+- Wired memory limit and observed pressure
+- Cache hit/miss counts
+- Queue depth and active slots
+- Crash/hang/assertion count
+
+## Handoff Checklist For Broken Sessions
+
+Before stopping work, update this checklist in the active phase notes:
+
+- Current phase and task.
+- Files intentionally changed.
+- Tests added or modified.
+- Last command run and result.
+- Any live server port started for testing and whether it was shut down.
+- Dependency revisions before and after changes.
+- Known blockers or decisions needed.
+
+## Open Decisions
+
+- Decide whether to keep depending directly on `osaurus-ai/vmlx-swift-lm`, move to upstream `ml-explore/mlx-swift-lm`, or maintain a project-specific merged fork.
+- Decide whether `Stream.setDefault` is safe under multi-slot inference or should be limited to single-slot/profile-specific execution.
+- Decide whether `Memory.setWiredLimit` should replace or supplement existing `WiredMemoryManager` usage.
+- Decide whether Foundation Models should be exposed as an OpenAI-compatible model ID by default or only through explicit config.
+- Decide whether Core AI can load the local model formats used by this project without a conversion pipeline.

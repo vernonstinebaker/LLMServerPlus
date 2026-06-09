@@ -28,6 +28,8 @@ public enum ModelLoadError: LocalizedError, Equatable, CustomStringConvertible {
 }
 
 public actor MLXGenerationBackend: GenerationBackend {
+    public nonisolated let identifier: GenerationBackendIdentifier = .mlx
+
     private struct ModelEntry {
         let container: ModelContainer
         let weightsSizeBytes: Int64

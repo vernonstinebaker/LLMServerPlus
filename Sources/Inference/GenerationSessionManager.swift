@@ -31,6 +31,10 @@ public actor GenerationSessionManager {
         self.maxQueueDepth = maxQueueDepth
     }
 
+    public func backendIdentifier() -> GenerationBackendIdentifier {
+        generationBackend.identifier
+    }
+
     // periphery:ignore
     public func unloadModel(name: String) async {
         await generationBackend.unloadModel(name: name)

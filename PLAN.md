@@ -58,7 +58,7 @@ Important upstream/fork context as of 2026-06-09:
 | 0 | Done | OpenCode | 2026-06-09 | Baseline, branch hygiene, benchmark harness |
 | 1 | Done | OpenCode | 2026-06-09 | Pin and rationalize MLX dependencies |
 | 2 | Done | OpenCode | 2026-06-09 | macOS 26+ baseline migration |
-| 3 | Not Started |  | 2026-06-09 | Backend abstraction cleanup |
+| 3 | Done | OpenCode | 2026-06-09 | Backend abstraction cleanup |
 | 4 | Not Started |  | 2026-06-09 | MLX stream and wired-memory runtime modernization |
 | 5 | Not Started |  | 2026-06-09 | Runtime profiles for speed, memory, KV, and agents |
 | 6 | Not Started |  | 2026-06-09 | Model capability detection and model metadata |
@@ -249,7 +249,7 @@ Phase notes:
 
 ## Phase 3: Backend Abstraction Cleanup
 
-Status: Not Started
+Status: Done
 
 Goal: Prepare the codebase for multiple local backends without disrupting existing OpenAI/Anthropic HTTP API behavior.
 
@@ -293,6 +293,9 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Existing `GenerationBackend` boundary is already a good starting point.
+- 2026-06-09: Added `GenerationBackendIdentifier` with stable Codable raw values for `mlx`, `foundation_models`, and `core_ai`. `GenerationBackend` and `GenerationSessionManaging` now expose backend identity, and `MLXGenerationBackend` explicitly reports `.mlx`.
+- 2026-06-09: Added targeted coverage in `GenerationBackendIdentifierTests` for Codable stability, MLX default identity, and `GenerationSessionManager` exposing the injected backend identity. No request routing or response DTO behavior changed.
+- 2026-06-09: Verification passed: `swift build`, `swift test --filter GenerationBackendIdentifierTests`, `swift test --filter GenerationSessionManagerTests`, and `Scripts/xcode-mlx.sh test --filter MLXGenerationBackendTests`. Raw `swift test --filter MLXGenerationBackendTests` still fails at the known SwiftPM MLX metallib load blocker (`Failed to load the default metallib ... stream.cpp:115`) because it does not stage Xcode-built MLX Metal resources.
 
 ## Phase 4: MLX Stream And Wired-Memory Runtime Modernization
 

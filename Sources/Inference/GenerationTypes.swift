@@ -3,7 +3,15 @@ import Jinja
 import LLMServerModels
 import OrderedCollections
 
+public enum GenerationBackendIdentifier: String, Codable, Sendable, Equatable {
+    case mlx
+    case foundationModels = "foundation_models"
+    case coreAI = "core_ai"
+}
+
 public protocol GenerationBackend: Sendable {
+    var identifier: GenerationBackendIdentifier { get }
+
     func generate(
         requestId _: String,
         modelPath: String,
@@ -33,6 +41,10 @@ public struct BackendConcurrencySnapshot: Sendable, Equatable {
 }
 
 public extension GenerationBackend {
+    var identifier: GenerationBackendIdentifier {
+        .mlx
+    }
+
     func unloadModel(name _: String) async {}
     func unloadAllModels(except _: String?) async {}
     func preloadModel(at _: String, name _: String) async throws {}
@@ -245,6 +257,8 @@ public struct UsageResult: Sendable {
 }
 
 public protocol GenerationSessionManaging: Sendable {
+    func backendIdentifier() async -> GenerationBackendIdentifier
+
     func respondWithTools(
         modelPath: String,
         modelName: String,
@@ -295,6 +309,10 @@ public protocol GenerationSessionManaging: Sendable {
 }
 
 public extension GenerationSessionManaging {
+    func backendIdentifier() async -> GenerationBackendIdentifier {
+        .mlx
+    }
+
     func pendingQueueDepth() async -> Int {
         0
     }

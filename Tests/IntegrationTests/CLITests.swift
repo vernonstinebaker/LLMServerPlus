@@ -157,13 +157,13 @@ struct CLITests {
             "llmserverplus", "stress",
             "--models-dir", "/Volumes/EnvoyUltra/models",
             "--cooldown", "3.5",
-            "mlx-community/Qwen3.5-27B-8bit",
-            "mlx-community/Qwen3.5-9B-MLX-4bit"
+            "mlx-community/Qwen3.6-27B-8bit",
+            "mlx-community/gemma-4-12B-it-8bit"
         ])
 
         #expect(command == .stress(
             modelsDir: "/Volumes/EnvoyUltra/models",
-            models: ["mlx-community/Qwen3.5-27B-8bit", "mlx-community/Qwen3.5-9B-MLX-4bit"],
+            models: ["mlx-community/Qwen3.6-27B-8bit", "mlx-community/gemma-4-12B-it-8bit"],
             cooldownSeconds: 3.5
         ))
     }

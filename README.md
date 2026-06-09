@@ -328,7 +328,7 @@ Scripts/benchmark/run_bench.sh
 # Same entry point, direct CLI-flag style
 Scripts/benchmark/run_bench.sh \
   --base-url "http://127.0.0.1:5802" \
-  --model "mlx-community/Qwen3.5-9B-MLX-4bit"
+  --model "mlx-community/Qwen3.6-27B-8bit"
 
 # Against a specific server (run_bench.sh reads LLMSP_BASE env var)
 LLMSP_BASE=http://127.0.0.1:5802 Scripts/benchmark/run_bench.sh

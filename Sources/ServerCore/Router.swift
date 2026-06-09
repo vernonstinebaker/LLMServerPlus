@@ -43,6 +43,7 @@ public enum Router {
         case v1MCPServerHealth(name: String)
         case v1QueueStatus
         case v1DiagnosticsCache
+        case v1DiagnosticsRuntime
         case v1DiagnosticsDistributed
         case notFound
     }
@@ -134,6 +135,8 @@ public enum Router {
             return .v1QueueStatus
         case (.GET, "/diagnostics/cache"):
             return .v1DiagnosticsCache
+        case (.GET, "/diagnostics/runtime"):
+            return .v1DiagnosticsRuntime
         case (.GET, "/diagnostics/distributed"):
             return .v1DiagnosticsDistributed
         default:

@@ -19,6 +19,13 @@ struct DiagnosticsHandlerTests {
         )
         let handler = DiagnosticsHandler(
             statsProvider: { stats },
+            runtimeProvider: {
+                LocalRuntimeDiagnostics(
+                    backendIdentifier: "mlx",
+                    streamMode: .scopedNewStream,
+                    appliedWiredLimitMB: nil
+                )
+            },
             distributedProvider: {
                 DistributedInferenceDiagnostics(
                     configuredMode: .off,
@@ -52,6 +59,13 @@ struct DiagnosticsHandlerTests {
     func handleCacheStatsZeroStats() async throws {
         let handler = DiagnosticsHandler(
             statsProvider: { PrefixCacheStats() },
+            runtimeProvider: {
+                LocalRuntimeDiagnostics(
+                    backendIdentifier: "mlx",
+                    streamMode: .scopedNewStream,
+                    appliedWiredLimitMB: nil
+                )
+            },
             distributedProvider: {
                 DistributedInferenceDiagnostics(
                     configuredMode: .off,
@@ -88,11 +102,53 @@ struct DiagnosticsHandlerTests {
             recommendedAction: "evaluate",
             notes: ["note"]
         )
-        let handler = DiagnosticsHandler(statsProvider: { PrefixCacheStats() }, distributedProvider: { diagnostics })
+        let handler = DiagnosticsHandler(
+            statsProvider: { PrefixCacheStats() },
+            runtimeProvider: {
+                LocalRuntimeDiagnostics(
+                    backendIdentifier: "mlx",
+                    streamMode: .scopedNewStream,
+                    appliedWiredLimitMB: nil
+                )
+            },
+            distributedProvider: { diagnostics }
+        )
         let (status, body) = await handler.handleDistributedDiagnostics()
         #expect(status == .ok)
         let data = try #require(body.data(using: .utf8))
         let decoded = try JSONDecoder().decode(DistributedInferenceDiagnostics.self, from: data)
+        #expect(decoded == diagnostics)
+    }
+
+    @Test("handleRuntimeDiagnostics returns encoded runtime diagnostics")
+    func handleRuntimeDiagnosticsReturnsOk() async throws {
+        let diagnostics = LocalRuntimeDiagnostics(
+            backendIdentifier: "mlx",
+            streamMode: .threadDefaultStream,
+            appliedWiredLimitMB: 4096
+        )
+        let handler = DiagnosticsHandler(
+            statsProvider: { PrefixCacheStats() },
+            runtimeProvider: { diagnostics },
+            distributedProvider: {
+                DistributedInferenceDiagnostics(
+                    configuredMode: .off,
+                    effectiveMode: "local-only",
+                    discoveryEnabled: false,
+                    staticPeerCount: 0,
+                    trustMode: .tofu,
+                    jacclAvailable: false,
+                    anyDistributedBackendAvailable: false,
+                    executionReady: false,
+                    recommendedAction: "disabled",
+                    notes: []
+                )
+            }
+        )
+        let (status, body) = await handler.handleRuntimeDiagnostics()
+        #expect(status == .ok)
+        let data = try #require(body.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(LocalRuntimeDiagnostics.self, from: data)
         #expect(decoded == diagnostics)
     }
 }

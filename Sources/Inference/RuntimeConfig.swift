@@ -11,14 +11,24 @@ public struct RuntimeConfig: Sendable {
     public let quantStart: Int
     public let maxKV: Int?
     public let prefillStep: Int
+    public let streamMode: MLXStreamMode
 
-    public init(topP: Float, kvBits: Int?, kvGroup: Int, quantStart: Int, maxKV: Int?, prefillStep: Int) {
+    public init(
+        topP: Float,
+        kvBits: Int?,
+        kvGroup: Int,
+        quantStart: Int,
+        maxKV: Int?,
+        prefillStep: Int,
+        streamMode: MLXStreamMode = .scopedNewStream
+    ) {
         self.topP = topP
         self.kvBits = kvBits
         self.kvGroup = kvGroup
         self.quantStart = quantStart
         self.maxKV = maxKV
         self.prefillStep = prefillStep
+        self.streamMode = streamMode
     }
 
     public struct Overrides: Sendable {
@@ -28,6 +38,7 @@ public struct RuntimeConfig: Sendable {
         public let quantStart: Int?
         public let maxKV: Int?
         public let prefillStep: Int?
+        public let streamMode: MLXStreamMode?
 
         public init(
             topP: Float? = nil,
@@ -35,7 +46,8 @@ public struct RuntimeConfig: Sendable {
             kvGroup: Int? = nil,
             quantStart: Int? = nil,
             maxKV: Int? = nil,
-            prefillStep: Int? = nil
+            prefillStep: Int? = nil,
+            streamMode: MLXStreamMode? = nil
         ) {
             self.topP = topP
             self.kvBits = kvBits
@@ -43,6 +55,7 @@ public struct RuntimeConfig: Sendable {
             self.quantStart = quantStart
             self.maxKV = maxKV
             self.prefillStep = prefillStep
+            self.streamMode = streamMode
         }
     }
 
@@ -94,7 +107,8 @@ public struct RuntimeConfig: Sendable {
             kvGroup: overrides.kvGroup ?? 64,
             quantStart: resolvedQuantStart,
             maxKV: overrides.maxKV ?? maxKV,
-            prefillStep: overrides.prefillStep ?? prefillStep
+            prefillStep: overrides.prefillStep ?? prefillStep,
+            streamMode: overrides.streamMode ?? .scopedNewStream
         )
     }
 

@@ -159,10 +159,11 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 | `POST` | `/v1beta/models/<model>:streamGenerateContent` | Gemini streaming |
 | `GET` | `/queue/status` | Local inference queue and slot state |
 | `GET` | `/v1/diagnostics/cache` | Cache hit/miss counters for session and prefix KV reuse |
+| `GET` | `/v1/diagnostics/runtime` | Local runtime backend, stream mode, and wired-memory state |
 
 **Model routing:**
 
-- Local model: pass the model name directly (e.g. `mlx-community/Qwen3.5-9B-MLX-4bit`)
+- Local model: pass the model name directly (e.g. `mlx-community/Qwen3.6-27B-8bit`)
 - Remote model: use `provider/model` format (e.g. `openai/gpt-4o`, `gemini/gemini-2.0-flash`)
 
 **Rate limiting:** 429 responses include `Retry-After`, `X-Queue-Depth`, and `X-Queue-Max` headers. The body type is `rate_limit_error`.
@@ -180,6 +181,13 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 ```
 
 Counters are in-process lifetime totals (reset on server restart). `hits` and `misses` remain aggregate cache reuse totals after a successful model load, while `sessionCacheHits` / `sessionCacheMisses` and `prefixCacheHits` / `prefixCacheMisses` break that activity out by cache source. Requests that fail to load a model do not affect any hit or miss counter. `warmups` counts the number of background prefix-cache warming tasks enqueued. `invalidations` counts individual prefix-cache entries invalidated due to generation errors.
+
+**Response** `GET /v1/diagnostics/runtime`:
+```json
+{"backendIdentifier":"mlx","streamMode":"scoped_new_stream","appliedWiredLimitMB":4096}
+```
+
+`streamMode` is one of `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. `scoped_new_stream` remains the default execution path until benchmark results justify changing it. `appliedWiredLimitMB` is `null` when no positive wired-memory limit was configured at startup or reload.
 
 #### Reasoning-aware streaming (`include_reasoning`)
 
@@ -323,6 +331,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "localMaxKVSize": null,
   "localPrefillStepSize": null,
   "localWiredLimitMB": null,
+  "localStreamMode": "scoped_new_stream",
   "distributedInference": {
     "mode": "off",
     "discoveryEnabled": false,
@@ -352,6 +361,7 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `localMaxKVSize`: Override the maximum KV-cache size.
 - `localPrefillStepSize`: Override the prefill chunk size used for long prompts.
 - `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 26+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
+- `localStreamMode`: Local MLX stream mode. Values are `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. The default is `"scoped_new_stream"`; alternate modes are exposed for benchmarking and diagnostics and do not change the production execution path until validated.
 - `distributedInference`: Distributed inference configuration surface.
 
 `distributedInference` fields:

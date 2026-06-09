@@ -4,6 +4,26 @@ import LLMServerModels
 import Testing
 
 struct RuntimeConfigTests {
+    @Test("RuntimeConfig defaults to scoped new stream mode")
+    func defaultStreamMode() {
+        let config = RuntimeConfig(topP: 1.0, kvBits: nil, kvGroup: 64, quantStart: 0, maxKV: nil, prefillStep: 512)
+        #expect(config.streamMode == .scopedNewStream)
+    }
+
+    @Test("RuntimeConfig stores selected stream mode")
+    func storesStreamMode() {
+        let config = RuntimeConfig(
+            topP: 1.0,
+            kvBits: nil,
+            kvGroup: 64,
+            quantStart: 0,
+            maxKV: nil,
+            prefillStep: 512,
+            streamMode: .threadDefaultStream
+        )
+        #expect(config.streamMode == .threadDefaultStream)
+    }
+
     @Test("tunedCacheLimits uses low-headroom profile under 24 GB")
     func tunedCacheLimitsLowHeadroom() {
         let tuned = RuntimeConfig.tunedCacheLimits(headroomBytes: 8 * 1024 * 1024 * 1024)

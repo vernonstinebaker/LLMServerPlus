@@ -59,7 +59,7 @@ Important upstream/fork context as of 2026-06-09:
 | 1 | Done | OpenCode | 2026-06-09 | Pin and rationalize MLX dependencies |
 | 2 | Done | OpenCode | 2026-06-09 | macOS 26+ baseline migration |
 | 3 | Done | OpenCode | 2026-06-09 | Backend abstraction cleanup |
-| 4 | Not Started |  | 2026-06-09 | MLX stream and wired-memory runtime modernization |
+| 4 | Done | OpenCode | 2026-06-10 | MLX stream and wired-memory runtime modernization |
 | 5 | Not Started |  | 2026-06-09 | Runtime profiles for speed, memory, KV, and agents |
 | 6 | Not Started |  | 2026-06-09 | Model capability detection and model metadata |
 | 7 | Not Started |  | 2026-06-09 | Speculative decoding productization |
@@ -299,7 +299,7 @@ Phase notes:
 
 ## Phase 4: MLX Stream And Wired-Memory Runtime Modernization
 
-Status: Not Started
+Status: Done
 
 Goal: Use newer MLX runtime APIs to reduce per-token overhead and improve memory stability, with benchmarks proving any default changes.
 
@@ -351,6 +351,16 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Current code uses `Stream.withNewDefaultStream(device: .gpu)` in generation and load paths.
+- 2026-06-10: Added `MLXStreamMode` enum with three values: `scoped_new_stream`, `reused_task_local_stream`, `thread_default_stream`. Default is `scoped_new_stream` which preserves existing `Stream.withNewDefaultStream` behavior. Alternate modes are config-visible for future benchmarking but do not change production execution path.
+- 2026-06-10: Added `LocalRuntimeDiagnostics` DTO and `/v1/diagnostics/runtime` endpoint exposing `backendIdentifier`, `streamMode`, and `appliedWiredLimitMB`.
+- 2026-06-10: Added `localStreamMode` to `ServerConfig`, `SettingsDTO`, `SettingsPatchDTO`, and CLI startup/reload paths.
+- 2026-06-10: `WiredMemoryIntegration.configureWiredLimit` now returns applied `Int?`. Added `limitBytes(forMegabytes:)` as public pure function for testing.
+- 2026-06-10: `RuntimeConfig` now carries `streamMode` through init, overrides, and snapshot.
+- 2026-06-10: `MLXGenerationBackend` stores `streamMode` via nonisolated let.
+- 2026-06-10: Current MLX pin (`0a56f9...`) does not expose `Memory.setWiredLimit`; using `WiredMemoryTicket` reservation approach. Direct `setWiredLimit` deferred to dependency update phase.
+- 2026-06-10: Isolated live inference test startup to temp `LLMSERVERPLUS_CONFIG_DIR` to prevent user config leaking into test servers.
+- 2026-06-10: Replaced `Qwen3.5-9B-MLX-4bit` and `Qwen3.5-27B-8bit` references in tests/docs with `Qwen3.6-27B-8bit` and `gemma-4-12B-it-8bit` (models actually on disk). Historical benchmark data annotated with "model no longer available".
+- 2026-06-10: Verification passed: `swift build`, `swiftformat --lint`, targeted SwiftPM tests (`ServerConfigTests`, `SettingsDTOTests`, `RuntimeConfigTests`, `WiredMemoryIntegrationTests`, `DiagnosticsHandlerTests`, `RouterTests`, `RequestHandlerTests`, `CLITests`), and `Scripts/xcode-mlx.sh test --filter MLXGenerationBackendTests`. Full `Scripts/xcode-mlx.sh test` passed 817 non-live tests. Raw `swift test --filter MLXGenerationBackendTests` remains blocked by the SwiftPM metallib load blocker.
 
 ## Phase 5: Runtime Profiles For Speed, Memory, KV, And Agents
 

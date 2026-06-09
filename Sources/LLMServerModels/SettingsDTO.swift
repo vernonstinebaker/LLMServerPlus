@@ -20,6 +20,7 @@ public struct SettingsDTO: Codable {
     public var localMaxKVSize: Int?
     public var localPrefillStepSize: Int?
     public var localWiredLimitMB: Int?
+    public var localStreamMode: MLXStreamMode
     public var distributedInference: DistributedInferenceConfig
 
     private enum CodingKeys: String, CodingKey {
@@ -27,7 +28,7 @@ public struct SettingsDTO: Codable {
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
-             localWiredLimitMB, distributedInference
+             localWiredLimitMB, localStreamMode, distributedInference
     }
 
     public init(from config: ServerConfig) {
@@ -50,6 +51,7 @@ public struct SettingsDTO: Codable {
         localMaxKVSize = config.localMaxKVSize
         localPrefillStepSize = config.localPrefillStepSize
         localWiredLimitMB = config.localWiredLimitMB
+        localStreamMode = config.localStreamMode
         distributedInference = config.distributedInference
     }
 
@@ -78,6 +80,8 @@ public struct SettingsDTO: Codable {
         localMaxKVSize = try c.decodeIfPresent(Int.self, forKey: .localMaxKVSize)
         localPrefillStepSize = try c.decodeIfPresent(Int.self, forKey: .localPrefillStepSize)
         localWiredLimitMB = try c.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
+        localStreamMode = try c.decodeIfPresent(MLXStreamMode.self, forKey: .localStreamMode) ?? defaults
+            .localStreamMode
         distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
             ?? defaults.distributedInference
     }
@@ -103,6 +107,7 @@ public struct SettingsDTO: Codable {
             localMaxKVSize: .some(localMaxKVSize),
             localPrefillStepSize: .some(localPrefillStepSize),
             localWiredLimitMB: .some(localWiredLimitMB),
+            localStreamMode: localStreamMode,
             distributedInference: distributedInference
         )
     }

@@ -84,6 +84,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
     private let runtime: any GenerationSessionManaging
     private let modelsDirectory: String
     private let distributedInference: DistributedInferenceConfig
+    private let streamMode: MLXStreamMode
+    private let appliedWiredLimitMB: Int?
     private let embeddingRuntime = EmbeddingRuntime()
 
     public init(
@@ -101,9 +103,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
         localQuantizedKVStart: Int? = nil,
         localMaxKVSize: Int? = nil,
         localPrefillStepSize: Int? = nil,
+        localStreamMode: MLXStreamMode = .scopedNewStream,
+        appliedWiredLimitMB: Int? = nil,
         distributedInference: DistributedInferenceConfig = .init()
     ) {
         self.discovery = discovery
+        streamMode = localStreamMode
+        self.appliedWiredLimitMB = appliedWiredLimitMB
         if let runtime {
             self.runtime = runtime
         } else {
@@ -118,8 +124,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     kvGroup: localKVGroupSize,
                     quantStart: localQuantizedKVStart,
                     maxKV: localMaxKVSize,
-                    prefillStep: localPrefillStepSize
-                )
+                    prefillStep: localPrefillStepSize,
+                    streamMode: localStreamMode
+                ),
+                streamMode: localStreamMode
             )
             self.runtime = GenerationSessionManager(
                 generationBackend: backend,
@@ -332,6 +340,15 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
     public func prefixCacheStats() async -> PrefixCacheStats {
         await runtime.prefixCacheStats()
+    }
+
+    public func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
+        let backendIdentifier = await runtime.backendIdentifier()
+        return LocalRuntimeDiagnostics(
+            backendIdentifier: backendIdentifier.rawValue,
+            streamMode: streamMode,
+            appliedWiredLimitMB: appliedWiredLimitMB
+        )
     }
 
     public func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {

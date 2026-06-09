@@ -8,6 +8,18 @@ struct MLXGenerationBackendTests {
         _ = MLXGenerationBackend()
     }
 
+    @Test("MLXGenerationBackend defaults to scoped new stream mode")
+    func defaultStreamMode() {
+        let backend = MLXGenerationBackend()
+        #expect(backend.streamMode == .scopedNewStream)
+    }
+
+    @Test("MLXGenerationBackend stores selected stream mode")
+    func storesSelectedStreamMode() {
+        let backend = MLXGenerationBackend(streamMode: .threadDefaultStream)
+        #expect(backend.streamMode == .threadDefaultStream)
+    }
+
     @Test("generate returns a stream without blocking the caller")
     func generateReturnsStreamImmediately() {
         let backend = MLXGenerationBackend()

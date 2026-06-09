@@ -72,6 +72,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         mcpServersHandler = MCPServersHandler(currentConfig: getConfig, mutate: throwingMutator, mcpService: mcpService)
         diagnosticsHandler = DiagnosticsHandler(
             statsProvider: { await modelService.prefixCacheStats() },
+            runtimeProvider: { await modelService.localRuntimeDiagnostics() },
             distributedProvider: { await modelService.distributedInferenceDiagnostics() }
         )
     }
@@ -343,6 +344,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case .v1DiagnosticsCache:
             log.shouldLog = false
             let (status, body) = await diagnosticsHandler.handleCacheStats()
+            log.status = status
+            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
+        case .v1DiagnosticsRuntime:
+            log.shouldLog = false
+            let (status, body) = await diagnosticsHandler.handleRuntimeDiagnostics()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true

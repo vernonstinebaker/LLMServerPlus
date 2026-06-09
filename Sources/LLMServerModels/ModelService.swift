@@ -35,6 +35,7 @@ public protocol ModelService: Sendable {
     func slotCapacity() async -> Int
     func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
+    func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics
 }
 
@@ -117,6 +118,14 @@ public extension ModelService {
 
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
+    }
+
+    func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
+        LocalRuntimeDiagnostics(
+            backendIdentifier: "mlx",
+            streamMode: .scopedNewStream,
+            appliedWiredLimitMB: nil
+        )
     }
 
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {

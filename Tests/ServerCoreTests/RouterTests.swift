@@ -106,6 +106,13 @@ struct RouterTests {
         #expect(Router.route(method: .POST, path: "/diagnostics/distributed") == .notFound)
     }
 
+    @Test("GET /diagnostics/runtime routes to v1DiagnosticsRuntime")
+    func routeDiagnosticsRuntime() {
+        #expect(Router.route(method: .GET, path: "/diagnostics/runtime") == .v1DiagnosticsRuntime)
+        #expect(Router.normalize("/v1/diagnostics/runtime") == "/diagnostics/runtime")
+        #expect(Router.route(method: .POST, path: "/diagnostics/runtime") == .notFound)
+    }
+
     @Test("GET /mcp/sse routes to v1MCPSse")
     func routeMCPSse() {
         #expect(Router.route(method: .GET, path: "/mcp/sse") == .v1MCPSse)

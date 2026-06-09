@@ -57,7 +57,7 @@ Important upstream/fork context as of 2026-06-09:
 |---|---|---|---|---|
 | 0 | Done | OpenCode | 2026-06-09 | Baseline, branch hygiene, benchmark harness |
 | 1 | Done | OpenCode | 2026-06-09 | Pin and rationalize MLX dependencies |
-| 2 | Not Started |  | 2026-06-09 | macOS 26+ baseline migration |
+| 2 | Done | OpenCode | 2026-06-09 | macOS 26+ baseline migration |
 | 3 | Not Started |  | 2026-06-09 | Backend abstraction cleanup |
 | 4 | Not Started |  | 2026-06-09 | MLX stream and wired-memory runtime modernization |
 | 5 | Not Started |  | 2026-06-09 | Runtime profiles for speed, memory, KV, and agents |
@@ -197,7 +197,7 @@ Phase notes:
 
 ## Phase 2: macOS 26+ Baseline Migration
 
-Status: Not Started
+Status: Done
 
 Goal: Make macOS 26+ the supported baseline and remove older-OS constraints that complicate runtime and UI code.
 
@@ -240,6 +240,12 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: User explicitly approved using most up-to-date APIs supported on macOS 26+.
+- 2026-06-09: Toolchain verified before migration: Apple Swift 6.4 targeting `arm64-apple-macosx26.0`, Xcode 27.0, macOS SDK 27.0.
+- 2026-06-09: Package baseline changed to `.macOS(.v26)`. `project.yml` deployment targets changed to `26.0`; `xcodegen generate` completed successfully.
+- 2026-06-09: User-facing macOS requirement text updated in `README.md`, `API.md`, `CONTRIBUTING.md`, CLI help, and Settings UI wired-memory hint.
+- 2026-06-09: Removed deprecated `URLSessionConfiguration.httpShouldUsePipelining` usage and updated the provider test that asserted it. Fixed Swift 6.4 weak-capture warnings in `LLMServer` request-handler setup.
+- 2026-06-09: Verification passed: `swift build`, `swift test --filter pooledSessionConfiguration`, `swift test --filter SettingsViewTests`, `xcodegen generate`, and `Scripts/xcode-mlx.sh build`.
+- 2026-06-09: Full `swift test` was attempted again and still fails in `InferenceTests` with `MLX error: Failed to load the default metallib. library not found ... stream.cpp:115`. This remains the active blocker for phases requiring full SwiftPM MLX runtime verification.
 
 ## Phase 3: Backend Abstraction Cleanup
 

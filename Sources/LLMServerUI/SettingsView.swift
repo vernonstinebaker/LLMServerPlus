@@ -611,7 +611,7 @@ public struct SettingsView: View {
                     HStack(alignment: .top, spacing: 10) {
                         SettingsField(
                             label: "Wired memory limit",
-                            hint: "Optional wired memory limit in MB for MLX model allocation (macOS 15+). Leave empty for automatic."
+                            hint: "Optional wired memory limit in MB for MLX model allocation (macOS 26+). Leave empty for automatic."
                         ) {
                             StyledSettingsTextField(text: localWiredLimitMBBinding, placeholder: "auto")
                         }

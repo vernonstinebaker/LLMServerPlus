@@ -62,7 +62,6 @@ struct OpenAIProviderTests {
         let config = session.configuration
         #expect(config.httpMaximumConnectionsPerHost == 20)
         #expect(config.timeoutIntervalForRequest == 120)
-        #expect(config.httpShouldUsePipelining == true)
     }
 
     @Test("modelListSession uses isolated low-pressure URLSessionConfiguration")

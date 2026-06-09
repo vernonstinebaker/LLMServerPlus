@@ -171,13 +171,13 @@ public actor LLMServer {
                     Task {
                         let deps = await self.currentHandlerDependencies()
                         let configMutator: @Sendable (ServerConfig) async throws
-                            -> ServerConfig = { [weak self] newConfig in
-                                guard let self else { return newConfig }
-                                return try await applyConfig(newConfig)
+                            -> ServerConfig = { [weak server = self] newConfig in
+                                guard let server else { return newConfig }
+                                return try await server.applyConfig(newConfig)
                             }
-                        let shutdownHandler: @Sendable () async -> Void = { [weak self] in
-                            guard let self else { return }
-                            try? await stop()
+                        let shutdownHandler: @Sendable () async -> Void = { [weak server = self] in
+                            guard let server else { return }
+                            try? await server.stop()
                             exit(0)
                         }
                         let capturedBox = configBox

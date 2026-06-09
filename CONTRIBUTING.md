@@ -27,7 +27,7 @@ Use the [Feature Request](.github/ISSUE_TEMPLATE/feature_request.md) issue templ
 
 - Xcode 16 or later
 - Swift 6 or later
-- macOS 15 or later (for building)
+- macOS 26 or later (for building)
 
 ```bash
 git clone https://github.com/your-org/llmserverplus.git

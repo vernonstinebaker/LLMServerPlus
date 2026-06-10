@@ -332,6 +332,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "localPrefillStepSize": null,
   "localWiredLimitMB": null,
   "localStreamMode": "scoped_new_stream",
+  "runtimeProfile": "balanced",
   "distributedInference": {
     "mode": "off",
     "discoveryEnabled": false,
@@ -362,6 +363,7 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `localPrefillStepSize`: Override the prefill chunk size used for long prompts.
 - `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 26+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
 - `localStreamMode`: Local MLX stream mode. Values are `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. The default is `"scoped_new_stream"`; alternate modes are exposed for benchmarking and diagnostics and do not change the production execution path until validated.
+- `runtimeProfile`: Local runtime profile. Values are `"fast"`, `"balanced"`, `"long_context"`, or `"agent"`. The default is `"balanced"`. Profile defaults are applied before the advanced local runtime override fields above, so explicit numeric overrides still win.
 - `distributedInference`: Distributed inference configuration surface.
 
 `distributedInference` fields:

@@ -60,7 +60,7 @@ Important upstream/fork context as of 2026-06-09:
 | 2 | Done | OpenCode | 2026-06-09 | macOS 26+ baseline migration |
 | 3 | Done | OpenCode | 2026-06-09 | Backend abstraction cleanup |
 | 4 | Done | OpenCode | 2026-06-10 | MLX stream and wired-memory runtime modernization |
-| 5 | Not Started |  | 2026-06-09 | Runtime profiles for speed, memory, KV, and agents |
+| 5 | Done | OpenCode | 2026-06-10 | Runtime profiles for speed, memory, KV, and agents |
 | 6 | Not Started |  | 2026-06-09 | Model capability detection and model metadata |
 | 7 | Not Started |  | 2026-06-09 | Speculative decoding productization |
 | 8 | Not Started |  | 2026-06-09 | Foundation Models backend |
@@ -364,7 +364,7 @@ Phase notes:
 
 ## Phase 5: Runtime Profiles For Speed, Memory, KV, And Agents
 
-Status: Not Started
+Status: Done
 
 Goal: Replace scattered advanced knobs with trackable runtime profiles while preserving expert overrides for personal use.
 
@@ -421,6 +421,10 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Existing config has all low-level fields needed for profile mapping.
+- 2026-06-10: Added `RuntimeProfile` values `fast`, `balanced`, `long_context`, and `agent` with pure profile-to-runtime override mapping.
+- 2026-06-10: Added config, settings DTO, settings patch, API docs, and settings UI support for `runtimeProfile`.
+- 2026-06-10: Wired `runtimeProfile` into local MLX service construction; explicit low-level runtime overrides still win over profile defaults.
+- 2026-06-10: Verification waiver: raw `swift test` remains blocked by the known SwiftPM MLX metallib loader issue; `Scripts/xcode-mlx.sh test` passed 817 non-live tests, but the live `Qwen3.6-27B` hybrid session reuse test still returned HTTP 500 in-suite. The same three-turn request passed manually against the Phase 5 build, so this is deferred as a live-suite/resource-harness issue to revisit after later phases.
 
 ## Phase 6: Model Capability Detection And Metadata
 

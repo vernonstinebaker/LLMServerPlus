@@ -104,6 +104,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         localMaxKVSize: Int? = nil,
         localPrefillStepSize: Int? = nil,
         localStreamMode: MLXStreamMode = .scopedNewStream,
+        runtimeProfile: RuntimeProfile = .balanced,
         appliedWiredLimitMB: Int? = nil,
         distributedInference: DistributedInferenceConfig = .init()
     ) {
@@ -119,6 +120,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
                 kvCachePolicy: kvCachePolicy,
                 runtimeOverrides: .init(
+                    profile: runtimeProfile,
                     topP: localTopP,
                     kvBits: localKVBits,
                     kvGroup: localKVGroupSize,

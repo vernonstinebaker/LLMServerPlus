@@ -295,6 +295,29 @@ struct ServerConfigTests {
         #expect(decoded.localStreamMode == .scopedNewStream)
     }
 
+    @Test("runtimeProfile round-trips through JSON")
+    func runtimeProfileRoundTrip() throws {
+        let config = ServerConfig(runtimeProfile: .longContext)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.runtimeProfile == .longContext)
+    }
+
+    @Test("decoding config without runtimeProfile falls back to balanced")
+    func runtimeProfileBackwardCompat() throws {
+        let json = Data(#"{"port":5801}"#.utf8)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+        #expect(decoded.runtimeProfile == .balanced)
+    }
+
+    @Test("with runtimeProfile produces updated copy")
+    func withRuntimeProfile() {
+        let config = ServerConfig()
+        let modified = config.with(runtimeProfile: .agent)
+        #expect(modified.runtimeProfile == .agent)
+        #expect(config.runtimeProfile == .balanced)
+    }
+
     @Test("decoding config without localWiredLimitMB falls back to nil")
     func localWiredLimitMBBackwardCompat() throws {
         let json = Data(#"{"port":5801}"#.utf8)

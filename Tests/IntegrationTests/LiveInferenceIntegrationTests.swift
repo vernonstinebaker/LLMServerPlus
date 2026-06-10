@@ -588,6 +588,9 @@ struct LiveInferenceIntegrationTests {
 
         let (data, response) = try await URLSession.shared.data(for: urlRequest)
         let http = try #require(response as? HTTPURLResponse)
+        if http.statusCode != 200, let body = String(data: data, encoding: .utf8) {
+            Issue.record("chat completion failed with HTTP \(http.statusCode): \(body)")
+        }
         #expect(http.statusCode == 200)
         return try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
     }

@@ -21,6 +21,7 @@ public struct SettingsDTO: Codable {
     public var localPrefillStepSize: Int?
     public var localWiredLimitMB: Int?
     public var localStreamMode: MLXStreamMode
+    public var runtimeProfile: RuntimeProfile
     public var distributedInference: DistributedInferenceConfig
 
     private enum CodingKeys: String, CodingKey {
@@ -28,7 +29,7 @@ public struct SettingsDTO: Codable {
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
-             localWiredLimitMB, localStreamMode, distributedInference
+             localWiredLimitMB, localStreamMode, runtimeProfile, distributedInference
     }
 
     public init(from config: ServerConfig) {
@@ -52,6 +53,7 @@ public struct SettingsDTO: Codable {
         localPrefillStepSize = config.localPrefillStepSize
         localWiredLimitMB = config.localWiredLimitMB
         localStreamMode = config.localStreamMode
+        runtimeProfile = config.runtimeProfile
         distributedInference = config.distributedInference
     }
 
@@ -82,6 +84,8 @@ public struct SettingsDTO: Codable {
         localWiredLimitMB = try c.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
         localStreamMode = try c.decodeIfPresent(MLXStreamMode.self, forKey: .localStreamMode) ?? defaults
             .localStreamMode
+        runtimeProfile = try c.decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile) ?? defaults
+            .runtimeProfile
         distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
             ?? defaults.distributedInference
     }
@@ -108,6 +112,7 @@ public struct SettingsDTO: Codable {
             localPrefillStepSize: .some(localPrefillStepSize),
             localWiredLimitMB: .some(localWiredLimitMB),
             localStreamMode: localStreamMode,
+            runtimeProfile: runtimeProfile,
             distributedInference: distributedInference
         )
     }

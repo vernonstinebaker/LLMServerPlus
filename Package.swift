@@ -16,8 +16,14 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
-        .package(url: "https://github.com/osaurus-ai/mlx-swift", revision: "0a56f9041d56b4b8161f67a6cbd540ae66efc9fd"),
-        .package(url: "https://github.com/osaurus-ai/vmlx-swift-lm", revision: "4546a5d720e7013adffdbddd728c6106e4f9e637"),
+        .package(
+            url: "https://github.com/osaurus-ai/mlx-swift",
+            revision: "0a56f9041d56b4b8161f67a6cbd540ae66efc9fd"
+        ),
+        .package(
+            url: "https://github.com/osaurus-ai/vmlx-swift-lm",
+            revision: "4546a5d720e7013adffdbddd728c6106e4f9e637"
+        ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
         .package(

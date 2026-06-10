@@ -536,6 +536,19 @@ public struct SettingsView: View {
             SettingsSection(title: "Inference", icon: "cpu.fill") {
                 VStack(alignment: .leading, spacing: 12) {
                     SettingsField(
+                        label: "Runtime profile",
+                        hint: "Choose a profile for common local inference priorities; explicit numeric overrides below still win."
+                    ) {
+                        Picker("Runtime profile", selection: $viewModel.editableConfig.runtimeProfile) {
+                            ForEach(RuntimeProfile.allCases, id: \.self) { profile in
+                                Text(profile.displayName).tag(profile)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                    SettingsDivider()
+                    SettingsField(
                         label: "Concurrent inference slots",
                         hint: "Number of requests that can run in parallel (1–8)."
                     ) {

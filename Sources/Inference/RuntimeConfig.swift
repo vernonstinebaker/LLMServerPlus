@@ -57,6 +57,28 @@ public struct RuntimeConfig: Sendable {
             self.prefillStep = prefillStep
             self.streamMode = streamMode
         }
+
+        public init(
+            profile: RuntimeProfile,
+            topP: Float? = nil,
+            kvBits: Int? = nil,
+            kvGroup: Int? = nil,
+            quantStart: Int? = nil,
+            maxKV: Int? = nil,
+            prefillStep: Int? = nil,
+            streamMode: MLXStreamMode? = nil
+        ) {
+            let profileOverrides = profile.overrides
+            self.init(
+                topP: topP,
+                kvBits: kvBits ?? profileOverrides.kvBits,
+                kvGroup: kvGroup,
+                quantStart: quantStart,
+                maxKV: maxKV ?? profileOverrides.maxKV,
+                prefillStep: prefillStep ?? profileOverrides.prefillStep,
+                streamMode: streamMode
+            )
+        }
     }
 
     public static func snapshot(

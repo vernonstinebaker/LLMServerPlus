@@ -134,6 +134,7 @@ enum CLICommandRunner {
                     localMaxKVSize: newConfig.localMaxKVSize,
                     localPrefillStepSize: newConfig.localPrefillStepSize,
                     localStreamMode: newConfig.localStreamMode,
+                    runtimeProfile: newConfig.runtimeProfile,
                     appliedWiredLimitMB: appliedWiredLimitMB,
                     distributedInference: newConfig.distributedInference
                 )
@@ -196,6 +197,7 @@ enum CLICommandRunner {
             localMaxKVSize: config.localMaxKVSize,
             localPrefillStepSize: config.localPrefillStepSize,
             localStreamMode: config.localStreamMode,
+            runtimeProfile: config.runtimeProfile,
             appliedWiredLimitMB: appliedWiredLimitMB,
             distributedInference: config.distributedInference
         )
@@ -231,6 +233,7 @@ enum CLICommandRunner {
                 localMaxKVSize: newConfig.localMaxKVSize,
                 localPrefillStepSize: newConfig.localPrefillStepSize,
                 localStreamMode: newConfig.localStreamMode,
+                runtimeProfile: newConfig.runtimeProfile,
                 appliedWiredLimitMB: appliedWiredLimitMB,
                 distributedInference: newConfig.distributedInference
             )
@@ -256,6 +259,7 @@ enum CLICommandRunner {
                     localMaxKVSize: newConfig.localMaxKVSize,
                     localPrefillStepSize: newConfig.localPrefillStepSize,
                     localStreamMode: newConfig.localStreamMode,
+                    runtimeProfile: newConfig.runtimeProfile,
                     appliedWiredLimitMB: WiredMemoryIntegration
                         .limitBytes(forMegabytes: newConfig.localWiredLimitMB) == nil
                         ? nil

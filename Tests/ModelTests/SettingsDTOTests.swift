@@ -44,6 +44,20 @@ struct SettingsDTOTests {
         #expect(applied.localStreamMode == .reusedTaskLocalStream)
     }
 
+    @Test("SettingsDTO round-trips runtimeProfile")
+    func dtoRoundTripsRuntimeProfile() throws {
+        let config = ServerConfig(runtimeProfile: .longContext)
+        let dto = SettingsDTO(from: config)
+        #expect(dto.runtimeProfile == .longContext)
+
+        let data = try JSONCoding.encode(dto)
+        let decoded = try JSONCoding.decode(SettingsDTO.self, from: data)
+        #expect(decoded.runtimeProfile == .longContext)
+
+        let applied = decoded.apply(to: ServerConfig())
+        #expect(applied.runtimeProfile == .longContext)
+    }
+
     @Test("SettingsDTO decode without localWiredLimitMB defaults to nil")
     func dtoDecodeWithoutWiredLimit() throws {
         let json = Data(
@@ -119,6 +133,21 @@ struct SettingsDTOTests {
         let patch = SettingsPatchDTO()
         let result = patch.apply(to: ServerConfig(localStreamMode: .reusedTaskLocalStream))
         #expect(result.localStreamMode == .reusedTaskLocalStream)
+    }
+
+    @Test("SettingsPatchDTO applies runtimeProfile")
+    func patchAppliesRuntimeProfile() {
+        var patch = SettingsPatchDTO()
+        patch.runtimeProfile = .agent
+        let result = patch.apply(to: ServerConfig())
+        #expect(result.runtimeProfile == .agent)
+    }
+
+    @Test("SettingsPatchDTO absent runtimeProfile preserves existing value")
+    func patchAbsentRuntimeProfilePreserves() {
+        let patch = SettingsPatchDTO()
+        let result = patch.apply(to: ServerConfig(runtimeProfile: .longContext))
+        #expect(result.runtimeProfile == .longContext)
     }
 
     @Test("SettingsPatchDTO apply distributedInference to config")

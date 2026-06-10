@@ -44,7 +44,9 @@ public struct ModelDiscovery {
                     name: repoName,
                     path: repoDir.path,
                     sizeBytes: size,
-                    format: .safetensors
+                    format: .safetensors,
+                    contextLength: contextLength(at: repoDir),
+                    capabilities: capabilities(at: repoDir, modelID: id)
                 ))
             }
         }
@@ -75,6 +77,87 @@ public struct ModelDiscovery {
             ) else { return false }
 
         return contents.contains { $0.pathExtension == "safetensors" }
+    }
+
+    public func capabilities(at path: String, modelID: String? = nil) -> ModelCapabilities {
+        capabilities(at: URL(filePath: path), modelID: modelID)
+    }
+
+    public func capabilities(at url: URL, modelID: String? = nil) -> ModelCapabilities {
+        let config = jsonObject(at: url.appendingPathComponent("config.json"))
+        let modelType = (config["model_type"] as? String)?.lowercased() ?? ""
+        let architectures = (config["architectures"] as? [String] ?? []).map { $0.lowercased() }
+        let id = (modelID ?? url.lastPathComponent).lowercased()
+
+        let embeddings = isEmbeddingModel(modelType: modelType, architectures: architectures, id: id)
+        let textGeneration = !embeddings
+        let visionInput = textGeneration && isVisionModel(at: url)
+        let chatTemplate = templateText(at: url).lowercased()
+        let toolCalling = chatTemplate.contains("tool_call")
+            || chatTemplate.contains("tools")
+            || chatTemplate.contains("<function")
+        let thinking = chatTemplate.contains("reasoning_content")
+            || chatTemplate.contains("enable_thinking")
+            || chatTemplate.contains("<think")
+            || modelType.contains("qwen3")
+        let unsupportedReason = modelType == "gemma4_unified"
+            ? "Gemma4 unified models are detected, but this loader still requires the standard Gemma4 VLM layout."
+            : nil
+
+        return ModelCapabilities(
+            textGeneration: textGeneration,
+            visionInput: visionInput,
+            embeddings: embeddings,
+            toolCalling: toolCalling,
+            thinking: thinking,
+            speculativeDecoding: textGeneration && !visionInput,
+            kvQuantization: textGeneration,
+            unsupportedReason: unsupportedReason
+        )
+    }
+
+    private func contextLength(at url: URL) -> Int64? {
+        let config = jsonObject(at: url.appendingPathComponent("config.json"))
+        let keys = ["max_position_embeddings", "sliding_window", "model_max_length", "max_sequence_length"]
+        for key in keys {
+            if let int = config[key] as? Int {
+                return Int64(int)
+            }
+            if let number = config[key] as? NSNumber {
+                return number.int64Value
+            }
+        }
+        return nil
+    }
+
+    private func isEmbeddingModel(modelType: String, architectures: [String], id: String) -> Bool {
+        modelType.contains("bert")
+            || modelType.contains("embed")
+            || id.contains("embed")
+            || id.contains("bge")
+            || id.contains("e5-")
+            || architectures.contains { arch in
+                arch.contains("bert") || arch.contains("embedding") || arch.contains("sentence")
+            }
+    }
+
+    private func templateText(at url: URL) -> String {
+        let tokenizerConfig = jsonObject(at: url.appendingPathComponent("tokenizer_config.json"))
+        if let template = tokenizerConfig["chat_template"] as? String {
+            return template
+        }
+        let tokenizer = jsonObject(at: url.appendingPathComponent("tokenizer.json"))
+        return tokenizer["chat_template"] as? String ?? ""
+    }
+
+    private func jsonObject(at url: URL) -> [String: Any] {
+        guard
+            let data = try? Data(contentsOf: url),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else
+        {
+            return [:]
+        }
+        return object
     }
 
     private func directorySize(at url: URL) -> Int64 {

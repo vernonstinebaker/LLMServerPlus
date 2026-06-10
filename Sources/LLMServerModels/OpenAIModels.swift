@@ -639,11 +639,13 @@ public enum OpenAIModels {
         public let created: Int64
         public let ownedBy: String
         public let contextLength: Int64?
+        public let capabilities: ModelCapabilities?
 
         private enum CodingKeys: String, CodingKey {
             case id, object, created
             case ownedBy = "owned_by"
             case contextLength = "context_length"
+            case capabilities
         }
 
         public init(
@@ -651,13 +653,15 @@ public enum OpenAIModels {
             object: String = "model",
             created: Int64 = 0,
             ownedBy: String = "llmserverplus",
-            contextLength: Int64? = nil
+            contextLength: Int64? = nil,
+            capabilities: ModelCapabilities? = nil
         ) {
             self.id = id
             self.object = object
             self.created = created
             self.ownedBy = ownedBy
             self.contextLength = contextLength
+            self.capabilities = capabilities
         }
 
         public init(from decoder: Decoder) throws {
@@ -667,6 +671,7 @@ public enum OpenAIModels {
             created = try (c.decodeIfPresent(Int64.self, forKey: .created)) ?? 0
             ownedBy = try (c.decodeIfPresent(String.self, forKey: .ownedBy)) ?? "unknown"
             contextLength = try c.decodeIfPresent(Int64.self, forKey: .contextLength)
+            capabilities = try c.decodeIfPresent(ModelCapabilities.self, forKey: .capabilities)
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -676,6 +681,7 @@ public enum OpenAIModels {
             try c.encode(created, forKey: .created)
             try c.encode(ownedBy, forKey: .ownedBy)
             try c.encodeIfPresent(contextLength, forKey: .contextLength)
+            try c.encodeIfPresent(capabilities, forKey: .capabilities)
         }
     }
 }

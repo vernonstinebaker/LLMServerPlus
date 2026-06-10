@@ -147,6 +147,35 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 {"modelCount": 12}
 ```
 
+**Response** `GET /v1/models`, `GET /models/local`, and `GET /models/remote`:
+```json
+{
+  "object": "list",
+  "data": [
+    {
+      "id": "mlx-community/Qwen3.6-27B-8bit",
+      "object": "model",
+      "created": 0,
+      "owned_by": "llmserverplus",
+      "context_length": 32768,
+      "capabilities": {
+        "text_generation": true,
+        "vision_input": false,
+        "embeddings": false,
+        "tool_calling": true,
+        "thinking": true,
+        "speculative_decoding": true,
+        "kv_quantization": true,
+        "foundation_models_eligible": false,
+        "core_ai_eligible": false
+      }
+    }
+  ]
+}
+```
+
+`capabilities` is inferred during discovery without loading model weights. `unsupported_reason` is present when a model is detected but cannot currently be loaded safely, such as an unsupported Gemma4 unified layout. Remote models may omit capability fields when the provider does not expose enough metadata.
+
 ---
 
 ### Inference

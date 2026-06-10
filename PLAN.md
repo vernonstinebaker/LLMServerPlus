@@ -61,7 +61,7 @@ Important upstream/fork context as of 2026-06-09:
 | 3 | Done | OpenCode | 2026-06-09 | Backend abstraction cleanup |
 | 4 | Done | OpenCode | 2026-06-10 | MLX stream and wired-memory runtime modernization |
 | 5 | Done | OpenCode | 2026-06-10 | Runtime profiles for speed, memory, KV, and agents |
-| 6 | Not Started |  | 2026-06-09 | Model capability detection and model metadata |
+| 6 | Done | OpenCode | 2026-06-10 | Model capability detection and model metadata |
 | 7 | Not Started |  | 2026-06-09 | Speculative decoding productization |
 | 8 | Not Started |  | 2026-06-09 | Foundation Models backend |
 | 9 | Not Started |  | 2026-06-09 | Core AI experimental backend |
@@ -428,7 +428,7 @@ Phase notes:
 
 ## Phase 6: Model Capability Detection And Metadata
 
-Status: Not Started
+Status: Done
 
 Goal: Detect and expose model capabilities so runtime profiles, UI controls, and backend selection are safe by default.
 
@@ -480,6 +480,9 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: README currently documents supported model types manually; this should become generated or test-backed if possible.
+- 2026-06-10: Added `ModelCapabilities` to model metadata, inferred context/capabilities during discovery without loading weights, and exposed capabilities through `/v1/models`, `/models/local`, and `/models/remote`.
+- 2026-06-10: Discovery now flags text generation, vision input, embeddings, tool calling, thinking hints, speculative decoding compatibility, KV quantization compatibility, and Gemma4 unified unsupported reasons from config/tokenizer/processor files.
+- 2026-06-10: Verification: `swift test --filter ModelInfoTests`, `swift test --filter ModelDiscoveryTests`, and `swift test --filter OpenAIEndpointIntegrationTests` passed.
 
 ## Phase 7: Speculative Decoding Productization
 

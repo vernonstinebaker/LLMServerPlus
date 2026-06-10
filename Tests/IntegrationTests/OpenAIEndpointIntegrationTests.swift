@@ -68,6 +68,29 @@ struct OpenAIEndpointIntegrationTests {
         #expect(!raw.contains("\"context_length\":null"))
     }
 
+    @Test("models endpoint exposes capability metadata")
+    func modelsEndpointExposesCapabilities() async throws {
+        let service = EndpointModelService(models: [ModelInfo(
+            id: "mlx-community/qwen-vl",
+            name: "qwen-vl",
+            path: "/tmp/model",
+            sizeBytes: 1,
+            capabilities: .init(textGeneration: true, visionInput: true, toolCalling: true)
+        )])
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { Task { try? await server.stop() } }
+
+        let (data, response) = try await URLSession.shared
+            .data(from: #require(URL(string: "http://127.0.0.1:\(port)/v1/models")))
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.data.first?.capabilities?.visionInput == true)
+        #expect(payload.data.first?.capabilities?.toolCalling == true)
+    }
+
     @Test("chat completions endpoint supports non-streaming")
     func chatCompletionsNonStreaming() async throws {
         let service = EndpointModelService(models: [])

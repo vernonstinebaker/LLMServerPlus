@@ -1,3 +1,4 @@
+import Foundation
 import LLMServerModels
 import Testing
 
@@ -66,5 +67,47 @@ struct ModelInfoTests {
         let a = ModelInfo(id: "x", name: "x", path: "/x", sizeBytes: 0, contextLength: 1000)
         let b = ModelInfo(id: "x", name: "x", path: "/x", sizeBytes: 0, contextLength: 2000)
         #expect(a != b)
+    }
+
+    @Test("ModelInfo capabilities default to text generation")
+    func capabilitiesDefault() {
+        let model = ModelInfo(id: "org/model", name: "model", path: "/path", sizeBytes: 42)
+        #expect(model.capabilities.textGeneration == true)
+        #expect(model.capabilities.visionInput == false)
+        #expect(model.capabilities.embeddings == false)
+    }
+
+    @Test("ModelInfo capabilities round-trip through Codable")
+    func capabilitiesRoundTrip() throws {
+        let capabilities = ModelCapabilities(
+            textGeneration: true,
+            visionInput: true,
+            embeddings: false,
+            toolCalling: true,
+            thinking: true,
+            speculativeDecoding: true,
+            kvQuantization: true,
+            foundationModelsEligible: false,
+            coreAIEligible: false,
+            unsupportedReason: "requires newer loader"
+        )
+        let model = ModelInfo(
+            id: "org/model",
+            name: "model",
+            path: "/path",
+            sizeBytes: 42,
+            capabilities: capabilities
+        )
+        let data = try JSONCoding.encode(model)
+        let decoded = try JSONCoding.decode(ModelInfo.self, from: data)
+        #expect(decoded.capabilities == capabilities)
+        #expect(decoded == model)
+    }
+
+    @Test("ModelInfo decoding without capabilities uses defaults")
+    func capabilitiesBackwardCompat() throws {
+        let data = Data(#"{"id":"org/model","name":"model","path":"/path","sizeBytes":42,"format":"safetensors"}"#.utf8)
+        let decoded = try JSONCoding.decode(ModelInfo.self, from: data)
+        #expect(decoded.capabilities == ModelCapabilities.textGeneration)
     }
 }

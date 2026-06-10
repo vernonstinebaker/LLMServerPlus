@@ -20,7 +20,11 @@ struct ModelsHandler {
     func handleGetLocal() async -> (HTTPResponseStatus, String) {
         let models = await localLister()
         let entries = models.map { model in
-            OpenAIModels.ModelEntry(id: model.id, contextLength: model.contextLength)
+            OpenAIModels.ModelEntry(
+                id: model.id,
+                contextLength: model.contextLength,
+                capabilities: model.capabilities
+            )
         }
         let response = OpenAIModels.ModelsResponse(data: entries)
         guard let json = try? JSONCoding.encodeString(response) else {
@@ -32,7 +36,11 @@ struct ModelsHandler {
     func handleGetRemote() async -> (HTTPResponseStatus, String) {
         let models = await remoteLister()
         let entries = models.map { model in
-            OpenAIModels.ModelEntry(id: model.id, contextLength: model.contextLength)
+            OpenAIModels.ModelEntry(
+                id: model.id,
+                contextLength: model.contextLength,
+                capabilities: model.capabilities
+            )
         }
         let response = OpenAIModels.ModelsResponse(data: entries)
         guard let json = try? JSONCoding.encodeString(response) else {

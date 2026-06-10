@@ -7,6 +7,7 @@ public struct ModelInfo: Codable, Sendable, Equatable, Hashable {
     public let sizeBytes: Int64
     public let format: Format
     public let contextLength: Int64?
+    public let capabilities: ModelCapabilities
 
     public enum Format: String, Codable, Sendable {
         case safetensors
@@ -18,7 +19,8 @@ public struct ModelInfo: Codable, Sendable, Equatable, Hashable {
         path: String,
         sizeBytes: Int64,
         format: Format = .safetensors,
-        contextLength: Int64? = nil
+        contextLength: Int64? = nil,
+        capabilities: ModelCapabilities = .textGeneration
     ) {
         self.id = id
         self.name = name
@@ -26,11 +28,13 @@ public struct ModelInfo: Codable, Sendable, Equatable, Hashable {
         self.sizeBytes = sizeBytes
         self.format = format
         self.contextLength = contextLength
+        self.capabilities = capabilities
     }
 
     private enum CodingKeys: String, CodingKey {
         case id, name, path, sizeBytes, format
         case contextLength = "context_length"
+        case capabilities
     }
 
     public init(from decoder: any Decoder) throws {
@@ -41,6 +45,7 @@ public struct ModelInfo: Codable, Sendable, Equatable, Hashable {
         sizeBytes = try c.decode(Int64.self, forKey: .sizeBytes)
         format = try c.decode(Format.self, forKey: .format)
         contextLength = try c.decodeIfPresent(Int64.self, forKey: .contextLength)
+        capabilities = try c.decodeIfPresent(ModelCapabilities.self, forKey: .capabilities) ?? .textGeneration
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -51,5 +56,6 @@ public struct ModelInfo: Codable, Sendable, Equatable, Hashable {
         try c.encode(sizeBytes, forKey: .sizeBytes)
         try c.encode(format, forKey: .format)
         try c.encodeIfPresent(contextLength, forKey: .contextLength)
+        try c.encode(capabilities, forKey: .capabilities)
     }
 }

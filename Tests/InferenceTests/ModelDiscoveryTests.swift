@@ -4,6 +4,36 @@ import LLMServerModels
 import Testing
 
 struct ModelDiscoveryTests {
+    private func createModel(
+        root: String,
+        org: String = "org",
+        name: String,
+        config: String,
+        tokenizerConfig: String? = nil,
+        processorConfig: String? = nil,
+        preprocessorConfig: String? = nil
+    ) throws -> String {
+        let modelDir = "\(root)/\(org)/\(name)"
+        try FileManager.default.createDirectory(atPath: modelDir, withIntermediateDirectories: true)
+        try config.write(toFile: "\(modelDir)/config.json", atomically: true, encoding: .utf8)
+        try "{}".write(toFile: "\(modelDir)/tokenizer.json", atomically: true, encoding: .utf8)
+        if let tokenizerConfig {
+            try tokenizerConfig.write(toFile: "\(modelDir)/tokenizer_config.json", atomically: true, encoding: .utf8)
+        }
+        if let processorConfig {
+            try processorConfig.write(toFile: "\(modelDir)/processor_config.json", atomically: true, encoding: .utf8)
+        }
+        if let preprocessorConfig {
+            try preprocessorConfig.write(
+                toFile: "\(modelDir)/preprocessor_config.json",
+                atomically: true,
+                encoding: .utf8
+            )
+        }
+        try Data([1]).write(to: URL(fileURLWithPath: "\(modelDir)/model.safetensors"))
+        return modelDir
+    }
+
     private func createTempModelStructure() throws -> (String, FileManager) {
         let fm = FileManager.default
         let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
@@ -130,5 +160,100 @@ struct ModelDiscoveryTests {
         #expect(models.count == 2)
         #expect(models[0].id == "org/a-model")
         #expect(models[1].id == "org/z-model")
+    }
+
+    @Test("scan detects text model capabilities and context length")
+    func detectsTextCapabilities() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+        _ = try createModel(
+            root: tempDir,
+            name: "qwen-text",
+            config: #"{"model_type":"qwen3","max_position_embeddings":32768}"#
+        )
+
+        let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir).first)
+        #expect(model.contextLength == 32768)
+        #expect(model.capabilities.textGeneration == true)
+        #expect(model.capabilities.visionInput == false)
+        #expect(model.capabilities.embeddings == false)
+        #expect(model.capabilities.speculativeDecoding == true)
+        #expect(model.capabilities.kvQuantization == true)
+    }
+
+    @Test("scan detects VLM capabilities from config and processor files")
+    func detectsVisionCapabilities() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+        _ = try createModel(
+            root: tempDir,
+            name: "qwen-vlm",
+            config: #"{"model_type":"qwen3_vl","vision_config":{},"image_token_id":151655}"#,
+            processorConfig: #"{"image_processor":{"image_mean":[0.5,0.5,0.5]}}"#
+        )
+
+        let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir).first)
+        #expect(model.capabilities.textGeneration == true)
+        #expect(model.capabilities.visionInput == true)
+        #expect(model.capabilities.embeddings == false)
+    }
+
+    @Test("scan detects embedding models")
+    func detectsEmbeddingCapabilities() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+        _ = try createModel(
+            root: tempDir,
+            name: "nomic-embed-text",
+            config: #"{"model_type":"bert","architectures":["NomicBertModel"]}"#
+        )
+
+        let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir).first)
+        #expect(model.capabilities.textGeneration == false)
+        #expect(model.capabilities.embeddings == true)
+        #expect(model.capabilities.speculativeDecoding == false)
+        #expect(model.capabilities.kvQuantization == false)
+    }
+
+    @Test("scan detects tool calling and thinking hints from chat template")
+    func detectsTemplateCapabilities() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+        _ = try createModel(
+            root: tempDir,
+            name: "tool-thinking",
+            config: #"{"model_type":"qwen3"}"#,
+            tokenizerConfig: #"{"chat_template":"{% if tools %}<tool_call>{{ reasoning_content }}</tool_call>{% endif %}"}"#
+        )
+
+        let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir).first)
+        #expect(model.capabilities.toolCalling == true)
+        #expect(model.capabilities.thinking == true)
+    }
+
+    @Test("scan reports unsupported Gemma4 unified reason")
+    func detectsUnsupportedGemma4Unified() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+        _ = try createModel(
+            root: tempDir,
+            name: "gemma4-unified",
+            config: #"{"model_type":"gemma4_unified","vision_config":{}}"#,
+            processorConfig: #"{"image_processor":{"image_mean":[0.5,0.5,0.5]}}"#
+        )
+
+        let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir).first)
+        #expect(model.capabilities.visionInput == true)
+        #expect(model.capabilities.unsupportedReason?.contains("Gemma4") == true)
     }
 }

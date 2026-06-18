@@ -131,4 +131,18 @@ struct RouterTests {
         #expect(Router.normalize("/v1/mcp/tools/search?q=reminders&limit=5") == "/mcp/tools/search")
         #expect(Router.route(method: .POST, path: "/mcp/tools/search") == .notFound)
     }
+
+    @Test("extractSegment decodes percent-encoded names")
+    func extractSegmentPercentEncoded() {
+        #expect(Router.extractSegment("/mcp/servers/Apple%20Notes/health", under: "/mcp/servers/", suffix: "/health") == "Apple Notes")
+        #expect(Router.extractSegment("/mcp/servers/My%20Server", under: "/mcp/servers/") == "My Server")
+        #expect(Router.extractSegment("/providers/Some%20Provider/health", under: "/providers/", suffix: "/health") == "Some Provider")
+    }
+
+    @Test("extractSegment still works with plain (non-encoded) names")
+    func extractSegmentPlainNames() {
+        #expect(Router.extractSegment("/mcp/servers/myserver/health", under: "/mcp/servers/", suffix: "/health") == "myserver")
+        #expect(Router.extractSegment("/providers/openai/health", under: "/providers/", suffix: "/health") == "openai")
+        #expect(Router.extractSegment("/mcp/servers/myserver", under: "/mcp/servers/") == "myserver")
+    }
 }

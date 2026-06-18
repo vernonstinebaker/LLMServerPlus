@@ -174,6 +174,7 @@ public enum Router {
     static func extractSegment(_ path: String, under prefix: String, suffix: String? = nil) -> String? {
         guard path.hasPrefix(prefix) else { return nil }
         let afterPrefix = String(path[path.index(path.startIndex, offsetBy: prefix.count)...])
+        let segment: String
         if let suf = suffix {
             guard afterPrefix.hasSuffix(suf) else { return nil }
             let name = String(afterPrefix[afterPrefix.startIndex ..< afterPrefix.index(
@@ -181,10 +182,12 @@ public enum Router {
                 offsetBy: -suf.count
             )])
             guard !name.isEmpty, !name.contains("/") else { return nil }
-            return name
+            segment = name
+        } else {
+            guard !afterPrefix.isEmpty, !afterPrefix.contains("/") else { return nil }
+            segment = afterPrefix
         }
-        guard !afterPrefix.isEmpty, !afterPrefix.contains("/") else { return nil }
-        return afterPrefix
+        return segment.removingPercentEncoding
     }
 
     static func extractGeminiModel(_ path: String, suffix: String) -> String? {

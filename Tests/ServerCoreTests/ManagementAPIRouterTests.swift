@@ -171,4 +171,30 @@ struct ManagementAPIRouterTests {
         let path = Router.normalize("/v1/mcp/servers")
         #expect(Router.route(method: .GET, path: path) == .v1MCPServersGet)
     }
+
+    // MARK: - Percent-encoded names
+
+    @Test("GET /mcp/servers/Apple%20Notes/health routes to v1MCPServerHealth with decoded name")
+    func mcpServerHealthPercentEncoded() {
+        #expect(Router
+            .route(method: .GET, path: "/mcp/servers/Apple%20Notes/health") == .v1MCPServerHealth(name: "Apple Notes"))
+    }
+
+    @Test("DELETE /mcp/servers/Apple%20Notes routes to v1MCPServersDelete with decoded name")
+    func mcpServersDeletePercentEncoded() {
+        #expect(Router
+            .route(method: .DELETE, path: "/mcp/servers/Apple%20Notes") == .v1MCPServersDelete(name: "Apple Notes"))
+    }
+
+    @Test("GET /providers/My%20Provider/health routes to v1ProviderHealth with decoded name")
+    func providerHealthPercentEncoded() {
+        #expect(Router
+            .route(method: .GET, path: "/providers/My%20Provider/health") == .v1ProviderHealth(name: "My Provider"))
+    }
+
+    @Test("DELETE /providers/My%20Provider routes to v1ProvidersDelete with decoded name")
+    func providersDeletePercentEncoded() {
+        #expect(Router
+            .route(method: .DELETE, path: "/providers/My%20Provider") == .v1ProvidersDelete(name: "My Provider"))
+    }
 }

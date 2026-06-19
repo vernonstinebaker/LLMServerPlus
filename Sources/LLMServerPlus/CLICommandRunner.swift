@@ -331,9 +331,16 @@ enum CLICommandRunner {
         guard config.mcpEnabled else { return nil }
         let initialSummaries = loadTestMCPSummaries()
         if initialSummaries.isEmpty {
-            return MCPServiceManager(configuredServers: config.mcpServers)
+            return MCPServiceManager(
+                configuredServers: config.mcpServers,
+                mcpAllowedHosts: config.effectiveMCPAllowedHosts
+            )
         }
-        return MCPServiceManager(configuredServers: config.mcpServers, initialSummaries: initialSummaries)
+        return MCPServiceManager(
+            configuredServers: config.mcpServers,
+            initialSummaries: initialSummaries,
+            mcpAllowedHosts: config.effectiveMCPAllowedHosts
+        )
     }
 
     private static func loadTestMCPSummaries() -> [MCPServerSummary] {

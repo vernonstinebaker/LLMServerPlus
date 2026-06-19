@@ -674,6 +674,71 @@ struct MCPServiceTests {
 
         await manager.stopProxyServer()
     }
+
+    // MARK: - MCP Proxy Host Header Validation
+
+    @Test("handleProxyRequest rejects non-localhost Host by default (DNS-rebinding protection)")
+    func handleProxyRequestRejectsNonLocalhostHostByDefault() async throws {
+        // Default-constructed manager: inherits the swift-sdk's localhost-only
+        // OriginValidator, so a Tailscale/remote Host header must be rejected with 421.
+        let manager = MCPServiceManager(configuredServers: [])
+
+        let response = try await postInitialize(via: manager, host: "100.120.137.95:5801")
+
+        let resp = try #require(response)
+        #expect(resp.statusCode == 421)
+        let body = String(data: resp.bodyData ?? Data(), encoding: .utf8) ?? ""
+        #expect(body.contains("Host header not allowed"))
+
+        await manager.stopProxyServer()
+    }
+
+    @Test("handleProxyRequest accepts non-localhost Host when allowedHosts opens it")
+    func handleProxyRequestAcceptsNonLocalhostHostWhenAllowed() async throws {
+        // Manager opened to any Host (matches an --expose / 0.0.0.0 deployment):
+        // the same Tailscale Host header now reaches the proxy successfully.
+        let manager = MCPServiceManager(configuredServers: [], mcpAllowedHosts: ["*"])
+
+        let response = try await postInitialize(via: manager, host: "100.120.137.95:5801")
+
+        let resp = try #require(response)
+        #expect(resp.statusCode == 200)
+        let body = String(data: resp.bodyData ?? Data(), encoding: .utf8) ?? ""
+        #expect(body.contains("LLMServerPlus MCP Proxy"))
+
+        await manager.stopProxyServer()
+    }
+
+    /// Builds and POSTs an MCP `initialize` request through `handleProxyRequest`
+    /// with the given `Host` header. This mirrors the real `/mcp/messages` flow
+    /// exercised by remote MCP clients (e.g. the 15t nullclaw over Tailscale).
+    private func postInitialize(
+        via manager: MCPServiceManager,
+        host: String
+    ) async throws -> HTTPResponse? {
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "1",
+            "method": "initialize",
+            "params": [
+                "protocolVersion": "2024-11-05",
+                "capabilities": [:] as [String: Any],
+                "clientInfo": ["name": "test", "version": "1.0"]
+            ] as [String: Any]
+        ]
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+
+        return await manager.handleProxyRequest(
+            method: "POST",
+            path: "/mcp/messages",
+            headers: [
+                "Host": host,
+                "Content-Type": "application/json",
+                "Accept": "application/json"
+            ],
+            body: bodyData
+        )
+    }
 }
 
 private func runningProcessIDs(matching term: String) throws -> [Int] {

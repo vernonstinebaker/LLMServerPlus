@@ -87,19 +87,30 @@ public final actor MCPServiceManager: MCPService {
 
     private let connectTimeout: Duration
     private let appLauncher: @Sendable (URL) throws -> Void
+    /// Host header patterns the MCP Streamable-HTTP proxy accepts. `["*"]` accepts
+    /// any Host (used when the server is exposed to the network); loopback-only
+    /// patterns preserve the swift-sdk's default DNS-rebinding protection.
+    /// See ``MCPServiceManager/makeTransport(allowedHosts:)``.
+    private let mcpAllowedHosts: [String]
     private var configuredServers: [MCPServerConfig] = []
     private var states: [UUID: MCPServerState] = [:]
     private var connections: [UUID: ClientConnection] = [:]
     private var connectionAttempts: [UUID: ConnectionAttempt] = [:]
     private var toolsByName: [String: RegisteredTool] = [:]
 
+    /// Loopback-only Host patterns — the swift-sdk's `OriginValidator.localhost()`
+    /// defaults — used when no explicit allowlist is provided.
+    static let loopbackMCPAllowedHosts: [String] = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
+
     public init(
         configuredServers: [MCPServerConfig] = [],
         connectTimeout: Duration = .seconds(10),
+        mcpAllowedHosts: [String]? = nil,
         appLauncher: (@Sendable (URL) throws -> Void)? = nil
     ) {
         self.connectTimeout = connectTimeout
         self.appLauncher = appLauncher ?? Self.launchAppBundleIfNeeded
+        self.mcpAllowedHosts = mcpAllowedHosts ?? Self.loopbackMCPAllowedHosts
         self.configuredServers = configuredServers
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
     }
@@ -108,10 +119,12 @@ public final actor MCPServiceManager: MCPService {
         configuredServers: [MCPServerConfig],
         connectTimeout: Duration = .seconds(10),
         initialStates: [UUID: MCPServerState],
+        mcpAllowedHosts: [String]? = nil,
         appLauncher: (@Sendable (URL) throws -> Void)? = nil
     ) {
         self.connectTimeout = connectTimeout
         self.appLauncher = appLauncher ?? Self.launchAppBundleIfNeeded
+        self.mcpAllowedHosts = mcpAllowedHosts ?? Self.loopbackMCPAllowedHosts
         self.configuredServers = configuredServers
         states = Dictionary(uniqueKeysWithValues: configuredServers.map {
             ($0.id, initialStates[$0.id] ?? MCPServerState(id: $0.id))
@@ -122,10 +135,12 @@ public final actor MCPServiceManager: MCPService {
         configuredServers: [MCPServerConfig],
         connectTimeout: Duration = .seconds(10),
         initialSummaries: [MCPServerSummary],
+        mcpAllowedHosts: [String]? = nil,
         appLauncher: (@Sendable (URL) throws -> Void)? = nil
     ) {
         self.connectTimeout = connectTimeout
         self.appLauncher = appLauncher ?? Self.launchAppBundleIfNeeded
+        self.mcpAllowedHosts = mcpAllowedHosts ?? Self.loopbackMCPAllowedHosts
         self.configuredServers = configuredServers
         let summariesByID = Dictionary(uniqueKeysWithValues: initialSummaries.map { ($0.id, $0) })
         let summariesByName = Dictionary(uniqueKeysWithValues: initialSummaries.map { ($0.name, $0) })
@@ -175,13 +190,58 @@ public final actor MCPServiceManager: MCPService {
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
     }
 
+    /// Builds the Streamable-HTTP transport for the MCP proxy, with a Host header
+    /// allowlist controlled by the caller.
+    ///
+    /// The swift-sdk's `StatelessHTTPServerTransport()` default enforces
+    /// `OriginValidator.localhost()`, which rejects any `Host` header that isn't
+    /// `localhost`/`127.0.0.1`/`[::1]` with HTTP 421. That breaks remote MCP clients
+    /// (e.g. a nullclaw instance connecting over Tailscale) even when the HTTP server
+    /// is intentionally exposed (`--expose` / `listenHost == "0.0.0.0"`).
+    ///
+    /// - Parameter allowedHosts: Host patterns in the swift-sdk's format
+    ///   (`host:port` or `host:*`). The sentinel `["*"]` disables Host validation
+    ///   entirely (for network-exposed deployments); loopback patterns preserve the
+    ///   default DNS-rebinding protection. Each host pattern is also mirrored as an
+    ///   allowed `Origin` (`http://<host>`), matching `OriginValidator.localhost()`'s
+    ///   own host↔origin pairing.
+    /// - Returns: A `StatelessHTTPServerTransport` whose pipeline keeps the SDK's
+    ///   Accept / Content-Type / protocol-version checks but uses the custom
+    ///   Origin validator.
+    static func makeTransport(allowedHosts: [String]) -> StatelessHTTPServerTransport {
+        let originValidator: OriginValidator = if allowedHosts == ["*"] {
+            .disabled
+        } else {
+            OriginValidator(allowedHosts: allowedHosts, allowedOrigins: origins(for: allowedHosts))
+        }
+
+        let pipeline = StandardValidationPipeline(validators: [
+            originValidator,
+            AcceptHeaderValidator(mode: .jsonOnly),
+            ContentTypeValidator(),
+            ProtocolVersionValidator()
+        ])
+        return StatelessHTTPServerTransport(validationPipeline: pipeline)
+    }
+
+    /// Maps a list of host patterns (`host:port` / `host:*`) into the matching
+    /// `OriginValidator` allowed-origin entries (`http://host:port` / `http://host:*`).
+    private static func origins(for hostPatterns: [String]) -> [String] {
+        hostPatterns.map { pattern in
+            if pattern.contains("://") {
+                return pattern
+            }
+            return "http://\(pattern)"
+        }
+    }
+
     public func handleProxyRequest(
         method: String,
         path: String,
         headers: [String: String],
         body: Data?
     ) async -> HTTPResponse? {
-        let transport = StatelessHTTPServerTransport()
+        let transport = Self.makeTransport(allowedHosts: mcpAllowedHosts)
         let server = Server(
             name: "LLMServerPlus MCP Proxy",
             version: "0.1.0",

@@ -8,6 +8,15 @@ public struct ServerConfig: Codable, Sendable {
     public var trustLoopback: Bool
     public var listenHost: String
     public var mcpEnabled: Bool
+    /// Optional explicit allowlist for the `Host` header accepted by the MCP
+    /// Streamable-HTTP proxy (`POST /mcp/messages`). Each entry is a host pattern
+    /// using the swift-sdk's matching rules (`host:port`, or `host:*` for any port).
+    /// When `nil`, the effective list is derived from ``listenHost``: a server bound
+    /// to `0.0.0.0` (i.e. `--expose`) accepts any Host, otherwise only loopback Hosts
+    /// are accepted. The MCP layer's DNS-rebinding protection otherwise rejects
+    /// non-localhost Host headers with HTTP 421, which breaks remote (e.g. Tailscale)
+    /// MCP clients even when the HTTP server itself is exposed.
+    public var mcpAllowedHosts: [String]?
     public var mcpServers: [MCPServerConfig]
     public var providers: [RemoteProviderConfig]
     public var logLevel: LogLevel
@@ -39,6 +48,7 @@ public struct ServerConfig: Codable, Sendable {
         case trustLoopback
         case listenHost
         case mcpEnabled
+        case mcpAllowedHosts = "mcp_allowed_hosts"
         case mcpServers = "mcp_servers"
         case providers
         case logLevel
@@ -90,6 +100,7 @@ public struct ServerConfig: Codable, Sendable {
         trustLoopback: Bool = true,
         listenHost: String = "127.0.0.1",
         mcpEnabled: Bool = false,
+        mcpAllowedHosts: [String]? = nil,
         mcpServers: [MCPServerConfig] = [],
         providers: [RemoteProviderConfig] = [],
         logLevel: LogLevel = .info,
@@ -118,6 +129,7 @@ public struct ServerConfig: Codable, Sendable {
         self.trustLoopback = trustLoopback
         self.listenHost = listenHost
         self.mcpEnabled = mcpEnabled
+        self.mcpAllowedHosts = mcpAllowedHosts
         self.mcpServers = mcpServers
         self.providers = providers
         self.logLevel = logLevel
@@ -148,6 +160,7 @@ public struct ServerConfig: Codable, Sendable {
         trustLoopback: Bool? = nil,
         listenHost: String? = nil,
         mcpEnabled: Bool? = nil,
+        mcpAllowedHosts: [String]?? = nil,
         mcpServers: [MCPServerConfig]? = nil,
         providers: [RemoteProviderConfig]? = nil,
         logLevel: LogLevel? = nil,
@@ -177,6 +190,7 @@ public struct ServerConfig: Codable, Sendable {
             trustLoopback: trustLoopback ?? self.trustLoopback,
             listenHost: listenHost ?? self.listenHost,
             mcpEnabled: mcpEnabled ?? self.mcpEnabled,
+            mcpAllowedHosts: mcpAllowedHosts ?? self.mcpAllowedHosts,
             mcpServers: mcpServers ?? self.mcpServers,
             providers: providers ?? self.providers,
             logLevel: logLevel ?? self.logLevel,
@@ -210,6 +224,7 @@ public struct ServerConfig: Codable, Sendable {
         trustLoopback = try container.decodeIfPresent(Bool.self, forKey: .trustLoopback) ?? true
         listenHost = try container.decodeIfPresent(String.self, forKey: .listenHost) ?? "127.0.0.1"
         mcpEnabled = try container.decodeIfPresent(Bool.self, forKey: .mcpEnabled) ?? false
+        mcpAllowedHosts = try container.decodeIfPresent([String].self, forKey: .mcpAllowedHosts)
         mcpServers = try container.decodeIfPresent([MCPServerConfig].self, forKey: .mcpServers) ?? []
         providers = try container.decodeIfPresent([RemoteProviderConfig].self, forKey: .providers) ?? []
         logLevel = try container.decodeIfPresent(LogLevel.self, forKey: .logLevel) ?? .info
@@ -248,6 +263,23 @@ public struct ServerConfig: Codable, Sendable {
 
     public var localHost: String {
         listenHost == "0.0.0.0" ? "127.0.0.1" : listenHost
+    }
+
+    /// The `Host` header allowlist the MCP Streamable-HTTP proxy should enforce.
+    ///
+    /// - When ``mcpAllowedHosts`` is set explicitly, it is used verbatim.
+    /// - Otherwise it is derived from ``listenHost``: a server bound to `0.0.0.0`
+    ///   (i.e. started with `--expose`) accepts any Host header (`["*"]`), matching
+    ///   the HTTP server's own exposed posture; a loopback-bound server keeps the
+    ///   swift-sdk's default DNS-rebinding protection (`127.0.0.1`, `localhost`,
+    ///   `[::1]` on any port).
+    public var effectiveMCPAllowedHosts: [String] {
+        if let mcpAllowedHosts {
+            return mcpAllowedHosts
+        }
+        return listenHost == "0.0.0.0"
+            ? ["*"]
+            : ["127.0.0.1:*", "localhost:*", "[::1]:*"]
     }
 
     public func localURL(path: String) -> URL? {

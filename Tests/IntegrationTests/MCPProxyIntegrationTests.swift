@@ -480,6 +480,46 @@ struct MCPProxyIntegrationTests {
         #expect(response.statusCode == 404)
     }
 
+    @Test("MCP proxy accepts a remote Host header when the server is exposed")
+    func proxyAcceptsRemoteHostHeaderWhenExposed() async throws {
+        // Reproduces the 15t-over-Tailscale topology: the server is exposed
+        // (mcpAllowedHosts == ["*"], matching listenHost == "0.0.0.0") and the
+        // client sends a Host header addressed to the server's Tailscale IP.
+        // The MCP Streamable-HTTP proxy must not reject it with 421.
+        let manager = MCPServiceManager(configuredServers: [], mcpAllowedHosts: ["*"])
+        let (server, port) = try await makeServer(mcpService: manager)
+        defer {
+            _ = makeServerStopTask(server)
+            _ = makeProxyStopTask(manager)
+        }
+
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "1",
+            "method": "initialize",
+            "params": [
+                "protocolVersion": "2024-11-05",
+                "capabilities": [:] as [String: Any],
+                "clientInfo": ["name": "test", "version": "1.0"]
+            ] as [String: Any]
+        ]
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/mcp/messages")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        // The Host header a remote Tailscale client would send to a Mac:5801.
+        request.setValue("192.0.2.10:5801", forHTTPHeaderField: "Host")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: request)
+
+        #expect(response is HTTPURLResponse)
+        #expect((response as? HTTPURLResponse)?.statusCode == 200)
+
+        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let serverInfo = (parsed?["result"] as? [String: Any])?["serverInfo"] as? [String: Any]
+        #expect(serverInfo?["name"] as? String == "LLMServerPlus MCP Proxy")
+    }
+
     @Test("LLMServer stop cleans up proxy transport")
     func serverStopCleansUpProxy() async throws {
         let svc = StubProxyMCPService()

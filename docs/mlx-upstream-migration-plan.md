@@ -73,18 +73,17 @@ Current committed application dependencies:
 
 | Package | Committed source | Committed revision or version | Role |
 | --- | --- | --- | --- |
-| MLX-Swift | `osaurus-ai/mlx-swift` | `0a56f9041d56b4b8161f67a6cbd540ae66efc9fd` | Low-level MLX binding |
-| vMLX | `osaurus-ai/vmlx-swift-lm` | `4546a5d720e7013adffdbddd728c6106e4f9e637` | Local inference engine |
-| Transformers | `osaurus-ai/swift-transformers` | `94a85cb126d7250333ae18a5c0d6f50f36d7093a` | Tokenizers |
-| Jinja | `osaurus-ai/Jinja` | `2.3.5` constraint | Chat-template parsing |
+| MLX-Swift | `vernonstinebaker/mlx-swift` | `c03e7c0859f7e390064bd8ee2f613453509a0a5d` | Upstream-compatible low-level binding |
+| vMLX | `vernonstinebaker/vmlx-swift-lm` | `6477f0742b6deacdb52f0d71809b46d6b9666127` | Local inference engine |
+| Transformers | `huggingface/swift-transformers` | `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820` (1.3.3) | Tokenizers |
+| Jinja | `huggingface/swift-jinja` | `7d0b8880ef8e567dd4e0089f8b99fb354129017c` (2.4.2) | Chat-template parsing |
 
-Current uncommitted fallback integration changes:
+Published compatibility branches in use:
 
 | Published branch | Revision | Purpose |
 | --- | --- | --- |
-| `vernonstinebaker/mlx` `fix/thread-unsafe-stream` | backports upstream MLX PR #3578 | Temporary core compatibility source |
-| `vernonstinebaker/mlx-swift` `fix/pr450-upstream-mlx` | `c03e7c0` | PR #450 binding rebased on current upstream MLX without a consumer-side patch step |
-| `vernonstinebaker/vmlx-swift-lm` `fix/thread-unsafe-stream` | `976e263` | BatchEngine coordination, current MLX-Swift ABI compatibility, and SwiftPM Metal test bootstrap |
+| `vernonstinebaker/mlx-swift` `fix/pr450-upstream-mlx` | `c03e7c0859f7e390064bd8ee2f613453509a0a5d` | PR #450 binding rebased on current upstream MLX without a consumer-side patch step |
+| `vernonstinebaker/vmlx-swift-lm` `fix/thread-unsafe-stream` | `6477f0742b6deacdb52f0d71809b46d6b9666127` | BatchEngine coordination, current MLX-Swift ABI compatibility, and SwiftPM Metal test bootstrap |
 
 Important audit facts:
 
@@ -112,7 +111,9 @@ Important audit facts:
   `Tests/InferenceTests/VMLXSurfaceAuditTests.swift`.
 - Existing real-Metal two-slot coverage is in
   `Tests/InferenceTests/MetalStreamOwnershipTests.swift` and is enabled by
-  `Scripts/xcode-mlx.sh test`.
+  `Scripts/xcode-mlx.sh test`, which defaults to the documented local test
+  model and accepts `LLM_MODELS_DIR` or `LLMSERVERPLUS_TEST_MODEL_PATH`
+  overrides.
 - Existing Jinja conversion coverage is in
   `Tests/InferenceTests/JinjaConversionTests.swift`; it does not yet render a
   real binary-expression chat-template loop.
@@ -669,6 +670,9 @@ periphery scan
 - Live model identifier: `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
 - Live test result: `MetalStreamOwnershipTests` passed the two-request Metal test in 2.741 seconds using `/Volumes/EnvoyUltra/models/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`.
 - `Scripts/xcode-mlx.sh test` passed all 10 live-inference integration tests.
+- 2026-08-09: after the test harness began supplying the documented model path,
+  `Scripts/xcode-mlx.sh test --filter MetalStreamOwnershipTests` completed the
+  real two-request Metal test without environment overrides in 1.915 seconds.
 - 2026-08-09: direct application MLX-Swift and vMLX pins now match their
   transitive requirements. `swift build`, `swift test --filter
   JinjaConversionTests`, `swift test --filter VMLXSurfaceAuditTests`, and full
@@ -678,7 +682,7 @@ periphery scan
 
 ## Phase 5: Upstream, Document, And Retire Fallbacks
 
-Status: Not Started
+Status: In Progress
 
 Goal: Turn the temporary compatibility solution into reviewable upstream work,
 make the dependency graph explainable, and retain a safe rollback path.
@@ -715,11 +719,24 @@ make the dependency graph explainable, and retain a safe rollback path.
 
 ### Notes
 
-- MLX-Swift PR:
-- vMLX PR:
-- LLMServerPlus PR:
-- Rollback MLX-Swift revision:
-- Rollback vMLX revision:
+- MLX-Swift PR: https://github.com/ml-explore/mlx-swift/pull/450 is open and
+  blocked as of 2026-08-09. The application remains pinned to the reviewed
+  compatibility branch rather than its changing PR head.
+- vMLX PR: https://github.com/osaurus-ai/vmlx-swift-lm/pull/8 is open and
+  unstable as of 2026-08-09 at
+  `6477f0742b6deacdb52f0d71809b46d6b9666127`.
+- LLMServerPlus PR: not opened; application integration is committed locally on
+  `main`.
+- Rollback MLX-Swift revision: `3953d588413a308a5bcda16b97a7ff3512878f15`
+  from `vernonstinebaker/mlx-swift`.
+- Rollback vMLX revision: `48344c6c69a66a5b2ef2ee0a81ace635dddd3f3f` from
+  `vernonstinebaker/vmlx-swift-lm`.
+- 2026-08-09: `Scripts/xcode-mlx.sh test` now supplies the documented Phi-4
+  model to `MetalStreamOwnershipTests` by default. The exact path may be
+  overridden with `LLMSERVERPLUS_TEST_MODEL_PATH`, and `LLM_MODELS_DIR`
+  changes the model root.
+- 2026-08-09: `bash -n Scripts/xcode-mlx.sh` passes. `swiftformat --lint .`
+  still reports 31 pre-existing formatting violations outside this migration.
 
 ## Handoff Checklist
 

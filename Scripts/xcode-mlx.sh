@@ -104,6 +104,11 @@ swift_test_safe() {
   "$ROOT/Scripts/swift-test-safe.sh" "$@"
 }
 
+live_test_model_path() {
+  local models_directory="${LLM_MODELS_DIR:-/Volumes/EnvoyUltra/models}"
+  printf '%s\n' "${LLMSERVERPLUS_TEST_MODEL_PATH:-$models_directory/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit}"
+}
+
 xctestrun_path() {
   local matches=()
   while IFS= read -r path; do
@@ -131,6 +136,10 @@ Usage:
   Scripts/xcode-mlx.sh run [--release] <llmserverplus args...>
   Scripts/xcode-mlx.sh test [--release] [swift test args...]
   Scripts/xcode-mlx.sh test-ui [--release]
+
+The test command uses lmstudio-community/Phi-4-mini-reasoning-MLX-4bit under
+LLM_MODELS_DIR (default: /Volumes/EnvoyUltra/models). Override the exact model
+path with LLMSERVERPLUS_TEST_MODEL_PATH.
 EOF
 }
 
@@ -156,6 +165,7 @@ case "${1:-}" in
     shift
     build
     require_build_outputs
+    test_model_path="$(live_test_model_path)"
     swift_build_args=(swift build --build-tests)
     if [[ "$SWIFTPM_CONFIGURATION" == "release" ]]; then
       swift_build_args+=( -c release -Xswiftc -enable-testing -Xswiftc -D -Xswiftc ENABLE_TESTING )
@@ -163,10 +173,10 @@ case "${1:-}" in
     "${swift_build_args[@]}"
     stage_swiftpm_metal_resources
     if [[ $# -eq 0 ]]; then
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" swift_test_safe --skip-build --skip LiveInferenceIntegrationTests
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" swift_test_safe --skip-build --filter LiveInferenceIntegrationTests
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" LLMSERVERPLUS_TEST_MODEL_PATH="$test_model_path" swift_test_safe --skip-build --skip LiveInferenceIntegrationTests
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" LLMSERVERPLUS_TEST_MODEL_PATH="$test_model_path" swift_test_safe --skip-build --filter LiveInferenceIntegrationTests
     else
-      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" swift_test_safe --skip-build "$@"
+      LLMSERVERPLUS_XCODE_BINARY="$(binary_path)" LLMSERVERPLUS_XCODE_FRAMEWORKS="$(framework_path)" LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS="1" LLMSERVERPLUS_SWIFTPM_CONFIGURATION="$SWIFTPM_CONFIGURATION" LLMSERVERPLUS_TEST_MODEL_PATH="$test_model_path" swift_test_safe --skip-build "$@"
     fi
     ;;
   test-ui)

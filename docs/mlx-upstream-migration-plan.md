@@ -67,7 +67,7 @@ MLX-Swift revision.
 
 ## Audit Snapshot
 
-Last audited: 2026-08-08.
+Last audited: 2026-08-09.
 
 Current committed application dependencies:
 
@@ -83,8 +83,8 @@ Current uncommitted fallback integration changes:
 | Published branch | Revision | Purpose |
 | --- | --- | --- |
 | `vernonstinebaker/mlx` `fix/thread-unsafe-stream` | backports upstream MLX PR #3578 | Temporary core compatibility source |
-| `vernonstinebaker/mlx-swift` `fix/thread-unsafe-stream` | `3953d588413a308a5bcda16b97a7ff3512878f15` | Temporary thread-unsafe stream binding |
-| `vernonstinebaker/vmlx-swift-lm` `fix/thread-unsafe-stream` | `621fd55f903e0e8efaf9403bd22b74fc01161024` | Temporary BatchEngine coordination |
+| `vernonstinebaker/mlx-swift` `fix/pr450-upstream-mlx` | `c03e7c0` | PR #450 binding rebased on current upstream MLX without a consumer-side patch step |
+| `vernonstinebaker/vmlx-swift-lm` `fix/thread-unsafe-stream` | `23a011a` | BatchEngine coordination plus current MLX-Swift ABI compatibility |
 
 Important audit facts:
 
@@ -146,8 +146,8 @@ Known baseline limitations:
 | --- | --- | --- | --- | --- |
 | 0 | Done | OpenCode | 2026-08-08 | Freeze evidence and establish migration contracts |
 | 1 | Done | OpenCode | 2026-08-08 | Normalize Jinja and Transformers to Hugging Face |
-| 2 | In Progress | OpenCode | 2026-08-09 | Build minimal upstream MLX-Swift stream binding |
-| 3 | Not Started |  |  | Build vMLX compatibility and execution coordination |
+| 2 | Done | OpenCode | 2026-08-09 | Build minimal upstream MLX-Swift stream binding |
+| 3 | In Progress | OpenCode | 2026-08-09 | Build vMLX compatibility and execution coordination |
 | 4 | Not Started |  |  | Integrate the canonical stack into LLMServerPlus |
 | 5 | Not Started |  |  | Upstream, document, and retire fallback pins |
 
@@ -478,11 +478,17 @@ xcodebuild build-for-testing -scheme mlx-swift-Package -destination 'platform=ma
   `xcodebuild build-for-testing -scheme mlx-swift-Package -destination
   'platform=macOS,arch=arm64'` also passed. Do not open a duplicate MLX-Swift
   PR; reconcile the local Phase 2 work with PR #450 before integration.
+- 2026-08-09: Published temporary branch
+  `vernonstinebaker/mlx-swift:fix/pr450-upstream-mlx` at `c03e7c0`. It starts
+  from PR #450, advances MLX to
+  `e2aa0d096a50ea2d08089613c4f53878264b22a3`, removes the patch script and
+  patch file, and regenerates MLX-Swift sources. Its full `swift test` and
+  Xcode `build-for-testing` pass without a consumer-side patch step.
 - Local MLX-Swift PR: not opened; PR #450 is the upstream candidate.
 
 ## Phase 3: vMLX Compatibility And Coordination
 
-Status: Not Started
+Status: In Progress
 
 Goal: Retain vMLX's high-level inference features while adopting the canonical
 Jinja, Transformers, and MLX-Swift dependency paths and coordinating shared
@@ -551,10 +557,22 @@ swift test
 
 ### Notes
 
-- Base SHA:
-- Branch URL:
-- MLX-Swift dependency SHA:
-- vMLX PR URL:
+- Base SHA: `4546a5d720e7013adffdbddd728c6106e4f9e637`
+- Branch URL: https://github.com/vernonstinebaker/vmlx-swift-lm/tree/fix/thread-unsafe-stream
+- MLX-Swift dependency SHA: `c03e7c0` on
+  `vernonstinebaker/mlx-swift:fix/pr450-upstream-mlx`
+- vMLX PR URL: not opened
+- 2026-08-09: commit `23a011a` advances vMLX to the temporary MLX-Swift
+  branch. It updates the distributed C bridge for MLX-C's out-parameter group
+  ABI, moves Swift distributed handles behind the vMLX shim, and routes the
+  JACCL capability probe through that shim so the opt-in JACCL test product
+  links its implementation.
+- 2026-08-09: `swift build`, the two-slot
+  `BatchEngineIntegrationTests/testTwoConcurrentRequests`, and the seven
+  opt-in size-one Group/collective tests pass. The default `swift test` runs
+  396 XCTest cases with 15 skips before its trailing Swift Testing target fails
+  to load the default Metal library in CLI execution. Run that target through
+  the Xcode Metal environment before marking this phase done.
 
 ## Phase 4: LLMServerPlus Integration
 

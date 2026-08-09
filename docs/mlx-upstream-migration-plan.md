@@ -737,6 +737,22 @@ make the dependency graph explainable, and retain a safe rollback path.
   changes the model root.
 - 2026-08-09: `bash -n Scripts/xcode-mlx.sh` passes. `swiftformat --lint .`
   still reports 31 pre-existing formatting violations outside this migration.
+- 2026-08-09: `Scripts/xcode-mlx.sh build --release` passes. An isolated
+  release server on port 5802 used `/tmp/llmserverplus-release-benchmark` for
+  configuration and was shut down with `POST /v1/shutdown` after benchmarking.
+  The 32-token all-model regression sweep succeeded for 9 of 10 models; the
+  only failure was the existing unsupported `gemma4_unified` 12B model. The
+  directly comparable Phi-4-mini August baseline changed from 1,045 ms to
+  1,100 ms mean TTFT and from 1,711 ms to 1,461 ms mean total latency.
+- Release benchmark artifacts:
+  `results/2026-08-09-upstream-release-regression-c1-c1.results.json`,
+  `results/2026-08-09-upstream-release-session-c1-c1.results.json`,
+  `results/2026-08-09-upstream-release-large-system-c1-c1.results.json`, and
+  `results/2026-08-09-upstream-release-stateless-c1-c1.results.json`. The
+  300-token session suite passed for all 9 supported models, and the GLM/Phi
+  large-system and two-pass stateless suites passed. Cache diagnostics remained
+  zero, a pre-existing instrumentation limitation, so the timing runs are not
+  evidence of cache-counter accuracy.
 
 ## Handoff Checklist
 

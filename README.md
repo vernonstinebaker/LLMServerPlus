@@ -105,6 +105,11 @@ Use this split:
 - `Scripts/xcode-mlx.sh test` for MLX-backed package tests
 - `Scripts/xcode-mlx.sh test-ui` for macOS UI tests
 
+`Scripts/xcode-mlx.sh test` uses
+`/Volumes/EnvoyUltra/models/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
+for its live two-request Metal test. Set `LLM_MODELS_DIR` to use another model
+root, or `LLMSERVERPLUS_TEST_MODEL_PATH` to select an exact model directory.
+
 ## Usage
 
 ### CLI

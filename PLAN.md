@@ -18,13 +18,13 @@ canonical MLX and MLX-Swift is tracked in
 
 ## Current Audit Snapshot
 
-Last audited: 2026-06-09.
+Last audited: 2026-08-09.
 
 Existing capabilities that must not be replanned as missing:
 
-- The project already uses the Osaurus fork set in `Package.swift`: `osaurus-ai/mlx-swift` and `osaurus-ai/vmlx-swift-lm`.
-- `vmlx-swift-lm` is currently tracked on branch `main` and resolved to `4546a5d720e7013adffdbddd728c6106e4f9e637`.
-- `mlx-swift` is pinned to `0a56f9041d56b4b8161f67a6cbd540ae66efc9fd`.
+- The project uses reviewable compatibility branches: `vernonstinebaker/mlx-swift` at `c03e7c0859f7e390064bd8ee2f613453509a0a5d` and `vernonstinebaker/vmlx-swift-lm` at `6477f0742b6deacdb52f0d71809b46d6b9666127`.
+- Jinja and Transformers resolve from Hugging Face at `2.4.2` and `1.3.3`, respectively.
+- The compatibility branches remain pinned by revision until their upstream reviews complete; see `docs/mlx-upstream-migration-plan.md` for PR and rollback status.
 - Local inference runs through `Sources/Inference/MLXGenerationBackend.swift` and conforms to `GenerationBackend` in `Sources/Inference/GenerationTypes.swift`.
 - Runtime tuning already exists in `Sources/Inference/RuntimeConfig.swift`: `kvBits`, `kvGroup`, `quantStart`, `maxKV`, `prefillStep`, `topP`, and compiled batch decode flagging.
 - Request-level draft strategy fields already exist and are mapped into MLX generation parameters: `draft_model`, `draft_strategy`, `drafter_path`, `dflash`, and `ddtree`.

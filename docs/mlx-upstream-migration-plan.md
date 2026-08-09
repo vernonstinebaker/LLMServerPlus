@@ -574,11 +574,7 @@ swift test
   `.build/out/Products/Debug` test layout. Before the change, the lock could
   not find the bundled `default.metallib`; afterward its Metal-backed
   `fusedMatchesReference` Swift Testing case passes and creates the required
-  colocated `mlx.metallib` alias. An unfiltered `swift test --skip-build` still
-  exceeds ten minutes in this Xcode-beta environment without emitting a result,
-  and `xcodebuild build-for-testing -scheme mlx-swift-lm-Package` cannot resolve
-  the package scheme despite listing it. Run the full Xcode CI job before
-  marking this phase done.
+  colocated `mlx.metallib` alias.
 - 2026-08-09: opened vMLX PR #8. Its upstream macOS workflow is restricted to
   `ml-explore/mlx-swift-lm`, so no check runs for the Osaurus repository.
 - 2026-08-09: `swift test --skip-build --disable-swift-testing` passes all 396
@@ -587,6 +583,12 @@ swift test
   suites pass individually but hang when selected together because they execute
   concurrently. This is a suite-wide test serialization issue, not a slow
   Phase 3 regression.
+- 2026-08-09: Xcode's direct runner succeeds where the generated package scheme
+  does not: `xcrun xctest .build/out/Products/Debug/MLXLMTests.xctest` completes
+  802 Swift Testing cases in 46 seconds. It reports nine baseline issues in
+  unchanged CacheCoordinator, Hy3 source-coverage, and MiniMax parser tests,
+  plus ZAYA tests that require unavailable local bundles. The Phase 3 dependency,
+  execution-coordination, distributed ABI, and Metal-bootstrap coverage passes.
 
 ## Phase 4: LLMServerPlus Integration
 

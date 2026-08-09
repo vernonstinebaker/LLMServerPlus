@@ -1,0 +1,673 @@
+# MLX Upstream Migration Plan
+
+This is the execution record for moving the low-level MLX stack away from
+Osaurus-specific MLX/MLX-Swift revisions while retaining vMLX as the
+high-level inference engine. It is intentionally independent of a single
+agent session.
+
+Update this document in the same change set as each phase. A new agent must
+read this file, `AGENTS.md`, the current `Package.swift`, `Package.resolved`,
+and `git status --short` before taking any action.
+
+## Operating Rules
+
+- Set one phase to `In Progress` before editing. Set it to `Done` only after
+  its exit criteria and required checks are recorded below.
+- Add a dated entry under the phase for every changed revision, failed check,
+  benchmark result, compatibility decision, or external pull request.
+- Preserve unrelated worktree changes, including untracked `.zcode/`.
+- Never hand-edit `Package.resolved`; use `swift package resolve`.
+- For implementation work, write the specified test first, run it, and record
+  the expected failure before adding production code. Do not claim a red step
+  where a pre-existing fallback makes the test pass.
+- Live Metal failures can be timing-dependent. Deterministic unit or package
+  contract tests are the TDD gate; the live-Metal suite is the required
+  hardware regression gate.
+- Do not delete the published fallback branches until the migration is merged,
+  deployed, and has a recorded rollback replacement.
+- Keep each external dependency repository in its own branch and pull request.
+  Do not combine MLX-Swift, vMLX, and application changes in one review.
+
+## Scope And Non-Goals
+
+In scope:
+
+- Use current `ml-explore/mlx` through a current `ml-explore/mlx-swift` base.
+- Add the missing MLX-Swift binding for merged MLX PR #3578.
+- Retain `osaurus-ai/vmlx-swift-lm` as the inference engine, while moving its
+  low-level and template/tokenizer dependencies to canonical upstream sources.
+- Preserve multi-slot batching while serializing only operations that use
+  shared thread-unsafe streams.
+- Normalize direct Jinja and Transformers dependencies to Hugging Face.
+
+Out of scope:
+
+- Replacing vMLX with a different inference engine.
+- Porting all vMLX features to an upstream project.
+- Preserving Osaurus-only MLX debugging hooks, stream APIs, or Metal lifetime
+  workarounds without a reproducible failing case on upstream.
+- Repository-wide SwiftFormat or Periphery cleanup unrelated to this migration.
+
+## Dependency Model
+
+Target graph:
+
+```text
+LLMServerPlus
+  -> huggingface/swift-jinja
+  -> huggingface/swift-transformers
+  -> vMLX compatibility branch from osaurus-ai/vmlx-swift-lm
+      -> MLX-Swift compatibility branch from ml-explore/mlx-swift
+          -> current ml-explore/mlx
+```
+
+The application does not directly declare MLX core. MLX core is vendored by
+MLX-Swift, so an MLX core revision changes only through the selected
+MLX-Swift revision.
+
+## Audit Snapshot
+
+Last audited: 2026-08-08.
+
+Current committed application dependencies:
+
+| Package | Committed source | Committed revision or version | Role |
+| --- | --- | --- | --- |
+| MLX-Swift | `osaurus-ai/mlx-swift` | `0a56f9041d56b4b8161f67a6cbd540ae66efc9fd` | Low-level MLX binding |
+| vMLX | `osaurus-ai/vmlx-swift-lm` | `4546a5d720e7013adffdbddd728c6106e4f9e637` | Local inference engine |
+| Transformers | `osaurus-ai/swift-transformers` | `94a85cb126d7250333ae18a5c0d6f50f36d7093a` | Tokenizers |
+| Jinja | `osaurus-ai/Jinja` | `2.3.5` constraint | Chat-template parsing |
+
+Current uncommitted fallback integration changes:
+
+| Published branch | Revision | Purpose |
+| --- | --- | --- |
+| `vernonstinebaker/mlx` `fix/thread-unsafe-stream` | backports upstream MLX PR #3578 | Temporary core compatibility source |
+| `vernonstinebaker/mlx-swift` `fix/thread-unsafe-stream` | `3953d588413a308a5bcda16b97a7ff3512878f15` | Temporary thread-unsafe stream binding |
+| `vernonstinebaker/vmlx-swift-lm` `fix/thread-unsafe-stream` | `621fd55f903e0e8efaf9403bd22b74fc01161024` | Temporary BatchEngine coordination |
+
+Important audit facts:
+
+- MLX PR #3578, `new_thread_unsafe_stream`, is merged upstream. Do not submit
+  another MLX core PR for that API.
+- Current official MLX-Swift does not expose that core API to Swift.
+- The original Osaurus MLX-Swift revision contains custom stream APIs and
+  Metal workarounds. Neither LLMServerPlus nor the audited vMLX source calls
+  its `Stream.runWith`, `setDefault`, or `restoreDefault` APIs.
+- The Osaurus Jinja-only parser fix for binary expressions in `for` iterables
+  was merged upstream as `huggingface/swift-jinja` PR #59 and released in
+  2.3.6. Upstream 2.4.2 contains it.
+- `osaurus-ai/swift-transformers` `main` has no unique commits over its merge
+  base and is 11 commits behind Hugging Face upstream. Upstream 1.3.3 is the
+  first preferred version for this migration.
+- `Package.resolved` currently resolves Jinja from Hugging Face even though
+  `Package.swift` names the Osaurus URL. This must be made deterministic.
+- LLMServerPlus imports `Jinja` in `GenerationTypes.swift` and `Tokenizers` in
+  `MLXGenerationBackend.swift` and `MLXService.swift`; both must remain direct
+  package dependencies.
+- LLMServerPlus depends on vMLX products `MLXLLM`, `MLXVLM`, `MLXLMCommon`,
+  `MLXEmbedders`, and `MLXHuggingFace`. Replacing vMLX is not part of this
+  plan.
+- Existing dependency-surface coverage is in
+  `Tests/InferenceTests/VMLXSurfaceAuditTests.swift`.
+- Existing real-Metal two-slot coverage is in
+  `Tests/InferenceTests/MetalStreamOwnershipTests.swift` and is enabled by
+  `Scripts/xcode-mlx.sh test`.
+- Existing Jinja conversion coverage is in
+  `Tests/InferenceTests/JinjaConversionTests.swift`; it does not yet render a
+  real binary-expression chat-template loop.
+
+## Verification Baseline
+
+Last successful checks against the temporary fallback integration on
+2026-08-08:
+
+- `swift build`
+- `swift test`
+- `swiftlint --strict`
+- `Scripts/xcode-mlx.sh test`
+- `git diff --check`
+
+Known baseline limitations:
+
+- `swiftformat --lint .` fails on pre-existing formatting violations across
+  unrelated files. Run focused formatting lint on every changed Swift file and
+  record the repository-wide failure count separately.
+- `periphery scan` completes with pre-existing unused-code warnings. Review it
+  for new migration-related warnings; do not treat existing warnings as proof
+  of a migration failure.
+- `swift build` can emit a SwiftPM dependency-planning warning for a mutated
+  MLX bundle node. Record it if it persists, but distinguish it from a source
+  warning.
+
+## Phase Tracker
+
+| Phase | Status | Owner | Last Updated | Goal |
+| --- | --- | --- | --- | --- |
+| 0 | Done | OpenCode | 2026-08-08 | Freeze evidence and establish migration contracts |
+| 1 | Done | OpenCode | 2026-08-08 | Normalize Jinja and Transformers to Hugging Face |
+| 2 | Not Started |  |  | Build minimal upstream MLX-Swift stream binding |
+| 3 | Not Started |  |  | Build vMLX compatibility and execution coordination |
+| 4 | Not Started |  |  | Integrate the canonical stack into LLMServerPlus |
+| 5 | Not Started |  |  | Upstream, document, and retire fallback pins |
+
+## Phase 0: Freeze Evidence And Contracts
+
+Status: Done
+
+Goal: Preserve a reproducible fallback before changing dependency topology and
+add application-level tests that define required behavior independent of any
+one fork.
+
+### TDD Tasks
+
+- Red: Extend `JinjaConversionTests` with the Mistral-style template fragment
+  that iterates over `loop_messages + [{...}]`. It must render the expected
+  output. With the currently resolved upstream Jinja 2.3.5, this should fail
+  because the upstream fix first appeared in 2.3.6. Record the failure.
+- Green: Do not change application production code in this phase. The test may
+  remain failing until Phase 1.
+- Refactor: Keep this test a small template fixture. Do not introduce a model
+  download or an inference runtime requirement for parser behavior.
+- Confirm existing `VMLXSurfaceAuditTests` still covers the products and
+  feature surface the application requires. Add a focused assertion first if a
+  required vMLX API is currently untested.
+- Confirm existing `MetalStreamOwnershipTests` invokes a two-slot,
+  preloaded backend and consumes both streams. Add a test before implementation
+  only if its contract no longer exercises the bug boundary.
+
+### Implementation Tasks
+
+- Record exact output of `git status --short`, `git diff --stat`, and
+  `git log --oneline -10` in the phase notes before altering dependencies.
+- Record the `Package.resolved` revisions used by the fallback run.
+- Record the model path and model identifier used by the live-Metal suite. Do
+  not place a local absolute model path in a committed file.
+- Run the focused parser test and the focused Metal test before any dependency
+  change. If a test is skipped due to an environment gate, document the gate
+  and run it through `Scripts/xcode-mlx.sh test` instead.
+
+### Exit Criteria
+
+- The Mistral binary-expression parser contract exists and has an observed
+  baseline result.
+- Existing vMLX surface and real-Metal tests are identified as retained
+  contracts, not replaced by duplicate tests.
+- Fallback revisions and live test model metadata are recorded.
+
+### Commands
+
+```bash
+git status --short
+git diff --stat
+git log --oneline -10
+swift test --filter JinjaConversionTests
+Scripts/xcode-mlx.sh test --filter MetalStreamOwnershipTests
+swift test --filter VMLXSurfaceAuditTests
+```
+
+### Notes
+
+- 2026-08-08: Phase created. Existing fallback branches have been published
+  but the LLMServerPlus integration remains uncommitted.
+- 2026-08-08: Before the Phase 0 contract addition, `git status --short` was:
+
+  ```text
+   M .periphery.yml
+   M Makefile
+   M PLAN.md
+   M Package.resolved
+   M Package.swift
+   M Scripts/xcode-mlx.sh
+   M Sources/Inference/MLXGenerationBackend.swift
+   M Sources/Inference/MLXService.swift
+  ?? .zcode/
+  ?? Sources/Inference/MLXInferenceStream.swift
+  ?? Tests/InferenceTests/MetalStreamOwnershipTests.swift
+  ?? docs/mlx-upstream-migration-plan.md
+  ```
+
+- 2026-08-08: Before the Phase 0 contract addition, `git diff --stat` was:
+
+  ```text
+   .periphery.yml                               |  5 ++++
+   Makefile                                     |  1 +
+   PLAN.md                                      |  4 +++
+   Package.resolved                             | 22 +++++++--------
+   Package.swift                                |  8 +++---
+   Scripts/xcode-mlx.sh                         | 15 ++++++----
+   Sources/Inference/MLXGenerationBackend.swift | 18 ++++++------
+   Sources/Inference/MLXService.swift           | 42 +++++++++++++++-------------
+   8 files changed, 66 insertions(+), 49 deletions(-)
+  ```
+
+- 2026-08-08: Before the Phase 0 contract addition, `git log --oneline -10`
+  was:
+
+  ```text
+  f41967b5 docs: document mcp_allowed_hosts and the Host-header validation fix
+  4bc48f0e fix: accept non-loopback Host headers on MCP proxy when server is exposed
+  8aedd4df chore: bump swift-transformers to main HEAD, raise Jinja floor
+  62713834 fix: percent-decode segment names in router extraction
+  926ccd77 feat: expose model capabilities
+  a76dfbf3 feat: add runtime profiles
+  5bd8cbb7 feat: stream mode abstraction, runtime diagnostics, wired-limit conversion
+  122b21d9 feat: expose generation backend identity
+  78930695 build: require macOS 26
+  4277a19d build: pin vmlx swift lm revision
+  ```
+
+- 2026-08-08: `Package.resolved` baseline pins fallback MLX-Swift
+  `3953d588413a308a5bcda16b97a7ff3512878f15` and vMLX
+  `621fd55f903e0e8efaf9403bd22b74fc01161024`; Jinja resolves to Hugging Face
+  revision `0aeefadec459ce8e11a333769950fb86183aca43` at 2.3.5 and Transformers
+  resolves to Osaurus revision `94a85cb126d7250333ae18a5c0d6f50f36d7093a`.
+- 2026-08-08: Added the Mistral-style `loop_messages + [{...}]` rendering
+  contract in `JinjaConversionTests`. The required red run,
+  `swift test --filter JinjaConversionTests`, failed only that test with
+  `.parser("Expected '%}' after for loop.. Got plus instead")` against Jinja
+  2.3.5. This failure is intentional and is Phase 1's green target.
+- 2026-08-08: `swift test --filter VMLXSurfaceAuditTests` passed all four
+  retained vMLX product-surface tests.
+- 2026-08-08: `Scripts/xcode-mlx.sh test --filter MetalStreamOwnershipTests`
+  built successfully and reported the test passing, but no live request ran:
+  `LLMSERVERPLUS_TEST_MODEL_PATH` was not set. The test's environment guard
+  returned before model preload. No model path or identifier is available to
+  record; run this contract with a configured test model before Phase 4 exit.
+
+## Phase 1: Normalize Jinja And Transformers
+
+Status: Done
+
+Goal: Remove the stale Osaurus Jinja and Transformers dependency declarations
+without changing LLMServerPlus API behavior.
+
+### TDD Tasks
+
+- Red: Run the new Mistral template test from Phase 0 against the old resolved
+  dependency graph and record its expected parser failure.
+- Green: Change dependencies so the test passes with
+  `huggingface/swift-jinja` 2.4.2 or a later reviewed release.
+- Green: Add a tokenizer regression only for a concrete behavior used by this
+  application. Do not copy upstream tokenizer tests without an app-level
+  contract.
+- Refactor: Keep `Jinja` and `Tokenizers` as direct dependencies because the
+  `Inference` target imports them. Eliminate mixed Hugging Face/Osaurus URLs
+  for the same SwiftPM package identity.
+
+### Implementation Tasks
+
+- In the vMLX compatibility branch, replace Osaurus Jinja and Transformers
+  package URLs with the Hugging Face upstream URLs. Use compatible explicit
+  versions or revisions and record them.
+- In LLMServerPlus, replace the direct Osaurus Jinja and Transformers entries
+  with the same canonical sources selected by vMLX.
+- Resolve packages and verify that each package identity appears once in
+  `Package.resolved` at the intended canonical URL.
+- Do not alter MLX or BatchEngine code in this phase.
+
+### Exit Criteria
+
+- `Package.swift` and the vMLX compatibility manifest use canonical Hugging
+  Face Jinja and Transformers URLs.
+- The lock file has no URL ambiguity for `jinja` or `swift-transformers`.
+- Jinja conversion and tokenizer-dependent model-loading tests pass.
+
+### Commands
+
+```bash
+swift package resolve
+swift test --filter JinjaConversionTests
+swift test --filter ModelDiscoveryTests
+swift build
+swift test
+```
+
+### Notes
+
+- Add the exact selected Jinja and Transformers revisions here before marking
+  this phase done.
+- 2026-08-08: The required red parser result is recorded in Phase 0.
+- 2026-08-08: In the clean vMLX compatibility worktree on
+  `fix/thread-unsafe-stream`, replaced the Osaurus Jinja and Transformers
+  declarations with `huggingface/swift-jinja` from 2.4.2 and
+  `huggingface/swift-transformers` from 1.3.3. The Jinja product reference
+  changed from the old `jinja` package identity to `swift-jinja`.
+- 2026-08-08: vMLX `swift package resolve` selected Jinja 2.4.2 revision
+  `7d0b8880ef8e567dd4e0089f8b99fb354129017c` and Transformers 1.3.3 revision
+  `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820` at canonical Hugging Face URLs.
+- 2026-08-08: vMLX `swift build` passed. It emitted pre-existing unhandled-file,
+  MLX C++17-extension, generated-metal-node, and source deprecation warnings;
+  none were introduced by the manifest-only dependency change.
+- 2026-08-08: Published vMLX commit
+  `48344c6c69a66a5b2ef2ee0a81ace635dddd3f3f` to
+  `vernonstinebaker/vmlx-swift-lm` branch `fix/thread-unsafe-stream` with
+  commit message `build: use upstream Jinja and Transformers`.
+- 2026-08-08: Updated LLMServerPlus to pin that vMLX revision, point direct
+  Jinja and Transformers dependencies at the same canonical URLs, and use the
+  `swift-jinja` package identity for the Jinja product.
+- 2026-08-08: Removed the repository-local SwiftPM mirror from
+  `.swiftpm/configuration/mirrors.json` with `swift package config
+  unset-mirror --original https://github.com/huggingface/swift-jinja.git`.
+  The obsolete mirror redirected canonical Jinja to Osaurus and made the
+  migration unsatisfiable. This configuration file is ignored and is therefore
+  not part of the committed source change.
+- 2026-08-08: Recreated the stale solver output with `swift package resolve`.
+  `Package.resolved` now contains exactly one `swift-jinja` pin at the
+  Hugging Face URL, 2.4.2 revision
+  `7d0b8880ef8e567dd4e0089f8b99fb354129017c`, and one
+  `swift-transformers` pin at the Hugging Face URL, 1.3.3 revision
+  `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820`. Regeneration also selected
+  newer compatible transitive and tool-plugin releases, including SwiftFormat
+  0.62.1 and SwiftLintPlugins 0.65.0; all are recorded in the lock file.
+- 2026-08-08: Xcode retained a stale local-package product build plan after
+  the package identity change. `xcodebuild -resolvePackageDependencies` and
+  `xcodebuild clean` against `.build-xcode` cleared it; do both after future
+  local-package identity migrations before running `Scripts/xcode-mlx.sh`.
+- 2026-08-08: Verification passed: `swift test --filter
+  JinjaConversionTests`, `swift test`, `swift build`, `swiftlint --strict`,
+  and `Scripts/xcode-mlx.sh test`. The MLX-aware run completed real local
+  inference, streaming, session reuse, and stress tests.
+- 2026-08-08: `swiftformat --lint .` still reports pre-existing formatting
+  violations in 31 unrelated files; focused formatting of
+  `JinjaConversionTests.swift` passes. `periphery scan` completed with the
+  existing unused-code warnings and no Jinja/Transformers migration-specific
+  warning.
+
+## Phase 2: Minimal Upstream MLX-Swift Binding
+
+Status: Not Started
+
+Goal: Make MLX PR #3578 available in Swift without importing the unrelated
+Osaurus MLX-Swift modifications.
+
+Repository: create a new branch from current `ml-explore/mlx-swift` `main`.
+Record the base SHA and branch URL below before editing.
+
+### Required Public Contract
+
+The final API name is subject to upstream review, but the tests must establish
+these semantics:
+
+- Swift can create an explicit thread-unsafe stream for CPU and GPU.
+- Callers can scope both streams as default streams for synchronous and async
+  operations.
+- The scoped defaults resolve the intended stream for each device.
+- Scope restoration occurs after normal return and after an error.
+- The API does not claim to provide synchronization. Its documentation and
+  tests must make caller-owned serialization explicit.
+
+### TDD Tasks
+
+- Red: Add MLX-Swift tests for the required public contract. They must fail to
+  compile or fail because current upstream exposes neither the C bridge nor the
+  Swift API.
+- Green: Update the vendored MLX source to a revision containing merged MLX
+  PR #3578, add the smallest C/C++ bridge, and add the Swift API required by
+  the tests.
+- Green: Add a regression for CPU/GPU scoped resolution. This prevents a
+  static or task-local default from silently resolving both devices to one
+  stream.
+- Refactor: Do not port `Stream.runWith`, `setDefault`, `restoreDefault`, or
+  Osaurus eval-lock changes. Remove any implementation detail not needed for
+  the public contract.
+
+### Implementation Tasks
+
+- Start from current official MLX-Swift `main`, not from the temporary
+  `vernonstinebaker/mlx-swift` branch.
+- Update generated files and build manifest only as required by the selected
+  upstream MLX revision. Record each generated-file regeneration command.
+- Confirm the resulting package builds as a remote Xcode dependency. Check the
+  status of upstream MLX-Swift PR #447 before relying on its CUDA plugin
+  behavior for macOS consumers.
+- Open an upstream MLX-Swift pull request containing only this binding and its
+  tests. Reference MLX PR #3578.
+
+### Exit Criteria
+
+- MLX-Swift tests prove the stream contract.
+- Its full package test suite and Xcode build pass.
+- The branch has no Osaurus-only Metal tracing, allocation tracing, or
+  `clear_library` workaround.
+- An upstream MLX-Swift PR URL and exact head SHA are recorded.
+
+### Commands
+
+Run in the MLX-Swift worktree. Adapt target names to the checked-out project.
+
+```bash
+swift build
+swift test
+xcodebuild build-for-testing -scheme mlx-swift-Package -destination 'platform=macOS,arch=arm64'
+```
+
+### Notes
+
+- Base SHA:
+- Branch URL:
+- Selected MLX core SHA:
+- MLX-Swift PR URL:
+
+## Phase 3: vMLX Compatibility And Coordination
+
+Status: Not Started
+
+Goal: Retain vMLX's high-level inference features while adopting the canonical
+Jinja, Transformers, and MLX-Swift dependency paths and coordinating shared
+thread-unsafe stream use.
+
+Repository: branch from `osaurus-ai/vmlx-swift-lm` `main` at
+`4546a5d720e7013adffdbddd728c6106e4f9e637` unless upstream has advanced.
+Record the actual base SHA before editing.
+
+### Required Behavioral Contract
+
+- Multi-slot `BatchEngine` remains enabled; do not add a global request lock.
+- Individual MLX scheduling and synchronization operations sharing unsafe
+  streams are serialized.
+- Separate requests can occupy multiple slots and make progress.
+- The lock used by vMLX and LLMServerPlus is one coherent policy, not two
+  unrelated locks that can permit overlapping unsafe work.
+- vMLX continues to export all products used by LLMServerPlus:
+  `MLXLLM`, `MLXVLM`, `MLXLMCommon`, `MLXEmbedders`, and `MLXHuggingFace`.
+
+### TDD Tasks
+
+- Red: Add a deterministic unit test around the coordinator or scheduling
+  boundary that proves two scheduling operations do not enter the critical
+  section simultaneously.
+- Red: Add or extend a `BatchEngine` test that proves a two-slot configuration
+  still admits two requests. The test must fail if implementation replaces
+  batching with a request-lifetime global lock.
+- Green: Implement the smallest coordinator and apply it only to unsafe MLX
+  execution and synchronization sections.
+- Green: Update vMLX's package manifest to canonical Hugging Face
+  Jinja/Transformers and the Phase 2 MLX-Swift branch.
+- Refactor: Keep the coordinator internal unless LLMServerPlus must share that
+  exact instance. If public exposure is required, add an API-level test and
+  document why separate app-level locks are unsafe.
+
+### Implementation Tasks
+
+- Confirm that current vMLX `main` and LLMServerPlus build with the Phase 2
+  MLX-Swift API before changing scheduler behavior.
+- Preserve cache coordination, embeddings, media containers, speculative
+  decoding controls, and distributed targets covered by the existing surface
+  audit.
+- Do not bring in unrelated history from the temporary
+  `vernonstinebaker/vmlx-swift-lm` branch. Recreate only reviewed changes from
+  clean tests.
+- Open an Osaurus vMLX pull request after Phase 2 has a stable branch SHA or
+  upstream merge target. State the MLX-Swift dependency prerequisite clearly.
+
+### Exit Criteria
+
+- vMLX package tests pass with the Phase 2 MLX-Swift branch.
+- Required product surface remains available.
+- Deterministic coordination and multi-slot admission tests pass.
+- A vMLX PR URL and exact head SHA are recorded.
+
+### Commands
+
+Run in the vMLX worktree. Adapt target names to the checked-out project.
+
+```bash
+swift package resolve
+swift build
+swift test
+```
+
+### Notes
+
+- Base SHA:
+- Branch URL:
+- MLX-Swift dependency SHA:
+- vMLX PR URL:
+
+## Phase 4: LLMServerPlus Integration
+
+Status: Not Started
+
+Goal: Use the canonical upstream stack in the application, preserve public API
+behavior, and prove the real-Metal concurrency fix end to end.
+
+### TDD Tasks
+
+- Red: Run the Phase 0 Mistral template contract before resolving the new
+  graph. It must remain green after Phase 1; any regression blocks this phase.
+- Red: Run `VMLXSurfaceAuditTests` before changing application pins. Add a
+  narrow test first for any additional API consumed by changed application
+  code.
+- Red: Preserve `MetalStreamOwnershipTests` as the live regression. Strengthen
+  it first if the test no longer exercises repeated two-slot generation after
+  a model has been preloaded.
+- Green: Apply the smallest app changes required by the new MLX-Swift and
+  vMLX APIs. Shared unsafe streams must cover generation, model load,
+  embeddings, and explicit GPU synchronization.
+- Refactor: Delete temporary compatibility helpers only when their behavior is
+  fully represented by the upstream-compatible APIs and their tests remain
+  green.
+
+### Implementation Tasks
+
+- Point direct Jinja and Transformers dependencies to the canonical Hugging
+  Face sources selected in Phase 1.
+- Point MLX-Swift and vMLX to the Phase 2 and Phase 3 branches by exact
+  revision. Do not add a direct MLX core dependency.
+- Resolve packages and inspect all changed lock-file entries. Unexpected
+  unrelated package upgrades require a recorded decision before continuing.
+- Ensure `MLXInferenceStream` uses the Phase 2 binding and the single
+  Phase 3 coordination policy.
+- Keep `maxConcurrentInferenceSlots` greater than one and preserve its
+  existing batching tests.
+- Keep the `xcode-mlx.sh` metallib staging/signing change if clean upstream
+  MLX-Swift still requires it. Remove it only after an Xcode and live-inference
+  test demonstrate it is obsolete.
+
+### Exit Criteria
+
+- The app no longer references Osaurus MLX-Swift, Osaurus MLX core, Osaurus
+  Jinja, or Osaurus Transformers.
+- vMLX remains the only retained Osaurus package, through its reviewed
+  compatibility branch or upstream merge.
+- Template, tokenizer, vMLX surface, normal package, and live-Metal tests
+  pass.
+- The two-slot live test completes both requests without Metal stream errors.
+
+### Commands
+
+Run sequentially because SwiftPM and Xcode builds share generated resources.
+
+```bash
+swift package resolve
+swift build
+swift test --filter JinjaConversionTests
+swift test --filter VMLXSurfaceAuditTests
+swift test
+Scripts/xcode-mlx.sh test --filter MetalStreamOwnershipTests
+Scripts/xcode-mlx.sh test
+swiftlint --strict
+swiftformat --lint Tests/InferenceTests/JinjaConversionTests.swift
+swiftformat --lint Tests/InferenceTests/MetalStreamOwnershipTests.swift
+git diff --check
+periphery scan
+```
+
+### Notes
+
+- Application branch:
+- MLX-Swift revision:
+- vMLX revision:
+- Jinja revision:
+- Transformers revision:
+- Live model identifier:
+- Live test result:
+
+## Phase 5: Upstream, Document, And Retire Fallbacks
+
+Status: Not Started
+
+Goal: Turn the temporary compatibility solution into reviewable upstream work,
+make the dependency graph explainable, and retain a safe rollback path.
+
+### TDD Tasks
+
+- Red: Add documentation or package-resolution assertions only if the final
+  dependency decision introduces behavior that can regress silently.
+- Green: Update dependency documentation after the final revisions are known.
+- Refactor: Remove only dead fallback code and stale comments proven obsolete
+  by the new graph.
+
+### Implementation Tasks
+
+- Ensure the MLX-Swift PR contains only the Swift binding for merged MLX core
+  behavior; no MLX core PR is needed.
+- Ensure the vMLX PR contains only dependency normalization and the required
+  scheduler coordination.
+- Update this document's audit snapshot and `PLAN.md` only after final branch
+  revisions are selected.
+- Update `README.md` if the MLX build caveat or runtime prerequisites change.
+- Record the final lock-file dependency graph, upstream PR URLs, and rollback
+  revision pair in this document.
+- Keep the existing published fallback branches until a released or reviewed
+  replacement is in use. A rollback must be a normal dependency-pin revert,
+  never an unreviewed force push.
+
+### Exit Criteria
+
+- PR URLs, merge status, and final revisions are recorded.
+- LLMServerPlus has a concise dependency rationale in project documentation.
+- A documented rollback returns both MLX-Swift and vMLX to the known-good
+  fallback pair.
+
+### Notes
+
+- MLX-Swift PR:
+- vMLX PR:
+- LLMServerPlus PR:
+- Rollback MLX-Swift revision:
+- Rollback vMLX revision:
+
+## Handoff Checklist
+
+Before ending a session, update the active phase with:
+
+- Phase status and date.
+- Current repository and branch names.
+- Exact base and head SHAs for every external worktree.
+- Tests run, pass/fail/skip status, and the exact failing command for any
+  blocker.
+- Any external PR URL and its dependency order.
+- Every changed file in LLMServerPlus and whether it is committed.
+- Whether a live test server was started and the command used to shut it down.
+
+Before resuming a session, run:
+
+```bash
+git status --short
+git diff --check
+git log --oneline -10
+```
+
+Then read the active phase and its most recent notes before changing files.

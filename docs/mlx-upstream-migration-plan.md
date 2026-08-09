@@ -661,13 +661,22 @@ periphery scan
 
 ### Notes
 
-- Application branch:
-- MLX-Swift revision:
-- vMLX revision:
-- Jinja revision:
-- Transformers revision:
-- Live model identifier:
-- Live test result:
+- Application branch: `main`
+- MLX-Swift revision: `c03e7c0859f7e390064bd8ee2f613453509a0a5d`
+- vMLX revision: `6477f0742b6deacdb52f0d71809b46d6b9666127`
+- Jinja revision: `7d0b8880ef8e567dd4e0089f8b99fb354129017c`
+- Transformers revision: `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820`
+- Live model identifier: not configured
+- Live test result: `Scripts/xcode-mlx.sh test --filter MetalStreamOwnershipTests`
+  built successfully; the live request test was skipped because
+  `LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS` and `LLMSERVERPLUS_TEST_MODEL_PATH`
+  were unset.
+- 2026-08-09: direct application MLX-Swift and vMLX pins now match their
+  transitive requirements. `swift build`, `swift test --filter
+  JinjaConversionTests`, `swift test --filter VMLXSurfaceAuditTests`, and full
+  `swift test` pass.
+- `Package.resolved` adds `swift-argument-parser` 1.8.2 through the updated
+  vMLX dependency graph; no unrelated direct dependency changed.
 
 ## Phase 5: Upstream, Document, And Retire Fallbacks
 

@@ -147,8 +147,8 @@ Known baseline limitations:
 | 0 | Done | OpenCode | 2026-08-08 | Freeze evidence and establish migration contracts |
 | 1 | Done | OpenCode | 2026-08-08 | Normalize Jinja and Transformers to Hugging Face |
 | 2 | Done | OpenCode | 2026-08-09 | Build minimal upstream MLX-Swift stream binding |
-| 3 | In Progress | OpenCode | 2026-08-09 | Build vMLX compatibility and execution coordination |
-| 4 | Not Started |  |  | Integrate the canonical stack into LLMServerPlus |
+| 3 | Done | OpenCode | 2026-08-09 | Build vMLX compatibility and execution coordination |
+| 4 | In Progress | OpenCode | 2026-08-09 | Integrate the canonical stack into LLMServerPlus |
 | 5 | Not Started |  |  | Upstream, document, and retire fallback pins |
 
 ## Phase 0: Freeze Evidence And Contracts
@@ -592,7 +592,7 @@ swift test
 
 ## Phase 4: LLMServerPlus Integration
 
-Status: Not Started
+Status: In Progress
 
 Goal: Use the canonical upstream stack in the application, preserve public API
 behavior, and prove the real-Metal concurrency fix end to end.

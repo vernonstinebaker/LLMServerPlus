@@ -84,7 +84,7 @@ Current uncommitted fallback integration changes:
 | --- | --- | --- |
 | `vernonstinebaker/mlx` `fix/thread-unsafe-stream` | backports upstream MLX PR #3578 | Temporary core compatibility source |
 | `vernonstinebaker/mlx-swift` `fix/pr450-upstream-mlx` | `c03e7c0` | PR #450 binding rebased on current upstream MLX without a consumer-side patch step |
-| `vernonstinebaker/vmlx-swift-lm` `fix/thread-unsafe-stream` | `23a011a` | BatchEngine coordination plus current MLX-Swift ABI compatibility |
+| `vernonstinebaker/vmlx-swift-lm` `fix/thread-unsafe-stream` | `976e263` | BatchEngine coordination, current MLX-Swift ABI compatibility, and SwiftPM Metal test bootstrap |
 
 Important audit facts:
 
@@ -569,10 +569,16 @@ swift test
   links its implementation.
 - 2026-08-09: `swift build`, the two-slot
   `BatchEngineIntegrationTests/testTwoConcurrentRequests`, and the seven
-  opt-in size-one Group/collective tests pass. The default `swift test` runs
-  396 XCTest cases with 15 skips before its trailing Swift Testing target fails
-  to load the default Metal library in CLI execution. Run that target through
-  the Xcode Metal environment before marking this phase done.
+  opt-in size-one Group/collective tests pass.
+- 2026-08-09: commit `976e263` updates `MLXMetalTestLock` for the current
+  `.build/out/Products/Debug` test layout. Before the change, the lock could
+  not find the bundled `default.metallib`; afterward its Metal-backed
+  `fusedMatchesReference` Swift Testing case passes and creates the required
+  colocated `mlx.metallib` alias. An unfiltered `swift test --skip-build` still
+  exceeds ten minutes in this Xcode-beta environment without emitting a result,
+  and `xcodebuild build-for-testing -scheme mlx-swift-lm-Package` cannot resolve
+  the package scheme despite listing it. Run the full Xcode CI job before
+  marking this phase done.
 
 ## Phase 4: LLMServerPlus Integration
 

@@ -18,11 +18,11 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
         .package(
             url: "https://github.com/vernonstinebaker/mlx-swift",
-            revision: "3953d588413a308a5bcda16b97a7ff3512878f15"
+            revision: "c03e7c0859f7e390064bd8ee2f613453509a0a5d"
         ),
         .package(
             url: "https://github.com/vernonstinebaker/vmlx-swift-lm",
-            revision: "48344c6c69a66a5b2ef2ee0a81ace635dddd3f3f"
+            revision: "6477f0742b6deacdb52f0d71809b46d6b9666127"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),

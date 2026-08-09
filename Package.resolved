@@ -1,5 +1,5 @@
 {
-  "originHash" : "5332ba7cfb7e383323f20d17afa89bcd80fee724beca9b59df435187e66f8593",
+  "originHash" : "70fd11923bccccc4e62fe2f5825bf065d660207d4bf0973814cbb054ef054409",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -15,7 +15,16 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vernonstinebaker/mlx-swift",
       "state" : {
-        "revision" : "3953d588413a308a5bcda16b97a7ff3512878f15"
+        "revision" : "c03e7c0859f7e390064bd8ee2f613453509a0a5d"
+      }
+    },
+    {
+      "identity" : "swift-argument-parser",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-argument-parser",
+      "state" : {
+        "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
+        "version" : "1.8.2"
       }
     },
     {
@@ -185,7 +194,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vernonstinebaker/vmlx-swift-lm",
       "state" : {
-        "revision" : "48344c6c69a66a5b2ef2ee0a81ace635dddd3f3f"
+        "revision" : "6477f0742b6deacdb52f0d71809b46d6b9666127"
       }
     },
     {

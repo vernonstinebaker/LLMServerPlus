@@ -2,7 +2,6 @@ import MLX
 @preconcurrency import MLXLMCommon
 
 enum MLXInferenceStream {
-    static let cpu = Stream.cpu
     static let gpu = Stream.gpu
 
     static func withDefaultStream<R>(_ body: () throws -> R) rethrows -> R {

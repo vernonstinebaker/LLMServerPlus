@@ -671,6 +671,7 @@ periphery scan
   built successfully; the live request test was skipped because
   `LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS` and `LLMSERVERPLUS_TEST_MODEL_PATH`
   were unset.
+- `Scripts/xcode-mlx.sh test` passed all 10 live-inference integration tests.
 - 2026-08-09: direct application MLX-Swift and vMLX pins now match their
   transitive requirements. `swift build`, `swift test --filter
   JinjaConversionTests`, `swift test --filter VMLXSurfaceAuditTests`, and full

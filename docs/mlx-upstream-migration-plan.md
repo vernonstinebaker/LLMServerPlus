@@ -581,6 +581,12 @@ swift test
   marking this phase done.
 - 2026-08-09: opened vMLX PR #8. Its upstream macOS workflow is restricted to
   `ml-explore/mlx-swift-lm`, so no check runs for the Osaurus repository.
+- 2026-08-09: `swift test --skip-build --disable-swift-testing` passes all 396
+  XCTest cases with 15 expected skips in 32 seconds. Swift Testing has no CLI
+  worker-limit support; its DFlash, DDTree, SpecDec, and speculative-decoding
+  suites pass individually but hang when selected together because they execute
+  concurrently. This is a suite-wide test serialization issue, not a slow
+  Phase 3 regression.
 
 ## Phase 4: LLMServerPlus Integration
 

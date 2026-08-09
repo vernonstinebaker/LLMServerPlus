@@ -146,7 +146,7 @@ Known baseline limitations:
 | --- | --- | --- | --- | --- |
 | 0 | Done | OpenCode | 2026-08-08 | Freeze evidence and establish migration contracts |
 | 1 | Done | OpenCode | 2026-08-08 | Normalize Jinja and Transformers to Hugging Face |
-| 2 | Not Started |  |  | Build minimal upstream MLX-Swift stream binding |
+| 2 | In Progress | OpenCode | 2026-08-09 | Build minimal upstream MLX-Swift stream binding |
 | 3 | Not Started |  |  | Build vMLX compatibility and execution coordination |
 | 4 | Not Started |  |  | Integrate the canonical stack into LLMServerPlus |
 | 5 | Not Started |  |  | Upstream, document, and retire fallback pins |
@@ -376,7 +376,7 @@ swift test
 
 ## Phase 2: Minimal Upstream MLX-Swift Binding
 
-Status: Not Started
+Status: In Progress
 
 Goal: Make MLX PR #3578 available in Swift without importing the unrelated
 Osaurus MLX-Swift modifications.
@@ -444,10 +444,41 @@ xcodebuild build-for-testing -scheme mlx-swift-Package -destination 'platform=ma
 
 ### Notes
 
-- Base SHA:
-- Branch URL:
-- Selected MLX core SHA:
-- MLX-Swift PR URL:
+- Base SHA: `9a09a0388098ac2bc545932720cebbeee274f0f8`
+- Branch: local `fix/thread-unsafe-stream-upstream` in the fresh
+  `mlx-swift-phase2` worktree; not published.
+- Selected MLX core SHA: `e2aa0d096a50ea2d08089613c4f53878264b22a3`,
+  current upstream `main`, including merged MLX PR #3578 and MLX PR #4086.
+- Selected MLX-C SHA: `fba4470b89073180056c9ea46c443051375f7399`.
+- 2026-08-09: added the C bridge and Swift `Stream.threadUnsafe(_:)` plus
+  synchronous and async per-device `Stream.withDefaultStreams(_:_:)` scopes.
+  The scoped defaults cover CPU and GPU and restore after normal return and
+  errors; callers remain responsible for serialization.
+- 2026-08-09: ran `./tools/update-mlx.sh` after updating both submodules. The
+  upstream core adds the FFT normalization argument and
+  `steel_gemm_segmented_nax` generated source, so the generated sources,
+  C header mirrors, generation target list, and behavior-preserving
+  `MLX_FFT_NORM_BACKWARD` calls were updated together.
+- 2026-08-09: after advancing core to `e2aa0d096a50ea2d08089613c4f53878264b22a3`,
+  `swift test --filter LinalgTests/testQR`, `swift test --filter StreamTests`,
+  and full `swift test` pass. MLX PR #4086 fixes the Xcode 27 libc++ debug
+  hardening abort caused by the `Device` and `Stream` comparators not inducing
+  a strict weak ordering.
+- 2026-08-09: `xcodebuild build-for-testing -scheme mlx-swift-Package
+  -destination 'platform=macOS,arch=arm64'` passes at the selected core SHA.
+- 2026-08-09: MLX-Swift PR #450, `update for mlx v0.32.0`, already implements
+  the thread-unsafe stream binding and related MLX-C/FFT update:
+  https://github.com/ml-explore/mlx-swift/pull/450. Its head
+  `a0fff05bee85d730d8d6dc9219ffa2ff5dee57ac` is based directly on current
+  MLX-Swift `main` `9a09a0388098ac2bc545932720cebbeee274f0f8`.
+- 2026-08-09: In an isolated checkout of PR #450, `swift test` compiled but
+  aborted at `LinalgTests.testQR` under Xcode 27 until the PR's required
+  `./tools/patch-mlx.sh` step applied `Source/Cmlx/mlx.patch`. With that
+  documented step, full `swift test` passed 554 MLX tests and one Cmlx test;
+  `xcodebuild build-for-testing -scheme mlx-swift-Package -destination
+  'platform=macOS,arch=arm64'` also passed. Do not open a duplicate MLX-Swift
+  PR; reconcile the local Phase 2 work with PR #450 before integration.
+- Local MLX-Swift PR: not opened; PR #450 is the upstream candidate.
 
 ## Phase 3: vMLX Compatibility And Coordination
 

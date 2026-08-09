@@ -124,7 +124,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     public func preloadModel(at path: String, name: String) async throws {
-        try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
+        try await MLXInferenceStream.withDefaultStream { @Sendable in
             _ = try await self.loadContainer(modelPath: path, name: name)
         }
     }
@@ -259,7 +259,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let task = Task {
             do {
-                try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
+                try await MLXInferenceStream.withDefaultStream { @Sendable in
                     let source = try await self.runGeneration(
                         modelPath: modelPath,
                         modelName: modelName,
@@ -328,7 +328,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
 
         let task = Task<ModelEntry, Error> {
-            try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
+            try await MLXInferenceStream.withDefaultStream { @Sendable in
                 let url = URL(fileURLWithPath: modelPath)
                 if Self.isGemma4UnifiedModel(at: url) {
                     throw ModelLoadError.gemma4UnifiedUnsupported(modelPath: modelPath)
@@ -389,11 +389,13 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     private func purgeGPU() {
-        StreamOrDevice.default.stream.synchronize()
-        Stream.gpu.synchronize()
-        Memory.clearCache()
-        StreamOrDevice.default.stream.synchronize()
-        Stream.gpu.synchronize()
+        MLXInferenceStream.withDefaultStream {
+            MLXInferenceStream.withLock {
+                MLXInferenceStream.gpu.synchronize()
+                Memory.clearCache()
+                MLXInferenceStream.gpu.synchronize()
+            }
+        }
     }
 
     private func markGenerationStarted(for name: String) {

@@ -44,26 +44,28 @@ public final class MLXService: ModelService, @unchecked Sendable {
         ) async throws -> ([[Float]], Int) {
             let container = try await container(for: modelPath)
             return await container.perform { model, tokenizer, pooling in
-                let tokenized = texts.map { tokenizer.encode(text: $0, addSpecialTokens: true) }
-                let maxLength = tokenized.reduce(into: 1) { current, tokens in
-                    current = max(current, tokens.count)
+                MLXInferenceStream.withLock {
+                    let tokenized = texts.map { tokenizer.encode(text: $0, addSpecialTokens: true) }
+                    let maxLength = tokenized.reduce(into: 1) { current, tokens in
+                        current = max(current, tokens.count)
+                    }
+                    let eosTokenId = tokenizer.eosTokenId ?? 0
+                    let padded = MLX.stacked(tokenized.map { tokens in
+                        MLXArray(tokens + Array(repeating: eosTokenId, count: maxLength - tokens.count))
+                    })
+                    let mask = (padded .!= eosTokenId)
+                    let tokenTypes = MLXArray.zeros(like: padded)
+                    let result = pooling(
+                        model(padded, positionIds: nil, tokenTypeIds: tokenTypes, attentionMask: mask),
+                        mask: mask,
+                        normalize: true,
+                        applyLayerNorm: true
+                    )
+                    result.eval()
+                    let embeddings = result.map { $0.asArray(Float.self) }
+                    let promptTokens = tokenized.reduce(0) { $0 + $1.count }
+                    return (embeddings, promptTokens)
                 }
-                let eosTokenId = tokenizer.eosTokenId ?? 0
-                let padded = MLX.stacked(tokenized.map { tokens in
-                    MLXArray(tokens + Array(repeating: eosTokenId, count: maxLength - tokens.count))
-                })
-                let mask = (padded .!= eosTokenId)
-                let tokenTypes = MLXArray.zeros(like: padded)
-                let result = pooling(
-                    model(padded, positionIds: nil, tokenTypeIds: tokenTypes, attentionMask: mask),
-                    mask: mask,
-                    normalize: true,
-                    applyLayerNorm: true
-                )
-                result.eval()
-                let embeddings = result.map { $0.asArray(Float.self) }
-                let promptTokens = tokenized.reduce(0) { $0 + $1.count }
-                return (embeddings, promptTokens)
             }
         }
 
@@ -163,7 +165,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             throw MLXServiceError.unsupportedEmbeddingEncodingFormat(encodingFormat)
         }
 
-        let (vectors, promptTokens) = try await Stream.withNewDefaultStream(device: .gpu) { @Sendable in
+        let (vectors, promptTokens) = try await MLXInferenceStream.withDefaultStream { @Sendable in
             try await self.embeddingRuntime.embeddings(modelPath: modelPath, texts: inputs)
         }
         let data = vectors.enumerated().map { index, embedding in

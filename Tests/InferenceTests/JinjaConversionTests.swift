@@ -94,4 +94,21 @@ struct JinjaConversionTests {
         let parameters = functionSpec["parameters"]
         #expect(parameters is Jinja.Value)
     }
+
+    @Test("Mistral-style loops render concatenated message arrays")
+    func mistralStyleLoopRendersConcatenatedMessages() throws {
+        let template = try Template(
+            "{% for message in loop_messages + [{'role': 'assistant', 'content': 'Continue.'}] %}{{ message['content'] }}{% endfor %}"
+        )
+        let rendered = try template.render([
+            "loop_messages": .array([
+                .object([
+                    "role": .string("user"),
+                    "content": .string("Hello.")
+                ])
+            ])
+        ])
+
+        #expect(rendered == "Hello.Continue.")
+    }
 }

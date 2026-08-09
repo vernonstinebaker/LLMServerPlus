@@ -4,6 +4,11 @@
 # Disable retaining public declarations since we build a standalone app
 retain_public: false
 
+# SwiftPM's new build system does not create Periphery's default index path.
+index_store_path:
+  - .build-xcode/Index.noindex/DataStore
+skip_build: true
+
 # Disable access-level checks (keeps focus only on truly unused/dead code)
 disable_redundant_public_analysis: true
 

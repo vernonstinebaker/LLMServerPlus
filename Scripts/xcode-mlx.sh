@@ -76,6 +76,7 @@ swiftpm_build_dir() {
 stage_swiftpm_metal_resources() {
   local source="$DERIVED_DATA_PATH/Build/Products/$CONFIGURATION/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
   local build_dir
+  local test_bundle
   local test_macos_dir
   local test_bundle_resources
 
@@ -87,14 +88,16 @@ stage_swiftpm_metal_resources() {
   mkdir -p "$build_dir/mlx-swift_Cmlx.bundle/Contents/Resources"
   cp "$source" "$build_dir/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
 
-  test_macos_dir="$build_dir/LLMServerPlusPackageTests.xctest/Contents/MacOS"
-  if [[ -d "$test_macos_dir" ]]; then
+  for test_bundle in "$build_dir"/*.xctest; do
+    test_macos_dir="$test_bundle/Contents/MacOS"
+    [[ -d "$test_macos_dir" ]] || continue
     cp "$source" "$test_macos_dir/mlx.metallib"
-  fi
+    codesign --force --sign - "$test_macos_dir/mlx.metallib"
 
-  test_bundle_resources="$build_dir/LLMServerPlusPackageTests.xctest/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
-  mkdir -p "$test_bundle_resources"
-  cp "$source" "$test_bundle_resources/default.metallib"
+    test_bundle_resources="$test_bundle/Contents/Resources/mlx-swift_Cmlx.bundle/Contents/Resources"
+    mkdir -p "$test_bundle_resources"
+    cp "$source" "$test_bundle_resources/default.metallib"
+  done
 }
 
 swift_test_safe() {

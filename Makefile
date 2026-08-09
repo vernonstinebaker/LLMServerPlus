@@ -10,6 +10,7 @@ check:
 	swiftformat --lint .
 
 dead-code:
+	Scripts/xcode-mlx.sh build
 	periphery scan
 
 build:

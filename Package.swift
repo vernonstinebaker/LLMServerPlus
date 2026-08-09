@@ -17,20 +17,20 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
         .package(
-            url: "https://github.com/osaurus-ai/mlx-swift",
-            revision: "0a56f9041d56b4b8161f67a6cbd540ae66efc9fd"
+            url: "https://github.com/vernonstinebaker/mlx-swift",
+            revision: "3953d588413a308a5bcda16b97a7ff3512878f15"
         ),
         .package(
-            url: "https://github.com/osaurus-ai/vmlx-swift-lm",
-            revision: "4546a5d720e7013adffdbddd728c6106e4f9e637"
+            url: "https://github.com/vernonstinebaker/vmlx-swift-lm",
+            revision: "48344c6c69a66a5b2ef2ee0a81ace635dddd3f3f"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
         .package(
-            url: "https://github.com/osaurus-ai/swift-transformers",
-            revision: "94a85cb126d7250333ae18a5c0d6f50f36d7093a"
+            url: "https://github.com/huggingface/swift-transformers",
+            from: "1.3.3"
         ),
-        .package(url: "https://github.com/osaurus-ai/Jinja.git", from: "2.3.5"),
+        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.4.2"),
         .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins", from: "0.63.2"),
         .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.61.0")
     ],
@@ -54,7 +54,7 @@ let package = Package(
                 .product(name: "MLXHuggingFace", package: "vmlx-swift-lm"),
                 .product(name: "HuggingFace", package: "swift-huggingface"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
-                .product(name: "Jinja", package: "jinja")
+                .product(name: "Jinja", package: "swift-jinja")
             ],
             path: "Sources/Inference",
             plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]

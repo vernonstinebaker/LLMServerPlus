@@ -2,6 +2,10 @@
 
 This plan is the source of truth for modernizing LLMServerPlus into a macOS 26+ personal local AI server and menu bar management app. Keep it updated as work progresses. Each phase is intentionally TDD-oriented and includes enough context for a new agent to resume after a broken session.
 
+The focused, resumable dependency migration from Osaurus MLX/MLX-Swift forks to
+canonical MLX and MLX-Swift is tracked in
+[`docs/mlx-upstream-migration-plan.md`](docs/mlx-upstream-migration-plan.md).
+
 ## How To Use This Plan
 
 - Update the phase status before and after working: `Not Started`, `In Progress`, `Blocked`, or `Done`.

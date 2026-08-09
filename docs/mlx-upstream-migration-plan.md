@@ -561,7 +561,7 @@ swift test
 - Branch URL: https://github.com/vernonstinebaker/vmlx-swift-lm/tree/fix/thread-unsafe-stream
 - MLX-Swift dependency SHA: `c03e7c0` on
   `vernonstinebaker/mlx-swift:fix/pr450-upstream-mlx`
-- vMLX PR URL: not opened
+- vMLX PR URL: https://github.com/osaurus-ai/vmlx-swift-lm/pull/8
 - 2026-08-09: commit `23a011a` advances vMLX to the temporary MLX-Swift
   branch. It updates the distributed C bridge for MLX-C's out-parameter group
   ABI, moves Swift distributed handles behind the vMLX shim, and routes the
@@ -579,6 +579,8 @@ swift test
   and `xcodebuild build-for-testing -scheme mlx-swift-lm-Package` cannot resolve
   the package scheme despite listing it. Run the full Xcode CI job before
   marking this phase done.
+- 2026-08-09: opened vMLX PR #8. Its upstream macOS workflow is restricted to
+  `ml-explore/mlx-swift-lm`, so no check runs for the Osaurus repository.
 
 ## Phase 4: LLMServerPlus Integration
 

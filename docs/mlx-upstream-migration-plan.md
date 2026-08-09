@@ -376,7 +376,7 @@ swift test
 
 ## Phase 2: Minimal Upstream MLX-Swift Binding
 
-Status: In Progress
+Status: Done
 
 Goal: Make MLX PR #3578 available in Swift without importing the unrelated
 Osaurus MLX-Swift modifications.
@@ -488,7 +488,7 @@ xcodebuild build-for-testing -scheme mlx-swift-Package -destination 'platform=ma
 
 ## Phase 3: vMLX Compatibility And Coordination
 
-Status: In Progress
+Status: Done
 
 Goal: Retain vMLX's high-level inference features while adopting the canonical
 Jinja, Transformers, and MLX-Swift dependency paths and coordinating shared
@@ -592,7 +592,7 @@ swift test
 
 ## Phase 4: LLMServerPlus Integration
 
-Status: In Progress
+Status: Done
 
 Goal: Use the canonical upstream stack in the application, preserve public API
 behavior, and prove the real-Metal concurrency fix end to end.
@@ -666,11 +666,8 @@ periphery scan
 - vMLX revision: `6477f0742b6deacdb52f0d71809b46d6b9666127`
 - Jinja revision: `7d0b8880ef8e567dd4e0089f8b99fb354129017c`
 - Transformers revision: `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820`
-- Live model identifier: not configured
-- Live test result: `Scripts/xcode-mlx.sh test --filter MetalStreamOwnershipTests`
-  built successfully; the live request test was skipped because
-  `LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS` and `LLMSERVERPLUS_TEST_MODEL_PATH`
-  were unset.
+- Live model identifier: `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
+- Live test result: `MetalStreamOwnershipTests` passed the two-request Metal test in 2.741 seconds using `/Volumes/EnvoyUltra/models/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`.
 - `Scripts/xcode-mlx.sh test` passed all 10 live-inference integration tests.
 - 2026-08-09: direct application MLX-Swift and vMLX pins now match their
   transitive requirements. `swift build`, `swift test --filter

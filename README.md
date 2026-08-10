@@ -327,8 +327,11 @@ Extra CLI flags passed to `run_bench.sh` are forwarded directly.
 Useful modes:
 
 ```bash
-# Default 3-turn session-reuse benchmark
+# Default 3-turn session-reuse benchmark for the documented local matrix
 Scripts/benchmark/run_bench.sh
+
+# Documented remote frontier-model session-reuse benchmark
+BENCHMARK_SUITE=remote Scripts/benchmark/run_bench.sh
 
 # Same entry point, direct CLI-flag style
 Scripts/benchmark/run_bench.sh \

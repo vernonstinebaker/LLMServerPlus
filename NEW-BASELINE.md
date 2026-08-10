@@ -55,6 +55,7 @@ Scripts/benchmark/run_bench.sh
 
 Defaults:
 
+- `BENCHMARK_SUITE=local` (the authoritative local matrix in `docs/benchmark-matrix.md`)
 - `PROMPT_PROFILE=default`
 - `CONCURRENCY=1`
 - `PASSES=1`

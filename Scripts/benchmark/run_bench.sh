@@ -16,8 +16,9 @@ set -euo pipefail
 #   PAUSE (default 3)
 #   TIMEOUT (default 300)
 #   CONCURRENCY (default 1 — number of simultaneous sessions per model)
-#   OUT_PREFIX (default ./results/llmserverplus-session-benchmark)
-#   MODELS (optional comma-separated model ids)
+#   OUT_PREFIX (default ./results/llmserverplus-<suite>-session-benchmark)
+#   BENCHMARK_SUITE (default local; local or remote)
+#   MODELS (optional comma-separated model ids; overrides the selected suite)
 #   PROMPTS_FILE (optional file with exactly three prompts)
 #   SYSTEM_PROMPT_FILE (optional file containing a system prompt)
 #   PROMPT_PROFILE (default default; valid: default, large-system)
@@ -31,6 +32,9 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PYTHON_BIN=${PYTHON_BIN:-"python3"}
 BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 
+LOCAL_MODELS="AtomicChat/ornith-9b-MLX-8bit,lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-12B-it-bf16,mlx-community/gemma-4-31b-it-4bit,mlx-community/Qwen3.6-27B-8bit,prism-ml/Ternary-Bonsai-8B-mlx-2bit"
+REMOTE_MODELS="MiniMax/minimax-m3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,Aliyun - Qwen/qwen3.8-max,OpenCode Go/kimi-k3"
+
 if [[ $# -gt 0 ]]; then
   exec env PYTHONUNBUFFERED=1 "${PYTHON_BIN}" "${BENCH}" "$@"
 fi
@@ -40,8 +44,17 @@ MAXTOK=${MAXTOK:-300}
 PAUSE=${PAUSE:-3}
 TIMEOUT=${TIMEOUT:-300}
 CONCURRENCY=${CONCURRENCY:-1}
-OUT_PREFIX=${OUT_PREFIX:-"${ROOT_DIR}/results/llmserverplus-session-benchmark"}
-MODELS=${MODELS:-""}
+BENCHMARK_SUITE=${BENCHMARK_SUITE:-"local"}
+case "${BENCHMARK_SUITE}" in
+  local) DEFAULT_MODELS="${LOCAL_MODELS}" ;;
+  remote) DEFAULT_MODELS="${REMOTE_MODELS}" ;;
+  *)
+    printf 'BENCHMARK_SUITE must be local or remote, got: %s\n' "${BENCHMARK_SUITE}" >&2
+    exit 2
+    ;;
+esac
+OUT_PREFIX=${OUT_PREFIX:-"${ROOT_DIR}/results/llmserverplus-${BENCHMARK_SUITE}-session-benchmark"}
+MODELS=${MODELS:-"${DEFAULT_MODELS}"}
 PROMPTS_FILE=${PROMPTS_FILE:-""}
 SYSTEM_PROMPT_FILE=${SYSTEM_PROMPT_FILE:-""}
 PROMPT_PROFILE=${PROMPT_PROFILE:-"default"}

@@ -18,8 +18,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
         .package(url: "https://github.com/ml-explore/mlx-swift", from: "0.31.4"),
         .package(
-            name: "vmlx-swift-lm",
-            path: "/var/folders/_p/z_z_y3qn0yl_5g7v1sybhcj00000gn/T/opencode/vmlx-swift-lm-upstream-main"
+            url: "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
+            revision: "983d12e070f00a7232182c40fb440c25a2b87134"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),

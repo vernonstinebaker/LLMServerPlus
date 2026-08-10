@@ -58,6 +58,24 @@ struct SettingsDTOTests {
         #expect(applied.runtimeProfile == .longContext)
     }
 
+    @Test("Settings DTO and patch persist speculative decoding profile and draft mappings")
+    func speculativeSettingsRoundTrip() throws {
+        let paths = ["org/target": "org/drafter"]
+        let config = ServerConfig(speculativeDecodingProfile: .ddtree, draftModelPaths: paths)
+        let data = try JSONCoding.encode(SettingsDTO(from: config))
+        let decoded = try JSONCoding.decode(SettingsDTO.self, from: data)
+        #expect(decoded.speculativeDecodingProfile == .ddtree)
+        #expect(decoded.draftModelPaths == paths)
+        #expect(decoded.apply(to: ServerConfig()).draftModelPaths == paths)
+
+        var patch = SettingsPatchDTO()
+        patch.speculativeDecodingProfile = .dflash
+        patch.draftModelPaths = paths
+        let patched = patch.apply(to: ServerConfig())
+        #expect(patched.speculativeDecodingProfile == .dflash)
+        #expect(patched.draftModelPaths == paths)
+    }
+
     @Test("SettingsDTO decode without localWiredLimitMB defaults to nil")
     func dtoDecodeWithoutWiredLimit() throws {
         let json = Data(

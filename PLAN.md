@@ -66,7 +66,7 @@ Important upstream/fork context as of 2026-06-09:
 | 4 | Done | OpenCode | 2026-06-10 | MLX stream and wired-memory runtime modernization |
 | 5 | Done | OpenCode | 2026-06-10 | Runtime profiles for speed, memory, KV, and agents |
 | 6 | Done | OpenCode | 2026-06-10 | Model capability detection and model metadata |
-| 7 | Not Started |  | 2026-06-09 | Speculative decoding productization |
+| 7 | Done | OpenCode | 2026-08-10 | Speculative decoding productization |
 | 8 | Not Started |  | 2026-06-09 | Foundation Models backend |
 | 9 | Not Started |  | 2026-06-09 | Core AI experimental backend |
 | 10 | Not Started |  | 2026-06-09 | Menu bar app management redesign |
@@ -490,7 +490,7 @@ Phase notes:
 
 ## Phase 7: Speculative Decoding Productization
 
-Status: Not Started
+Status: Done
 
 Goal: Make DFlash/DDTree useful, discoverable, and benchmark-backed instead of only accepting raw request fields.
 
@@ -539,6 +539,8 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Request-level `draft_strategy` is already parsed and mapped.
+- 2026-08-10: Added persisted `off`/`auto`/`dflash`/`ddtree` profile and target-model drafter mappings. The default remains `off`; no benchmark result currently enables `auto` by default.
+- 2026-08-10: Added deterministic same-organization draft-name discovery, root-contained model validation, model-type compatibility checks, request-over-config precedence, runtime fallback diagnostics, Settings UI controls, and benchmark request controls for DFlash/DDTree comparisons.
 
 ## Phase 8: Foundation Models Backend
 

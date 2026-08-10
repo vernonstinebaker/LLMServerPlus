@@ -112,6 +112,22 @@ public struct ModelDiscovery {
         )
     }
 
+    public func modelType(at url: URL) -> String {
+        (jsonObject(at: url.appendingPathComponent("config.json"))["model_type"] as? String)?.lowercased() ?? ""
+    }
+
+    public func draftModelCandidates(for targetModelID: String, at rootPath: String) -> [String] {
+        let parts = targetModelID.split(separator: "/", maxSplits: 1).map(String.init)
+        guard parts.count == 2 else { return [] }
+        let targetName = parts[1].lowercased()
+        let candidateNames = knownDraftNames(for: targetName)
+        return scanModels(at: rootPath)
+            .filter { model in
+                model.id.hasPrefix(parts[0] + "/") && candidateNames.contains(model.name.lowercased())
+            }
+            .map(\.id)
+    }
+
     private func contextLength(at url: URL) -> Int64? {
         let config = jsonObject(at: url.appendingPathComponent("config.json"))
         let keys = ["max_position_embeddings", "sliding_window", "model_max_length", "max_sequence_length"]
@@ -135,6 +151,15 @@ public struct ModelDiscovery {
             || architectures.contains { arch in
                 arch.contains("bert") || arch.contains("embedding") || arch.contains("sentence")
             }
+    }
+
+    private func knownDraftNames(for targetName: String) -> Set<String> {
+        var names: Set<String> = []
+        for suffix in ["draft", "drafter", "dflash"] {
+            names.insert("\(targetName)-\(suffix)")
+            names.insert(targetName.replacingOccurrences(of: "-mlx-", with: "-\(suffix)-mlx-"))
+        }
+        return names
     }
 
     private func templateText(at url: URL) -> String {

@@ -25,6 +25,8 @@ public struct SettingsPatchDTO: Codable {
     public var localWiredLimitMB: Int??
     public var localStreamMode: MLXStreamMode?
     public var runtimeProfile: RuntimeProfile?
+    public var speculativeDecodingProfile: SpeculativeDecodingProfile?
+    public var draftModelPaths: [String: String]?
     public var distributedInference: DistributedInferenceConfig?
 
     public init() {}
@@ -35,7 +37,8 @@ public struct SettingsPatchDTO: Codable {
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              maxPrefixCachesPerModel, maxPrefixKeyTokens, kvCachePolicy,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
-             localWiredLimitMB, localStreamMode, runtimeProfile, distributedInference
+             localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, draftModelPaths,
+             distributedInference
     }
 
     public init(from decoder: Decoder) throws {
@@ -91,6 +94,11 @@ public struct SettingsPatchDTO: Codable {
         }
         localStreamMode = try c.decodeIfPresent(MLXStreamMode.self, forKey: .localStreamMode)
         runtimeProfile = try c.decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile)
+        speculativeDecodingProfile = try c.decodeIfPresent(
+            SpeculativeDecodingProfile.self,
+            forKey: .speculativeDecodingProfile
+        )
+        draftModelPaths = try c.decodeIfPresent([String: String].self, forKey: .draftModelPaths)
         distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
         if c.contains(.authToken) {
             authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
@@ -124,6 +132,8 @@ public struct SettingsPatchDTO: Codable {
         try encode(localWiredLimitMB, into: &c, forKey: .localWiredLimitMB)
         try c.encodeIfPresent(localStreamMode, forKey: .localStreamMode)
         try c.encodeIfPresent(runtimeProfile, forKey: .runtimeProfile)
+        try c.encodeIfPresent(speculativeDecodingProfile, forKey: .speculativeDecodingProfile)
+        try c.encodeIfPresent(draftModelPaths, forKey: .draftModelPaths)
         try c.encodeIfPresent(distributedInference, forKey: .distributedInference)
     }
 
@@ -153,6 +163,8 @@ public struct SettingsPatchDTO: Codable {
             localWiredLimitMB: localWiredLimitMB,
             localStreamMode: localStreamMode,
             runtimeProfile: runtimeProfile,
+            speculativeDecodingProfile: speculativeDecodingProfile,
+            draftModelPaths: draftModelPaths,
             distributedInference: distributedInference
         )
     }

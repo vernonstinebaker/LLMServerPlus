@@ -923,7 +923,9 @@ struct MLXServiceTests {
 
             let consumeTask = Task {
                 for try await event in stream {
-                    if case .content = event { return }
+                    if case .content = event {
+                        return
+                    }
                 }
             }
 
@@ -974,7 +976,10 @@ struct MLXServiceTests {
             events.append(event)
         }
 
-        #expect(!events.contains(where: { if case .reasoning = $0 { return true }
+        #expect(!events.contains(where: {
+            if case .reasoning = $0 {
+                return true
+            }
             return false
         }))
         #expect(events.contains(.content("The answer is 42.")))
@@ -1157,8 +1162,9 @@ struct MLXServiceTests {
 
     @Test("draftStrategy is propagated from request when draft_strategy=dflash")
     func draftStrategyDFlashPropagated() async throws {
-        let root = try makeModelRoot()
+        let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3"}"#)
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+        let drafterPath = try makeDraftModel(root: root, id: "org/drafter")
 
         let runtime = StubRuntime()
         let service = MLXService(modelsDirectory: root, runtime: runtime)
@@ -1167,7 +1173,7 @@ struct MLXServiceTests {
             model: "org/model",
             messages: [.init(role: "user", content: .text("hi"))],
             draftStrategy: "dflash",
-            drafterPath: "/tmp/drafter",
+            drafterPath: drafterPath,
             blockSize: 8
         ))
 
@@ -1177,8 +1183,9 @@ struct MLXServiceTests {
 
     @Test("draftStrategy is propagated from request when draft_strategy=ddtree")
     func draftStrategyDDTreePropagated() async throws {
-        let root = try makeModelRoot()
+        let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3"}"#)
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+        let drafterPath = try makeDraftModel(root: root, id: "org/drafter")
 
         let runtime = StubRuntime()
         let service = MLXService(modelsDirectory: root, runtime: runtime)
@@ -1187,7 +1194,7 @@ struct MLXServiceTests {
             model: "org/model",
             messages: [.init(role: "user", content: .text("hi"))],
             draftStrategy: "ddtree",
-            drafterPath: "/tmp/drafter",
+            drafterPath: drafterPath,
             blockSize: 4,
             branchingBudget: 32
         ))
@@ -1215,8 +1222,9 @@ struct MLXServiceTests {
 
     @Test("streamNormalizedEvents propagates draftStrategy from request")
     func streamNormalizedEventsDraftStrategyPropagated() async throws {
-        let root = try makeModelRoot()
+        let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3"}"#)
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+        let drafterPath = try makeDraftModel(root: root, id: "org/drafter")
 
         let runtime = StubRuntime()
         let service = MLXService(modelsDirectory: root, runtime: runtime)
@@ -1225,7 +1233,7 @@ struct MLXServiceTests {
             model: "org/model",
             messages: [.init(role: "user", content: .text("hi"))],
             draftStrategy: "dflash",
-            drafterPath: "/tmp/drafter",
+            drafterPath: drafterPath,
             blockSize: 8
         ))
 
@@ -1233,11 +1241,11 @@ struct MLXServiceTests {
 
         let generation = await runtime.lastGeneration
         #expect(generation?.draftStrategy == .dflash(blockSize: 8))
-        #expect(generation?.draftModelPath == "/tmp/drafter")
+        #expect(generation?.draftModelPath == drafterPath)
     }
 
-    @Test("dflash sets draftModelPath from drafterPath")
-    func dflashUsesDrafterPath() async throws {
+    @Test("dflash ignores a drafter path outside the models directory")
+    func dflashRejectsUnsafeDrafterPath() async throws {
         let root = try makeModelRoot()
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
 
@@ -1253,7 +1261,42 @@ struct MLXServiceTests {
         ))
 
         let generation = await runtime.lastGeneration
-        #expect(generation?.draftModelPath == "/custom/drafter")
+        #expect(generation?.draftStrategy == nil)
+        #expect(generation?.draftModelPath == nil)
+        let diagnostics = await service.localRuntimeDiagnostics()
+        #expect(diagnostics.speculativeFallbackReason == "drafter path is outside the models directory")
+    }
+
+    @Test("request-level draft settings override persisted speculative defaults and update diagnostics")
+    func requestDraftSettingsOverridePersistedDefaults() async throws {
+        let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3"}"#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+        let configuredPath = try makeDraftModel(root: root, id: "org/configured")
+        let requestedPath = try makeDraftModel(root: root, id: "org/requested")
+        let runtime = StubRuntime()
+        let service = MLXService(
+            modelsDirectory: root,
+            runtime: runtime,
+            speculativeDecodingProfile: .ddtree,
+            draftModelPaths: ["org/model": configuredPath]
+        )
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftModel: "org/requested",
+            draftStrategy: "dflash",
+            blockSize: 8
+        ))
+
+        let generation = await runtime.lastGeneration
+        let diagnostics = await service.localRuntimeDiagnostics()
+        #expect(generation?.draftStrategy == .dflash(blockSize: 8))
+        #expect(generation?.draftModelPath == requestedPath)
+        #expect(diagnostics.speculativeProfile == .ddtree)
+        #expect(diagnostics.speculativeActive)
+        #expect(diagnostics.activeDraftStrategy == "dflash")
+        #expect(diagnostics.activeDrafterPath == requestedPath)
     }
 
     @Test("completeChat populates Choice.logprobs from tokenLogprobs events")
@@ -1334,6 +1377,19 @@ struct MLXServiceTests {
         try Data().write(to: modelDir.appendingPathComponent("tokenizer.json"))
         try Data().write(to: modelDir.appendingPathComponent("model.safetensors"))
         return root.path
+    }
+
+    private func makeDraftModel(root: String, id: String) throws -> String {
+        let path = URL(fileURLWithPath: root).appendingPathComponent(id).path
+        try FileManager.default.createDirectory(atPath: path, withIntermediateDirectories: true)
+        try #"{"model_type":"qwen3"}"#.write(
+            toFile: "\(path)/config.json",
+            atomically: true,
+            encoding: .utf8
+        )
+        try "{}".write(toFile: "\(path)/tokenizer.json", atomically: true, encoding: .utf8)
+        try Data([1]).write(to: URL(fileURLWithPath: "\(path)/model.safetensors"))
+        return path
     }
 }
 

@@ -16,6 +16,22 @@ private struct ModelQuantizationConfig: Decodable {
 }
 
 public final class MLXService: ModelService, @unchecked Sendable {
+    private actor SpeculativeDiagnostics {
+        private var resolution: SpeculativeDecodingResolution
+
+        init(profile: SpeculativeDecodingProfile) {
+            resolution = .init(profile: profile, fallbackReason: "no speculative decoding request has run")
+        }
+
+        func update(_ resolution: SpeculativeDecodingResolution) {
+            self.resolution = resolution
+        }
+
+        func current() -> SpeculativeDecodingResolution {
+            resolution
+        }
+    }
+
     private enum DistributedRuntimeProbe {
         private typealias ProbeFunction = @convention(c) (UnsafePointer<CChar>?) -> Bool
 
@@ -88,6 +104,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
     private let distributedInference: DistributedInferenceConfig
     private let streamMode: MLXStreamMode
     private let appliedWiredLimitMB: Int?
+    private let speculativeDecodingProfile: SpeculativeDecodingProfile
+    private let draftModelPaths: [String: String]
+    private let speculativeResolver: SpeculativeDecodingResolver
+    private let speculativeDiagnostics: SpeculativeDiagnostics
     private let embeddingRuntime = EmbeddingRuntime()
 
     public init(
@@ -107,12 +127,18 @@ public final class MLXService: ModelService, @unchecked Sendable {
         localPrefillStepSize: Int? = nil,
         localStreamMode: MLXStreamMode = .scopedNewStream,
         runtimeProfile: RuntimeProfile = .balanced,
+        speculativeDecodingProfile: SpeculativeDecodingProfile = .off,
+        draftModelPaths: [String: String] = [:],
         appliedWiredLimitMB: Int? = nil,
         distributedInference: DistributedInferenceConfig = .init()
     ) {
         self.discovery = discovery
         streamMode = localStreamMode
         self.appliedWiredLimitMB = appliedWiredLimitMB
+        self.speculativeDecodingProfile = speculativeDecodingProfile
+        self.draftModelPaths = draftModelPaths
+        speculativeResolver = .init(discovery: discovery)
+        speculativeDiagnostics = .init(profile: speculativeDecodingProfile)
         if let runtime {
             self.runtime = runtime
         } else {
@@ -193,7 +219,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
         try validateModelConfig(at: modelPath)
 
-        let generation = generationParameters(for: request, priority: priority)
+        let (generation, resolution) = generationParameters(for: request, priority: priority)
+        await speculativeDiagnostics.update(resolution)
 
         do {
             let result = try await runtime.respondWithToolsAndUsage(
@@ -275,11 +302,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
         try validateModelConfig(at: modelPath)
 
+        let (generation, resolution) = generationParameters(for: request, priority: priority)
+        await speculativeDiagnostics.update(resolution)
         let eventStream = try await runtime.streamEventsWithTools(
             modelPath: modelPath,
             modelName: request.model,
             messages: request.messages,
-            generation: generationParameters(for: request, priority: priority),
+            generation: generation,
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
             toolChoice: request.toolChoice?.runtimeChoice
@@ -306,11 +335,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
         try validateModelConfig(at: modelPath)
 
+        let (generation, resolution) = generationParameters(for: request, priority: priority)
+        await speculativeDiagnostics.update(resolution)
         let eventStream = try await runtime.streamEventsWithTools(
             modelPath: modelPath,
             modelName: request.model,
             messages: request.messages,
-            generation: generationParameters(for: request, priority: priority),
+            generation: generation,
             stopSequences: request.stop ?? [],
             tools: request.tools ?? [],
             toolChoice: request.toolChoice?.runtimeChoice
@@ -348,10 +379,16 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
     public func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
         let backendIdentifier = await runtime.backendIdentifier()
+        let speculative = await speculativeDiagnostics.current()
         return LocalRuntimeDiagnostics(
             backendIdentifier: backendIdentifier.rawValue,
             streamMode: streamMode,
-            appliedWiredLimitMB: appliedWiredLimitMB
+            appliedWiredLimitMB: appliedWiredLimitMB,
+            speculativeProfile: speculative.profile,
+            speculativeActive: speculative.isActive,
+            activeDraftStrategy: speculative.strategy?.kindName,
+            activeDrafterPath: speculative.drafterPath,
+            speculativeFallbackReason: speculative.fallbackReason
         )
     }
 
@@ -416,8 +453,14 @@ public final class MLXService: ModelService, @unchecked Sendable {
     private func generationParameters(
         for request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
-    ) -> GenerationParameters {
-        GenerationParameters(
+    ) -> (GenerationParameters, SpeculativeDecodingResolution) {
+        let resolution = speculativeResolver.resolve(
+            request: request,
+            modelsDirectory: modelsDirectory,
+            profile: speculativeDecodingProfile,
+            draftModelPaths: draftModelPaths
+        )
+        let parameters = GenerationParameters(
             temperature: Float(request.temperature ?? 0.7),
             maxTokens: request.maxTokens ?? 2048,
             topPOverride: request.topP.map(Float.init),
@@ -429,14 +472,14 @@ public final class MLXService: ModelService, @unchecked Sendable {
             sessionId: request.sessionId,
             cacheHint: nil,
             priority: priority,
-            draftModelId: request.draftStrategy.map { _ in request.drafterPath } ?? request.draftModel,
-            draftModelPath: request.draftStrategy.map { _ in request.drafterPath }
-                ?? request.draftModel.flatMap { resolveModelPath($0) },
+            draftModelId: request.draftModel,
+            draftModelPath: resolution.drafterPath,
             numDraftTokens: request.numDraftTokens ?? 2,
             topLogprobs: request.topLogprobs,
             enableThinking: request.includeReasoning ?? false,
-            draftStrategy: Self.draftStrategy(for: request)
+            draftStrategy: resolution.strategy
         )
+        return (parameters, resolution)
     }
 
     private func distributedRecommendation(for mode: DistributedInferenceMode, anyBackendAvailable: Bool) -> String {
@@ -621,23 +664,6 @@ public final class MLXService: ModelService, @unchecked Sendable {
             delta: .init(toolCalls: toolCalls(from: invocation, fallback: toolInvocations)),
             finishReason: "tool_calls"
         )
-    }
-
-    private static func draftStrategy(for request: OpenAIModels.ChatCompletionRequest)
-        -> DraftStrategy?
-    {
-        guard let ds = request.draftStrategy else { return nil }
-        switch ds {
-        case "dflash":
-            return .dflash(blockSize: request.blockSize ?? 4)
-        case "ddtree":
-            return .ddtree(
-                branchingBudget: request.branchingBudget ?? 16,
-                blockSize: request.blockSize ?? 4
-            )
-        default:
-            return nil
-        }
     }
 
     private func toolCalls(

@@ -135,6 +135,8 @@ enum CLICommandRunner {
                     localPrefillStepSize: newConfig.localPrefillStepSize,
                     localStreamMode: newConfig.localStreamMode,
                     runtimeProfile: newConfig.runtimeProfile,
+                    speculativeDecodingProfile: newConfig.speculativeDecodingProfile,
+                    draftModelPaths: newConfig.draftModelPaths,
                     appliedWiredLimitMB: appliedWiredLimitMB,
                     distributedInference: newConfig.distributedInference
                 )
@@ -172,12 +174,24 @@ enum CLICommandRunner {
         if let envModelsDirectory = ProcessInfo.processInfo.environment["LLM_MODELS_DIR"], !envModelsDirectory.isEmpty {
             config = config.with(modelsDirectory: (envModelsDirectory as NSString).expandingTildeInPath)
         }
-        if let port { config = config.with(port: port) }
-        if let modelsDir { config = config.with(modelsDirectory: modelsDir) }
-        if expose { config = config.with(listenHost: "0.0.0.0") }
-        if let slots = maxConcurrentSlots { config = config.with(maxConcurrentInferenceSlots: slots) }
-        if let depth = maxQueueDepth { config = config.with(maxInferenceQueueDepth: depth) }
-        if let wired = wiredLimitMB { config = config.with(localWiredLimitMB: wired) }
+        if let port {
+            config = config.with(port: port)
+        }
+        if let modelsDir {
+            config = config.with(modelsDirectory: modelsDir)
+        }
+        if expose {
+            config = config.with(listenHost: "0.0.0.0")
+        }
+        if let slots = maxConcurrentSlots {
+            config = config.with(maxConcurrentInferenceSlots: slots)
+        }
+        if let depth = maxQueueDepth {
+            config = config.with(maxInferenceQueueDepth: depth)
+        }
+        if let wired = wiredLimitMB {
+            config = config.with(localWiredLimitMB: wired)
+        }
         return config
     }
 
@@ -198,6 +212,8 @@ enum CLICommandRunner {
             localPrefillStepSize: config.localPrefillStepSize,
             localStreamMode: config.localStreamMode,
             runtimeProfile: config.runtimeProfile,
+            speculativeDecodingProfile: config.speculativeDecodingProfile,
+            draftModelPaths: config.draftModelPaths,
             appliedWiredLimitMB: appliedWiredLimitMB,
             distributedInference: config.distributedInference
         )
@@ -234,6 +250,8 @@ enum CLICommandRunner {
                 localPrefillStepSize: newConfig.localPrefillStepSize,
                 localStreamMode: newConfig.localStreamMode,
                 runtimeProfile: newConfig.runtimeProfile,
+                speculativeDecodingProfile: newConfig.speculativeDecodingProfile,
+                draftModelPaths: newConfig.draftModelPaths,
                 appliedWiredLimitMB: appliedWiredLimitMB,
                 distributedInference: newConfig.distributedInference
             )
@@ -260,6 +278,8 @@ enum CLICommandRunner {
                     localPrefillStepSize: newConfig.localPrefillStepSize,
                     localStreamMode: newConfig.localStreamMode,
                     runtimeProfile: newConfig.runtimeProfile,
+                    speculativeDecodingProfile: newConfig.speculativeDecodingProfile,
+                    draftModelPaths: newConfig.draftModelPaths,
                     appliedWiredLimitMB: WiredMemoryIntegration
                         .limitBytes(forMegabytes: newConfig.localWiredLimitMB) == nil
                         ? nil
@@ -395,7 +415,9 @@ enum CLICommandRunner {
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.httpMethod = "GET"
         guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-        if let code = (response as? HTTPURLResponse)?.statusCode { return (200 ..< 300).contains(code) }
+        if let code = (response as? HTTPURLResponse)?.statusCode {
+            return (200 ..< 300).contains(code)
+        }
         return false
     }
 
@@ -405,7 +427,9 @@ enum CLICommandRunner {
         var request = URLRequest(url: url, timeoutInterval: 3)
         request.httpMethod = "POST"
         guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-        if let code = (response as? HTTPURLResponse)?.statusCode { return (200 ..< 300).contains(code) }
+        if let code = (response as? HTTPURLResponse)?.statusCode {
+            return (200 ..< 300).contains(code)
+        }
         return false
     }
 }

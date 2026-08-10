@@ -303,6 +303,19 @@ struct ServerConfigTests {
         #expect(decoded.runtimeProfile == .longContext)
     }
 
+    @Test("speculative decoding configuration defaults off and round-trips")
+    func speculativeDecodingConfigurationRoundTrip() throws {
+        #expect(ServerConfig().speculativeDecodingProfile == .off)
+        let config = ServerConfig(
+            speculativeDecodingProfile: .dflash,
+            draftModelPaths: ["org/target": "org/drafter"]
+        )
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.speculativeDecodingProfile == .dflash)
+        #expect(decoded.draftModelPaths == ["org/target": "org/drafter"])
+    }
+
     @Test("decoding config without runtimeProfile falls back to balanced")
     func runtimeProfileBackwardCompat() throws {
         let json = Data(#"{"port":5801}"#.utf8)

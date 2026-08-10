@@ -25,6 +25,9 @@ set -euo pipefail
 #   INCLUDE_REASONING (default 1; set to 0 for legacy content-only accounting)
 #   STATELESS (default 0)
 #   PASSES (default 1)
+#   DRAFT_STRATEGY (optional dflash or ddtree)
+#   DRAFTER_PATH (optional path below the server models directory)
+#   DRAFT_MODEL (optional drafter model id)
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
@@ -61,6 +64,9 @@ PROMPT_PROFILE=${PROMPT_PROFILE:-"default"}
 INCLUDE_REASONING=${INCLUDE_REASONING:-1}
 STATELESS=${STATELESS:-0}
 PASSES=${PASSES:-1}
+DRAFT_STRATEGY=${DRAFT_STRATEGY:-""}
+DRAFTER_PATH=${DRAFTER_PATH:-""}
+DRAFT_MODEL=${DRAFT_MODEL:-""}
 
 ARGS=(
   --base-url "${LLMSP_BASE}"
@@ -94,6 +100,18 @@ fi
 
 if [[ "${STATELESS}" == "1" ]]; then
   ARGS+=(--stateless)
+fi
+
+if [[ -n "${DRAFT_STRATEGY}" ]]; then
+  ARGS+=(--draft-strategy "${DRAFT_STRATEGY}")
+fi
+
+if [[ -n "${DRAFTER_PATH}" ]]; then
+  ARGS+=(--drafter-path "${DRAFTER_PATH}")
+fi
+
+if [[ -n "${DRAFT_MODEL}" ]]; then
+  ARGS+=(--draft-model "${DRAFT_MODEL}")
 fi
 
 exec env PYTHONUNBUFFERED=1 "${PYTHON_BIN}" "${BENCH}" "${ARGS[@]}"

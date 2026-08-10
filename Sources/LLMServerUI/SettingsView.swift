@@ -117,7 +117,9 @@ public struct SettingsView: View {
     private var sidebar: some View {
         VStack(alignment: sidebarCollapsed ? .center : .leading, spacing: 0) {
             collapseToggle
-            if !sidebarCollapsed { branding }
+            if !sidebarCollapsed {
+                branding
+            }
             itemList
             Spacer(minLength: 0)
             sidebarBottomButtons
@@ -193,7 +195,9 @@ public struct SettingsView: View {
                         withAnimation(.easeOut(duration: 0.2)) {
                             selectedTab = tab
                         }
-                        if tab == .insights { Task { await viewModel.fetchLog() } }
+                        if tab == .insights {
+                            Task { await viewModel.fetchLog() }
+                        }
                     }
                 }
             }
@@ -454,6 +458,28 @@ public struct SettingsView: View {
         )
     }
 
+    private var draftModelPathsBinding: Binding<String> {
+        Binding(
+            get: {
+                viewModel.editableConfig.draftModelPaths
+                    .sorted { $0.key < $1.key }
+                    .map { "\($0.key) = \($0.value)" }
+                    .joined(separator: "\n")
+            },
+            set: { value in
+                var paths: [String: String] = [:]
+                for line in value.split(whereSeparator: \.isNewline) {
+                    let parts = line.split(separator: "=", maxSplits: 1).map {
+                        $0.trimmingCharacters(in: .whitespaces)
+                    }
+                    guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else { continue }
+                    paths[parts[0]] = parts[1]
+                }
+                viewModel.editableConfig.draftModelPaths = paths
+            }
+        )
+    }
+
     private func optionalIntBinding(get: @escaping () -> Int?, set: @escaping (Int?) -> Void) -> Binding<String> {
         Binding(
             get: { get().map(String.init) ?? "" },
@@ -546,6 +572,29 @@ public struct SettingsView: View {
                         }
                         .pickerStyle(.segmented)
                         .labelsHidden()
+                    }
+                    SettingsField(
+                        label: "Speculative decoding",
+                        hint: "Off is the safe default. Auto uses a validated known draft-model pairing when available."
+                    ) {
+                        Picker(
+                            "Speculative decoding",
+                            selection: $viewModel.editableConfig.speculativeDecodingProfile
+                        ) {
+                            ForEach(SpeculativeDecodingProfile.allCases, id: \.self) { profile in
+                                Text(profile.displayName).tag(profile)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                    SettingsField(
+                        label: "Draft model paths",
+                        hint: "One target-model = drafter-path mapping per line. Paths must remain inside the models directory."
+                    ) {
+                        TextEditor(text: draftModelPathsBinding)
+                            .font(.system(.body, design: .monospaced))
+                            .frame(minHeight: 72)
                     }
                     SettingsDivider()
                     SettingsField(
@@ -806,7 +855,9 @@ public struct SettingsView: View {
         var order: [String] = []
         for model in models {
             let p = model.provider
-            if groups[p] == nil { order.append(p) }
+            if groups[p] == nil {
+                order.append(p)
+            }
             groups[p, default: []].append(model)
         }
         return order.map { ($0, groups[$0]!) }
@@ -815,7 +866,13 @@ public struct SettingsView: View {
     private func expandedBinding(provider: String, collapsed: Binding<Set<String>>) -> Binding<Bool> {
         Binding(
             get: { !collapsed.wrappedValue.contains(provider) || !modelSearchText.isEmpty },
-            set: { if $0 { collapsed.wrappedValue.remove(provider) } else { collapsed.wrappedValue.insert(provider) } }
+            set: {
+                if $0 {
+                    collapsed.wrappedValue.remove(provider)
+                } else {
+                    collapsed.wrappedValue.insert(provider)
+                }
+            }
         )
     }
 
@@ -902,7 +959,9 @@ public struct SettingsView: View {
                 }
 
                 if !remoteGroups.isEmpty {
-                    if !viewModel.discoveredLocalModels.isEmpty { SettingsDivider() }
+                    if !viewModel.discoveredLocalModels.isEmpty {
+                        SettingsDivider()
+                    }
                     modelsSubsection(
                         label: "Remote (\(viewModel.discoveredRemoteModels.count))",
                         isCollapsed: $remoteModelsCollapsed
@@ -1134,7 +1193,9 @@ public struct SettingsView: View {
             }
         } label: {
             HStack(spacing: 2) {
-                if alignment == .trailing { Spacer(minLength: 0) }
+                if alignment == .trailing {
+                    Spacer(minLength: 0)
+                }
                 Text(title)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
@@ -1143,7 +1204,9 @@ public struct SettingsView: View {
                     .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(.secondary)
                     .opacity(insightsSortColumn == column ? 1 : 0)
-                if alignment == .leading { Spacer(minLength: 0) }
+                if alignment == .leading {
+                    Spacer(minLength: 0)
+                }
             }
             .padding(.leading, leadingPad)
             .padding(.trailing, trailingPad)

@@ -22,6 +22,8 @@ public struct SettingsDTO: Codable {
     public var localWiredLimitMB: Int?
     public var localStreamMode: MLXStreamMode
     public var runtimeProfile: RuntimeProfile
+    public var speculativeDecodingProfile: SpeculativeDecodingProfile
+    public var draftModelPaths: [String: String]
     public var distributedInference: DistributedInferenceConfig
 
     private enum CodingKeys: String, CodingKey {
@@ -29,7 +31,8 @@ public struct SettingsDTO: Codable {
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
-             localWiredLimitMB, localStreamMode, runtimeProfile, distributedInference
+             localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, draftModelPaths,
+             distributedInference
     }
 
     public init(from config: ServerConfig) {
@@ -54,6 +57,8 @@ public struct SettingsDTO: Codable {
         localWiredLimitMB = config.localWiredLimitMB
         localStreamMode = config.localStreamMode
         runtimeProfile = config.runtimeProfile
+        speculativeDecodingProfile = config.speculativeDecodingProfile
+        draftModelPaths = config.draftModelPaths
         distributedInference = config.distributedInference
     }
 
@@ -86,6 +91,12 @@ public struct SettingsDTO: Codable {
             .localStreamMode
         runtimeProfile = try c.decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile) ?? defaults
             .runtimeProfile
+        speculativeDecodingProfile = try c.decodeIfPresent(
+            SpeculativeDecodingProfile.self,
+            forKey: .speculativeDecodingProfile
+        ) ?? defaults.speculativeDecodingProfile
+        draftModelPaths = try c.decodeIfPresent([String: String].self, forKey: .draftModelPaths) ?? defaults
+            .draftModelPaths
         distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
             ?? defaults.distributedInference
     }
@@ -113,6 +124,8 @@ public struct SettingsDTO: Codable {
             localWiredLimitMB: .some(localWiredLimitMB),
             localStreamMode: localStreamMode,
             runtimeProfile: runtimeProfile,
+            speculativeDecodingProfile: speculativeDecodingProfile,
+            draftModelPaths: draftModelPaths,
             distributedInference: distributedInference
         )
     }

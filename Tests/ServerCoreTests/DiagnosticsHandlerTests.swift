@@ -125,7 +125,11 @@ struct DiagnosticsHandlerTests {
         let diagnostics = LocalRuntimeDiagnostics(
             backendIdentifier: "mlx",
             streamMode: .threadDefaultStream,
-            appliedWiredLimitMB: 4096
+            appliedWiredLimitMB: 4096,
+            speculativeProfile: .ddtree,
+            speculativeActive: true,
+            activeDraftStrategy: "ddtree",
+            activeDrafterPath: "/models/org/drafter"
         )
         let handler = DiagnosticsHandler(
             statsProvider: { PrefixCacheStats() },
@@ -150,5 +154,7 @@ struct DiagnosticsHandlerTests {
         let data = try #require(body.data(using: .utf8))
         let decoded = try JSONDecoder().decode(LocalRuntimeDiagnostics.self, from: data)
         #expect(decoded == diagnostics)
+        #expect(decoded.speculativeActive)
+        #expect(decoded.activeDraftStrategy == "ddtree")
     }
 }

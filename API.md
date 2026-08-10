@@ -188,7 +188,7 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 | `POST` | `/v1beta/models/<model>:streamGenerateContent` | Gemini streaming |
 | `GET` | `/queue/status` | Local inference queue and slot state |
 | `GET` | `/v1/diagnostics/cache` | Cache hit/miss counters for session and prefix KV reuse |
-| `GET` | `/v1/diagnostics/runtime` | Local runtime backend, stream mode, and wired-memory state |
+| `GET` | `/v1/diagnostics/runtime` | Local runtime backend, stream mode, wired-memory, and speculative-decoding state |
 
 **Model routing:**
 
@@ -213,10 +213,14 @@ Counters are in-process lifetime totals (reset on server restart). `hits` and `m
 
 **Response** `GET /v1/diagnostics/runtime`:
 ```json
-{"backendIdentifier":"mlx","streamMode":"scoped_new_stream","appliedWiredLimitMB":4096}
+{"backendIdentifier":"mlx","streamMode":"scoped_new_stream","appliedWiredLimitMB":4096,"speculativeProfile":"dflash","speculativeActive":true,"activeDraftStrategy":"dflash","activeDrafterPath":"/Models/mlx-community/Qwen3-draft","speculativeFallbackReason":null}
 ```
 
-`streamMode` is one of `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. `scoped_new_stream` remains the default execution path until benchmark results justify changing it. `appliedWiredLimitMB` is `null` when no positive wired-memory limit was configured at startup or reload.
+`streamMode` is one of `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. `scoped_new_stream` remains the default execution path until benchmark results justify changing it. `appliedWiredLimitMB` is `null` when no positive wired-memory limit was configured at startup or reload. `speculativeActive`, `activeDraftStrategy`, and `activeDrafterPath` describe the most recently resolved local request. When a requested or configured drafter cannot be used safely, `speculativeFallbackReason` explains why autoregressive decoding was selected instead.
+
+#### Speculative decoding
+
+Local chat requests may set `draft_strategy` to `"dflash"` or `"ddtree"`, together with either `draft_model` (a model ID under the configured models directory) or `drafter_path` (a path below that directory). `block_size` defaults to `4`; `branching_budget` defaults to `16` for DDTree. Request draft fields override the persisted settings profile and mapping. Drafters outside the models root, incomplete model directories, non-text drafters, and model-type mismatches are never passed to the runtime; the request safely uses autoregressive decoding and reports a fallback reason through runtime diagnostics.
 
 #### Reasoning-aware streaming (`include_reasoning`)
 
@@ -362,6 +366,10 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "localWiredLimitMB": null,
   "localStreamMode": "scoped_new_stream",
   "runtimeProfile": "balanced",
+  "speculativeDecodingProfile": "off",
+  "draftModelPaths": {
+    "mlx-community/Qwen3-8B-MLX-4bit": "mlx-community/Qwen3-8B-Draft-MLX-4bit"
+  },
   "distributedInference": {
     "mode": "off",
     "discoveryEnabled": false,
@@ -395,6 +403,8 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 26+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
 - `localStreamMode`: Local MLX stream mode. Values are `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. The default is `"scoped_new_stream"`; alternate modes are exposed for benchmarking and diagnostics and do not change the production execution path until validated.
 - `runtimeProfile`: Local runtime profile. Values are `"fast"`, `"balanced"`, `"long_context"`, or `"agent"`. The default is `"balanced"`. Profile defaults are applied before the advanced local runtime override fields above, so explicit numeric overrides still win.
+- `speculativeDecodingProfile`: Local speculative decoding profile. Values are `"off"`, `"auto"`, `"dflash"`, and `"ddtree"`; the safe default is `"off"`. `"auto"` only selects a validated known draft-model naming pair and does not change the default profile.
+- `draftModelPaths`: Map of target model IDs to drafter paths. Relative paths are resolved below `modelsDirectory`; absolute paths must also remain below that directory. Configured mappings take precedence over discovered naming pairs.
 - `distributedInference`: Distributed inference configuration surface.
 
 `distributedInference` fields:

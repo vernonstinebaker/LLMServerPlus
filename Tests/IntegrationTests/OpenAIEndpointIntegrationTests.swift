@@ -118,6 +118,56 @@ struct OpenAIEndpointIntegrationTests {
         try await server.stop()
     }
 
+    @Test("chat completions endpoint forwards request-level draft controls")
+    func chatCompletionsForwardsDraftControls() async throws {
+        let service = EndpointModelService(models: [])
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("""
+        {"model":"mlx-community/target","messages":[{"role":"user","content":"Hi"}],"draft_model":"mlx-community/drafter","draft_strategy":"ddtree","block_size":4,"branching_budget":16}
+        """.utf8)
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let forwarded = await service.lastRequest
+
+        #expect(http.statusCode == 200)
+        #expect(forwarded?.draftModel == "mlx-community/drafter")
+        #expect(forwarded?.draftStrategy == "ddtree")
+        #expect(forwarded?.blockSize == 4)
+        #expect(forwarded?.branchingBudget == 16)
+    }
+
+    @Test("runtime diagnostics endpoint returns speculative decoding state")
+    func runtimeDiagnosticsEndpointReturnsSpeculativeState() async throws {
+        let diagnostics = LocalRuntimeDiagnostics(
+            backendIdentifier: "mlx",
+            streamMode: .scopedNewStream,
+            appliedWiredLimitMB: nil,
+            speculativeProfile: .dflash,
+            speculativeActive: true,
+            activeDraftStrategy: "dflash",
+            activeDrafterPath: "/models/org/drafter"
+        )
+        let service = EndpointModelService(models: [], runtimeDiagnostics: diagnostics)
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let (data, response) = try await URLSession.shared
+            .data(from: #require(URL(string: "http://127.0.0.1:\(port)/v1/diagnostics/runtime")))
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(LocalRuntimeDiagnostics.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload == diagnostics)
+    }
+
     @Test("chat completions endpoint supports streaming")
     func chatCompletionsStreaming() async throws {
         let service = EndpointModelService(models: [])
@@ -362,13 +412,19 @@ struct OpenAIEndpointIntegrationTests {
 
 private actor EndpointModelService: ModelService {
     let models: [ModelInfo]
+    let runtimeDiagnostics: LocalRuntimeDiagnostics
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
     private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
     private(set) var lastEmbeddingPriority: RequestPriority?
 
-    init(models: [ModelInfo]) {
+    init(models: [ModelInfo], runtimeDiagnostics: LocalRuntimeDiagnostics = .init(
+        backendIdentifier: "mlx",
+        streamMode: .scopedNewStream,
+        appliedWiredLimitMB: nil
+    )) {
         self.models = models
+        self.runtimeDiagnostics = runtimeDiagnostics
     }
 
     func listModels() async -> [ModelInfo] {
@@ -449,6 +505,10 @@ private actor EndpointModelService: ModelService {
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
         try await streamChat(request: request, priority: .normal)
+    }
+
+    func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
+        runtimeDiagnostics
     }
 
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {

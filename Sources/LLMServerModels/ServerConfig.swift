@@ -36,6 +36,8 @@ public struct ServerConfig: Codable, Sendable {
     public var localWiredLimitMB: Int?
     public var localStreamMode: MLXStreamMode
     public var runtimeProfile: RuntimeProfile
+    public var speculativeDecodingProfile: SpeculativeDecodingProfile
+    public var draftModelPaths: [String: String]
     public var distributedInference: DistributedInferenceConfig
 
     public static let defaultPort = 5801
@@ -68,6 +70,8 @@ public struct ServerConfig: Codable, Sendable {
         case localWiredLimitMB
         case localStreamMode
         case runtimeProfile
+        case speculativeDecodingProfile
+        case draftModelPaths
         case distributedInference = "distributed_inference"
     }
 
@@ -120,6 +124,8 @@ public struct ServerConfig: Codable, Sendable {
         localWiredLimitMB: Int? = nil,
         localStreamMode: MLXStreamMode = .scopedNewStream,
         runtimeProfile: RuntimeProfile = .balanced,
+        speculativeDecodingProfile: SpeculativeDecodingProfile = .off,
+        draftModelPaths: [String: String] = [:],
         distributedInference: DistributedInferenceConfig = .init()
     ) {
         self.port = port
@@ -149,6 +155,8 @@ public struct ServerConfig: Codable, Sendable {
         self.localWiredLimitMB = localWiredLimitMB
         self.localStreamMode = localStreamMode
         self.runtimeProfile = runtimeProfile
+        self.speculativeDecodingProfile = speculativeDecodingProfile
+        self.draftModelPaths = draftModelPaths
         self.distributedInference = distributedInference
     }
 
@@ -180,6 +188,8 @@ public struct ServerConfig: Codable, Sendable {
         localWiredLimitMB: Int?? = nil,
         localStreamMode: MLXStreamMode? = nil,
         runtimeProfile: RuntimeProfile? = nil,
+        speculativeDecodingProfile: SpeculativeDecodingProfile? = nil,
+        draftModelPaths: [String: String]? = nil,
         distributedInference: DistributedInferenceConfig? = nil
     ) -> ServerConfig {
         ServerConfig(
@@ -210,6 +220,8 @@ public struct ServerConfig: Codable, Sendable {
             localWiredLimitMB: localWiredLimitMB ?? self.localWiredLimitMB,
             localStreamMode: localStreamMode ?? self.localStreamMode,
             runtimeProfile: runtimeProfile ?? self.runtimeProfile,
+            speculativeDecodingProfile: speculativeDecodingProfile ?? self.speculativeDecodingProfile,
+            draftModelPaths: draftModelPaths ?? self.draftModelPaths,
             distributedInference: distributedInference ?? self.distributedInference
         )
     }
@@ -255,6 +267,9 @@ public struct ServerConfig: Codable, Sendable {
             .decodeIfPresent(MLXStreamMode.self, forKey: .localStreamMode) ?? .scopedNewStream
         runtimeProfile = try container
             .decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile) ?? .balanced
+        speculativeDecodingProfile = try container
+            .decodeIfPresent(SpeculativeDecodingProfile.self, forKey: .speculativeDecodingProfile) ?? .off
+        draftModelPaths = try container.decodeIfPresent([String: String].self, forKey: .draftModelPaths) ?? [:]
         distributedInference = try container.decodeIfPresent(
             DistributedInferenceConfig.self,
             forKey: .distributedInference

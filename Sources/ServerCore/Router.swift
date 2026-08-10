@@ -45,6 +45,9 @@ public enum Router {
         case v1DiagnosticsCache
         case v1DiagnosticsRuntime
         case v1DiagnosticsDistributed
+        case v1DiagnosticsModels
+        case v1DiagnosticsMemory
+        case v1DiagnosticsBenchmarks
         case notFound
     }
 
@@ -55,10 +58,18 @@ public enum Router {
             uri
         }
 
-        if let stripped = stripPrefix("/v1beta", from: pathOnly) { return stripped }
-        if let stripped = stripPrefix("/v1/api", from: pathOnly) { return stripped }
-        if let stripped = stripPrefix("/api", from: pathOnly) { return stripped }
-        if let stripped = stripPrefix("/v1", from: pathOnly) { return stripped }
+        if let stripped = stripPrefix("/v1beta", from: pathOnly) {
+            return stripped
+        }
+        if let stripped = stripPrefix("/v1/api", from: pathOnly) {
+            return stripped
+        }
+        if let stripped = stripPrefix("/api", from: pathOnly) {
+            return stripped
+        }
+        if let stripped = stripPrefix("/v1", from: pathOnly) {
+            return stripped
+        }
         return pathOnly
     }
 
@@ -139,6 +150,12 @@ public enum Router {
             return .v1DiagnosticsRuntime
         case (.GET, "/diagnostics/distributed"):
             return .v1DiagnosticsDistributed
+        case (.GET, "/diagnostics/models"):
+            return .v1DiagnosticsModels
+        case (.GET, "/diagnostics/memory"):
+            return .v1DiagnosticsMemory
+        case (.GET, "/diagnostics/benchmarks"):
+            return .v1DiagnosticsBenchmarks
         default:
             if method == .POST {
                 if let model = extractGeminiModel(path, suffix: ":generateContent") {
@@ -200,7 +217,9 @@ public enum Router {
     }
 
     private static func stripPrefix(_ prefix: String, from s: String) -> String? {
-        if s == prefix { return "/" }
+        if s == prefix {
+            return "/"
+        }
         if s.hasPrefix(prefix + "/") {
             let rest = String(s[s.index(s.startIndex, offsetBy: prefix.count)...])
             return rest.isEmpty ? "/" : rest

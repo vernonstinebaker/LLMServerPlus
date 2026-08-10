@@ -188,7 +188,11 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 | `POST` | `/v1beta/models/<model>:streamGenerateContent` | Gemini streaming |
 | `GET` | `/queue/status` | Local inference queue and slot state |
 | `GET` | `/v1/diagnostics/cache` | Cache hit/miss counters for session and prefix KV reuse |
-| `GET` | `/v1/diagnostics/runtime` | Local runtime backend, stream mode, wired-memory, and speculative-decoding state |
+| `GET` | `/v1/diagnostics/runtime` | Consolidated local runtime, model, queue, cache, memory, and speculative-decoding state |
+| `GET` | `/v1/diagnostics/models` | Discovered model capabilities and diagnostic status |
+| `GET` | `/v1/diagnostics/memory` | Physical memory, MLX cache limit, and configured wired-memory limit |
+| `GET` | `/v1/diagnostics/benchmarks` | Latest server-authored benchmark summary, or an explicit no-result state |
+| `GET` | `/v1/diagnostics/distributed` | Distributed inference configuration and runtime availability |
 
 **Model routing:**
 
@@ -206,17 +210,36 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 
 **Response** `GET /v1/diagnostics/cache`:
 ```json
-{"hits":12,"misses":3,"warmups":2,"invalidations":1,"sessionCacheHits":8,"sessionCacheMisses":2,"prefixCacheHits":4,"prefixCacheMisses":1}
+{"hits":12,"misses":3,"warmups":2,"invalidations":1,"sessionCacheHits":8,"sessionCacheMisses":2,"prefixCacheHits":4,"prefixCacheMisses":1,"availability":"limited","limitation":"Raw backend counters may be flat or incomplete; no cache hit rate is authoritative."}
 ```
 
-Counters are in-process lifetime totals (reset on server restart). `hits` and `misses` remain aggregate cache reuse totals after a successful model load, while `sessionCacheHits` / `sessionCacheMisses` and `prefixCacheHits` / `prefixCacheMisses` break that activity out by cache source. Requests that fail to load a model do not affect any hit or miss counter. `warmups` counts the number of background prefix-cache warming tasks enqueued. `invalidations` counts individual prefix-cache entries invalidated due to generation errors.
+Counters are raw in-process backend values and reset on server restart. `sessionCacheHits` / `sessionCacheMisses` and `prefixCacheHits` / `prefixCacheMisses` expose the available cache sources. `warmups` counts background prefix-cache warming tasks enqueued, and `invalidations` counts individual prefix-cache entries invalidated due to generation errors. Current backend counters can remain flat or incomplete, so clients must not calculate or present a cache hit rate as authoritative.
 
 **Response** `GET /v1/diagnostics/runtime`:
 ```json
-{"backendIdentifier":"mlx","streamMode":"scoped_new_stream","appliedWiredLimitMB":4096,"speculativeProfile":"dflash","speculativeActive":true,"activeDraftStrategy":"dflash","activeDrafterPath":"/Models/mlx-community/Qwen3-draft","speculativeFallbackReason":null}
+{"backendIdentifier":"mlx","streamMode":"scoped_new_stream","appliedWiredLimitMB":4096,"speculativeProfile":"dflash","speculativeActive":true,"activeDraftStrategy":"dflash","activeDrafterPath":"/Models/mlx-community/Qwen3-draft","speculativeFallbackReason":null,"activeModelID":"mlx-community/Qwen3-8B-MLX-4bit","runtimeProfile":"balanced","queueStatus":{"queueDepth":0,"activeSlots":0,"queueCapacity":10,"slotCapacity":1},"cacheStats":{"hits":0,"misses":0,"warmups":0,"invalidations":0,"sessionCacheHits":0,"sessionCacheMisses":0,"prefixCacheHits":0,"prefixCacheMisses":0,"availability":"limited","limitation":"Raw backend counters may be flat or incomplete; no cache hit rate is authoritative."},"mlxMemoryCacheLimitBytes":4294967296}
 ```
 
-`streamMode` is one of `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. `scoped_new_stream` remains the default execution path until benchmark results justify changing it. `appliedWiredLimitMB` is `null` when no positive wired-memory limit was configured at startup or reload. `speculativeActive`, `activeDraftStrategy`, and `activeDrafterPath` describe the most recently resolved local request. When a requested or configured drafter cannot be used safely, `speculativeFallbackReason` explains why autoregressive decoding was selected instead.
+`streamMode` is one of `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. `scoped_new_stream` remains the default execution path until benchmark results justify changing it. `activeModelID` identifies the most recently accepted local request, not guaranteed loaded-cache residency. `appliedWiredLimitMB` is `null` when no positive wired-memory limit was configured at startup or reload. `speculativeActive`, `activeDraftStrategy`, and `activeDrafterPath` describe the most recently resolved local request. When a requested or configured drafter cannot be used safely, `speculativeFallbackReason` explains why autoregressive decoding was selected instead.
+
+**Response** `GET /v1/diagnostics/models`:
+```json
+{"activeModelID":"mlx-community/Qwen3-8B-MLX-4bit","models":[{"model":{"id":"mlx-community/Qwen3-8B-MLX-4bit","name":"Qwen3-8B-MLX-4bit","path":"/Models/mlx-community/Qwen3-8B-MLX-4bit","sizeBytes":5000000000,"format":"safetensors","capabilities":{"text_generation":true,"vision_input":false,"embeddings":false,"tool_calling":true,"thinking":true,"speculative_decoding":true,"kv_quantization":true,"foundation_models_eligible":false,"core_ai_eligible":false}},"status":"active"}],"limitation":"Active model identifies the most recently accepted local request; loaded-cache residency is not reported."}
+```
+
+Each model has `active`, `available`, or `unsupported` status. The complete discovery metadata, including `unsupported_reason`, remains nested under `model.capabilities`.
+
+**Response** `GET /v1/diagnostics/memory`:
+```json
+{"physicalMemoryBytes":68719476736,"mlxMemoryCacheLimitBytes":4294967296,"appliedWiredLimitMB":4096,"limitation":"Process resident and peak memory are not tracked by the server."}
+```
+
+**Response** `GET /v1/diagnostics/benchmarks` when no result is available:
+```json
+{"status":"no_result","message":"No server-authored benchmark result is available. Run the benchmark harness for artifacts."}
+```
+
+The server does not parse or mutate Python benchmark artifacts and exposes no unauthenticated benchmark write endpoint. A future server-authored result uses `latest` to include model and backend identifiers, timestamp, TTFT, prompt/decode throughput, peak memory, and raw cache counters.
 
 #### Speculative decoding
 

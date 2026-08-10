@@ -113,6 +113,15 @@ struct RouterTests {
         #expect(Router.route(method: .POST, path: "/diagnostics/runtime") == .notFound)
     }
 
+    @Test("GET diagnostics models memory and benchmarks routes")
+    func routeAdditionalDiagnostics() {
+        #expect(Router.route(method: .GET, path: "/diagnostics/models") == .v1DiagnosticsModels)
+        #expect(Router.route(method: .GET, path: "/diagnostics/memory") == .v1DiagnosticsMemory)
+        #expect(Router.route(method: .GET, path: "/diagnostics/benchmarks") == .v1DiagnosticsBenchmarks)
+        #expect(Router.normalize("/v1/diagnostics/models") == "/diagnostics/models")
+        #expect(Router.route(method: .POST, path: "/diagnostics/benchmarks") == .notFound)
+    }
+
     @Test("GET /mcp/sse routes to v1MCPSse")
     func routeMCPSse() {
         #expect(Router.route(method: .GET, path: "/mcp/sse") == .v1MCPSse)
@@ -134,14 +143,19 @@ struct RouterTests {
 
     @Test("extractSegment decodes percent-encoded names")
     func extractSegmentPercentEncoded() {
-        #expect(Router.extractSegment("/mcp/servers/Apple%20Notes/health", under: "/mcp/servers/", suffix: "/health") == "Apple Notes")
+        #expect(Router
+            .extractSegment("/mcp/servers/Apple%20Notes/health", under: "/mcp/servers/", suffix: "/health") ==
+            "Apple Notes")
         #expect(Router.extractSegment("/mcp/servers/My%20Server", under: "/mcp/servers/") == "My Server")
-        #expect(Router.extractSegment("/providers/Some%20Provider/health", under: "/providers/", suffix: "/health") == "Some Provider")
+        #expect(Router
+            .extractSegment("/providers/Some%20Provider/health", under: "/providers/", suffix: "/health") ==
+            "Some Provider")
     }
 
     @Test("extractSegment still works with plain (non-encoded) names")
     func extractSegmentPlainNames() {
-        #expect(Router.extractSegment("/mcp/servers/myserver/health", under: "/mcp/servers/", suffix: "/health") == "myserver")
+        #expect(Router
+            .extractSegment("/mcp/servers/myserver/health", under: "/mcp/servers/", suffix: "/health") == "myserver")
         #expect(Router.extractSegment("/providers/openai/health", under: "/providers/", suffix: "/health") == "openai")
         #expect(Router.extractSegment("/mcp/servers/myserver", under: "/mcp/servers/") == "myserver")
     }

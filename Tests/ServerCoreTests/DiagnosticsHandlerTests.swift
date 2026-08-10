@@ -39,7 +39,12 @@ struct DiagnosticsHandlerTests {
                     recommendedAction: "disabled",
                     notes: []
                 )
-            }
+            },
+            modelsProvider: { ModelsDiagnostics(models: [], activeModelID: nil) },
+            memoryProvider: {
+                MemoryDiagnostics(physicalMemoryBytes: 1, mlxMemoryCacheLimitBytes: nil, appliedWiredLimitMB: nil)
+            },
+            benchmarksProvider: { .noResult }
         )
         let (status, body) = await handler.handleCacheStats()
         #expect(status == .ok)
@@ -79,7 +84,12 @@ struct DiagnosticsHandlerTests {
                     recommendedAction: "disabled",
                     notes: []
                 )
-            }
+            },
+            modelsProvider: { ModelsDiagnostics(models: [], activeModelID: nil) },
+            memoryProvider: {
+                MemoryDiagnostics(physicalMemoryBytes: 1, mlxMemoryCacheLimitBytes: nil, appliedWiredLimitMB: nil)
+            },
+            benchmarksProvider: { .noResult }
         )
         let (status, body) = await handler.handleCacheStats()
         #expect(status == .ok)
@@ -111,7 +121,12 @@ struct DiagnosticsHandlerTests {
                     appliedWiredLimitMB: nil
                 )
             },
-            distributedProvider: { diagnostics }
+            distributedProvider: { diagnostics },
+            modelsProvider: { ModelsDiagnostics(models: [], activeModelID: nil) },
+            memoryProvider: {
+                MemoryDiagnostics(physicalMemoryBytes: 1, mlxMemoryCacheLimitBytes: nil, appliedWiredLimitMB: nil)
+            },
+            benchmarksProvider: { .noResult }
         )
         let (status, body) = await handler.handleDistributedDiagnostics()
         #expect(status == .ok)
@@ -147,7 +162,12 @@ struct DiagnosticsHandlerTests {
                     recommendedAction: "disabled",
                     notes: []
                 )
-            }
+            },
+            modelsProvider: { ModelsDiagnostics(models: [], activeModelID: nil) },
+            memoryProvider: {
+                MemoryDiagnostics(physicalMemoryBytes: 1, mlxMemoryCacheLimitBytes: nil, appliedWiredLimitMB: nil)
+            },
+            benchmarksProvider: { .noResult }
         )
         let (status, body) = await handler.handleRuntimeDiagnostics()
         #expect(status == .ok)
@@ -156,5 +176,50 @@ struct DiagnosticsHandlerTests {
         #expect(decoded == diagnostics)
         #expect(decoded.speculativeActive)
         #expect(decoded.activeDraftStrategy == "ddtree")
+    }
+
+    @Test("new diagnostics handlers encode injected values")
+    func newDiagnosticsHandlersEncodeInjectedValues() async throws {
+        let model = ModelInfo(id: "org/model", name: "model", path: "/models/model", sizeBytes: 1)
+        let handler = DiagnosticsHandler(
+            statsProvider: { PrefixCacheStats() },
+            runtimeProvider: {
+                LocalRuntimeDiagnostics(
+                    backendIdentifier: "mlx",
+                    streamMode: .scopedNewStream,
+                    appliedWiredLimitMB: nil
+                )
+            },
+            distributedProvider: {
+                DistributedInferenceDiagnostics(
+                    configuredMode: .off,
+                    effectiveMode: "local-only",
+                    discoveryEnabled: false,
+                    staticPeerCount: 0,
+                    trustMode: .tofu,
+                    jacclAvailable: false,
+                    anyDistributedBackendAvailable: false,
+                    executionReady: false,
+                    recommendedAction: "disabled",
+                    notes: []
+                )
+            },
+            modelsProvider: { ModelsDiagnostics(models: [model], activeModelID: model.id) },
+            memoryProvider: {
+                MemoryDiagnostics(physicalMemoryBytes: 100, mlxMemoryCacheLimitBytes: 50, appliedWiredLimitMB: 10)
+            },
+            benchmarksProvider: { .noResult }
+        )
+
+        let (_, modelsBody) = await handler.handleModelsDiagnostics()
+        let (_, memoryBody) = await handler.handleMemoryDiagnostics()
+        let (_, benchmarksBody) = await handler.handleBenchmarkDiagnostics()
+
+        #expect(try JSONCoding.decode(ModelsDiagnostics.self, from: #require(modelsBody.data(using: .utf8))).models[0]
+            .status == .active)
+        #expect(try JSONCoding.decode(MemoryDiagnostics.self, from: #require(memoryBody.data(using: .utf8)))
+            .mlxMemoryCacheLimitBytes == 50)
+        #expect(try JSONCoding.decode(BenchmarkDiagnostics.self, from: #require(benchmarksBody.data(using: .utf8)))
+            .status == .noResult)
     }
 }

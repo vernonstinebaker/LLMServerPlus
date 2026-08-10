@@ -70,7 +70,7 @@ Important upstream/fork context as of 2026-06-09:
 | 8 | Deferred | OpenCode | 2026-08-10 | Foundation Models backend unavailable in the deployment region |
 | 9 | Deferred | OpenCode | 2026-08-10 | Core AI offers no demonstrated advantage over MLX for current model formats |
 | 10 | Not Started |  | 2026-06-09 | Menu bar app management redesign |
-| 11 | Not Started |  | 2026-06-09 | Diagnostics, observability, and benchmarking APIs |
+| 11 | Done | OpenCode | 2026-08-11 | Diagnostics, observability, and benchmarking APIs |
 | 12 | Not Started |  | 2026-06-09 | Documentation, cleanup, and release hardening |
 
 ## Phase 0: Baseline And Benchmark Harness
@@ -773,6 +773,8 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: `OpenAIHandler` currently has some manually built diagnostic JSON; review before adding more.
+- 2026-08-11: Added typed read-only diagnostics for models, memory, and benchmarks while extending runtime diagnostics with active-model request identity, runtime profile, queue/slot state, raw cache counters, and MLX cache limit. Existing cache, runtime, distributed, and queue routes remain available.
+- 2026-08-11: Cache counters now declare limited availability and explicitly warn that a cache hit rate is not authoritative. Benchmark diagnostics return `no_result`; the server intentionally does not parse mutable Python artifacts or expose a benchmark write API.
 
 ## Phase 12: Documentation, Cleanup, And Release Hardening
 

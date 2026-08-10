@@ -408,6 +408,61 @@ struct OpenAIEndpointIntegrationTests {
         #expect(payload.effectiveMode == "local-only")
         #expect(payload.executionReady == false)
     }
+
+    @Test("models diagnostics endpoint returns capability status")
+    func modelsDiagnosticsEndpointReturnsPayload() async throws {
+        let model = ModelInfo(
+            id: "mlx-community/test-model",
+            name: "test-model",
+            path: "/models/test-model",
+            sizeBytes: 1,
+            capabilities: .init(visionInput: true)
+        )
+        let server = makeServer(modelService: EndpointModelService(models: [model]))
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let (data, response) = try await URLSession.shared
+            .data(from: #require(URL(string: "http://127.0.0.1:\(port)/v1/diagnostics/models")))
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(ModelsDiagnostics.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.models[0].status == .available)
+        #expect(payload.models[0].model.capabilities.visionInput)
+    }
+
+    @Test("memory diagnostics endpoint returns typed memory details")
+    func memoryDiagnosticsEndpointReturnsPayload() async throws {
+        let server = makeServer(modelService: EndpointModelService(models: []))
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let (data, response) = try await URLSession.shared
+            .data(from: #require(URL(string: "http://127.0.0.1:\(port)/v1/diagnostics/memory")))
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(MemoryDiagnostics.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.physicalMemoryBytes > 0)
+        #expect(payload.limitation.contains("not tracked"))
+    }
+
+    @Test("benchmark diagnostics endpoint explicitly reports no result")
+    func benchmarkDiagnosticsEndpointReturnsNoResult() async throws {
+        let server = makeServer(modelService: EndpointModelService(models: []))
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let (data, response) = try await URLSession.shared
+            .data(from: #require(URL(string: "http://127.0.0.1:\(port)/v1/diagnostics/benchmarks")))
+        let http = try #require(response as? HTTPURLResponse)
+        let payload = try JSONCoding.decode(BenchmarkDiagnostics.self, from: data)
+
+        #expect(http.statusCode == 200)
+        #expect(payload.status == .noResult)
+        #expect(payload.latest == nil)
+    }
 }
 
 private actor EndpointModelService: ModelService {

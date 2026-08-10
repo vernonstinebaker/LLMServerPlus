@@ -1,0 +1,114 @@
+# Benchmark Matrix
+
+This is the authoritative benchmark target list for LLMServerPlus. Run the
+local and remote suites sequentially against an isolated server. Store the
+resulting JSON and CSV artifacts with the benchmark date in `results/`.
+
+## Local Models
+
+These are the historical local compatibility targets that remain on disk, plus
+the AtomicChat model added on 2026-08-10. The unavailable DeepSeek-R1 32B is
+intentionally excluded.
+
+- `AtomicChat/ornith-9b-MLX-8bit`
+- `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
+- `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit`
+- `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
+- `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit`
+- `mlx-community/gemma-4-12B-it-8bit`
+- `mlx-community/gemma-4-12B-it-bf16`
+- `mlx-community/gemma-4-31b-it-4bit`
+- `mlx-community/Qwen3.6-27B-8bit`
+- `prism-ml/Ternary-Bonsai-8B-mlx-2bit`
+
+The DFlash drafter is not an independently runnable benchmark target. DFlash
+and DDTree are validated by the dedicated live speculative-decoding integration
+test using `mlx-community/Qwen3.5-27B-4bit` and `z-lab/Qwen3.5-27B-DFlash`.
+
+## Remote Models
+
+Benchmark the current frontier model for each configured provider. Verify each
+exact provider-prefixed model ID through `GET /v1/models` before running the
+suite because providers can rename or withdraw models.
+
+- MiniMax: `MiniMax/minimax-m3`
+- z.ai: `z.AI/glm-5.2`
+- DeepSeek: `DeepSeek/deepseek-v4-flash`
+- Aliyun: `Aliyun - Qwen/qwen3.8-max`
+- OpenCode Go: `OpenCode Go/kimi-k3`
+
+Provider credentials belong in the local, uncommitted
+`~/.llmserverplus/config.json` `providers` array or can be added with
+`llmserverplus provider add`; never place API keys in this repository.
+
+### Availability Record: 2026-08-10
+
+All five targets completed a one-token availability request. The MiniMax base
+URL is `https://api.minimaxi.com/v1`; its credential was replaced after the
+initial matrix run and `MiniMax/minimax-m3` passed revalidation. Run the remote
+suite again to replace the prior MiniMax credential failure with a full
+three-turn result.
+
+`Scripts/benchmark/run_bench.sh` runs the local matrix by default. Set
+`BENCHMARK_SUITE=remote` for the remote matrix, or set `MODELS` explicitly to
+override either suite.
+
+## Latest Run: 2026-08-10
+
+The upstream-vMLX reconciliation release build completed the three-turn,
+300-token, sequential session-reuse suite on port 5802.
+
+| Suite | Result | Artifact Prefix |
+| --- | --- | --- |
+| Local matrix | 10 of 10 passed | `2026-08-10-upstream-vmlx-local-matrix-session-c1-r2-c1` |
+| Remote matrix | 4 of 5 passed; MiniMax credential rejected | `2026-08-10-upstream-vmlx-remote-matrix-session-c1-r2-c1` |
+| Local large-system | 2 of 2 passed | `2026-08-10-upstream-vmlx-local-large-system-c1-r2-c1` |
+| Local stateless two-pass | 2 of 2 passed in both passes | `2026-08-10-upstream-vmlx-local-stateless-prefix-c1-r2-c1` |
+
+Local session-reuse mean latency summary:
+
+| Model | Mean TTFT | Mean Total |
+| --- | ---: | ---: |
+| `AtomicChat/ornith-9b-MLX-8bit` | 2,164 ms | 14,267 ms |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,548 ms | 11,804 ms |
+| `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit` | 2,577 ms | 16,829 ms |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 1,300 ms | 5,380 ms |
+| `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit` | 3,779 ms | 15,844 ms |
+| `mlx-community/gemma-4-12B-it-8bit` | 1,492 ms | 20,231 ms |
+| `mlx-community/gemma-4-12B-it-bf16` | 2,331 ms | 37,607 ms |
+| `mlx-community/gemma-4-31b-it-4bit` | 2,876 ms | 30,588 ms |
+| `mlx-community/Qwen3.6-27B-8bit` | 4,987 ms | 49,293 ms |
+| `prism-ml/Ternary-Bonsai-8B-mlx-2bit` | 1,601 ms | 4,764 ms |
+
+Remote mean latency summary:
+
+| Model | Mean TTFT | Mean Total |
+| --- | ---: | ---: |
+| `z.AI/glm-5.2` | 3,526 ms | 11,216 ms |
+| `DeepSeek/deepseek-v4-flash` | 981 ms | 4,093 ms |
+| `Aliyun - Qwen/qwen3.8-max` | 1,804 ms | 21,356 ms |
+| `OpenCode Go/kimi-k3` | 4,857 ms | 23,750 ms |
+
+The local session suite is directly comparable with the existing three-turn,
+300-token sequential session-reuse runs. No functional regression was observed.
+For the overlapping GLM and Phi-mini models, the new session totals are below
+the 2026-05-19 reference totals; the single-run timing samples are not evidence
+of a performance claim by themselves. Cache diagnostics remain zero, so they
+cannot validate cache accounting.
+
+Large-system rerun means were 2,874 ms TTFT / 10,420 ms total for GLM and
+1,241 ms / 5,370 ms total for Phi-mini. The stateless two-pass rerun produced
+GLM means of 384 ms / 7,314 ms in pass one and 364 ms / 7,325 ms in pass two;
+Phi-mini produced 168 ms / 4,122 ms and 174 ms / 4,158 ms. Both scenarios
+completed without errors, but the flat cache counters remain a known
+instrumentation limitation.
+
+## Procedure
+
+1. Start an Xcode-built release server on an unused port with the normal local
+   configuration and model directory.
+2. Confirm all selected model IDs are present in `GET /v1/models`.
+3. Run `Scripts/benchmark/run_bench.sh` once per suite with explicit `MODELS`.
+4. Record unavailable models as skipped with the provider error; do not silently
+   substitute a different model.
+5. Shut down the isolated server with `POST /v1/shutdown` when complete.

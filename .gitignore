@@ -10,6 +10,7 @@ default.profraw
 *.profdata
 results/
 mlx/
+.zcode/
 
 # Python virtualenvs and caches
 .bench-venv/

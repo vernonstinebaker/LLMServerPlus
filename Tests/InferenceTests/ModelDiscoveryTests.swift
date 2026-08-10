@@ -239,8 +239,8 @@ struct ModelDiscoveryTests {
         #expect(model.capabilities.thinking == true)
     }
 
-    @Test("scan reports unsupported Gemma4 unified reason")
-    func detectsUnsupportedGemma4Unified() throws {
+    @Test("scan reports Gemma4 unified capabilities")
+    func detectsGemma4UnifiedCapabilities() throws {
         let fm = FileManager.default
         let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
         try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
@@ -253,7 +253,9 @@ struct ModelDiscoveryTests {
         )
 
         let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir).first)
+        #expect(model.capabilities.textGeneration == true)
         #expect(model.capabilities.visionInput == true)
-        #expect(model.capabilities.unsupportedReason?.contains("Gemma4") == true)
+        #expect(model.capabilities.speculativeDecoding == false)
+        #expect(model.capabilities.unsupportedReason == nil)
     }
 }

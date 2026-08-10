@@ -1,6 +1,6 @@
 import Foundation
 
-public struct QueueStatusSnapshot: Sendable, Equatable {
+public struct QueueStatusSnapshot: Sendable, Codable, Equatable {
     public let queueDepth: Int
     public let activeSlots: Int
     public let queueCapacity: Int
@@ -36,6 +36,8 @@ public protocol ModelService: Sendable {
     func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
     func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics
+    func localMemoryDiagnostics() async -> MemoryDiagnostics
+    func latestBenchmarkDiagnostics() async -> BenchmarkDiagnostics
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics
 }
 
@@ -126,6 +128,18 @@ public extension ModelService {
             streamMode: .scopedNewStream,
             appliedWiredLimitMB: nil
         )
+    }
+
+    func localMemoryDiagnostics() async -> MemoryDiagnostics {
+        MemoryDiagnostics(
+            physicalMemoryBytes: Int64(ProcessInfo.processInfo.physicalMemory),
+            mlxMemoryCacheLimitBytes: nil,
+            appliedWiredLimitMB: nil
+        )
+    }
+
+    func latestBenchmarkDiagnostics() async -> BenchmarkDiagnostics {
+        .noResult
     }
 
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {

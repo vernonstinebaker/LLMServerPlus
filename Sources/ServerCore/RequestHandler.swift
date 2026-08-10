@@ -47,7 +47,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
         let throwingMutator: @Sendable (ServerConfig) async throws -> ServerConfig = configMutator ?? { c in c }
         let safeMutator: @Sendable (ServerConfig) async -> ServerConfig = { c in
-            if let m = configMutator { return await (try? m(c)) ?? c }
+            if let m = configMutator {
+                return await (try? m(c)) ?? c
+            }
             return c
         }
         let getConfig: @Sendable () -> ServerConfig = configProvider ?? { config }
@@ -73,7 +75,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         diagnosticsHandler = DiagnosticsHandler(
             statsProvider: { await modelService.prefixCacheStats() },
             runtimeProvider: { await modelService.localRuntimeDiagnostics() },
-            distributedProvider: { await modelService.distributedInferenceDiagnostics() }
+            distributedProvider: { await modelService.distributedInferenceDiagnostics() },
+            modelsProvider: {
+                async let models = modelService.listModels()
+                async let runtime = modelService.localRuntimeDiagnostics()
+                return await ModelsDiagnostics(models: models, activeModelID: runtime.activeModelID)
+            },
+            memoryProvider: { await modelService.localMemoryDiagnostics() },
+            benchmarksProvider: { await modelService.latestBenchmarkDiagnostics() }
         )
     }
 
@@ -206,7 +215,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var log = LogContext()
         let requestStart = Date()
 
-        if await handleSystemRoutes(route, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) { return log }
+        if await handleSystemRoutes(route, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) {
+            return log
+        }
         if
             await handleChatRoutes(
                 route,
@@ -217,7 +228,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 cors: corsHeaders,
                 log: &log,
                 requestStart: requestStart
-            ) { return log }
+            )
+        {
+            return log
+        }
         if
             await handleSettingsRoutes(
                 route,
@@ -226,7 +240,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 loop: loop,
                 cors: corsHeaders,
                 log: &log
-            ) { return log }
+            )
+        {
+            return log
+        }
         if
             await handleProviderRoutes(
                 route,
@@ -235,8 +252,13 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 loop: loop,
                 cors: corsHeaders,
                 log: &log
-            ) { return log }
-        if await handleModelsRoutes(route, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) { return log }
+            )
+        {
+            return log
+        }
+        if await handleModelsRoutes(route, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) {
+            return log
+        }
         if
             await handleMCPRoutes(
                 route,
@@ -246,7 +268,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 loop: loop,
                 cors: corsHeaders,
                 log: &log
-            ) { return log }
+            )
+        {
+            return log
+        }
 
         log.status = .notFound
         loop.execute {
@@ -359,6 +384,24 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
+        case .v1DiagnosticsModels:
+            log.shouldLog = false
+            let (status, body) = await diagnosticsHandler.handleModelsDiagnostics()
+            log.status = status
+            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
+        case .v1DiagnosticsMemory:
+            log.shouldLog = false
+            let (status, body) = await diagnosticsHandler.handleMemoryDiagnostics()
+            log.status = status
+            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
+        case .v1DiagnosticsBenchmarks:
+            log.shouldLog = false
+            let (status, body) = await diagnosticsHandler.handleBenchmarkDiagnostics()
+            log.status = status
+            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
         default:
             return false
         }
@@ -430,7 +473,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 log.finishReason = resp.candidates?.first?.finishReason
                 if let ct = resp.usageMetadata?.candidatesTokenCount, ct > 0 {
                     let d = Date().timeIntervalSince(requestStart)
-                    if d > 0 { log.tokensPerSecond = Double(ct) / d }
+                    if d > 0 {
+                        log.tokensPerSecond = Double(ct) / d
+                    }
                 }
             }
             loop.execute {
@@ -460,7 +505,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.completionTokens = usage.completionTokens
             if let ct = usage.completionTokens, ct > 0 {
                 let d = Date().timeIntervalSince(requestStart)
-                if d > 0 { log.tokensPerSecond = Double(ct) / d }
+                if d > 0 {
+                    log.tokensPerSecond = Double(ct) / d
+                }
             }
             loop.execute { ctxBound.value.close(promise: nil) }
             return true
@@ -521,7 +568,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.completionTokens = streamUsage.completionTokens
             if let ct = streamUsage.completionTokens, ct > 0 {
                 let d = Date().timeIntervalSince(requestStart)
-                if d > 0 { log.tokensPerSecond = Double(ct) / d }
+                if d > 0 {
+                    log.tokensPerSecond = Double(ct) / d
+                }
             }
             loop.execute { ctxBound.value.close(promise: nil) }
         } else {
@@ -542,7 +591,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 log.finishReason = resp.choices.first?.finishReason
                 if let ct = resp.usage?.completionTokens, ct > 0 {
                     let d = Date().timeIntervalSince(requestStart)
-                    if d > 0 { log.tokensPerSecond = Double(ct) / d }
+                    if d > 0 {
+                        log.tokensPerSecond = Double(ct) / d
+                    }
                 }
             }
             loop.execute {
@@ -582,7 +633,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.completionTokens = usage.completionTokens
             if let ct = usage.completionTokens, ct > 0 {
                 let d = Date().timeIntervalSince(requestStart)
-                if d > 0 { log.tokensPerSecond = Double(ct) / d }
+                if d > 0 {
+                    log.tokensPerSecond = Double(ct) / d
+                }
             }
             loop.execute { ctxBound.value.close(promise: nil) }
         } else {
@@ -602,7 +655,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 log.finishReason = resp.stopReason
                 if resp.usage.outputTokens > 0 {
                     let d = Date().timeIntervalSince(requestStart)
-                    if d > 0 { log.tokensPerSecond = Double(resp.usage.outputTokens) / d }
+                    if d > 0 {
+                        log.tokensPerSecond = Double(resp.usage.outputTokens) / d
+                    }
                 }
             }
             loop.execute {

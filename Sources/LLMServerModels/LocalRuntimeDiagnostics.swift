@@ -9,6 +9,11 @@ public struct LocalRuntimeDiagnostics: Codable, Sendable, Equatable {
     public let activeDraftStrategy: String?
     public let activeDrafterPath: String?
     public let speculativeFallbackReason: String?
+    public let activeModelID: String?
+    public let runtimeProfile: RuntimeProfile
+    public let queueStatus: QueueStatusSnapshot
+    public let cacheStats: PrefixCacheStats
+    public let mlxMemoryCacheLimitBytes: Int?
 
     public init(
         backendIdentifier: String,
@@ -18,7 +23,12 @@ public struct LocalRuntimeDiagnostics: Codable, Sendable, Equatable {
         speculativeActive: Bool = false,
         activeDraftStrategy: String? = nil,
         activeDrafterPath: String? = nil,
-        speculativeFallbackReason: String? = nil
+        speculativeFallbackReason: String? = nil,
+        activeModelID: String? = nil,
+        runtimeProfile: RuntimeProfile = .balanced,
+        queueStatus: QueueStatusSnapshot = .init(queueDepth: 0, activeSlots: 0, queueCapacity: 0, slotCapacity: 0),
+        cacheStats: PrefixCacheStats = .init(),
+        mlxMemoryCacheLimitBytes: Int? = nil
     ) {
         self.backendIdentifier = backendIdentifier
         self.streamMode = streamMode
@@ -28,5 +38,37 @@ public struct LocalRuntimeDiagnostics: Codable, Sendable, Equatable {
         self.activeDraftStrategy = activeDraftStrategy
         self.activeDrafterPath = activeDrafterPath
         self.speculativeFallbackReason = speculativeFallbackReason
+        self.activeModelID = activeModelID
+        self.runtimeProfile = runtimeProfile
+        self.queueStatus = queueStatus
+        self.cacheStats = cacheStats
+        self.mlxMemoryCacheLimitBytes = mlxMemoryCacheLimitBytes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case backendIdentifier, streamMode, appliedWiredLimitMB, speculativeProfile, speculativeActive
+        case activeDraftStrategy, activeDrafterPath, speculativeFallbackReason, activeModelID
+        case runtimeProfile, queueStatus, cacheStats, mlxMemoryCacheLimitBytes
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        try self.init(
+            backendIdentifier: container.decodeIfPresent(String.self, forKey: .backendIdentifier) ?? "mlx",
+            streamMode: container.decodeIfPresent(MLXStreamMode.self, forKey: .streamMode) ?? .scopedNewStream,
+            appliedWiredLimitMB: container.decodeIfPresent(Int.self, forKey: .appliedWiredLimitMB),
+            speculativeProfile: container.decodeIfPresent(SpeculativeDecodingProfile.self, forKey: .speculativeProfile)
+                ?? .off,
+            speculativeActive: container.decodeIfPresent(Bool.self, forKey: .speculativeActive) ?? false,
+            activeDraftStrategy: container.decodeIfPresent(String.self, forKey: .activeDraftStrategy),
+            activeDrafterPath: container.decodeIfPresent(String.self, forKey: .activeDrafterPath),
+            speculativeFallbackReason: container.decodeIfPresent(String.self, forKey: .speculativeFallbackReason),
+            activeModelID: container.decodeIfPresent(String.self, forKey: .activeModelID),
+            runtimeProfile: container.decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile) ?? .balanced,
+            queueStatus: container.decodeIfPresent(QueueStatusSnapshot.self, forKey: .queueStatus)
+                ?? .init(queueDepth: 0, activeSlots: 0, queueCapacity: 0, slotCapacity: 0),
+            cacheStats: container.decodeIfPresent(PrefixCacheStats.self, forKey: .cacheStats) ?? .init(),
+            mlxMemoryCacheLimitBytes: container.decodeIfPresent(Int.self, forKey: .mlxMemoryCacheLimitBytes)
+        )
     }
 }

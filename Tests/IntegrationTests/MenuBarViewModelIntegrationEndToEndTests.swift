@@ -40,6 +40,10 @@ struct MenuBarViewModelIntegrationEndToEndTests {
 
         #expect(diagnostics.endpointReachable)
         #expect(diagnostics.cacheStats == PrefixCacheStats(hits: 0, misses: 0, warmups: 0, invalidations: 0))
+        #expect(diagnostics.localRuntime != nil)
+        #expect(diagnostics.memory != nil)
+        #expect(diagnostics.models != nil)
+        #expect(diagnostics.benchmarks.status == .noResult)
     }
 
     @Test("loadRuntimeDiagnostics returns unreachable when no server running")

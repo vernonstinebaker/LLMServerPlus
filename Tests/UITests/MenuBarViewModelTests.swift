@@ -125,6 +125,47 @@ struct MenuBarViewModelTests {
         #expect(viewModel.mcpState == .healthy)
     }
 
+    @Test("diagnostics refresh stores typed server diagnostics")
+    func diagnosticsRefreshStoresTypedServerDiagnostics() async {
+        let store = InMemoryAppStateStore(config: ServerConfig(), launchState: .init(hasCompletedOnboarding: true))
+        let runtime = LocalRuntimeDiagnostics(
+            backendIdentifier: "mlx",
+            streamMode: .scopedNewStream,
+            appliedWiredLimitMB: 100,
+            activeModelID: "org/model"
+        )
+        let memory = MemoryDiagnostics(
+            physicalMemoryBytes: 1000,
+            mlxMemoryCacheLimitBytes: 500,
+            appliedWiredLimitMB: 100
+        )
+        let models = ModelsDiagnostics(
+            models: [ModelInfo(id: "org/model", name: "model", path: "/models/model", sizeBytes: 1)],
+            activeModelID: "org/model"
+        )
+        let benchmarks = BenchmarkDiagnostics(status: .noResult, message: "No result")
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in
+                RuntimeDiagnostics(
+                    endpointReachable: true,
+                    localRuntime: runtime,
+                    memory: memory,
+                    models: models,
+                    benchmarks: benchmarks
+                )
+            }
+        )
+
+        await viewModel.refreshDiagnostics()
+
+        #expect(viewModel.localRuntimeDiagnostics == runtime)
+        #expect(viewModel.memoryDiagnostics == memory)
+        #expect(viewModel.modelDiagnostics == models)
+        #expect(viewModel.benchmarkDiagnostics == benchmarks)
+    }
+
     @Test("provider management updates config")
     func providerManagement() async throws {
         let providerName = "proxy-\(UUID().uuidString)"

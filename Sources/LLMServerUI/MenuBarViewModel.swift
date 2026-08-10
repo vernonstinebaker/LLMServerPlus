@@ -15,6 +15,10 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var providerDiagnostics: [ProviderDiagnostic] = []
     @Published public private(set) var mcpDiagnostics: [MCPServerDiagnostic] = []
     @Published public private(set) var cacheStats = PrefixCacheStats()
+    @Published public private(set) var localRuntimeDiagnostics: LocalRuntimeDiagnostics?
+    @Published public private(set) var memoryDiagnostics: MemoryDiagnostics?
+    @Published public private(set) var modelDiagnostics: ModelsDiagnostics?
+    @Published public private(set) var benchmarkDiagnostics: BenchmarkDiagnostics = .noResult
     @Published public private(set) var discoveredLocalModels: [LocalModelInfo] = []
     @Published public private(set) var discoveredRemoteModels: [LocalModelInfo] = []
     @Published public private(set) var requestLog: [RequestLogEntry] = []
@@ -110,6 +114,10 @@ public final class MenuBarViewModel: ObservableObject {
         providerDiagnostics = diagnostics.providerDetails
         mcpDiagnostics = diagnostics.mcpDetails
         cacheStats = diagnostics.cacheStats
+        localRuntimeDiagnostics = diagnostics.localRuntime
+        memoryDiagnostics = diagnostics.memory
+        modelDiagnostics = diagnostics.models
+        benchmarkDiagnostics = diagnostics.benchmarks
         lastDiagnosticsRefreshDate = Date()
     }
 
@@ -559,7 +567,19 @@ public final class MenuBarViewModel: ObservableObject {
         async let providerResult = loadProviderDiagnostics(config: config)
         async let mcpResult = loadMCPDiagnostics(config: config)
         async let cacheResult = loadCacheStats(config: config)
-        let (pd, md, cs) = await (providerResult, mcpResult, cacheResult)
+        async let localRuntimeResult = loadLocalRuntimeDiagnostics(config: config)
+        async let memoryResult = loadMemoryDiagnostics(config: config)
+        async let modelsResult = loadModelsDiagnostics(config: config)
+        async let benchmarksResult = loadBenchmarkDiagnostics(config: config)
+        let (pd, md, cs, runtime, memory, models, benchmarks) = await (
+            providerResult,
+            mcpResult,
+            cacheResult,
+            localRuntimeResult,
+            memoryResult,
+            modelsResult,
+            benchmarksResult
+        )
 
         return RuntimeDiagnostics(
             endpointReachable: endpointReachable,
@@ -567,7 +587,11 @@ public final class MenuBarViewModel: ObservableObject {
             mcpState: aggregateMCPState(md),
             providerDetails: pd,
             mcpDetails: md,
-            cacheStats: cs
+            cacheStats: cs,
+            localRuntime: runtime,
+            memory: memory,
+            models: models,
+            benchmarks: benchmarks
         )
     }
 
@@ -661,12 +685,53 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
+    private nonisolated static func loadLocalRuntimeDiagnostics(config: ServerConfig) async
+        -> LocalRuntimeDiagnostics?
+    {
+        await loadDiagnostics(config: config, path: "/v1/diagnostics/runtime")
+    }
+
+    private nonisolated static func loadMemoryDiagnostics(config: ServerConfig) async -> MemoryDiagnostics? {
+        await loadDiagnostics(config: config, path: "/v1/diagnostics/memory")
+    }
+
+    private nonisolated static func loadModelsDiagnostics(config: ServerConfig) async -> ModelsDiagnostics? {
+        await loadDiagnostics(config: config, path: "/v1/diagnostics/models")
+    }
+
+    private nonisolated static func loadBenchmarkDiagnostics(config: ServerConfig) async -> BenchmarkDiagnostics {
+        await loadDiagnostics(config: config, path: "/v1/diagnostics/benchmarks")
+            ?? .init(
+                status: .unavailable,
+                message: "Benchmark diagnostics endpoint is unavailable."
+            )
+    }
+
+    private nonisolated static func loadDiagnostics<T: Decodable>(config: ServerConfig, path: String) async -> T? {
+        guard let url = config.localURL(path: path) else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 3
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            return try JSONCoding.decode(T.self, from: data)
+        } catch {
+            return nil
+        }
+    }
+
     private nonisolated static func aggregateProviderState(_ diagnostics: [ProviderDiagnostic])
         -> ServiceIndicatorState
     {
-        if diagnostics.isEmpty { return .unavailable }
-        if diagnostics.allSatisfy({ $0.state == .healthy }) { return .healthy }
-        if diagnostics.contains(where: { $0.state == .healthy }) { return .degraded }
+        if diagnostics.isEmpty {
+            return .unavailable
+        }
+        if diagnostics.allSatisfy({ $0.state == .healthy }) {
+            return .healthy
+        }
+        if diagnostics.contains(where: { $0.state == .healthy }) {
+            return .degraded
+        }
         return .unhealthy
     }
 
@@ -675,9 +740,15 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     private nonisolated static func aggregateMCPState(_ diagnostics: [MCPServerDiagnostic]) -> ServiceIndicatorState {
-        if diagnostics.isEmpty { return .unavailable }
-        if diagnostics.allSatisfy(\.connected) { return .healthy }
-        if diagnostics.contains(where: \.connected) { return .degraded }
+        if diagnostics.isEmpty {
+            return .unavailable
+        }
+        if diagnostics.allSatisfy(\.connected) {
+            return .healthy
+        }
+        if diagnostics.contains(where: \.connected) {
+            return .degraded
+        }
         return .unhealthy
     }
 }

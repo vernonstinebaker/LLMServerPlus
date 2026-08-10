@@ -313,6 +313,13 @@ LLMSERVERPLUS_ENABLE_REAL_MCP_TESTS=1 swift test --filter MCPIntegrationTests
 
 The local inference benchmark harness lives under `Scripts/benchmark/`.
 
+Runtime diagnostics are available through read-only `/v1/diagnostics/runtime`,
+`/v1/diagnostics/models`, `/v1/diagnostics/memory`, and
+`/v1/diagnostics/benchmarks` endpoints. Benchmark artifacts remain owned by the
+harness; until the server authors a result itself, the benchmark endpoint returns
+an explicit `no_result` state. Cache counters are raw and limited, not an
+authoritative cache hit rate.
+
 Primary entry point:
 
 ```bash

@@ -50,6 +50,10 @@ public struct RuntimeDiagnostics: Equatable, Sendable {
     public let providerDetails: [ProviderDiagnostic]
     public let mcpDetails: [MCPServerDiagnostic]
     public let cacheStats: PrefixCacheStats
+    public let localRuntime: LocalRuntimeDiagnostics?
+    public let memory: MemoryDiagnostics?
+    public let models: ModelsDiagnostics?
+    public let benchmarks: BenchmarkDiagnostics
 
     public init(
         endpointReachable: Bool = false,
@@ -57,7 +61,11 @@ public struct RuntimeDiagnostics: Equatable, Sendable {
         mcpState: ServiceIndicatorState = .unavailable,
         providerDetails: [ProviderDiagnostic] = [],
         mcpDetails: [MCPServerDiagnostic] = [],
-        cacheStats: PrefixCacheStats = PrefixCacheStats()
+        cacheStats: PrefixCacheStats = PrefixCacheStats(),
+        localRuntime: LocalRuntimeDiagnostics? = nil,
+        memory: MemoryDiagnostics? = nil,
+        models: ModelsDiagnostics? = nil,
+        benchmarks: BenchmarkDiagnostics = .noResult
     ) {
         self.endpointReachable = endpointReachable
         self.providerState = providerState
@@ -65,5 +73,9 @@ public struct RuntimeDiagnostics: Equatable, Sendable {
         self.providerDetails = providerDetails
         self.mcpDetails = mcpDetails
         self.cacheStats = cacheStats
+        self.localRuntime = localRuntime
+        self.memory = memory
+        self.models = models
+        self.benchmarks = benchmarks
     }
 }

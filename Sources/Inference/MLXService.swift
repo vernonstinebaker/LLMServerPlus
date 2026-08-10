@@ -32,6 +32,18 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
     }
 
+    private actor ActiveModelDiagnostics {
+        private var modelID: String?
+
+        func update(modelID: String) {
+            self.modelID = modelID
+        }
+
+        func current() -> String? {
+            modelID
+        }
+    }
+
     private enum DistributedRuntimeProbe {
         private typealias ProbeFunction = @convention(c) (UnsafePointer<CChar>?) -> Bool
 
@@ -105,9 +117,11 @@ public final class MLXService: ModelService, @unchecked Sendable {
     private let streamMode: MLXStreamMode
     private let appliedWiredLimitMB: Int?
     private let speculativeDecodingProfile: SpeculativeDecodingProfile
+    private let runtimeProfile: RuntimeProfile
     private let draftModelPaths: [String: String]
     private let speculativeResolver: SpeculativeDecodingResolver
     private let speculativeDiagnostics: SpeculativeDiagnostics
+    private let activeModelDiagnostics = ActiveModelDiagnostics()
     private let embeddingRuntime = EmbeddingRuntime()
 
     public init(
@@ -136,6 +150,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         streamMode = localStreamMode
         self.appliedWiredLimitMB = appliedWiredLimitMB
         self.speculativeDecodingProfile = speculativeDecodingProfile
+        self.runtimeProfile = runtimeProfile
         self.draftModelPaths = draftModelPaths
         speculativeResolver = .init(discovery: discovery)
         speculativeDiagnostics = .init(profile: speculativeDecodingProfile)
@@ -180,6 +195,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
+        await activeModelDiagnostics.update(modelID: request.model)
 
         let inputs = request.input.values
         guard !inputs.isEmpty else {
@@ -218,6 +234,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             throw MLXServiceError.modelNotFound(request.model)
         }
         try validateModelConfig(at: modelPath)
+        await activeModelDiagnostics.update(modelID: request.model)
 
         let (generation, resolution) = generationParameters(for: request, priority: priority)
         await speculativeDiagnostics.update(resolution)
@@ -301,6 +318,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             throw MLXServiceError.modelNotFound(request.model)
         }
         try validateModelConfig(at: modelPath)
+        await activeModelDiagnostics.update(modelID: request.model)
 
         let (generation, resolution) = generationParameters(for: request, priority: priority)
         await speculativeDiagnostics.update(resolution)
@@ -334,6 +352,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             throw MLXServiceError.modelNotFound(request.model)
         }
         try validateModelConfig(at: modelPath)
+        await activeModelDiagnostics.update(modelID: request.model)
 
         let (generation, resolution) = generationParameters(for: request, priority: priority)
         await speculativeDiagnostics.update(resolution)
@@ -380,6 +399,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
     public func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
         let backendIdentifier = await runtime.backendIdentifier()
         let speculative = await speculativeDiagnostics.current()
+        let activeModelID = await activeModelDiagnostics.current()
+        let queueStatus = await runtime.queueStatusSnapshot()
+        let cacheStats = await runtime.prefixCacheStats()
         return LocalRuntimeDiagnostics(
             backendIdentifier: backendIdentifier.rawValue,
             streamMode: streamMode,
@@ -388,7 +410,20 @@ public final class MLXService: ModelService, @unchecked Sendable {
             speculativeActive: speculative.isActive,
             activeDraftStrategy: speculative.strategy?.kindName,
             activeDrafterPath: speculative.drafterPath,
-            speculativeFallbackReason: speculative.fallbackReason
+            speculativeFallbackReason: speculative.fallbackReason,
+            activeModelID: activeModelID,
+            runtimeProfile: runtimeProfile,
+            queueStatus: queueStatus,
+            cacheStats: cacheStats,
+            mlxMemoryCacheLimitBytes: Memory.cacheLimit
+        )
+    }
+
+    public func localMemoryDiagnostics() async -> MemoryDiagnostics {
+        MemoryDiagnostics(
+            physicalMemoryBytes: Int64(ProcessInfo.processInfo.physicalMemory),
+            mlxMemoryCacheLimitBytes: Memory.cacheLimit,
+            appliedWiredLimitMB: appliedWiredLimitMB
         )
     }
 

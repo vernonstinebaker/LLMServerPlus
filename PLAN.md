@@ -67,8 +67,8 @@ Important upstream/fork context as of 2026-06-09:
 | 5 | Done | OpenCode | 2026-06-10 | Runtime profiles for speed, memory, KV, and agents |
 | 6 | Done | OpenCode | 2026-06-10 | Model capability detection and model metadata |
 | 7 | Done | OpenCode | 2026-08-10 | Speculative decoding productization |
-| 8 | Not Started |  | 2026-06-09 | Foundation Models backend |
-| 9 | Not Started |  | 2026-06-09 | Core AI experimental backend |
+| 8 | Deferred | OpenCode | 2026-08-10 | Foundation Models backend unavailable in the deployment region |
+| 9 | Deferred | OpenCode | 2026-08-10 | Core AI offers no demonstrated advantage over MLX for current model formats |
 | 10 | Not Started |  | 2026-06-09 | Menu bar app management redesign |
 | 11 | Not Started |  | 2026-06-09 | Diagnostics, observability, and benchmarking APIs |
 | 12 | Not Started |  | 2026-06-09 | Documentation, cleanup, and release hardening |
@@ -544,7 +544,7 @@ Phase notes:
 
 ## Phase 8: Foundation Models Backend
 
-Status: Not Started
+Status: Deferred
 
 Goal: Add Apple Foundation Models as an optional macOS 26+ local backend for lightweight tasks and fallback, without replacing MLX.
 
@@ -594,10 +594,11 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Treat this as optional/fallback. Do not assume it is suitable for long-context coding-agent workloads.
+- 2026-08-10: Deferred. Apple Intelligence is unavailable in the deployment region, so this backend cannot provide a reliable application capability.
 
 ## Phase 9: Core AI Experimental Backend
 
-Status: Not Started
+Status: Deferred
 
 Goal: Evaluate Core AI, `CoreAILanguageModel`, and `MLXLanguageModel` for running local models through Apple-supported macOS 26 APIs.
 
@@ -642,6 +643,7 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: This phase is intentionally after Foundation Models because Core AI local model support needs direct SDK validation.
+- 2026-08-10: Deferred. The available Core AI surface is model-asset and compute oriented, not a demonstrated chat runtime for the project's Hugging Face safetensors models. MLX remains the supported local inference path.
 
 ## Phase 10: Menu Bar App Management Redesign
 

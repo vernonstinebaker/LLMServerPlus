@@ -100,10 +100,6 @@ public struct ModelDiscovery {
             || chatTemplate.contains("enable_thinking")
             || chatTemplate.contains("<think")
             || modelType.contains("qwen3")
-        let unsupportedReason = modelType == "gemma4_unified"
-            ? "Gemma4 unified models are detected, but this loader still requires the standard Gemma4 VLM layout."
-            : nil
-
         return ModelCapabilities(
             textGeneration: textGeneration,
             visionInput: visionInput,
@@ -112,7 +108,7 @@ public struct ModelDiscovery {
             thinking: thinking,
             speculativeDecoding: textGeneration && !visionInput,
             kvQuantization: textGeneration,
-            unsupportedReason: unsupportedReason
+            unsupportedReason: nil
         )
     }
 

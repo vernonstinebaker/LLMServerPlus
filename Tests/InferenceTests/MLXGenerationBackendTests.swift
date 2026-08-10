@@ -206,180 +206,23 @@ struct MLXGenerationBackendTests {
         #expect(stats.prefixCacheMisses == 0)
     }
 
-    @Test("normalizeGemma4UnifiedConfig rewrites model_type and strips audio_config")
-    func normalizeGemma4UnifiedConfigRewrites() throws {
-        let input: [String: Any] = [
-            "model_type": "gemma4_unified",
-            "audio_config": [
-                "model_type": "gemma4_unified_audio",
-                "rms_norm_eps": 1e-06
-            ],
-            "text_config": ["model_type": "gemma4_unified_text"],
-            "vision_config": ["model_type": "gemma4_unified_vision"],
-            "image_token_id": 258_880
-        ]
-        let output = try #require(
-            MLXGenerationBackend.normalizeGemma4UnifiedConfig(input)
-        )
-        #expect(output["model_type"] as? String == "gemma4")
-        #expect(output["audio_config"] == nil)
-        #expect(output["text_config"] != nil)
-        #expect(output["vision_config"] != nil)
-        #expect(output["image_token_id"] as? Int == 258_880)
-        #expect(output["vision_soft_tokens_per_image"] as? Int == 280)
-        #expect(output["vision_soft_tokens_per_image"] as? Int == 280)
-    }
+    @Test("Gemma4 unified model loads with upstream vMLX", .timeLimit(.minutes(5)))
+    func gemma4UnifiedModelLoads() async throws {
+        guard ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1" else {
+            return
+        }
 
-    @Test("normalizeGemma4UnifiedConfig preserves existing vision_soft_tokens_per_image")
-    func normalizeGemma4UnifiedConfigPreservesExistingSoftTokens() throws {
-        let input: [String: Any] = [
-            "model_type": "gemma4_unified",
-            "audio_config": ["model_type": "gemma4_unified_audio"],
-            "vision_soft_tokens_per_image": 512
-        ]
-        let output = try #require(
-            MLXGenerationBackend.normalizeGemma4UnifiedConfig(input)
-        )
-        #expect(output["vision_soft_tokens_per_image"] as? Int == 512)
-    }
+        let modelPath = "/Volumes/EnvoyUltra/models/mlx-community/gemma-4-12B-it-8bit"
+        try #require(FileManager.default.fileExists(atPath: modelPath))
 
-    @Test("normalizeGemma4UnifiedConfig returns nil for non-gemma4_unified model_type")
-    func normalizeGemma4UnifiedConfigReturnsNilForOtherTypes() {
-        let input: [String: Any] = [
-            "model_type": "qwen2",
-            "text_config": ["model_type": "qwen2_text"]
-        ]
-        #expect(MLXGenerationBackend.normalizeGemma4UnifiedConfig(input) == nil)
-    }
+        let mlxTestLock = lockSerializedMLXTest()
+        defer { mlxTestLock.unlock() }
 
-    @Test("normalizeGemma4UnifiedConfig returns nil when model_type is missing")
-    func normalizeGemma4UnifiedConfigReturnsNilWhenMissing() {
-        let input: [String: Any] = ["text_config": ["model_type": "gemma4"]]
-        #expect(MLXGenerationBackend.normalizeGemma4UnifiedConfig(input) == nil)
-    }
+        let backend = MLXGenerationBackend()
+        let modelName = "mlx-community/gemma-4-12B-it-8bit"
+        try await backend.preloadModel(at: modelPath, name: modelName)
 
-    @Test("prepareNormalizedModelDirectory returns temp dir with rewritten config and symlinked weights")
-    func prepareNormalizedModelDirectoryRewritesGemma4() throws {
-        let baseDir = try Self.makeTempDir()
-        defer { try? FileManager.default.removeItem(at: baseDir) }
-
-        let modelDir = baseDir.appendingPathComponent("model")
-        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-
-        let configData = try JSONSerialization.data(withJSONObject: [
-            "model_type": "gemma4_unified",
-            "audio_config": ["model_type": "gemma4_unified_audio"],
-            "text_config": ["model_type": "gemma4_unified_text"],
-            "vision_config": ["model_type": "gemma4_unified_vision"],
-            "image_token_id": 258_880
-        ])
-        try configData.write(to: modelDir.appendingPathComponent("config.json"))
-        try Data([0, 1, 2, 3]).write(to: modelDir.appendingPathComponent("weights.safetensors"))
-        try Data([5, 6, 7, 8]).write(to: modelDir.appendingPathComponent("tokenizer.json"))
-
-        let result = try #require(
-            try MLXGenerationBackend.prepareNormalizedModelDirectory(at: modelDir),
-            "Expected rewrite to occur for gemma4_unified"
-        )
-        defer { try? FileManager.default.removeItem(at: result) }
-
-        #expect(FileManager.default.fileExists(atPath: result.path))
-        #expect(result.lastPathComponent.hasPrefix("llmserverplus-normalized-"))
-
-        let rewrittenConfigData = try Data(
-            contentsOf: result.appendingPathComponent("config.json")
-        )
-        let rewritten = try #require(
-            try JSONSerialization.jsonObject(with: rewrittenConfigData) as? [String: Any]
-        )
-        #expect(rewritten["model_type"] as? String == "gemma4")
-        #expect(rewritten["audio_config"] == nil)
-        #expect(rewritten["text_config"] != nil)
-        #expect(rewritten["vision_config"] != nil)
-
-        let weightsLink = result.appendingPathComponent("weights.safetensors")
-        #expect(FileManager.default.fileExists(atPath: weightsLink.path))
-        let weightsDest = try FileManager.default.destinationOfSymbolicLink(
-            atPath: weightsLink.path
-        )
-        #expect(weightsDest.hasSuffix("model/weights.safetensors"))
-
-        let tokenizerLink = result.appendingPathComponent("tokenizer.json")
-        #expect(FileManager.default.fileExists(atPath: tokenizerLink.path))
-    }
-
-    @Test("prepareNormalizedModelDirectory returns nil for non-gemma4_unified config")
-    func prepareNormalizedModelDirectoryNoOpForOther() throws {
-        let baseDir = try Self.makeTempDir()
-        defer { try? FileManager.default.removeItem(at: baseDir) }
-
-        let modelDir = baseDir.appendingPathComponent("model")
-        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-        let configData = try JSONSerialization.data(withJSONObject: ["model_type": "qwen2"])
-        try configData.write(to: modelDir.appendingPathComponent("config.json"))
-
-        let result = try MLXGenerationBackend.prepareNormalizedModelDirectory(at: modelDir)
-        #expect(result == nil)
-    }
-
-    @Test("prepareNormalizedModelDirectory returns nil when config.json is missing")
-    func prepareNormalizedModelDirectoryNoOpForMissingConfig() throws {
-        let baseDir = try Self.makeTempDir()
-        defer { try? FileManager.default.removeItem(at: baseDir) }
-
-        let modelDir = baseDir.appendingPathComponent("model")
-        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-
-        let result = try MLXGenerationBackend.prepareNormalizedModelDirectory(at: modelDir)
-        #expect(result == nil)
-    }
-
-    @Test("isGemma4UnifiedModel detects gemma4_unified model_type")
-    func isGemma4UnifiedModelDetects() throws {
-        let baseDir = try Self.makeTempDir()
-        defer { try? FileManager.default.removeItem(at: baseDir) }
-
-        let modelDir = baseDir.appendingPathComponent("model")
-        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-        let configData = try JSONSerialization.data(withJSONObject: [
-            "model_type": "gemma4_unified"
-        ])
-        try configData.write(to: modelDir.appendingPathComponent("config.json"))
-
-        #expect(MLXGenerationBackend.isGemma4UnifiedModel(at: modelDir))
-    }
-
-    @Test("isGemma4UnifiedModel returns false for non-gemma4_unified")
-    func isGemma4UnifiedModelRejectsOther() throws {
-        let baseDir = try Self.makeTempDir()
-        defer { try? FileManager.default.removeItem(at: baseDir) }
-
-        let modelDir = baseDir.appendingPathComponent("model")
-        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-        let configData = try JSONSerialization.data(withJSONObject: [
-            "model_type": "qwen2"
-        ])
-        try configData.write(to: modelDir.appendingPathComponent("config.json"))
-
-        #expect(!MLXGenerationBackend.isGemma4UnifiedModel(at: modelDir))
-    }
-
-    @Test("ModelLoadError.gemma4UnifiedUnsupported produces actionable message")
-    func modelLoadErrorMessageIsActionable() {
-        let error = ModelLoadError.gemma4UnifiedUnsupported(modelPath: "/path/to/gemma-4-12B")
-        let description = error.errorDescription ?? ""
-        #expect(description.contains("gemma4_unified"))
-        #expect(description.contains("/path/to/gemma-4-12B"))
-        #expect(description.contains("osaurus-ai/vmlx-swift-lm"))
-    }
-
-    private static func makeTempDir() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("llmserverplus-test-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(
-            at: url, withIntermediateDirectories: true
-        )
-        return url
+        #expect(await backend._testCachedModelNames().contains(modelName))
     }
 
     @Test("prefixCacheStats() does not expose synthetic counters")

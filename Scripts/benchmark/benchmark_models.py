@@ -105,6 +105,9 @@ PROMPT_PROFILES: Dict[str, Dict[str, Any]] = {
 class ServerSpec:
     base_url: str
     model: str
+    draft_strategy: Optional[str] = None
+    drafter_path: Optional[str] = None
+    draft_model: Optional[str] = None
 
     def endpoint(self) -> str:
         base = self.base_url.rstrip("/")
@@ -151,6 +154,9 @@ class RunMetadata:
     pause_seconds: float
     timeout_seconds: float
     models: List[str]
+    draft_strategy: Optional[str]
+    drafter_path: Optional[str]
+    draft_model: Optional[str]
     settings: Optional[Dict[str, Any]]
     hardware: Dict[str, Any]
 
@@ -387,6 +393,12 @@ async def run_turn(
         payload["session_id"] = session_id
     if include_reasoning:
         payload["include_reasoning"] = True
+    if server.draft_strategy:
+        payload["draft_strategy"] = server.draft_strategy
+    if server.drafter_path:
+        payload["drafter_path"] = server.drafter_path
+    if server.draft_model:
+        payload["draft_model"] = server.draft_model
     headers = {
         "Content-Type": "application/json",
         "Accept": "text/event-stream",
@@ -596,9 +608,18 @@ async def benchmark_model_session(
     concurrency_slot: int,
     stateless: bool = False,
     include_reasoning: bool = True,
+    draft_strategy: Optional[str] = None,
+    drafter_path: Optional[str] = None,
+    draft_model: Optional[str] = None,
 ) -> List[TurnResult]:
     session_id = f"bench-{uuid.uuid4()}"
-    server = ServerSpec(base_url=base_url, model=model)
+    server = ServerSpec(
+        base_url=base_url,
+        model=model,
+        draft_strategy=draft_strategy,
+        drafter_path=drafter_path,
+        draft_model=draft_model,
+    )
     messages: List[Dict[str, str]] = []
     if system_prompt:
         messages.append({"role": "system", "content": system_prompt})
@@ -661,6 +682,9 @@ async def benchmark_model(
     concurrency: int,
     stateless: bool = False,
     include_reasoning: bool = True,
+    draft_strategy: Optional[str] = None,
+    drafter_path: Optional[str] = None,
+    draft_model: Optional[str] = None,
 ) -> tuple[List[TurnResult], ConcurrentSummary]:
     wall_t0 = time.perf_counter()
 
@@ -676,6 +700,9 @@ async def benchmark_model(
             concurrency_slot=0,
             stateless=stateless,
             include_reasoning=include_reasoning,
+            draft_strategy=draft_strategy,
+            drafter_path=drafter_path,
+            draft_model=draft_model,
         )
     else:
         print(
@@ -695,6 +722,9 @@ async def benchmark_model(
                     concurrency_slot=i + 1,
                     stateless=stateless,
                     include_reasoning=include_reasoning,
+                    draft_strategy=draft_strategy,
+                    drafter_path=drafter_path,
+                    draft_model=draft_model,
                 )
                 for i in range(concurrency)
             ]
@@ -877,6 +907,22 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=True,
         help="Request reasoning-aware streaming and count reasoning tokens in TTFT/output metrics.",
     )
+    parser.add_argument(
+        "--draft-strategy",
+        choices=["dflash", "ddtree"],
+        default=None,
+        help="Request a speculative draft strategy for every benchmark request.",
+    )
+    parser.add_argument(
+        "--drafter-path",
+        default=None,
+        help="Drafter path under the server models directory for --draft-strategy.",
+    )
+    parser.add_argument(
+        "--draft-model",
+        default=None,
+        help="Drafter model ID for --draft-strategy.",
+    )
     return parser.parse_args(argv)
 
 
@@ -897,6 +943,10 @@ def load_prompts(path: Optional[str]) -> List[str]:
 
 
 async def main_async(args: argparse.Namespace) -> int:
+    if (args.drafter_path or args.draft_model) and not args.draft_strategy:
+        raise ValueError("--drafter-path and --draft-model require --draft-strategy")
+    if args.drafter_path and args.draft_model:
+        raise ValueError("provide only one of --drafter-path or --draft-model")
     prompt_profile, prompt_description, system_prompt, prompts = load_prompt_profile(
         args.prompt_profile,
         args.prompts_file,
@@ -926,6 +976,9 @@ async def main_async(args: argparse.Namespace) -> int:
         pause_seconds=args.pause_seconds,
         timeout_seconds=args.timeout,
         models=models,
+        draft_strategy=args.draft_strategy,
+        drafter_path=args.drafter_path,
+        draft_model=args.draft_model,
         settings=settings,
         hardware=hardware_summary(),
     )
@@ -933,7 +986,8 @@ async def main_async(args: argparse.Namespace) -> int:
     print(
         f"[{timestamp()}] benchmarking {len(models)} model(s) | "
         f"concurrency={concurrency} | passes={passes} | mode={mode} | "
-        f"prompt_profile={prompt_profile} | include_reasoning={args.include_reasoning}",
+        f"prompt_profile={prompt_profile} | include_reasoning={args.include_reasoning} | "
+        f"draft_strategy={args.draft_strategy or 'off'}",
         flush=True,
     )
 
@@ -956,6 +1010,9 @@ async def main_async(args: argparse.Namespace) -> int:
                 concurrency=concurrency,
                 stateless=args.stateless,
                 include_reasoning=args.include_reasoning,
+                draft_strategy=args.draft_strategy,
+                drafter_path=args.drafter_path,
+                draft_model=args.draft_model,
             )
             all_results.extend(turns)
             all_summaries.append(summary)

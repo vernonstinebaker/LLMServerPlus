@@ -353,6 +353,15 @@ STATELESS=1 \
 PASSES=2 \
 OUT_PREFIX="$PWD/results/llmserverplus-stateless-prefix" \
 Scripts/benchmark/run_bench.sh
+
+# Compare Qwen DFlash against autoregressive decoding (keep the server profile off)
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3-8B-MLX-4bit
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3-8B-MLX-4bit \
+  --draft-strategy dflash --draft-model mlx-community/Qwen3-8B-Draft-MLX-4bit
+
+# Repeat with DDTree
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3-8B-MLX-4bit \
+  --draft-strategy ddtree --draft-model mlx-community/Qwen3-8B-Draft-MLX-4bit
 ```
 
 Artifacts are written as `<prefix>.results.json` and `<prefix>.results.csv`.

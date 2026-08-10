@@ -189,6 +189,27 @@ struct MenuBarActionProtocolTests {
         viewModel.editableConfig.maxConcurrentInferenceSlots = 4
         #expect(viewModel.editableConfig.maxConcurrentInferenceSlots == 4)
     }
+
+    @Test("view model persists speculative decoding settings")
+    func viewModelPersistsSpeculativeDecodingSettings() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+        viewModel.editableConfig.speculativeDecodingProfile = .dflash
+        viewModel.editableConfig.draftModelPaths = ["org/target": "org/drafter"]
+
+        try await viewModel.saveSettings()
+
+        let persisted = try store.loadConfig()
+        #expect(persisted.speculativeDecodingProfile == .dflash)
+        #expect(persisted.draftModelPaths == ["org/target": "org/drafter"])
+    }
 }
 
 private final class MockMenuBarActions: MenuBarActionPerforming {

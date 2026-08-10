@@ -215,6 +215,26 @@ struct SettingsHandlerTests {
         #expect(received?.localWiredLimitMB == 4096)
     }
 
+    @Test("PATCH settings persists speculative profile and drafter mappings")
+    func patchSettingsUpdatesSpeculativeDecoding() async throws {
+        let config = ServerConfig()
+        let spy = ConfigSpy()
+        let handler = SettingsHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let patch = #"{"speculativeDecodingProfile":"ddtree","draftModelPaths":{"org/target":"org/drafter"}}"#
+        let (status, body) = await handler.handlePatch(body: patch.data(using: .utf8))
+
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.speculativeDecodingProfile == .ddtree)
+        #expect(received?.draftModelPaths == ["org/target": "org/drafter"])
+        let dto = try JSONCoding.decode(SettingsDTO.self, from: #require(body.data(using: .utf8)))
+        #expect(dto.speculativeDecodingProfile == .ddtree)
+        #expect(dto.draftModelPaths == ["org/target": "org/drafter"])
+    }
+
     @Test("PATCH settings can clear localWiredLimitMB by setting null")
     func patchSettingsCanClearWiredLimit() async {
         let config = ServerConfig(localWiredLimitMB: 4096)

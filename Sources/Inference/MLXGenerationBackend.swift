@@ -25,6 +25,9 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
     private var activeGenerations: [String: Int] = [:]
     private var cacheInvalidationCount = 0
+    #if DEBUG || ENABLE_TESTING
+        private var lastAppliedDraftStrategy: DraftStrategy?
+    #endif
     private let idleTimeoutSeconds: Int
     private let maxCachedModels: Int
     private let maxConcurrentInferenceSlots: Int
@@ -152,6 +155,9 @@ public actor MLXGenerationBackend: GenerationBackend {
             enableCompiledBatchDecode: shouldEnableCompiledBatchDecode()
         )
         genParams.extraStopStrings = batchStopSeqs
+        #if DEBUG || ENABLE_TESTING
+            lastAppliedDraftStrategy = nil
+        #endif
 
         let configName = await container.configuration.name
         if
@@ -169,6 +175,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                         drafterPath: URL(fileURLWithPath: drafterPath),
                         blockSize: blockSize
                     )
+                    #if DEBUG || ENABLE_TESTING
+                        lastAppliedDraftStrategy = strategy
+                    #endif
                 }
             case let .ddtree(branchingBudget, blockSize):
                 if let drafterPath = parameters.draftModelPath {
@@ -177,6 +186,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                         branchingBudget: branchingBudget,
                         blockSize: blockSize
                     )
+                    #if DEBUG || ENABLE_TESTING
+                        lastAppliedDraftStrategy = strategy
+                    #endif
                 }
             case .autoregressive:
                 break
@@ -552,6 +564,10 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         func _testCacheInvalidationCount() -> Int {
             cacheInvalidationCount
+        }
+
+        func _testLastAppliedDraftStrategy() -> DraftStrategy? {
+            lastAppliedDraftStrategy
         }
     }
 #endif

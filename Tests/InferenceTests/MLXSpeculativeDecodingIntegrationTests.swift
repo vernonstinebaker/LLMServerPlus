@@ -1,0 +1,97 @@
+import Foundation
+@testable import Inference
+import LLMServerModels
+import Testing
+
+@Suite(.serialized)
+struct MLXSpeculativeDecodingIntegrationTests {
+    private var runtimeTestsEnabled: Bool {
+        ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1"
+    }
+
+    private var targetModelPath: String {
+        ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_SPECULATIVE_TARGET_MODEL_PATH"]
+            ?? "/Volumes/EnvoyUltra/models/mlx-community/Qwen3.5-27B-4bit"
+    }
+
+    private var drafterModelPath: String {
+        ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_DFLASH_DRAFTER_PATH"]
+            ?? "/Volumes/EnvoyUltra/models/z-lab/Qwen3.5-27B-DFlash"
+    }
+
+    @Test("DFlash and DDTree generate through MLXGenerationBackend", .timeLimit(.minutes(10)))
+    func dflashAndDDTreeGenerate() async throws {
+        guard runtimeTestsEnabled else {
+            return
+        }
+        try #require(FileManager.default.fileExists(atPath: targetModelPath))
+        try #require(FileManager.default.fileExists(atPath: drafterModelPath))
+
+        let mlxTestLock = lockSerializedMLXTest()
+        defer { mlxTestLock.unlock() }
+
+        let backend = MLXGenerationBackend()
+        let modelName = "speculative-target"
+
+        do {
+            for strategy in [
+                DraftStrategy.dflash(blockSize: 4),
+                .ddtree(branchingBudget: 16, blockSize: 4)
+            ] {
+                let events = try await generatedEvents(
+                    from: backend,
+                    modelName: modelName,
+                    strategy: strategy
+                )
+
+                #expect(await backend._testLastAppliedDraftStrategy() == strategy)
+                #expect(!events.isEmpty)
+                #expect(events.contains { event in
+                    if case let .tokens(text) = event {
+                        return !text.isEmpty
+                    }
+                    return false
+                })
+            }
+        } catch {
+            await backend.unloadModel(name: modelName)
+            throw error
+        }
+        await backend.unloadModel(name: modelName)
+    }
+
+    private func generatedEvents(
+        from backend: MLXGenerationBackend,
+        modelName: String,
+        strategy: DraftStrategy
+    ) async throws -> [ModelRuntimeEvent] {
+        let parameters = GenerationParameters(
+            temperature: 0,
+            maxTokens: 8,
+            topPOverride: nil,
+            topKOverride: nil,
+            minPOverride: nil,
+            repetitionPenalty: nil,
+            presencePenalty: nil,
+            frequencyPenalty: nil,
+            draftModelPath: drafterModelPath,
+            draftStrategy: strategy
+        )
+        let stream = backend.generate(
+            requestId: "speculative-\(strategy.kindName)",
+            modelPath: targetModelPath,
+            modelName: modelName,
+            messages: [.init(role: "user", content: .text("Reply with OK."))],
+            parameters: parameters,
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+
+        var events: [ModelRuntimeEvent] = []
+        for try await event in stream {
+            events.append(event)
+        }
+        return events
+    }
+}

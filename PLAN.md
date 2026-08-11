@@ -18,20 +18,20 @@ canonical MLX and MLX-Swift is tracked in
 
 ## Current Audit Snapshot
 
-Last audited: 2026-08-09.
+Last audited: 2026-08-11.
 
 Existing capabilities that must not be replanned as missing:
 
-- The project uses reviewable compatibility branches: `vernonstinebaker/mlx-swift` at `c03e7c0859f7e390064bd8ee2f613453509a0a5d` and `vernonstinebaker/vmlx-swift-lm` at `6477f0742b6deacdb52f0d71809b46d6b9666127`.
+- The current local runtime pair is official `ml-explore/mlx-swift` declared from `0.31.4` (lock-file resolution: `0.31.6`) and `vernonstinebaker/vmlx-swift-lm` at `983d12e070f00a7232182c40fb440c25a2b87134`.
 - Jinja and Transformers resolve from Hugging Face at `2.4.2` and `1.3.3`, respectively.
-- The compatibility branches remain pinned by revision until their upstream reviews complete; see `docs/mlx-upstream-migration-plan.md` for PR and rollback status.
+- MLX-Swift PR #450 and vMLX PR #8 remain external upstream follow-up, not release blockers for the current pinned pair. See `docs/mlx-upstream-migration-plan.md` for PR and rollback status.
 - Local inference runs through `Sources/Inference/MLXGenerationBackend.swift` and conforms to `GenerationBackend` in `Sources/Inference/GenerationTypes.swift`.
 - Runtime tuning already exists in `Sources/Inference/RuntimeConfig.swift`: `kvBits`, `kvGroup`, `quantStart`, `maxKV`, `prefillStep`, `topP`, and compiled batch decode flagging.
 - Request-level draft strategy fields already exist and are mapped into MLX generation parameters: `draft_model`, `draft_strategy`, `drafter_path`, `dflash`, and `ddtree`.
 - Cache diagnostics already exist at `/v1/diagnostics/cache` and are consumed by `MenuBarViewModel`.
 - Server config already includes `kvCachePolicy`, local runtime overrides, prefix cache limits, queue depth, max concurrent inference slots, model idle timeout, and `localWiredLimitMB`.
 - Settings UI already exposes advanced local runtime fields, including KV and wired-memory fields.
-- The current README documents `gemma4_unified` as unsupported by the bundled `vmlx-swift-lm` path.
+- Gemma 4 unified 8-bit and bf16 bundles load and benchmark successfully with the current vMLX pin; pre-reconciliation unsupported results are historic only.
 - `docs/local-inference-performance.md` documents prior benchmark findings and warns that TurboQuant/wired-memory claims have not yet translated into validated app-layer wins.
 
 Important upstream/fork context as of 2026-06-09:
@@ -71,7 +71,7 @@ Important upstream/fork context as of 2026-06-09:
 | 9 | Deferred | OpenCode | 2026-08-10 | Core AI offers no demonstrated advantage over MLX for current model formats |
 | 10 | Deferred | OpenCode | 2026-08-11 | Existing menu bar UI retained by product decision |
 | 11 | Done | OpenCode | 2026-08-11 | Diagnostics, observability, and benchmarking APIs |
-| 12 | Not Started |  | 2026-06-09 | Documentation, cleanup, and release hardening |
+| 12 | Done | OpenCode | 2026-08-11 | Documentation, cleanup, and release hardening |
 
 ## Phase 0: Baseline And Benchmark Harness
 
@@ -455,8 +455,7 @@ Implementation tasks:
   - KV quant compatibility
   - FoundationModels/Core AI eligibility if detectable
 - Add capability output to `/v1/models` or a diagnostics-specific model endpoint.
-- Re-evaluate `gemma4_unified` rejection after dependency updates.
-- If `gemma4_unified` is supported by new dependencies, delete the explicit unsupported error path and update tests/docs.
+- Re-evaluate `gemma4_unified` support after dependency updates; it is supported by the current reconciled vMLX pin, and the prior rejection path and stale documentation are removed.
 - If still unsupported, keep the clear error and expose `unsupportedReason` in model metadata.
 
 Files likely touched:
@@ -485,7 +484,7 @@ Phase notes:
 
 - 2026-06-09: README currently documents supported model types manually; this should become generated or test-backed if possible.
 - 2026-06-10: Added `ModelCapabilities` to model metadata, inferred context/capabilities during discovery without loading weights, and exposed capabilities through `/v1/models`, `/models/local`, and `/models/remote`.
-- 2026-06-10: Discovery now flags text generation, vision input, embeddings, tool calling, thinking hints, speculative decoding compatibility, KV quantization compatibility, and Gemma4 unified unsupported reasons from config/tokenizer/processor files.
+- 2026-06-10: Discovery now flags text generation, vision input, embeddings, tool calling, thinking hints, speculative decoding compatibility, and KV quantization compatibility from config/tokenizer/processor files.
 - 2026-06-10: Verification: `swift test --filter ModelInfoTests`, `swift test --filter ModelDiscoveryTests`, and `swift test --filter OpenAIEndpointIntegrationTests` passed.
 
 ## Phase 7: Speculative Decoding Productization
@@ -779,7 +778,7 @@ Phase notes:
 
 ## Phase 12: Documentation, Cleanup, And Release Hardening
 
-Status: Not Started
+Status: Done
 
 Goal: Finish the modernization by removing stale docs/code, locking behavior, and validating the full project.
 
@@ -825,6 +824,9 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Final lint/periphery may uncover unrelated legacy warnings. Fix new warnings introduced by this plan; document pre-existing warnings if not addressed.
+- 2026-08-11: Documentation audit started. The reconciled vMLX revision supports Gemma 4 unified 8-bit and bf16 bundles; older unsupported-model benchmark results are retained only as dated historic context. No dead Gemma rejection path or unused compatibility helper remains in application source.
+- 2026-08-11: `swift package resolve`, `swift build`, `swiftlint --strict`, `Scripts/xcode-mlx.sh build --release`, `Scripts/xcode-mlx.sh test`, `bash -n Scripts/xcode-mlx.sh Scripts/benchmark/run_bench.sh`, and `git diff --check` passed. The Xcode-backed suite includes the live Gemma 4 unified load and all 10 live inference tests; no benchmark server was started.
+- 2026-08-11: Raw `swift test` compiled the suite and passed non-live tests, then hit the known plain-SwiftPM `default metallib` resource failure. This is covered by the passing Xcode-backed suite, which stages the resource. `swiftformat --lint .` still reports 23 pre-existing violations in unrelated files; the three changed Swift files pass focused SwiftFormat lint. `periphery scan` reports only pre-existing unused-code warnings, with none introduced by this phase. `Scripts/xcode-mlx.sh test-ui` was not run because this phase did not change SwiftUI code and Phase 10 remains deferred by product decision.
 
 ## Global Test Matrix
 

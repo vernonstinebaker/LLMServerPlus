@@ -175,7 +175,7 @@ public struct RuntimeConfig: Sendable {
             presencePenalty: presencePenalty,
             frequencyPenalty: frequencyPenalty
         )
-        p.prefillStepSize = prefillStep
+        p.prefill.stepSize = prefillStep
         p.enableCompiledBatchDecode = enableCompiledBatchDecode
         return p
     }

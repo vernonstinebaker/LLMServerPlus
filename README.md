@@ -35,18 +35,14 @@ LLMServerPlus ships as two independent binaries:
 
 LLMServerPlus automatically handles certain model format differences:
 
-**gemma4_unified models**: Some Gemma4 model bundles (e.g. `gemma-4-12B-it-8bit`, `gemma-4-12B-it-bf16`) ship with `model_type: "gemma4_unified"` in their `config.json`. The bundled `vmlx-swift-lm` does not include a `gemma4_unified` model class — it only has `gemma4` (used by the 31B bundle, which works).
-
-The difference is structural, not just naming: `gemma4_unified` has `vision_embedder.*` keys (`patch_dense`, `patch_ln1`, `patch_ln2`, `pos_embedding`, `pos_norm`) while the standard Gemma4 VLM expects `vision_tower.patch_embedder.*` (with `input_proj` + `position_embedding_table`). A config rewrite alone cannot bridge this — it requires an upstream VLM model class in `osaurus-ai/vmlx-swift-lm`.
-
-When loading a `gemma4_unified` bundle, the server throws a clear error explaining the situation and pointing to the upstream PR needed to add full support.
+**Gemma 4 unified models**: Gemma 4 bundles with `model_type: "gemma4_unified"`, including `gemma-4-12B-it-8bit` and `gemma-4-12B-it-bf16`, are supported by the reconciled vMLX pin. Both variants have loaded and completed local benchmark runs. Older benchmark records that list them as unsupported remain historical context only.
 
 The server also auto-detects vision models from `processor_config.json` (in addition to the standard `preprocessor_config.json`), which is required for Gemma4 model bundles that ship only the former.
 
 **Supported local model types** (as of the bundled `vmlx-swift-lm`):
 
 - LLM: cohere, gemma, gemma2, gemma3, gemma3_text, gemma3n, gemma4, gemma4_text, glm4, granite, granitemoehybrid, internlm2, llama, mimo, mimo_v2_flash, minicpm, minimax, mistral, mistral4, openelm, phi, phi3, phimoe, qwen2, qwen3, qwen3_5, qwen3_5_text, qwen3_moe, qwen3_next, starcoder2
-- VLM: fastvlm, gemma3, gemma4, glm_ocr, idefics3, lfm2_vl, llava_qwen2, ministral3, mistral3, nemotron_h_omni, paligemma, pixtral, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_vl, smolvlm, zaya1_vl
+- VLM: fastvlm, gemma3, gemma4, gemma4_unified, glm_ocr, idefics3, lfm2_vl, llava_qwen2, ministral3, mistral3, nemotron_h_omni, paligemma, pixtral, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_vl, smolvlm, zaya1_vl
 
 If a model's `model_type` is not in the above lists, the server returns an `unsupportedModelType` error.
 
@@ -82,7 +78,7 @@ Scripts/xcode-mlx.sh build
 
 Live local MLX inference requires an Xcode or `xcodebuild` build of `llmserverplus`.
 
-Why: upstream `mlx-swift` does not bundle the required Metal shader resources for plain SwiftPM command-line builds. A binary from `swift build` compiles and all tests pass, but live inference fails at runtime with a `default metallib` loading error.
+Why: upstream `mlx-swift` does not bundle the required Metal shader resources for plain SwiftPM command-line builds. A binary from `swift build` compiles, but raw `swift test` MLX runtime tests and live inference can fail with a `default metallib` loading error. Use the Xcode-backed command below for the complete test suite.
 
 Recommended workflow for real local inference:
 
@@ -98,6 +94,14 @@ sudo xcodebuild -runFirstLaunch
 ```
 
 `swift build` and `swift test` are still the correct tools for normal development and CI.
+
+The current known-good local runtime pair is official `ml-explore/mlx-swift`
+declared from `0.31.4` (the lock file currently resolves `0.31.6`) with
+`vernonstinebaker/vmlx-swift-lm` revision
+`983d12e070f00a7232182c40fb440c25a2b87134`. MLX-Swift PR #450 and vMLX PR
+#8 remain pending external upstream follow-up; neither blocks this pinned
+release. See `docs/mlx-upstream-migration-plan.md` for the rollback pair and
+validation record.
 
 Use this split:
 
@@ -295,7 +299,7 @@ LLMSERVERPLUS_CONFIG_PATH=/custom/config.json llmserverplus serve
 ## Testing
 
 ```bash
-swift test                          # Full test suite (mock inference, no live models)
+swift test                          # Compiles package tests; raw MLX runtime tests need staged Metal resources
 Scripts/swift-test-safe.sh          # Same, but cleans up orphaned SwiftPM test helpers on exit
 
 # MLX-backed package tests (builds with Xcode, stages Metal resources, then runs swift test --skip-build)
@@ -369,6 +373,10 @@ Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3-8B-MLX-4bit \
 # Repeat with DDTree
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3-8B-MLX-4bit \
   --draft-strategy ddtree --draft-model mlx-community/Qwen3-8B-Draft-MLX-4bit
+
+# Run the configured remote-provider matrix. Provider credentials stay in the
+# server configuration or environment; never place them in this command.
+BENCHMARK_SUITE=remote Scripts/benchmark/run_bench.sh
 ```
 
 Artifacts are written as `<prefix>.results.json` and `<prefix>.results.csv`.
@@ -387,7 +395,8 @@ Latest benchmark notes:
 - `results/2026-05-19-fullscope-stateless-c3-fixed-seq-c1.results.json`
 - Compared with the older `2026-04-24` full-Xcode baseline, these reruns are much faster.
 - Compared with the stronger `2026-05-17` vmlx-fixed session benchmark, they are slightly slower, so the latest rerun is best interpreted as a stability recovery rather than a new performance high.
-- `2026-06-06` session-reuse benchmark (2 passes, 10 models, port 5802): 8/10 pass, 2 expected failures (gemma4_unified). TTFT: Phi-4-mini ~1.4s, Ternary-Bonsai ~1.8s, Nemotron-3 ~2.5s, GLM-4.7 ~2.9s, Phi-4-reasoning-plus ~3.9s, DeepSeek-R1 32B ~5.0s, gemma-4-31B ~5.1s, Qwen3.6 27B ~5.1s.
+- Historic `2026-06-06` session-reuse benchmark (2 passes, 10 models, port 5802): 8/10 passed; the two `gemma4_unified` failures predate the reconciled vMLX pin and are no longer current behavior. TTFT: Phi-4-mini ~1.4s, Ternary-Bonsai ~1.8s, Nemotron-3 ~2.5s, GLM-4.7 ~2.9s, Phi-4-reasoning-plus ~3.9s, DeepSeek-R1 32B ~5.0s, gemma-4-31B ~5.1s, Qwen3.6 27B ~5.1s.
+- MiniMax M3 now validates after provider configuration correction and key replacement, but the complete remote matrix has not been rerun with that corrected configuration. Treat remote results as pending until that credential-free harness run completes.
 
 ## Releases
 

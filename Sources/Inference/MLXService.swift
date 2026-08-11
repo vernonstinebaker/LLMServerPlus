@@ -71,8 +71,11 @@ public final class MLXService: ModelService, @unchecked Sendable {
             texts: [String]
         ) async throws -> ([[Float]], Int) {
             let container = try await container(for: modelPath)
-            return await container.perform { model, tokenizer, pooling in
+            return await container.perform { context in
                 MLXInferenceStream.withLock {
+                    let model = context.model
+                    let tokenizer = context.tokenizer
+                    let pooling = context.pooling
                     let tokenized = texts.map { tokenizer.encode(text: $0, addSpecialTokens: true) }
                     let maxLength = tokenized.reduce(into: 1) { current, tokens in
                         current = max(current, tokens.count)

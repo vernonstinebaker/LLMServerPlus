@@ -69,7 +69,7 @@ Important upstream/fork context as of 2026-06-09:
 | 7 | Done | OpenCode | 2026-08-10 | Speculative decoding productization |
 | 8 | Deferred | OpenCode | 2026-08-10 | Foundation Models backend unavailable in the deployment region |
 | 9 | Deferred | OpenCode | 2026-08-10 | Core AI offers no demonstrated advantage over MLX for current model formats |
-| 10 | Not Started |  | 2026-06-09 | Menu bar app management redesign |
+| 10 | Deferred | OpenCode | 2026-08-11 | Existing menu bar UI retained by product decision |
 | 11 | Done | OpenCode | 2026-08-11 | Diagnostics, observability, and benchmarking APIs |
 | 12 | Not Started |  | 2026-06-09 | Documentation, cleanup, and release hardening |
 
@@ -647,7 +647,7 @@ Phase notes:
 
 ## Phase 10: Menu Bar App Management Redesign
 
-Status: Not Started
+Status: Deferred
 
 Goal: Turn the menu bar app into a practical runtime manager: models, backends, memory, profiles, diagnostics, and server lifecycle.
 
@@ -713,10 +713,11 @@ Verification commands:
 Phase notes:
 
 - 2026-06-09: Existing settings UI already exposes raw KV/wired fields; redesign should build on it rather than duplicate state.
+- 2026-08-11: Deferred by product decision. Keep the current menu bar experience unchanged; Phase 11 view-model diagnostics data does not require a visual redesign.
 
 ## Phase 11: Diagnostics, Observability, And Benchmarking APIs
 
-Status: Not Started
+Status: Done
 
 Goal: Make runtime behavior visible enough to debug speed/stability without attaching a debugger.
 

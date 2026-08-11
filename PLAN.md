@@ -6,6 +6,14 @@ The focused, resumable dependency migration from Osaurus MLX/MLX-Swift forks to
 canonical MLX and MLX-Swift is tracked in
 [`docs/mlx-upstream-migration-plan.md`](docs/mlx-upstream-migration-plan.md).
 
+## Plan Status
+
+**Modernization complete.** All active phases (0–7, 11–12) are Done; v0.6.0 is released. Phases 8, 9, and 10 are Deferred by product or regional constraints (see each phase). No phase is In Progress or Blocked.
+
+The only technically live thread is the external upstream MLX follow-up (MLX-Swift PR #450 + vMLX PR #8), tracked in `docs/mlx-upstream-migration-plan.md`. It gates the dependency-coupled open decisions below but does not block v0.6.x.
+
+Resume work here only if (a) a deferred phase is reactivated by a product decision, (b) the upstream MLX pair lands and is ready to evaluate, or (c) the known plain-SwiftPM `default metallib` test loader issue (see Phase 0 and Phase 12 notes) is being addressed.
+
 ## How To Use This Plan
 
 - Update the phase status before and after working: `Not Started`, `In Progress`, `Blocked`, or `Done`.
@@ -832,16 +840,18 @@ Phase notes:
 
 Use this matrix across phases that touch inference, dependencies, model discovery, caching, or backends.
 
-Model families:
+Model families (paths relative to the configured models directory, default `/Volumes/EnvoyUltra/models`; verify against `llmserverplus list` before running, and see `docs/benchmark-matrix.md` for the authoritative benchmark target list):
 
-- Qwen text: TBD local path
-- Qwen VLM: TBD local path
-- Gemma 4 text: TBD local path
-- Gemma 4 VLM/unified: TBD local path
-- Embedding model: TBD local path
-- MoE model: TBD local path
-- Apple Foundation Models system model: available/unavailable depending on machine
-- Core AI local model: TBD after SDK validation
+- Qwen text: `mlx-community/Qwen3.6-27B-8bit` (`qwen3_5`; also the default live MLX test reference).
+- Qwen VLM: `mlx-community/Qwen3.6-27B-8bit` — vision is served by the same unified `Qwen3_5ForConditionalGeneration` weights. No separate pure-VLM Qwen bundle is on disk.
+- Gemma 4 text: `mlx-community/gemma-4-31b-it-4bit` (`gemma4`).
+- Gemma 4 VLM/unified: `mlx-community/gemma-4-12B-it-8bit` and `mlx-community/gemma-4-12B-it-bf16` (`gemma4_unified`).
+- Embedding model: none present on disk. Add an MLX embedding bundle before exercising the embedding workload.
+- MoE model: `mlx-community/Ornith-1.0-35B-8bit` (`qwen3_5_moe`).
+- Apple Foundation Models system model: unavailable in the deployment region (see Phase 8).
+- Core AI local model: TBD after SDK validation (see Phase 9).
+
+Speculative-decoding workloads pair a target model (`mlx-community/Qwen3.5-27B-4bit`) with the `z-lab/Qwen3.5-27B-DFlash` drafter, matching the dedicated live speculative-decoding integration test. The drafter is not an independently runnable benchmark target.
 
 Workloads:
 
@@ -880,8 +890,15 @@ Before stopping work, update this checklist in the active phase notes:
 
 ## Open Decisions
 
-- Decide whether to keep depending directly on `osaurus-ai/vmlx-swift-lm`, move to upstream `ml-explore/mlx-swift-lm`, or maintain a project-specific merged fork.
-- Decide whether `Stream.setDefault` is safe under multi-slot inference or should be limited to single-slot/profile-specific execution.
-- Decide whether `Memory.setWiredLimit` should replace or supplement existing `WiredMemoryManager` usage.
-- Decide whether Foundation Models should be exposed as an OpenAI-compatible model ID by default or only through explicit config.
-- Decide whether Core AI can load the local model formats used by this project without a conversion pipeline.
+The modernization plan itself is complete. The remaining decisions are retained here so they are not lost; none block v0.6.x. Each is gated on a specific precondition.
+
+Gated on the upstream MLX follow-up tracked in `docs/mlx-upstream-migration-plan.md` (MLX-Swift PR #450 + vMLX PR #8):
+
+- Whether to keep depending on the reconciled `vernonstinebaker/vmlx-swift-lm`, move fully to upstream `ml-explore/mlx-swift-lm`, or maintain a project-specific merged fork. Not resolvable until both upstream PRs land and the candidate pair is re-benchmarked against the current known-good pair recorded in the migration plan's Audit Snapshot.
+- Whether `Stream.setDefault` is safe under multi-slot inference or should stay limited to single-slot/profile-specific execution. The current pin does not call `setDefault`/`restoreDefault`; revisit only if a future pin reintroduces them and a failing multi-slot case appears.
+- Whether `Memory.setWiredLimit` should replace or supplement the existing `WiredMemoryManager` ticketing. Defer until the binding is available in a pinned MLX-Swift revision and shows a measured benefit over the current ticketing approach.
+
+Gated on the deferred Apple-backend phases (Phase 8 / Phase 9):
+
+- Whether Foundation Models should be exposed as an OpenAI-compatible model ID by default or only through explicit config. Moot while Apple Intelligence is unavailable in the deployment region.
+- Whether Core AI can load the local Hugging Face safetensors model formats used by this project without a conversion pipeline. Requires direct SDK validation before a decision is possible.

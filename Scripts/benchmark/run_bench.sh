@@ -36,7 +36,7 @@ PYTHON_BIN=${PYTHON_BIN:-"python3"}
 BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 
 LOCAL_MODELS="AtomicChat/ornith-9b-MLX-8bit,lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-12B-it-bf16,mlx-community/gemma-4-31b-it-4bit,mlx-community/Qwen3.6-27B-8bit,prism-ml/Ternary-Bonsai-8B-mlx-2bit"
-REMOTE_MODELS="MiniMax/minimax-m3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,Aliyun - Qwen/qwen3.8-max,OpenCode Go/kimi-k3"
+REMOTE_MODELS="MiniMax/MiniMax-M3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,Aliyun - Qwen/qwen3.8-max,OpenCode Go/kimi-k3"
 
 if [[ $# -gt 0 ]]; then
   exec env PYTHONUNBUFFERED=1 "${PYTHON_BIN}" "${BENCH}" "$@"

@@ -51,18 +51,26 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
     }
 
     public func resolvedAPIKey(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
-        if let apiKey, !apiKey.isEmpty {
+        func normalized(_ value: String?) -> String? {
+            guard let value else { return nil }
+            let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+            return trimmed.isEmpty ? nil : trimmed
+        }
+
+        if let apiKey = normalized(apiKey) {
             return apiKey
         }
         for key in env.keys.sorted() {
-            let inline = env[key] ?? ""
-            if !inline.isEmpty { return inline }
-            if let value = environment[key], !value.isEmpty { return value }
+            if let inline = normalized(env[key]) {
+                return inline
+            }
+            if let value = normalized(environment[key]) {
+                return value
+            }
         }
         if
             let apiKeyEnvironmentVariable,
-            let value = environment[apiKeyEnvironmentVariable],
-            !value.isEmpty
+            let value = normalized(environment[apiKeyEnvironmentVariable])
         {
             return value
         }

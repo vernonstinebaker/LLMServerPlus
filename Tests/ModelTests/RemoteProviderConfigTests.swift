@@ -14,6 +14,24 @@ struct RemoteProviderConfigTests {
         #expect(config.resolvedAPIKey(environment: [:]) == "secret")
     }
 
+    @Test("api keys trim surrounding whitespace and fall back when empty")
+    func apiKeysNormalizeWhitespace() {
+        let padded = RemoteProviderConfig.custom(
+            name: "minimax",
+            baseURL: "https://example.com/v1",
+            apiKey: "  secret\n"
+        )
+        let fallback = RemoteProviderConfig.custom(
+            name: "minimax",
+            baseURL: "https://example.com/v1",
+            apiKey: " \t",
+            apiKeyEnvironmentVariable: "MINIMAX_API_KEY"
+        )
+
+        #expect(padded.resolvedAPIKey(environment: [:]) == "secret")
+        #expect(fallback.resolvedAPIKey(environment: ["MINIMAX_API_KEY": " env-secret "]) == "env-secret")
+    }
+
     @Test("environment api key resolves when inline key absent")
     func environmentAPIKeyResolves() {
         let config = RemoteProviderConfig.custom(

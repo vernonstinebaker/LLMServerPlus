@@ -33,6 +33,25 @@ Primary machine used for the 2026-04-07 evaluation set:
 - Apple M4 Pro
 - 64 GB unified memory
 
+## Current Reconciled Runtime
+
+The current known-good dependency pair is official `ml-explore/mlx-swift`
+declared from `0.31.4` (lock-file resolution: `0.31.6`, revision
+`0bb916c67f4b9e5c682cbe02a42c701c93ab5021`) and
+`vernonstinebaker/vmlx-swift-lm`
+`983d12e070f00a7232182c40fb440c25a2b87134`.
+
+- Gemma 4 unified 12B 8-bit and bf16 bundles now load and complete local
+  benchmark runs. This supersedes older unsupported-model statements.
+- The pre-reconciliation benchmark tables below are retained as historical
+  observations. They are not a direct performance comparison with the current
+  dependency pair.
+- `Scripts/benchmark/run_bench.sh` selects a local matrix by default. Set
+  `BENCHMARK_SUITE=remote` for the configured remote-provider matrix. Do not
+  put provider keys in benchmark commands or committed artifacts.
+- MiniMax M3 validates after provider configuration correction, but the full
+  remote matrix has not yet been rerun with that corrected configuration.
+
 ## What Mattered
 
 ### 1. Upstream MLX updates plus Metal serialization
@@ -150,9 +169,11 @@ Conclusion:
 
 ## What Osaurus Claims Did Not Materially Translate Yet
 
-### Vmlx fork integration
+### Historic vMLX fork integration
 
-`llmserverplus` now runs on the Osaurus `vmlx-swift-lm` / `mlx-swift` fork set.
+At the time of these runs, `llmserverplus` used the Osaurus
+`vmlx-swift-lm` / `mlx-swift` fork set. The current reconciled pair is listed
+above.
 
 Observed outcome from the latest production-style reruns:
 

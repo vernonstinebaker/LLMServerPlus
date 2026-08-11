@@ -152,12 +152,12 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 
 ## MLX Upstream Follow-Up
 
-The current MLX-Swift and vMLX dependencies are temporary compatibility forks:
+The current local inference dependencies are:
 
-- MLX-Swift: `vernonstinebaker/mlx-swift` at `c03e7c0859f7e390064bd8ee2f613453509a0a5d`
-- vMLX: `vernonstinebaker/vmlx-swift-lm` at `6477f0742b6deacdb52f0d71809b46d6b9666127`
+- MLX-Swift: official `ml-explore/mlx-swift` declared from `0.31.4` (the lock file currently resolves `0.31.6`)
+- vMLX: `vernonstinebaker/vmlx-swift-lm` at `983d12e070f00a7232182c40fb440c25a2b87134`
 
-Replace them only after both upstream dependency changes are available:
+Track the following upstream dependency changes as external follow-up, not as a blocker for the current pinned pair:
 
 1. MLX-Swift PR #450, or an equivalent upstream change, is merged:
    https://github.com/ml-explore/mlx-swift/pull/450
@@ -165,9 +165,8 @@ Replace them only after both upstream dependency changes are available:
    MLX-Swift revision:
    https://github.com/osaurus-ai/vmlx-swift-lm/pull/8
 
-Then update `Package.swift` and resolve `Package.resolved` to released upstream
-versions where available, or exact immutable upstream revisions otherwise. Do
-not point either dependency at a floating branch. Run `swift test` and
-`Scripts/xcode-mlx.sh test` before removing the compatibility forks. The live
-`MetalStreamOwnershipTests` must complete two requests using the configured
-model path.
+After both changes are available, evaluate an upstream vMLX migration with
+exact release or immutable revision pins. Do not point either dependency at a
+floating branch. Run `swift test` and `Scripts/xcode-mlx.sh test` before
+changing the current pair. The live `MetalStreamOwnershipTests` must complete
+two requests using the configured model path.

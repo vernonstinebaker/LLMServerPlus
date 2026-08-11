@@ -174,7 +174,7 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 }
 ```
 
-`capabilities` is inferred during discovery without loading model weights. `unsupported_reason` is present when a model is detected but cannot currently be loaded safely, such as an unsupported Gemma4 unified layout. Remote models may omit capability fields when the provider does not expose enough metadata.
+`capabilities` is inferred during discovery without loading model weights. `unsupported_reason` is present when a model is detected but cannot currently be loaded safely. Remote models may omit capability fields when the provider does not expose enough metadata.
 
 ---
 

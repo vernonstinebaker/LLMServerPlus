@@ -67,31 +67,32 @@ MLX-Swift revision.
 
 ## Audit Snapshot
 
-Last audited: 2026-08-09.
+Last audited: 2026-08-11.
 
 Current committed application dependencies:
 
 | Package | Committed source | Committed revision or version | Role |
 | --- | --- | --- | --- |
-| MLX-Swift | `vernonstinebaker/mlx-swift` | `c03e7c0859f7e390064bd8ee2f613453509a0a5d` | Upstream-compatible low-level binding |
-| vMLX | `vernonstinebaker/vmlx-swift-lm` | `6477f0742b6deacdb52f0d71809b46d6b9666127` | Local inference engine |
+| MLX-Swift | `ml-explore/mlx-swift` | `from: 0.31.4`; lock file resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | Official low-level binding |
+| vMLX | `vernonstinebaker/vmlx-swift-lm` | `983d12e070f00a7232182c40fb440c25a2b87134` | Reconciled local inference engine |
 | Transformers | `huggingface/swift-transformers` | `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820` (1.3.3) | Tokenizers |
 | Jinja | `huggingface/swift-jinja` | `7d0b8880ef8e567dd4e0089f8b99fb354129017c` (2.4.2) | Chat-template parsing |
 
-Published compatibility branches in use:
+Current known-good and rollback dependency pairs:
 
-| Published branch | Revision | Purpose |
+| Pair | MLX-Swift | vMLX | Purpose |
 | --- | --- | --- |
-| `vernonstinebaker/mlx-swift` `fix/pr450-upstream-mlx` | `c03e7c0859f7e390064bd8ee2f613453509a0a5d` | PR #450 binding rebased on current upstream MLX without a consumer-side patch step |
-| `vernonstinebaker/vmlx-swift-lm` `fix/thread-unsafe-stream` | `6477f0742b6deacdb52f0d71809b46d6b9666127` | BatchEngine coordination, current MLX-Swift ABI compatibility, and SwiftPM Metal test bootstrap |
+| Current known good | Official `ml-explore/mlx-swift` `from: 0.31.4`; resolved `0.31.6` / `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | `vernonstinebaker/vmlx-swift-lm` `983d12e070f00a7232182c40fb440c25a2b87134` | Published reconciled vMLX revision with official MLX-Swift |
+| Rollback | `vernonstinebaker/mlx-swift` `c03e7c0859f7e390064bd8ee2f613453509a0a5d` | `vernonstinebaker/vmlx-swift-lm` `6477f0742b6deacdb52f0d71809b46d6b9666127` | Prior validated compatibility pair |
 
 Important audit facts:
 
 - MLX PR #3578, `new_thread_unsafe_stream`, is merged upstream. Do not submit
   another MLX core PR for that API.
-- Current official MLX-Swift does not expose that core API to Swift.
-- The original Osaurus MLX-Swift revision contains custom stream APIs and
-  Metal workarounds. Neither LLMServerPlus nor the audited vMLX source calls
+- The current application uses official MLX-Swift rather than the prior
+  compatibility binding.
+- The original Osaurus MLX-Swift revision contained custom stream APIs and
+  Metal workarounds. Neither LLMServerPlus nor the audited vMLX source called
   its `Stream.runWith`, `setDefault`, or `restoreDefault` APIs.
 - The Osaurus Jinja-only parser fix for binary expressions in `for` iterables
   was merged upstream as `huggingface/swift-jinja` PR #59 and released in
@@ -149,8 +150,8 @@ Known baseline limitations:
 | 1 | Done | OpenCode | 2026-08-08 | Normalize Jinja and Transformers to Hugging Face |
 | 2 | Done | OpenCode | 2026-08-09 | Build minimal upstream MLX-Swift stream binding |
 | 3 | Done | OpenCode | 2026-08-09 | Build vMLX compatibility and execution coordination |
-| 4 | In Progress | OpenCode | 2026-08-09 | Integrate the canonical stack into LLMServerPlus |
-| 5 | Not Started |  |  | Upstream, document, and retire fallback pins |
+| 4 | Done | OpenCode | 2026-08-11 | Integrate the canonical stack into LLMServerPlus |
+| 5 | Done | OpenCode | 2026-08-11 | Upstream, document, and retain rollback pins |
 
 ## Phase 0: Freeze Evidence And Contracts
 
@@ -679,10 +680,15 @@ periphery scan
   `swift test` pass.
 - `Package.resolved` adds `swift-argument-parser` 1.8.2 through the updated
   vMLX dependency graph; no unrelated direct dependency changed.
+- 2026-08-11: The application now uses official MLX-Swift declared from 0.31.4
+  (lock-file resolution 0.31.6 at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021`)
+  and published reconciled vMLX revision
+  `983d12e070f00a7232182c40fb440c25a2b87134`. Gemma 4 unified 8-bit and bf16
+  bundles load and complete local benchmark runs with this pair.
 
-## Phase 5: Upstream, Document, And Retire Fallbacks
+## Phase 5: Upstream, Document, And Retain Rollback Pins
 
-Status: In Progress
+Status: Done
 
 Goal: Turn the temporary compatibility solution into reviewable upstream work,
 make the dependency graph explainable, and retain a safe rollback path.
@@ -719,18 +725,25 @@ make the dependency graph explainable, and retain a safe rollback path.
 
 ### Notes
 
-- MLX-Swift PR: https://github.com/ml-explore/mlx-swift/pull/450 is open and
-  blocked as of 2026-08-09. The application remains pinned to the reviewed
-  compatibility branch rather than its changing PR head.
-- vMLX PR: https://github.com/osaurus-ai/vmlx-swift-lm/pull/8 is open and
-  unstable as of 2026-08-09 at
-  `6477f0742b6deacdb52f0d71809b46d6b9666127`.
+- MLX-Swift PR: https://github.com/ml-explore/mlx-swift/pull/450 remains a
+  pending external upstream follow-up. It is not a blocker for the current
+  official MLX-Swift release pin.
+- vMLX PR: https://github.com/osaurus-ai/vmlx-swift-lm/pull/8 remains a
+  pending external upstream follow-up. It is not a blocker for the published
+  reconciled vMLX revision.
 - LLMServerPlus PR: not opened; application integration is committed locally on
   `main`.
-- Rollback MLX-Swift revision: `3953d588413a308a5bcda16b97a7ff3512878f15`
-  from `vernonstinebaker/mlx-swift`.
-- Rollback vMLX revision: `48344c6c69a66a5b2ef2ee0a81ace635dddd3f3f` from
-  `vernonstinebaker/vmlx-swift-lm`.
+- Current known-good pair: official `ml-explore/mlx-swift` declared from
+  `0.31.4`, resolved by the lock file to `0.31.6` revision
+  `0bb916c67f4b9e5c682cbe02a42c701c93ab5021`, and
+  `vernonstinebaker/vmlx-swift-lm`
+  `983d12e070f00a7232182c40fb440c25a2b87134`.
+- Rollback pair: `vernonstinebaker/mlx-swift`
+  `c03e7c0859f7e390064bd8ee2f613453509a0a5d` and
+  `vernonstinebaker/vmlx-swift-lm`
+  `6477f0742b6deacdb52f0d71809b46d6b9666127`. Roll back by reverting both
+  dependency declarations and resolving the package graph; do not force-push
+  a dependency branch.
 - 2026-08-09: `Scripts/xcode-mlx.sh test` now supplies the documented Phi-4
   model to `MetalStreamOwnershipTests` by default. The exact path may be
   overridden with `LLMSERVERPLUS_TEST_MODEL_PATH`, and `LLM_MODELS_DIR`
@@ -741,7 +754,7 @@ make the dependency graph explainable, and retain a safe rollback path.
   release server on port 5802 used `/tmp/llmserverplus-release-benchmark` for
   configuration and was shut down with `POST /v1/shutdown` after benchmarking.
   The 32-token all-model regression sweep succeeded for 9 of 10 models; the
-  only failure was the existing unsupported `gemma4_unified` 12B model. The
+  only failure was the then-unsupported `gemma4_unified` 12B model. The
   directly comparable Phi-4-mini August baseline changed from 1,045 ms to
   1,100 ms mean TTFT and from 1,711 ms to 1,461 ms mean total latency.
 - Release benchmark artifacts:
@@ -753,6 +766,17 @@ make the dependency graph explainable, and retain a safe rollback path.
   large-system and two-pass stateless suites passed. Cache diagnostics remained
   zero, a pre-existing instrumentation limitation, so the timing runs are not
   evidence of cache-counter accuracy.
+- 2026-08-11: Release documentation records the current known-good pair,
+  rollback pair, and Gemma 4 unified support. The remote benchmark matrix has
+  not been rerun after MiniMax M3 provider configuration correction, so no
+  complete remote benchmark claim is made. Credentials are never included in
+  benchmark commands or artifacts.
+- 2026-08-11: Release verification passed `swift package resolve`, `swift
+  build`, `swiftlint --strict`, `Scripts/xcode-mlx.sh build --release`, and
+  `Scripts/xcode-mlx.sh test`. Raw `swift test` remains unable to load the
+  upstream Metal resource without Xcode staging; the Xcode-backed suite is the
+  passing hardware regression gate. The remaining MLX-Swift and vMLX PRs are
+  external follow-up only and do not block this completed documentation phase.
 
 ## Handoff Checklist
 

@@ -366,13 +366,13 @@ OUT_PREFIX="$PWD/results/llmserverplus-stateless-prefix" \
 Scripts/benchmark/run_bench.sh
 
 # Compare Qwen DFlash against autoregressive decoding (keep the server profile off)
-Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3-8B-MLX-4bit
-Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3-8B-MLX-4bit \
-  --draft-strategy dflash --draft-model mlx-community/Qwen3-8B-Draft-MLX-4bit
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.5-27B-4bit
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.5-27B-4bit \
+  --draft-strategy dflash --draft-model z-lab/Qwen3.5-27B-DFlash
 
 # Repeat with DDTree
-Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3-8B-MLX-4bit \
-  --draft-strategy ddtree --draft-model mlx-community/Qwen3-8B-Draft-MLX-4bit
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.5-27B-4bit \
+  --draft-strategy ddtree --draft-model z-lab/Qwen3.5-27B-DFlash
 
 # Run the configured remote-provider matrix. Provider credentials stay in the
 # server configuration or environment; never place them in this command.

@@ -23,7 +23,8 @@ intentionally excluded.
 
 The DFlash drafter is not an independently runnable benchmark target. DFlash
 and DDTree are validated by the dedicated live speculative-decoding integration
-test using `mlx-community/Qwen3.5-27B-4bit` and `z-lab/Qwen3.5-27B-DFlash`.
+test and targeted benchmarks using `mlx-community/Qwen3.5-27B-4bit` and
+`z-lab/Qwen3.5-27B-DFlash`.
 
 ## Remote Models
 
@@ -41,19 +42,20 @@ Provider credentials belong in the local, uncommitted
 `~/.llmserverplus/config.json` `providers` array or can be added with
 `llmserverplus provider add`; never place API keys in this repository.
 
-### Availability Record: 2026-08-10
+### Availability Record: 2026-08-11
 
-All five targets completed a one-token availability request. The MiniMax base
-URL is `https://api.minimaxi.com/v1`; its credential was replaced after the
-initial matrix run and `MiniMax/minimax-m3` passed revalidation. Run the remote
-suite again to replace the prior MiniMax credential failure with a full
-three-turn result.
+The current three-turn remote run completed for z.ai, DeepSeek, and OpenCode
+Go. The configured MiniMax endpoint, `https://api.minimaxi.com/v1`, returned
+HTTP 404 for OpenAI-compatible streaming chat completions. MiniMax documents
+`https://api.minimax.io/v1` as its OpenAI-compatible base URL; the local
+configuration remains unchanged pending an explicit provider-configuration
+update. `Aliyun - Qwen/qwen3.8-max` was not present in `GET /v1/models`.
 
 `Scripts/benchmark/run_bench.sh` runs the local matrix by default. Set
 `BENCHMARK_SUITE=remote` for the remote matrix, or set `MODELS` explicitly to
 override either suite.
 
-## Latest Run: 2026-08-10
+## Latest Run: 2026-08-11
 
 The upstream-vMLX reconciliation release build completed the three-turn,
 300-token, sequential session-reuse suite on port 5802.
@@ -61,9 +63,12 @@ The upstream-vMLX reconciliation release build completed the three-turn,
 | Suite | Result | Artifact Prefix |
 | --- | --- | --- |
 | Local matrix | 10 of 10 passed | `2026-08-10-upstream-vmlx-local-matrix-session-c1-r2-c1` |
-| Remote matrix | 4 of 5 passed; MiniMax credential rejected | `2026-08-10-upstream-vmlx-remote-matrix-session-c1-r2-c1` |
+| Remote matrix | 3 of 5 passed; MiniMax HTTP 404 and Aliyun model unavailable | `2026-08-11-remote-credential-rerun-c1` |
 | Local large-system | 2 of 2 passed | `2026-08-10-upstream-vmlx-local-large-system-c1-r2-c1` |
 | Local stateless two-pass | 2 of 2 passed in both passes | `2026-08-10-upstream-vmlx-local-stateless-prefix-c1-r2-c1` |
+| Qwen3.5 autoregressive | 3 of 3 turns passed | `2026-08-11-qwen35-autoregressive-c1` |
+| Qwen3.5 DFlash | 3 of 3 turns passed | `2026-08-11-qwen35-dflash-c1` |
+| Qwen3.5 DDTree | 3 of 3 turns passed | `2026-08-11-qwen35-ddtree-c1` |
 
 Local session-reuse mean latency summary:
 
@@ -84,10 +89,22 @@ Remote mean latency summary:
 
 | Model | Mean TTFT | Mean Total |
 | --- | ---: | ---: |
-| `z.AI/glm-5.2` | 3,526 ms | 11,216 ms |
-| `DeepSeek/deepseek-v4-flash` | 981 ms | 4,093 ms |
-| `Aliyun - Qwen/qwen3.8-max` | 1,804 ms | 21,356 ms |
-| `OpenCode Go/kimi-k3` | 4,857 ms | 23,750 ms |
+| `z.AI/glm-5.2` | 2,861 ms | 7,380 ms |
+| `DeepSeek/deepseek-v4-flash` | 1,406 ms | 4,912 ms |
+| `OpenCode Go/kimi-k3` | 3,567 ms | 11,851 ms |
+
+Targeted Qwen3.5 speculative-decoding mean latency summary:
+
+| Strategy | Mean TTFT | Mean Total |
+| --- | ---: | ---: |
+| Autoregressive | 4,341 ms | 31,736 ms |
+| DFlash | 3,562 ms | 30,629 ms |
+| DDTree | 3,312 ms | 29,936 ms |
+
+DFlash and DDTree both completed all turns using the pinned reconciliation
+fork. This single sequential sample reduces mean total latency by 3.5% and
+5.7%, respectively, versus autoregressive decoding; it is not a general
+throughput claim.
 
 The local session suite is directly comparable with the existing three-turn,
 300-token sequential session-reuse runs. No functional regression was observed.

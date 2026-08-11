@@ -32,7 +32,7 @@ Benchmark the current frontier model for each configured provider. Verify each
 exact provider-prefixed model ID through `GET /v1/models` before running the
 suite because providers can rename or withdraw models.
 
-- MiniMax: `MiniMax/minimax-m3`
+- MiniMax: `MiniMax/MiniMax-M3`
 - z.ai: `z.AI/glm-5.2`
 - DeepSeek: `DeepSeek/deepseek-v4-flash`
 - Aliyun: `Aliyun - Qwen/qwen3.8-max`
@@ -44,12 +44,11 @@ Provider credentials belong in the local, uncommitted
 
 ### Availability Record: 2026-08-11
 
-The current three-turn remote run completed for z.ai, DeepSeek, and OpenCode
-Go. The configured MiniMax endpoint, `https://api.minimaxi.com/v1`, returned
-HTTP 404 for OpenAI-compatible streaming chat completions. MiniMax documents
-`https://api.minimax.io/v1` as its OpenAI-compatible base URL; the local
-configuration remains unchanged pending an explicit provider-configuration
-update. `Aliyun - Qwen/qwen3.8-max` was not present in `GET /v1/models`.
+The current MiniMax production-equivalent check against
+`https://api.minimaxi.com/v1` connected successfully, listed eight models, and
+completed a streamed request with `MiniMax/MiniMax-M3` after normalizing
+surrounding credential whitespace. `Aliyun - Qwen/qwen3.8-max` was not present
+in `GET /v1/models` during the prior remote suite.
 
 `Scripts/benchmark/run_bench.sh` runs the local matrix by default. Set
 `BENCHMARK_SUITE=remote` for the remote matrix, or set `MODELS` explicitly to
@@ -63,7 +62,7 @@ The upstream-vMLX reconciliation release build completed the three-turn,
 | Suite | Result | Artifact Prefix |
 | --- | --- | --- |
 | Local matrix | 10 of 10 passed | `2026-08-10-upstream-vmlx-local-matrix-session-c1-r2-c1` |
-| Remote matrix | 3 of 5 passed; MiniMax HTTP 404 and Aliyun model unavailable | `2026-08-11-remote-credential-rerun-c1` |
+| Remote matrix | 4 of 5 passed; Aliyun model unavailable | `2026-08-11-remote-credential-rerun-c1`, `2026-08-11-minimax-m3-corrected-c1` |
 | Local large-system | 2 of 2 passed | `2026-08-10-upstream-vmlx-local-large-system-c1-r2-c1` |
 | Local stateless two-pass | 2 of 2 passed in both passes | `2026-08-10-upstream-vmlx-local-stateless-prefix-c1-r2-c1` |
 | Qwen3.5 autoregressive | 3 of 3 turns passed | `2026-08-11-qwen35-autoregressive-c1` |
@@ -89,6 +88,7 @@ Remote mean latency summary:
 
 | Model | Mean TTFT | Mean Total |
 | --- | ---: | ---: |
+| `MiniMax/MiniMax-M3` | 1,475 ms | 7,777 ms |
 | `z.AI/glm-5.2` | 2,861 ms | 7,380 ms |
 | `DeepSeek/deepseek-v4-flash` | 1,406 ms | 4,912 ms |
 | `OpenCode Go/kimi-k3` | 3,567 ms | 11,851 ms |

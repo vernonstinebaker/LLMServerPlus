@@ -12,7 +12,9 @@ canonical MLX and MLX-Swift is tracked in
 
 The only technically live thread is the external upstream MLX follow-up (MLX-Swift PR #450 + vMLX PR #8), tracked in `docs/mlx-upstream-migration-plan.md`. It gates the dependency-coupled open decisions below but does not block v0.6.x.
 
-Resume work here only if (a) a deferred phase is reactivated by a product decision, (b) the upstream MLX pair lands and is ready to evaluate, or (c) the known plain-SwiftPM `default metallib` test loader issue (see Phase 0 and Phase 12 notes) is being addressed.
+Resume work here only if (a) a deferred phase is reactivated by a product decision, (b) the upstream MLX pair lands and is ready to evaluate, or (c) new local model architectures need supporting (see Known Architecture Gaps in `docs/mlx-upstream-migration-plan.md`).
+
+Build status (2026-08-12): the plain-SwiftPM `default metallib` test-loader issue referenced in earlier phase notes is resolved once the Xcode Metal Toolchain component is installed (`xcodebuild -downloadComponent MetalToolchain`); `swift build` and `swift test` (234/234) now pass. The deferred `FoundationModelsIntegration` trait is now disabled at the consumer level (see Phase 8), because vMLX's `MLXFoundationModels` had drifted against the macOS 27 SDK and was breaking the whole build.
 
 ## How To Use This Plan
 
@@ -602,6 +604,7 @@ Phase notes:
 
 - 2026-06-09: Treat this as optional/fallback. Do not assume it is suitable for long-context coding-agent workloads.
 - 2026-08-10: Deferred. Apple Intelligence is unavailable in the deployment region, so this backend cannot provide a reliable application capability.
+- 2026-08-12: LLMServerPlus now explicitly disables vMLX's `FoundationModelsIntegration` trait (`Package.swift` `traits: []`). The `MLXFoundationModels` target had drifted against the macOS 27 SDK (`MLXLanguageModel.swift` FoundationModels API changes) and was breaking the whole build; since the app never imports it and this phase remains deferred, opting out compiles it to an empty library by vMLX's own design. Re-enable only if Phase 8 is reactivated and the fork is updated to the then-current FoundationModels API.
 
 ## Phase 9: Core AI Experimental Backend
 

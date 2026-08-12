@@ -108,6 +108,12 @@ Important audit facts:
 - LLMServerPlus depends on vMLX products `MLXLLM`, `MLXVLM`, `MLXLMCommon`,
   `MLXEmbedders`, and `MLXHuggingFace`. Replacing vMLX is not part of this
   plan.
+- LLMServerPlus opts out of vMLX's default-enabled `FoundationModelsIntegration`
+  trait (`Package.swift` `traits: []`, set 2026-08-12). The deferred
+  `MLXFoundationModels` target had drifted against the macOS 27 SDK
+  (`MLXLanguageModel.swift:565,718`) and was breaking the whole build; with the
+  trait disabled it compiles to an empty library by vMLX's own design. This is a
+  consumer-side directive, not a fork change, and does not alter `Package.resolved`.
 - Existing dependency-surface coverage is in
   `Tests/InferenceTests/VMLXSurfaceAuditTests.swift`.
 - Existing real-Metal two-slot coverage is in

@@ -778,6 +778,53 @@ make the dependency graph explainable, and retain a safe rollback path.
   passing hardware regression gate. The remaining MLX-Swift and vMLX PRs are
   external follow-up only and do not block this completed documentation phase.
 
+## Known Architecture Gaps
+
+Two open-weight models released around 2026-08-11 are not yet loadable. Both
+require changes to the `vmlx-swift-lm` fork (then an LLMServerPlus re-pin),
+not application-layer changes. Support is decided by vMLX's model-type registry
+at load time; LLMServerPlus has no whitelist of its own. As of the v0.6.0 error
+rendering fix, load failures surface as readable messages instead of raw enum
+cases.
+
+### NVIDIA Nemotron-3.5-Lightning-30B-A3B — port update (medium)
+
+- Hugging Face: `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-{BF16,NVFP4}`,
+  plus `-NVFP4-DFlash` / `-NVFP4-DSpark` speculative-decoding drafter variants.
+- `model_type: nemotron_h`, `architectures: NemotronHForCausalLM` — same family
+  as the already-supported, already-benchmarked Nemotron-3-Nano-30B-A3B.
+  vMLX routes it to `NemotronHModel`, but the 3.5 config schema has evolved and
+  the pinned port was written for 3.0.
+- Load blocker: `NemotronHConfiguration` (in
+  `Libraries/MLXLLM/Models/NemotronH.swift`) decodes `hybrid_override_pattern`
+  as required and throws at `init(from:)` when it is absent. Lightning omits
+  that key.
+- Port delta required (verify each against a current `mlx_lm/models/nemotron_h.py`):
+  - Read the layer pattern from `layers_block_type` (3.5) when
+    `hybrid_override_pattern` is absent.
+  - Handle latent/fused MoE: `moe_latent_size`, `moe_shared_expert_overlap`.
+  - Optionally skip Multi-Token-Prediction heads (`num_nextn_predict_layers`,
+    `mtp_layers_block_type`) for standard generation.
+- Reference path exists because 3.0 already works. Practical MLX serving needs
+  an `mlx-community` quantized conversion of the BF16 (NVFP4 is Blackwell-only).
+
+### Meta Muse Glimmer 30B — new model port (large)
+
+- Hugging Face: Meta's open-weight 30B local-agent model (Apache 2.0).
+- `model_type: muse_glimmer`, `architectures: MuseGlimmerForConditionalGeneration`.
+  A VLM: ships `vision_config`, `image_token_id`, `video_token_id`.
+- No port exists anywhere: `muse`/`glimmer` returns zero matches in
+  `vernonstinebaker/vmlx-swift-lm` (all branches), `osaurus-ai/vmlx-swift-lm`,
+  and `ml-explore/mlx-lm`.
+- Port required: a new model in `Libraries/MLXLLM/Models/` plus registration in
+  `LLMModelFactory` (text) and `VLMModelFactory` (vision). Non-trivial: vision
+  tower, sliding-window + full-attention hybrid layers, logit softcapping
+  (`final_logit_softcapping: 20.0`), `qk_scale_factor`, per-layer RoPE.
+
+Both land on the existing "MLX Upstream Follow-Up" open decision (PLAN.md): do
+not re-pin the fork until MLX-Swift PR #450 and vMLX PR #8 are resolved or an
+equivalent validated pair is benchmarked.
+
 ## Handoff Checklist
 
 Before ending a session, update the active phase with:

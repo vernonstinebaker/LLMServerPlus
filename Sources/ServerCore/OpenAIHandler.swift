@@ -59,7 +59,7 @@ public struct OpenAIHandler {
                 bp.withRetryAfter
             )
         } catch {
-            return (.internalServerError, errorJSON(String(describing: error)), bp.headers)
+            return (.internalServerError, errorJSON(errorMessage(error)), bp.headers)
         }
     }
 
@@ -90,7 +90,7 @@ public struct OpenAIHandler {
                 bp.withRetryAfter
             )
         } catch {
-            return (.internalServerError, errorJSON(String(describing: error)), bp.headers)
+            return (.internalServerError, errorJSON(errorMessage(error)), bp.headers)
         }
     }
 
@@ -189,7 +189,7 @@ public struct OpenAIHandler {
                 } catch {
                     keepAliveTask.cancel()
                     writer.flush()
-                    SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+                    SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
                     SSEStream.writeDone(context: context, eventLoop: eventLoop)
                 }
                 return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens ?? outputTokens)
@@ -228,7 +228,7 @@ public struct OpenAIHandler {
             return nil
         } catch {
             keepAliveTask.cancel()
-            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+            SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
             return nil
         }
@@ -267,7 +267,7 @@ public struct OpenAIHandler {
             eventStream = try await modelService.streamNormalizedEvents(request: request, priority: priority)
         } catch {
             keepAliveTask.cancel()
-            SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+            SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
             return StreamUsage(promptTokens: nil, completionTokens: nil)
         }
@@ -302,7 +302,7 @@ public struct OpenAIHandler {
                 } catch {
                     keepAliveTask.cancel()
                     writer.flush()
-                    SSEStream.writeError(String(describing: error), context: context, eventLoop: eventLoop)
+                    SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
                     SSEStream.writeDone(context: context, eventLoop: eventLoop)
                 }
                 return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)

@@ -46,6 +46,17 @@ struct OpenAIHandlerTests {
         #expect(status.code == 500)
     }
 
+    @Test("handleChatCompletion renders LocalizedError messages readably")
+    func handleChatCompletionUnsupportedModelMessage() async throws {
+        let service = MockOpenAIModelService(shouldThrow: .unsupported)
+        let handler = OpenAIHandler(modelService: service)
+        let body = try makeRequestBody()
+        let (status, json, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        #expect(status.code == 500)
+        #expect(json.contains("Unsupported model type: muse_glimmer"))
+        #expect(json.contains("museGlimmer") == false)
+    }
+
     // MARK: - 429 for queueFull (non-streaming)
 
     @Test("handleChatCompletion returns 429 when queue is full")
@@ -498,7 +509,7 @@ private enum LegacyDecodeError: Error { case noChunk }
 // MARK: - Mock
 
 private actor MockOpenAIModelService: ModelService {
-    enum ThrowBehavior { case generic, queueFull }
+    enum ThrowBehavior { case generic, queueFull, unsupported }
 
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
@@ -544,6 +555,7 @@ private actor MockOpenAIModelService: ModelService {
         switch shouldThrow {
         case .generic: throw MockServiceError.intentional
         case .queueFull: throw SchedulerError.queueFull
+        case .unsupported: throw UnsupportedModelTestError.museGlimmer
         case nil: break
         }
         return OpenAIModels.EmbeddingResponse(
@@ -584,6 +596,7 @@ private actor MockOpenAIModelService: ModelService {
         switch shouldThrow {
         case .generic: throw MockServiceError.intentional
         case .queueFull: throw SchedulerError.queueFull
+        case .unsupported: throw UnsupportedModelTestError.museGlimmer
         case nil: break
         }
         return OpenAIModels.ChatCompletionResponse(
@@ -612,6 +625,7 @@ private actor MockOpenAIModelService: ModelService {
         switch shouldThrow {
         case .generic: throw MockServiceError.intentional
         case .queueFull: throw SchedulerError.queueFull
+        case .unsupported: throw UnsupportedModelTestError.museGlimmer
         case nil: break
         }
         let count = _streamChunkCount
@@ -657,3 +671,13 @@ private actor MockOpenAIModelService: ModelService {
 }
 
 private enum MockServiceError: Error { case intentional }
+
+private enum UnsupportedModelTestError: LocalizedError {
+    case museGlimmer
+
+    var errorDescription: String? {
+        switch self {
+        case .museGlimmer: return "Unsupported model type: muse_glimmer"
+        }
+    }
+}

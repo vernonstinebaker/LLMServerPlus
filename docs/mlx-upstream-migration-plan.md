@@ -67,14 +67,14 @@ MLX-Swift revision.
 
 ## Audit Snapshot
 
-Last audited: 2026-08-11.
+Last audited: 2026-08-12.
 
 Current committed application dependencies:
 
 | Package | Committed source | Committed revision or version | Role |
 | --- | --- | --- | --- |
 | MLX-Swift | `ml-explore/mlx-swift` | `from: 0.31.4`; lock file resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | Official low-level binding |
-| vMLX | `vernonstinebaker/vmlx-swift-lm` | `983d12e070f00a7232182c40fb440c25a2b87134` | Reconciled local inference engine |
+| vMLX | `vernonstinebaker/vmlx-swift-lm` | `dda0d2c49e62b4492ead9379e7ba4760495d150b` | Reconciled local inference engine; Muse Glimmer, Nemotron Lightning, protocol-aware batch decoding, and continuation-state reuse |
 | Transformers | `huggingface/swift-transformers` | `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820` (1.3.3) | Tokenizers |
 | Jinja | `huggingface/swift-jinja` | `7d0b8880ef8e567dd4e0089f8b99fb354129017c` (2.4.2) | Chat-template parsing |
 
@@ -82,7 +82,7 @@ Current known-good and rollback dependency pairs:
 
 | Pair | MLX-Swift | vMLX | Purpose |
 | --- | --- | --- |
-| Current known good | Official `ml-explore/mlx-swift` `from: 0.31.4`; resolved `0.31.6` / `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | `vernonstinebaker/vmlx-swift-lm` `983d12e070f00a7232182c40fb440c25a2b87134` | Published reconciled vMLX revision with official MLX-Swift |
+| Current known good | Official `ml-explore/mlx-swift` `from: 0.31.4`; resolved `0.31.6` / `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | `vernonstinebaker/vmlx-swift-lm` `dda0d2c49e62b4492ead9379e7ba4760495d150b` | Published reconciliation branch rebased onto `ml-explore/mlx-swift-lm` main through 2026-08-11 |
 | Rollback | `vernonstinebaker/mlx-swift` `c03e7c0859f7e390064bd8ee2f613453509a0a5d` | `vernonstinebaker/vmlx-swift-lm` `6477f0742b6deacdb52f0d71809b46d6b9666127` | Prior validated compatibility pair |
 
 Important audit facts:
@@ -737,13 +737,13 @@ make the dependency graph explainable, and retain a safe rollback path.
 - vMLX PR: https://github.com/osaurus-ai/vmlx-swift-lm/pull/8 remains a
   pending external upstream follow-up. It is not a blocker for the published
   reconciled vMLX revision.
-- LLMServerPlus PR: not opened; application integration is committed locally on
-  `main`.
+- LLMServerPlus PR: not opened; the application worktree is pinned to the
+  published vMLX branch `llmserverplus/2026-08-upstream-sync`.
 - Current known-good pair: official `ml-explore/mlx-swift` declared from
   `0.31.4`, resolved by the lock file to `0.31.6` revision
   `0bb916c67f4b9e5c682cbe02a42c701c93ab5021`, and
   `vernonstinebaker/vmlx-swift-lm`
-  `983d12e070f00a7232182c40fb440c25a2b87134`.
+  `dda0d2c49e62b4492ead9379e7ba4760495d150b`.
 - Rollback pair: `vernonstinebaker/mlx-swift`
   `c03e7c0859f7e390064bd8ee2f613453509a0a5d` and
   `vernonstinebaker/vmlx-swift-lm`
@@ -784,52 +784,39 @@ make the dependency graph explainable, and retain a safe rollback path.
   passing hardware regression gate. The remaining MLX-Swift and vMLX PRs are
   external follow-up only and do not block this completed documentation phase.
 
-## Known Architecture Gaps
+## Recently Closed Architecture Gaps
 
-Two open-weight models released around 2026-08-11 are not yet loadable. Both
-require changes to the `vmlx-swift-lm` fork (then an LLMServerPlus re-pin),
-not application-layer changes. Support is decided by vMLX's model-type registry
-at load time; LLMServerPlus has no whitelist of its own. As of the v0.6.0 error
-rendering fix, load failures surface as readable messages instead of raw enum
-cases.
+### 2026-08-12: NVIDIA Nemotron-3.5-Lightning-30B-A3B
 
-### NVIDIA Nemotron-3.5-Lightning-30B-A3B — port update (medium)
+- `NemotronHConfiguration` now normalizes Lightning's `layers_block_type`
+  values to its existing Mamba/attention/MoE pattern and drops the unused
+  `mtp.*` multi-token-prediction head during load, matching `mlx_lm` behavior.
+- Added config-decoding and MTP-sanitization coverage in the fork's
+  `NemotronHTests`.
+- Live validation loaded `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit`
+  and returned `Hello!` and `The capital of France is Paris.` through the local
+  OpenAI-compatible server.
 
-- Hugging Face: `nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-{BF16,NVFP4}`,
-  plus `-NVFP4-DFlash` / `-NVFP4-DSpark` speculative-decoding drafter variants.
-- `model_type: nemotron_h`, `architectures: NemotronHForCausalLM` — same family
-  as the already-supported, already-benchmarked Nemotron-3-Nano-30B-A3B.
-  vMLX routes it to `NemotronHModel`, but the 3.5 config schema has evolved and
-  the pinned port was written for 3.0.
-- Load blocker: `NemotronHConfiguration` (in
-  `Libraries/MLXLLM/Models/NemotronH.swift`) decodes `hybrid_override_pattern`
-  as required and throws at `init(from:)` when it is absent. Lightning omits
-  that key.
-- Port delta required (verify each against a current `mlx_lm/models/nemotron_h.py`):
-  - Read the layer pattern from `layers_block_type` (3.5) when
-    `hybrid_override_pattern` is absent.
-  - Handle latent/fused MoE: `moe_latent_size`, `moe_shared_expert_overlap`.
-  - Optionally skip Multi-Token-Prediction heads (`num_nextn_predict_layers`,
-    `mtp_layers_block_type`) for standard generation.
-- Reference path exists because 3.0 already works. Practical MLX serving needs
-  an `mlx-community` quantized conversion of the BF16 (NVFP4 is Blackwell-only).
+### 2026-08-12: Meta Muse Glimmer 30B
 
-### Meta Muse Glimmer 30B — new model port (large)
+- Ported the open upstream Muse Glimmer implementation from
+  `ml-explore/mlx-swift-lm` PR #523 into the reconciled fork: native-resolution
+  vision tower, sliding/full-attention text stack, MuseGlimmer processor,
+  `muse_glimmer` VLM registration, and Onyx/ATEM tool protocol support.
+- BatchEngine now routes framed protocols through their registered token stream
+  decoder. This prevents Onyx control tokens from leaking into user content and
+  also benefits GPT-OSS Harmony models.
+- BatchEngine retains `LMOutput.State` per slot and uses stateful per-slot
+  decode when required, preserving Qwen3.5 M-RoPE anchors across warm-session
+  continuation.
+- Live validation loaded `mlx-community/Muse-Glimmer-30B-4bit`; the local
+  server produced the clean response `4` for a framed reasoning turn.
 
-- Hugging Face: Meta's open-weight 30B local-agent model (Apache 2.0).
-- `model_type: muse_glimmer`, `architectures: MuseGlimmerForConditionalGeneration`.
-  A VLM: ships `vision_config`, `image_token_id`, `video_token_id`.
-- No port exists anywhere: `muse`/`glimmer` returns zero matches in
-  `vernonstinebaker/vmlx-swift-lm` (all branches), `osaurus-ai/vmlx-swift-lm`,
-  and `ml-explore/mlx-lm`.
-- Port required: a new model in `Libraries/MLXLLM/Models/` plus registration in
-  `LLMModelFactory` (text) and `VLMModelFactory` (vision). Non-trivial: vision
-  tower, sliding-window + full-attention hybrid layers, logit softcapping
-  (`final_logit_softcapping: 20.0`), `qk_scale_factor`, per-layer RoPE.
-
-Both land on the existing "MLX Upstream Follow-Up" open decision (PLAN.md): do
-not re-pin the fork until MLX-Swift PR #450 and vMLX PR #8 are resolved or an
-equivalent validated pair is benchmarked.
+The published fork branch is
+`vernonstinebaker/vmlx-swift-lm:llmserverplus/2026-08-upstream-sync` at
+`dda0d2c49e62b4492ead9379e7ba4760495d150b`. MLX-Swift PR #450 and vMLX PR #8
+remain external follow-up; the current pin uses the official MLX-Swift 0.31.6
+release and does not depend on either pending PR.
 
 ## Handoff Checklist
 

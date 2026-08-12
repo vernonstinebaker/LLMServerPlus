@@ -37,12 +37,14 @@ LLMServerPlus automatically handles certain model format differences:
 
 **Gemma 4 unified models**: Gemma 4 bundles with `model_type: "gemma4_unified"`, including `gemma-4-12B-it-8bit` and `gemma-4-12B-it-bf16`, are supported by the reconciled vMLX pin. Both variants have loaded and completed local benchmark runs. Older benchmark records that list them as unsupported remain historical context only.
 
+**Muse Glimmer and Nemotron Lightning**: `mlx-community/Muse-Glimmer-30B-4bit` and `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` have both completed live local generation. Muse Glimmer is detected as a VLM and its Onyx/ATEM protocol correctly separates framed reasoning and response text in the batch runtime. Nemotron Lightning supports its `layers_block_type` configuration and ignores its unused `mtp.*` prediction head during load.
+
 The server also auto-detects vision models from `processor_config.json` (in addition to the standard `preprocessor_config.json`), which is required for Gemma4 model bundles that ship only the former.
 
 **Supported local model types** (as of the bundled `vmlx-swift-lm`):
 
 - LLM: cohere, gemma, gemma2, gemma3, gemma3_text, gemma3n, gemma4, gemma4_text, glm4, granite, granitemoehybrid, internlm2, llama, mimo, mimo_v2_flash, minicpm, minimax, mistral, mistral4, nemotron_h, openelm, phi, phi3, phimoe, qwen2, qwen3, qwen3_5, qwen3_5_text, qwen3_moe, qwen3_next, starcoder2
-- VLM: fastvlm, gemma3, gemma4, gemma4_unified, glm_ocr, idefics3, lfm2_vl, llava_qwen2, ministral3, mistral3, nemotron_h_omni, paligemma, pixtral, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_vl, smolvlm, zaya1_vl
+- VLM: fastvlm, gemma3, gemma4, gemma4_unified, glm_ocr, idefics3, lfm2_vl, llava_qwen2, ministral3, mistral3, muse_glimmer, nemotron_h_omni, paligemma, pixtral, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_vl, smolvlm, zaya1_vl
 
 These lists reflect what the bundled `vmlx-swift-lm` can load and may lag the registry. Support is decided at load time by that registry, not by a pre-flight check: model discovery lists all local bundles, and a model whose `model_type` is not registered fails when first loaded for a request, returning a descriptive error such as `Unsupported model type: <model_type>` (or a configuration-decoding error when a registered `model_type`'s schema has evolved).
 
@@ -98,7 +100,7 @@ sudo xcodebuild -runFirstLaunch
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
 declared from `0.31.4` (the lock file currently resolves `0.31.6`) with
 `vernonstinebaker/vmlx-swift-lm` revision
-`983d12e070f00a7232182c40fb440c25a2b87134`. MLX-Swift PR #450 and vMLX PR
+`dda0d2c49e62b4492ead9379e7ba4760495d150b`. MLX-Swift PR #450 and vMLX PR
 #8 remain pending external upstream follow-up; neither blocks this pinned
 release. See `docs/mlx-upstream-migration-plan.md` for the rollback pair and
 validation record.
@@ -400,6 +402,8 @@ Latest benchmark notes:
 
 ## Releases
 
+- `docs/releases/v0.6.1.md`
+- `docs/releases/v0.6.0.md`
 - `docs/releases/v0.5.4.md`
 - `docs/releases/v0.5.3.md`
 

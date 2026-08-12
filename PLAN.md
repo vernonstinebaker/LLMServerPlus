@@ -8,11 +8,11 @@ canonical MLX and MLX-Swift is tracked in
 
 ## Plan Status
 
-**Modernization complete.** All active phases (0–7, 11–12) are Done; v0.6.0 is released. Phases 8, 9, and 10 are Deferred by product or regional constraints (see each phase). No phase is In Progress or Blocked.
+**Modernization complete.** All active phases (0–7, 11–12) are Done; v0.6.1 is released. Phases 8, 9, and 10 are Deferred by product or regional constraints (see each phase). No phase is In Progress or Blocked.
 
 The only technically live thread is the external upstream MLX follow-up (MLX-Swift PR #450 + vMLX PR #8), tracked in `docs/mlx-upstream-migration-plan.md`. It gates the dependency-coupled open decisions below but does not block v0.6.x.
 
-Resume work here only if (a) a deferred phase is reactivated by a product decision, (b) the upstream MLX pair lands and is ready to evaluate, or (c) new local model architectures need supporting (see Known Architecture Gaps in `docs/mlx-upstream-migration-plan.md`).
+Resume work here only if (a) a deferred phase is reactivated by a product decision, (b) the upstream MLX pair lands and is ready to evaluate, or (c) new local model architectures need supporting (see `docs/mlx-upstream-migration-plan.md`).
 
 Build status (2026-08-12): the plain-SwiftPM `default metallib` test-loader issue referenced in earlier phase notes is resolved once the Xcode Metal Toolchain component is installed (`xcodebuild -downloadComponent MetalToolchain`); `swift build` and `swift test` (234/234) now pass. The deferred `FoundationModelsIntegration` trait is now disabled at the consumer level (see Phase 8), because vMLX's `MLXFoundationModels` had drifted against the macOS 27 SDK and was breaking the whole build.
 
@@ -28,11 +28,11 @@ Build status (2026-08-12): the plain-SwiftPM `default metallib` test-loader issu
 
 ## Current Audit Snapshot
 
-Last audited: 2026-08-11.
+Last audited: 2026-08-12.
 
 Existing capabilities that must not be replanned as missing:
 
-- The current local runtime pair is official `ml-explore/mlx-swift` declared from `0.31.4` (lock-file resolution: `0.31.6`) and `vernonstinebaker/vmlx-swift-lm` at `983d12e070f00a7232182c40fb440c25a2b87134`.
+- The current local runtime pair is official `ml-explore/mlx-swift` declared from `0.31.4` (lock-file resolution: `0.31.6`) and `vernonstinebaker/vmlx-swift-lm` at `dda0d2c49e62b4492ead9379e7ba4760495d150b`.
 - Jinja and Transformers resolve from Hugging Face at `2.4.2` and `1.3.3`, respectively.
 - MLX-Swift PR #450 and vMLX PR #8 remain external upstream follow-up, not release blockers for the current pinned pair. See `docs/mlx-upstream-migration-plan.md` for PR and rollback status.
 - Local inference runs through `Sources/Inference/MLXGenerationBackend.swift` and conforms to `GenerationBackend` in `Sources/Inference/GenerationTypes.swift`.

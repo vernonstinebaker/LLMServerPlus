@@ -6,9 +6,8 @@ resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
 ## Local Models
 
-These are the historical local compatibility targets that remain on disk, plus
-the AtomicChat model added on 2026-08-10. The unavailable DeepSeek-R1 32B is
-intentionally excluded.
+These are the supported local compatibility targets that remain on disk. The
+unavailable DeepSeek-R1 32B is intentionally excluded.
 
 - `AtomicChat/ornith-9b-MLX-8bit`
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
@@ -18,6 +17,8 @@ intentionally excluded.
 - `mlx-community/gemma-4-12B-it-8bit`
 - `mlx-community/gemma-4-12B-it-bf16`
 - `mlx-community/gemma-4-31b-it-4bit`
+- `mlx-community/Muse-Glimmer-30B-4bit`
+- `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit`
 - `mlx-community/Qwen3.6-27B-8bit`
 - `prism-ml/Ternary-Bonsai-8B-mlx-2bit`
 
@@ -54,14 +55,14 @@ in `GET /v1/models` during the prior remote suite.
 `BENCHMARK_SUITE=remote` for the remote matrix, or set `MODELS` explicitly to
 override either suite.
 
-## Latest Run: 2026-08-11
+## Latest Run: 2026-08-12
 
 The upstream-vMLX reconciliation release build completed the three-turn,
 300-token, sequential session-reuse suite on port 5802.
 
 | Suite | Result | Artifact Prefix |
 | --- | --- | --- |
-| Local matrix | 10 of 10 passed | `2026-08-10-upstream-vmlx-local-matrix-session-c1-r2-c1` |
+| Local matrix | 12 of 12 passed | `2026-08-12-local-matrix-c1-c1` |
 | Remote matrix | 4 of 5 passed; Aliyun model unavailable | `2026-08-11-remote-credential-rerun-c1`, `2026-08-11-minimax-m3-corrected-c1` |
 | Local large-system | 2 of 2 passed | `2026-08-10-upstream-vmlx-local-large-system-c1-r2-c1` |
 | Local stateless two-pass | 2 of 2 passed in both passes | `2026-08-10-upstream-vmlx-local-stateless-prefix-c1-r2-c1` |
@@ -73,16 +74,18 @@ Local session-reuse mean latency summary:
 
 | Model | Mean TTFT | Mean Total |
 | --- | ---: | ---: |
-| `AtomicChat/ornith-9b-MLX-8bit` | 2,164 ms | 14,267 ms |
-| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,548 ms | 11,804 ms |
-| `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit` | 2,577 ms | 16,829 ms |
-| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 1,300 ms | 5,380 ms |
-| `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit` | 3,779 ms | 15,844 ms |
-| `mlx-community/gemma-4-12B-it-8bit` | 1,492 ms | 20,231 ms |
-| `mlx-community/gemma-4-12B-it-bf16` | 2,331 ms | 37,607 ms |
-| `mlx-community/gemma-4-31b-it-4bit` | 2,876 ms | 30,588 ms |
-| `mlx-community/Qwen3.6-27B-8bit` | 4,987 ms | 49,293 ms |
-| `prism-ml/Ternary-Bonsai-8B-mlx-2bit` | 1,601 ms | 4,764 ms |
+| `AtomicChat/ornith-9b-MLX-8bit` | 2,648 ms | 15,168 ms |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,635 ms | 12,107 ms |
+| `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit` | 2,801 ms | 20,343 ms |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 1,359 ms | 5,345 ms |
+| `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit` | 3,734 ms | 15,827 ms |
+| `mlx-community/gemma-4-12B-it-8bit` | 1,576 ms | 20,948 ms |
+| `mlx-community/gemma-4-12B-it-bf16` | 2,300 ms | 36,762 ms |
+| `mlx-community/gemma-4-31b-it-4bit` | 2,886 ms | 30,769 ms |
+| `mlx-community/Muse-Glimmer-30B-4bit` | 4,909 ms | 30,045 ms |
+| `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` | 2,541 ms | 16,180 ms |
+| `mlx-community/Qwen3.6-27B-8bit` | 4,847 ms | 47,541 ms |
+| `prism-ml/Ternary-Bonsai-8B-mlx-2bit` | 1,827 ms | 5,314 ms |
 
 Remote mean latency summary:
 

@@ -21,5 +21,5 @@
 //   NOTARIZATION_KEYCHAIN_PROFILE — optional, stored notarytool credentials
 //
 
-CODE_SIGN_IDENTITY = Developer ID Application: Your Name (TEAMID)
-DEVELOPMENT_TEAM = TEAMID
+CODE_SIGN_IDENTITY = Apple Development: Vernon STINEBAKER (5UA94R9MZH)
+DEVELOPMENT_TEAM = 5UA94R9MZH

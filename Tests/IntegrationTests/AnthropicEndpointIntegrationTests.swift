@@ -126,7 +126,9 @@ struct AnthropicEndpointIntegrationTests {
         #expect(payload.stopReason == "tool_use")
 
         let toolUseBlock = payload.content.first { block in
-            if case .toolUse = block { return true }
+            if case .toolUse = block {
+                return true
+            }
             return false
         }
         guard case let .toolUse(tu) = toolUseBlock else {

@@ -490,7 +490,9 @@ private actor SessionSpyBackend: GenerationBackend {
     private var blockers: [String: CheckedContinuation<Void, Never>] = [:]
 
     func waitForCall() async -> String {
-        if !arrivals.isEmpty { return arrivals.removeFirst() }
+        if !arrivals.isEmpty {
+            return arrivals.removeFirst()
+        }
         return await withCheckedContinuation { waiters.append($0) }
     }
 

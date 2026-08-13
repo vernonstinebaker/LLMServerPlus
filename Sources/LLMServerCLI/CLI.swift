@@ -155,7 +155,9 @@ public enum CLI {
                         index += 2
                     case "--env" where index + 1 < arguments.count:
                         let pair = arguments[index + 1].split(separator: "=", maxSplits: 1).map(String.init)
-                        if pair.count == 2 { env[pair[0]] = pair[1] }
+                        if pair.count == 2 {
+                            env[pair[0]] = pair[1]
+                        }
                         index += 2
                     default:
                         index += 1

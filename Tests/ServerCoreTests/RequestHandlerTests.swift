@@ -188,7 +188,9 @@ struct RequestHandlerTests {
         let deadline = ContinuousClock.now + .milliseconds(150)
         while ContinuousClock.now < deadline {
             let count = await modelService.activeRequestCount
-            if count == 0 { break }
+            if count == 0 {
+                break
+            }
             try await Task.sleep(nanoseconds: 5_000_000)
         }
         let elapsed = ContinuousClock.now - closeStart
@@ -253,7 +255,9 @@ private func pollStatus(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) 
     while ContinuousClock.now < deadline {
         try await Task.sleep(nanoseconds: 5_000_000)
         if let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
-            if case let .head(head) = part { return head.status }
+            if case let .head(head) = part {
+                return head.status
+            }
         }
     }
     return nil

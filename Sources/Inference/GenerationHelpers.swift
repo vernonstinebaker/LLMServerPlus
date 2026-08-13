@@ -125,8 +125,12 @@ public func makeTokenizerTools(
 public func effectiveStopSequences(_ stopSequences: [String], tools: [OpenAIModels.ToolDefinition]) -> [String] {
     guard !tools.isEmpty else { return stopSequences }
     var sequences = stopSequences
-    if !sequences.contains("</tool_call>") { sequences.append("</tool_call>") }
-    if !sequences.contains("</function>") { sequences.append("</function>") }
+    if !sequences.contains("</tool_call>") {
+        sequences.append("</tool_call>")
+    }
+    if !sequences.contains("</function>") {
+        sequences.append("</function>")
+    }
     return sequences
 }
 

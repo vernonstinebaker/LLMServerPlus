@@ -23,7 +23,9 @@ private actor CapturingBackend: GenerationBackend {
     private var captured: GenerationParameters?
 
     func capturedParameters() async -> GenerationParameters {
-        if let already = captured { return already }
+        if let already = captured {
+            return already
+        }
         return await withCheckedContinuation { cont in
             continuation = cont
         }

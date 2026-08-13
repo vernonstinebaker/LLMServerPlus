@@ -176,8 +176,12 @@ public struct OpenAIHandler {
                     for try await chunk in stream {
                         keepAliveTask.cancel()
                         let delta = Self.trackStreamChunk(chunk)
-                        if let pt = delta.promptTokens { promptTokens = pt }
-                        if let ct = delta.completionTokens { completionTokens = ct }
+                        if let pt = delta.promptTokens {
+                            promptTokens = pt
+                        }
+                        if let ct = delta.completionTokens {
+                            completionTokens = ct
+                        }
                         outputTokens += delta.outputDelta
                         guard let json = try? JSONCoding.encodeString(chunk) else { break }
                         writer.writeChunk(json)
@@ -198,7 +202,9 @@ public struct OpenAIHandler {
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 500_000_000)
                     guard !Task.isCancelled else { break }
-                    if await !isChannelActive() { break }
+                    if await !isChannelActive() {
+                        break
+                    }
                 }
                 return StreamUsage(promptTokens: nil, completionTokens: nil)
             }
@@ -311,7 +317,9 @@ public struct OpenAIHandler {
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: 500_000_000)
                     guard !Task.isCancelled else { break }
-                    if await !isChannelActive() { break }
+                    if await !isChannelActive() {
+                        break
+                    }
                 }
                 return StreamUsage(promptTokens: nil, completionTokens: nil)
             }

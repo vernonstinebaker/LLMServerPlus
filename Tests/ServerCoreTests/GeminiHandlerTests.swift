@@ -353,8 +353,12 @@ private actor MockGeminiModelService: ModelService {
     ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
         lastPriority = priority
-        if shouldThrowQueueFull { throw SchedulerError.queueFull }
-        if shouldThrow { throw MockGeminiError.intentional }
+        if shouldThrowQueueFull {
+            throw SchedulerError.queueFull
+        }
+        if shouldThrow {
+            throw MockGeminiError.intentional
+        }
         let effectiveFinishReason = toolCallsResponse != nil ? "tool_calls" : finishReason
         return OpenAIModels.ChatCompletionResponse(
             id: "test-id",

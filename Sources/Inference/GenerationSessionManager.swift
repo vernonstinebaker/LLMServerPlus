@@ -253,7 +253,9 @@ public actor GenerationSessionManager {
         tools: [OpenAIModels.ToolDefinition],
         toolChoice: ToolChoiceOption?
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        if Task.isCancelled { throw CancellationError() }
+        if Task.isCancelled {
+            throw CancellationError()
+        }
 
         let requestId = UUID().uuidString
         let effectiveParameters = resolveParameters(parameters, requestId: requestId)

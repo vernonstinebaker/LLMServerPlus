@@ -135,7 +135,7 @@ product decision before starting.
 | Phase | Status | Track | Goal | Depends On |
 | --- | --- | --- | --- | --- |
 | 0 | Done | Core | Evidence capture and plan replacement | None |
-| 0.5 | Not Started | Core | Formatting and lint baseline cleanup | None |
+| 0.5 | Done | Core | Formatting and lint baseline cleanup | None |
 | 1 | Not Started | Core | Secret persistence and exposed-server safety | Phase 0.5 |
 | 2 | Not Started | Core | Lifecycle, readiness, and UI launch ergonomics | Phase 1 |
 | 4 | Not Started | Core | Multi-root model library and fit guidance | Phase 2 |
@@ -162,7 +162,7 @@ Outcome:
 
 ## Phase 0.5: Formatting And Lint Baseline Cleanup
 
-Status: Not Started.
+Status: Done (2026-08-13).
 
 Goal: make the global verification gate actually pass before feature work
 starts.
@@ -187,6 +187,30 @@ Acceptance criteria:
 
 - `swiftformat --lint .` exits clean.
 - No behavioral change: the full test suite passes unchanged.
+
+### 2026-08-13 — Phase 0.5 started
+
+Status: In Progress.
+Objective: clear the 22-file swiftformat baseline so the global gate is satisfiable.
+Commands run: `swiftformat --lint .` → 22 files require formatting.
+Next action: run `swiftformat .`, review diff, then run the full gate.
+
+### 2026-08-13 — Phase 0.5 complete
+
+Status: Done.
+Commands run and results:
+- `swiftformat .` → 22/198 files formatted (all `wrapIfStatementBodies` /
+  `wrapIfExpressionBodies`; diff reviewed hunk-by-hunk, formatting-only, no
+  semantic changes).
+- `swiftformat --lint .` → 0 files require formatting (clean).
+- `swiftlint --strict` → 0 violations in 197 files.
+- `swift build` → Build complete.
+- `swift test` → 234 tests in 26 suites passed.
+- `git diff --check` → clean.
+
+Before/after file counts: 22 files required formatting before; 0 after. No
+behavioral change: the full test suite passes unchanged. The global verification
+gate is now satisfiable for subsequent phases.
 
 ## Phase 1: Secret Persistence And Exposed-Server Safety
 
@@ -964,11 +988,10 @@ periphery scan
 git diff --check
 ```
 
-Known baseline qualification: `swiftformat --lint .` reported 22 pre-existing
-formatting issues as of 2026-08-12. Phase 0.5 clears this baseline; until it is
-done, changed Swift files must at least pass focused format lint and no phase
-may claim the full gate passes. `periphery scan` warnings require review; fix
-any new warning introduced by the active phase.
+Known baseline qualification: Phase 0.5 cleared the pre-existing formatting
+baseline (22 files, 2026-08-13). `swiftformat --lint .` now exits clean; all
+phases must keep it that way. `periphery scan` warnings require review; fix any
+new warning introduced by the active phase.
 
 When a phase touches live inference, local model discovery, model loading,
 embedded resources, or release packaging, also run:

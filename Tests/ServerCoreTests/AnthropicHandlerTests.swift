@@ -277,7 +277,9 @@ struct AnthropicHandlerTests {
         #expect(response.stopReason == "tool_use")
 
         let toolUseBlock = response.content.first { block in
-            if case .toolUse = block { return true }
+            if case .toolUse = block {
+                return true
+            }
             return false
         }
         guard case let .toolUse(tu) = toolUseBlock else {
@@ -551,8 +553,12 @@ private actor MockHandlerModelService: ModelService {
     ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
         lastPriority = priority
-        if throwQueueFull { throw SchedulerError.queueFull }
-        if shouldThrow { throw MockError.intentional }
+        if throwQueueFull {
+            throw SchedulerError.queueFull
+        }
+        if shouldThrow {
+            throw MockError.intentional
+        }
         let effectiveFinishReason = toolCallsResponse != nil ? "tool_calls" : finishReason
         return OpenAIModels.ChatCompletionResponse(
             id: "test-id",

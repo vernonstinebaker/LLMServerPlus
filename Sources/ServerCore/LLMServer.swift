@@ -76,7 +76,9 @@ public actor LLMServer {
     }
 
     public var currentModelServiceTag: String {
-        if let tagged = modelService as? TaggedModelService { return tagged.tag }
+        if let tagged = modelService as? TaggedModelService {
+            return tagged.tag
+        }
         return ""
     }
 
@@ -93,8 +95,12 @@ public actor LLMServer {
         let previousMCPService = mcpService
         config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
         configBox.config = config
-        if let svc = newModelService { modelService = svc }
-        if let lister = newRemoteModelLister { remoteModelLister = lister }
+        if let svc = newModelService {
+            modelService = svc
+        }
+        if let lister = newRemoteModelLister {
+            remoteModelLister = lister
+        }
 
         if let previousMCPService, !Self.isSameMCPService(previousMCPService, newMCPService) {
             await previousMCPService.stopProxyServer()

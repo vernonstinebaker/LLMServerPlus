@@ -83,7 +83,9 @@ extension CLICommandRunner {
             for model in models.prefix(10) {
                 print("  \(model.id)")
             }
-            if models.count > 10 { print("  ... and \(models.count - 10) more") }
+            if models.count > 10 {
+                print("  ... and \(models.count - 10) more")
+            }
         } catch {
             print("Connection failed: \(error)")
         }

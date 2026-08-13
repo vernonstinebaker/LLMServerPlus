@@ -471,7 +471,10 @@ struct OpenAIHandlerTests {
         for try await event in stream {
             events.append(event)
         }
-        #expect(!events.contains(where: { if case .reasoning = $0 { return true }
+        #expect(!events.contains(where: {
+            if case .reasoning = $0 {
+                return true
+            }
             return false
         }))
         #expect(events.contains(.content("The answer is 42.")))
@@ -677,7 +680,7 @@ private enum UnsupportedModelTestError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .museGlimmer: return "Unsupported model type: muse_glimmer"
+        case .museGlimmer: "Unsupported model type: muse_glimmer"
         }
     }
 }

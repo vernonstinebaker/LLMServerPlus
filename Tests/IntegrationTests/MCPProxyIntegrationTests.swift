@@ -645,7 +645,9 @@ private final actor StubProxyMCPService: MCPService {
     func stopProxyServer() async {
         proxyTask?.cancel()
         proxyTask = nil
-        if let s = proxyServer { await s.stop() }
+        if let s = proxyServer {
+            await s.stop()
+        }
         proxyServer = nil
         proxyTransport = nil
     }

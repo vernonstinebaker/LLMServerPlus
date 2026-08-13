@@ -78,21 +78,29 @@ struct AnthropicModelsTests {
     func toolChoiceDecode() throws {
         let autoData = Data(#"{"type":"auto"}"#.utf8)
         let auto = try JSONCoding.decode(AnthropicModels.ToolChoice.self, from: autoData)
-        if case .auto = auto { } else { Issue.record("Expected .auto") }
+        if case .auto = auto { } else {
+            Issue.record("Expected .auto")
+        }
 
         let anyData = Data(#"{"type":"any"}"#.utf8)
         let any = try JSONCoding.decode(AnthropicModels.ToolChoice.self, from: anyData)
-        if case .any = any { } else { Issue.record("Expected .any") }
+        if case .any = any { } else {
+            Issue.record("Expected .any")
+        }
 
         let noneData = Data(#"{"type":"none"}"#.utf8)
         let none = try JSONCoding.decode(AnthropicModels.ToolChoice.self, from: noneData)
-        if case .none = none { } else { Issue.record("Expected .none") }
+        if case .none = none { } else {
+            Issue.record("Expected .none")
+        }
 
         let specificJSON = Data(#"{"type":"tool","name":"my_tool"}"#.utf8)
         let specific = try JSONCoding.decode(AnthropicModels.ToolChoice.self, from: specificJSON)
         if case let .specific(s) = specific {
             #expect(s.name == "my_tool")
-        } else { Issue.record("Expected .specific") }
+        } else {
+            Issue.record("Expected .specific")
+        }
     }
 
     @Test("ContentBlock decodes unknown type without failing")

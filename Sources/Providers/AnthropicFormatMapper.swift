@@ -45,7 +45,9 @@ public enum AnthropicFormatMapper {
         model: String
     ) -> OpenAIModels.ChatCompletionResponse {
         let text = response.content.compactMap { block -> String? in
-            if case let .text(tb) = block { return tb.text }
+            if case let .text(tb) = block {
+                return tb.text
+            }
             return nil
         }.joined(separator: "\n")
 

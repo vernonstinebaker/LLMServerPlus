@@ -381,10 +381,15 @@ struct AnthropicProviderTests {
             dataHandler: { _ in throw ProviderError.notImplemented },
             streamHandler: { request in
                 var headers: [String: String] = [:]
-                if let key = request.value(forHTTPHeaderField: "x-api-key") { headers["x-api-key"] = key }
+                if let key = request.value(forHTTPHeaderField: "x-api-key") {
+                    headers["x-api-key"] = key
+                }
                 if
                     let ver = request
-                        .value(forHTTPHeaderField: "anthropic-version") { headers["anthropic-version"] = ver }
+                        .value(forHTTPHeaderField: "anthropic-version")
+                {
+                    headers["anthropic-version"] = ver
+                }
                 await headersBox.set(headers)
                 let stream = AsyncThrowingStream<Data, Error> { continuation in
                     continuation.yield(Data("data: {\"type\":\"message_stop\"}".utf8))

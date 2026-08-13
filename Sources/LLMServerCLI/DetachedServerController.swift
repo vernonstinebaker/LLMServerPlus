@@ -116,7 +116,9 @@ public enum DetachedServerController {
                 try? await Task.sleep(for: .milliseconds(100))
                 attempts += 1
             }
-            if !process.isRunning { return }
+            if !process.isRunning {
+                return
+            }
         }
 
         if process.isRunning {

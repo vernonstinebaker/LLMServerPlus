@@ -14,10 +14,16 @@ public struct LocalModelInfo: Identifiable, Equatable, Sendable {
 
     public var formattedSize: String {
         let gb = Double(sizeBytes) / 1_073_741_824
-        if gb >= 1 { return String(format: "%.1f GB", gb) }
+        if gb >= 1 {
+            return String(format: "%.1f GB", gb)
+        }
         let mb = Double(sizeBytes) / 1_048_576
-        if mb >= 1 { return String(format: "%.0f MB", mb) }
-        if sizeBytes == 0 { return "" }
+        if mb >= 1 {
+            return String(format: "%.0f MB", mb)
+        }
+        if sizeBytes == 0 {
+            return ""
+        }
         return "\(sizeBytes / 1024) KB"
     }
 

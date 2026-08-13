@@ -293,7 +293,13 @@ struct OpenAIProviderTests {
 
         #expect(events.contains(.content("Hello")))
         #expect(events.contains(.finish(reason: "stop")))
-        #expect(!events.contains { if case .reasoning = $0 { true } else { false } })
+        #expect(!events.contains {
+            if case .reasoning = $0 {
+                true
+            } else {
+                false
+            }
+        })
     }
 
     @Test("Delta decodes reasoning_content field from raw JSON")

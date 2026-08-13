@@ -99,12 +99,24 @@ public struct MCPToolSearchIndex: Sendable {
         serverName: String
     ) -> Double {
         var score = 0.0
-        if name == normalizedRawQuery { score += 100 }
-        if title == normalizedRawQuery { score += 80 }
-        if name.contains(normalizedRawQuery) { score += 30 }
-        if title.contains(normalizedRawQuery) { score += 20 }
-        if description.contains(normalizedRawQuery) { score += 12 }
-        if serverName.contains(normalizedRawQuery) { score += 18 }
+        if name == normalizedRawQuery {
+            score += 100
+        }
+        if title == normalizedRawQuery {
+            score += 80
+        }
+        if name.contains(normalizedRawQuery) {
+            score += 30
+        }
+        if title.contains(normalizedRawQuery) {
+            score += 20
+        }
+        if description.contains(normalizedRawQuery) {
+            score += 12
+        }
+        if serverName.contains(normalizedRawQuery) {
+            score += 18
+        }
         return score
     }
 
@@ -117,12 +129,24 @@ public struct MCPToolSearchIndex: Sendable {
         allTokens: Set<String>
     ) -> Double {
         var score = 0.0
-        if name == token { score += 50 }
-        if name.contains(token) { score += 16 }
-        if title.contains(token) { score += 12 }
-        if description.contains(token) { score += 8 }
-        if serverName.contains(token) { score += 10 }
-        if allTokens.contains(token) { score += 4 }
+        if name == token {
+            score += 50
+        }
+        if name.contains(token) {
+            score += 16
+        }
+        if title.contains(token) {
+            score += 12
+        }
+        if description.contains(token) {
+            score += 8
+        }
+        if serverName.contains(token) {
+            score += 10
+        }
+        if allTokens.contains(token) {
+            score += 4
+        }
         return score
     }
 

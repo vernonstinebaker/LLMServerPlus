@@ -71,8 +71,7 @@ public enum DetachedServerController {
     }
 
     private static func configureLogging(for process: Process) {
-        let logURL = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".llmserverplus/server.log")
+        let logURL = ServerLogStore.defaultLogURL
         let logDir = logURL.deletingLastPathComponent().path
         if !FileManager.default.fileExists(atPath: logDir) {
             do {
@@ -86,6 +85,7 @@ public enum DetachedServerController {
                 )
             }
         }
+        ServerLogStore.rotateIfNeeded(logURL: logURL)
         FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: nil)
         if let logHandle = FileHandle(forWritingAtPath: logURL.path) {
             logHandle.seekToEndOfFile()

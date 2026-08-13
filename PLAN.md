@@ -50,12 +50,16 @@ ordering, not this list. The order is intentional.
 **Core track — directly harden the server or its distribution (execute in
 order):**
 
-1. Formatting and lint baseline cleanup (Phase 0.5).
-2. Secure secret storage and safer exposed-server defaults (Phase 1).
-3. Lifecycle, readiness, and UI launch ergonomics (Phase 2).
-4. Multi-root model-library discovery and fit guidance (Phase 4).
-5. Signed, notarized distribution (Phase 8). In-app auto-update (Sparkle) is
+1. Formatting and lint baseline cleanup (Phase 0.5). — Done.
+2. Lifecycle, readiness, and UI launch ergonomics (Phase 2).
+3. Multi-root model-library discovery and fit guidance (Phase 4).
+4. Signed, notarized distribution (Phase 8). In-app auto-update (Sparkle) is
    deferred while the app is for personal use only.
+
+Phase 1 (forced auth / Keychain migration) was evaluated and **rejected**; see
+the durable decision record `llmserverplus-architecture-decisions.md` on the
+WebDAV docs server (ADR-001: secrets stay in config/env, not Keychain;
+ADR-002: Tailscale is the trust boundary, bearer auth remains optional).
 
 **Deferred candidates — product-decision-gated, best-fit first:**
 
@@ -65,8 +69,9 @@ order):**
 9. Server-owned routines/scheduler (Phase 7) — weakest fit; orchestration
    territory.
 
-Do not build integrations, downloads, catalogs, or routines that create or
-disclose credentials before the secret and exposure work (Phase 1) is complete.
+Do not build integrations, downloads, or routines that create or disclose
+credentials before the core hardening track is further along. (Phase 1 — the
+forced-auth/Keychain phase — was rejected; see the decision record above.)
 
 ## Verified Current State
 
@@ -91,10 +96,10 @@ Do not replan these as missing:
 Known gaps confirmed during the audit:
 
 - `ServerConfig.authToken` and `RemoteProviderConfig.apiKey` are persisted in
-  plaintext JSON. `authToken` is rendered through the settings DTO/UI.
+  plaintext JSON. **Accepted** per ADR-001; not treated as a gap to fix.
 - The default server policy has `allowedOrigins: ["*"]`, no auth token, and
-  `trustLoopback: true`. Exposed instances can therefore be accidentally
-  unauthenticated and permissive.
+  `trustLoopback: true`. **Accepted** per ADR-002; Tailscale is the trust
+  boundary.
 - Model scanning expects one configured `organization/model` root. It does not
   recognize Hugging Face cache snapshots, multiple roots, or validate a
   sharded-weight index before listing a model.
@@ -136,14 +141,14 @@ product decision before starting.
 | --- | --- | --- | --- | --- |
 | 0 | Done | Core | Evidence capture and plan replacement | None |
 | 0.5 | Done | Core | Formatting and lint baseline cleanup | None |
-| 1 | Not Started | Core | Secret persistence and exposed-server safety | Phase 0.5 |
-| 2 | Not Started | Core | Lifecycle, readiness, and UI launch ergonomics | Phase 1 |
+| 1 | Rejected | — | Secret persistence and exposed-server safety | See ADR-001/002 |
+| 2 | Not Started | Core | Lifecycle, readiness, and UI launch ergonomics | Phase 0.5 |
 | 4 | Not Started | Core | Multi-root model library and fit guidance | Phase 2 |
-| 8 | Not Started | Core | Signed distribution and notarization | Phases 1, 2 |
-| 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 1 |
-| 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 1 |
-| 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 1 |
-| 7 | Deferred | Candidate | Server-owned routines | Phase 1 |
+| 8 | Not Started | Core | Signed distribution and notarization | Phase 2 |
+| 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2 |
+| 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
+| 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 2 |
+| 7 | Deferred | Candidate | Server-owned routines | Phase 2 |
 | 9 | Deferred | Watch | Foundation Models backend evaluation | Regional availability and API validation |
 | 10 | Deferred | Watch | Core AI backend evaluation | Demonstrated model-format value |
 | 11 | Watch Only | Watch | Upstream MLX/vMLX migration | External upstream releases |
@@ -214,115 +219,24 @@ gate is now satisfiable for subsequent phases.
 
 ## Phase 1: Secret Persistence And Exposed-Server Safety
 
-Status: Not Started.
+Status: Rejected (2026-08-13).
 
-Goal: prevent accidental credential disclosure and unsafe LAN exposure while
-retaining noninteractive CLI automation.
+This phase was evaluated against the actual deployment model and rejected.
+The durable reasoning lives in `llmserverplus-architecture-decisions.md` on
+the WebDAV docs server:
 
-Decisions to make before implementation:
+- **ADR-001:** secrets stay in config / env-var, not Keychain. Keychain was
+  removed in `5dca3075` to avoid headless-startup auth-prompt friction;
+  reintroducing it is a regression in friction for no gain.
+- **ADR-002:** Tailscale is the trust boundary; bearer auth remains optional.
+  Forcing a token on `--expose` adds per-tool credential friction with no
+  security benefit when only the owner's tailnet peers can reach the server.
+- **Secret redaction:** not applicable — no `authToken` is configured.
+- **Constant-time compare:** negligible when no token is used.
 
-1. Secret reference format. Prefer a stable Keychain account/service naming
-   scheme and persist a non-secret reference in configuration. Do not persist a
-   Keychain identifier that exposes the secret value.
-2. CLI behavior. Environment variables and explicit one-shot command input
-   remain supported; a headless process must fail clearly when a requested
-   Keychain secret cannot be read.
-3. Existing config migration. Legacy plaintext values must be imported once,
-   verified, then removed from the next saved config. Do not silently discard a
-   secret if Keychain write fails.
-4. Exposure policy. `--expose` and a non-loopback `listenHost` must require a
-   nonempty auth token and explicit CORS origins, unless a narrowly named,
-   deliberate insecure-development override is selected. The override must not
-   become a default or be available in onboarding by accident.
-5. Loopback policy. Keep loopback convenience configurable, but ensure UI copy
-   and API docs accurately say whether it bypasses bearer authentication.
-
-Existing code to inspect first:
-
-- `Sources/LLMServerModels/ServerConfig.swift`
-- `Sources/LLMServerModels/RemoteProviderConfig.swift`
-- `Sources/LLMServerModels/SettingsDTO.swift`
-- `Sources/LLMServerModels/SettingsPatchDTO.swift`
-- `Sources/ServerCore/RequestPolicy.swift`
-- `Sources/ServerCore/SettingsHandler.swift`
-- `Sources/LLMServerPlus/CLICommandRunner.swift`
-- `Sources/LLMServerUI/AppStateStore.swift`
-- `Sources/LLMServerUI/SettingsView.swift`
-- `Sources/LLMServerUI/MenuBarViewModel.swift`
-- `Tests/ModelTests/ServerConfigTests.swift`
-- `Tests/ServerCoreTests/RequestPolicyTests.swift`
-- `Tests/UITests/MenuBarViewModelTests.swift`
-
-TDD tasks:
-
-- Add a `SecretStoring` protocol with an in-memory fake and a Keychain-backed
-  implementation. Test read, create, update, delete, malformed data, and
-  Keychain failure behavior without using the real user Keychain.
-- Add migration tests for legacy `auth_token` and provider API-key values:
-  successful migration, unavailable Keychain, missing legacy values, idempotent
-  repeat load, and save-after-migration removal from JSON.
-- Add config validation tests for loopback, exposed address, wildcard CORS,
-  token presence, explicit insecure override, and patch/reload behavior.
-- Add request-policy tests proving valid/invalid bearer tokens, public health,
-  configurable loopback behavior, and constant-time token equality through a
-  dedicated comparator.
-- Add endpoint-level tests for invalid exposed settings returning a typed,
-  actionable 4xx response rather than starting an unsafe server.
-- Add UI/view-model tests for token generation, masked token state, migration
-  warning, exposure acknowledgement, and settings persistence.
-
-Implementation tasks:
-
-1. Add a small `LLMServerModels` secret-reference DTO. Keep raw secret material
-   out of `SettingsDTO`, `/v1/settings`, request logs, and diagnostics.
-2. Add a `Security`-based Keychain adapter in a UI/CLI-support layer that uses
-   Data Protection Keychain and `kSecAttrAccessibleWhenUnlockedThisDeviceOnly`.
-   Keep the model DTOs free of Security framework imports.
-3. Generate tokens with `SecRandomCopyBytes`; encode URL-safe random data; do
-   not use `UUID` except as a documented last-resort failure path.
-4. Resolve secrets at every configuration entry point, not just one: the CLI
-   path (`CLICommandRunner.loadConfig` in
-   `Sources/LLMServerPlus/CLICommandRunner.swift`), the UI path
-   (`FileAppStateStore.loadConfig` in
-   `Sources/LLMServerUI/AppStateStore.swift`), and the settings patch merge in
-   `Sources/ServerCore/SettingsHandler.swift`. Support environment variables at
-   higher precedence for automation. Return a descriptive configuration error
-   when a required reference cannot resolve.
-5. Migrate legacy plaintext values atomically: write Keychain first, update the
-   config without plaintext second, and retain legacy config unchanged if either
-   operation fails.
-6. Add server config validation applied at CLI start, HTTP settings patch, UI
-   save/onboarding completion, and SIGHUP reload. Do not rely on UI validation
-   alone.
-7. For exposed instances, default CORS to no origins until origins are entered;
-   preserve `allowedOrigins: ["*"]` only for explicit legacy loopback configs
-   after documenting its behavior.
-8. Use a bytewise constant-time token comparison. Normalize only the configured
-   token at load time; do not trim an inbound bearer token before comparison.
-9. Update `API.md`, `README.md`, settings help, onboarding copy, and a release
-   note. Document the migration and headless environment-variable alternatives.
-
-Acceptance criteria:
-
-- A newly exposed server cannot start without a bearer token and an explicit
-  CORS policy, absent an intentionally named unsafe override.
-- Plaintext legacy secrets are migrated safely and are not reserialized.
-- Settings and diagnostics never return raw secret values.
-- CLI/provider workflows still work with environment-provided credentials.
-- Existing loopback users receive an intentional, documented compatibility path
-  rather than a silent breaking config change.
-
-Required verification:
-
-```bash
-swift build
-swift test
-Scripts/xcode-mlx.sh test
-Scripts/xcode-mlx.sh test-ui
-swiftlint --strict
-swiftformat --lint .
-periphery scan
-```
+Do not implement this phase. The optional `authToken` mechanism already
+exists for the rare case where extra protection is wanted (e.g. untrusted
+WiFi); no new build is needed.
 
 ## Phase 2: Lifecycle, Readiness, And Launch Ergonomics
 
@@ -858,8 +772,8 @@ requiring a foreground UI, chat workspace, or filesystem handoff.
 
 Preconditions (if reactivated):
 
-- Phase 1 is required, so API-triggered routines have a safe authentication
-  story.
+- Authentication for API-triggered routines follows ADR-001/002 (Tailscale is
+  the trust boundary; optional token remains available). Phase 1 was rejected.
 - Phase 5 is required only if a routine can opt into MCP tools; routines must
   record the exact configured tool policy, not merely append instructions to a
   prompt. A routines implementation without MCP tool support may ship first.

@@ -155,6 +155,14 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 
 The `LLMServerPlusUI.app` menu bar app automatically starts the bundled `llmserverplus` binary and provides quick access to status, settings, and logs. When you quit the app while the server is running, you are prompted to either keep the server running or stop it first.
 
+**Port conflict detection**: Before launching, the app checks whether the configured port is available. If it's already in use, an error is shown and the launch is blocked.
+
+**Unexpected termination**: If the server process exits unexpectedly, the app reports the exit status and automatically attempts to restart.
+
+**Launch at login**: Opt-in via Settings (uses macOS Login Items / `SMAppService`). The app launches on next login and follows its normal server lifecycle workflow.
+
+**Log rotation**: Server logs are written to `~/.llmserverplus/server.log` and rotated to `server.log.1` when they exceed 5 MB.
+
 ## Remote Providers
 
 ```bash

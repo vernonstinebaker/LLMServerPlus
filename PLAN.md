@@ -42,22 +42,31 @@ The v0.6.1 runtime has live validation for
 
 The local `../nativ` audit identified useful product and operational ideas,
 but its embedded Python server and workspace features do not fit this project.
-The approved opportunities are:
+The approved opportunities are grouped by track.
 
-1. Safe, production-quality UI distribution and updates.
-2. Secure secret storage and safer exposed-server defaults.
-3. One-click coding-agent and editor integration profiles.
-4. More robust model-library discovery and safety guidance.
-5. A curated, continuously verified MCP catalog.
-6. Durable server-owned routines, only after the server/security foundation is
-   complete.
-7. Opt-in durable aggregate metrics and targeted management-UI improvements.
+These opportunities map to phases below; the Phase Tracker is the authoritative
+ordering, not this list. The order is intentional.
 
-These opportunities map to Phases 0.5–8 below; the Phase Tracker is the
-authoritative ordering, not this list. The order is intentional. Do not build integrations, downloads, catalogs, or
-routines that create or disclose credentials before the secret and exposure
-work is complete. Do not publish Sparkle updates until the release signing and
-notarization path is reproducible.
+**Core track — directly harden the server or its distribution (execute in
+order):**
+
+1. Formatting and lint baseline cleanup (Phase 0.5).
+2. Secure secret storage and safer exposed-server defaults (Phase 1).
+3. Lifecycle, readiness, and UI launch ergonomics (Phase 2).
+4. Multi-root model-library discovery and fit guidance (Phase 4).
+5. Signed, notarized distribution (Phase 8). In-app auto-update (Sparkle) is
+   deferred while the app is for personal use only.
+
+**Deferred candidates — product-decision-gated, best-fit first:**
+
+6. One-click coding-agent and editor integration profiles (Phase 3).
+7. Curated, continuously verified MCP catalog (Phase 5).
+8. Opt-in durable aggregate metrics (Phase 6).
+9. Server-owned routines/scheduler (Phase 7) — weakest fit; orchestration
+   territory.
+
+Do not build integrations, downloads, catalogs, or routines that create or
+disclose credentials before the secret and exposure work (Phase 1) is complete.
 
 ## Verified Current State
 
@@ -119,21 +128,25 @@ Known gaps confirmed during the audit:
 
 ## Phase Tracker
 
-| Phase | Status | Goal | Depends On |
-| --- | --- | --- | --- |
-| 0 | Done | Evidence capture and plan replacement | None |
-| 0.5 | Not Started | Formatting and lint baseline cleanup | None |
-| 1 | Not Started | Secret persistence and exposed-server safety | Phase 0.5 |
-| 2 | Not Started | Lifecycle, readiness, and UI launch ergonomics | Phase 1 |
-| 3 | Not Started | Integration profile generation | Phase 1 |
-| 4 | Not Started | Multi-root model library and fit guidance | Phase 2 |
-| 5 | Not Started | Curated MCP catalog and verifier | Phase 1 |
-| 6 | Not Started | Opt-in durable metrics aggregates | Phase 1 |
-| 7 | Not Started | Server-owned routines | Phase 1 (5 and 6 only for their optional features) |
-| 8 | Not Started | Signed distribution, notarization, and updater | Phases 1, 2 |
-| 9 | Deferred | Foundation Models backend evaluation | Regional availability and API validation |
-| 10 | Deferred | Core AI backend evaluation | Demonstrated model-format value |
-| 11 | Watch Only | Upstream MLX/vMLX migration | External upstream releases |
+Phase numbers are stable identifiers; the **Track** column indicates execution
+grouping. Execute the Core track in order. Candidate phases require an explicit
+product decision before starting.
+
+| Phase | Status | Track | Goal | Depends On |
+| --- | --- | --- | --- | --- |
+| 0 | Done | Core | Evidence capture and plan replacement | None |
+| 0.5 | Not Started | Core | Formatting and lint baseline cleanup | None |
+| 1 | Not Started | Core | Secret persistence and exposed-server safety | Phase 0.5 |
+| 2 | Not Started | Core | Lifecycle, readiness, and UI launch ergonomics | Phase 1 |
+| 4 | Not Started | Core | Multi-root model library and fit guidance | Phase 2 |
+| 8 | Not Started | Core | Signed distribution and notarization | Phases 1, 2 |
+| 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 1 |
+| 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 1 |
+| 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 1 |
+| 7 | Deferred | Candidate | Server-owned routines | Phase 1 |
+| 9 | Deferred | Watch | Foundation Models backend evaluation | Regional availability and API validation |
+| 10 | Deferred | Watch | Core AI backend evaluation | Demonstrated model-format value |
+| 11 | Watch Only | Watch | Upstream MLX/vMLX migration | External upstream releases |
 
 ## Phase 0: Evidence Capture And Plan Replacement
 
@@ -361,87 +374,6 @@ swiftformat --lint .
 periphery scan
 ```
 
-## Phase 3: Coding-Agent And Editor Integration Profiles
-
-Status: Not Started.
-
-Goal: let users generate isolated, reviewable connection profiles for common
-tools without overwriting unmanaged user configuration.
-
-Initial supported targets, in implementation order:
-
-1. Claude Code and OpenCode.
-2. Codex, Pi, Aider, Goose, and Continue.
-3. Zed and OpenClaw.
-4. Cursor, Cline, VS Code, JetBrains, and other tools only when their current
-   configuration contract can be verified without writing fragile global files.
-
-Existing code to inspect first:
-
-- `README.md` client recipes.
-- `Sources/LLMServerUI/SettingsView.swift`
-- `Sources/LLMServerUI/MenuBarViewModel.swift`
-- `Sources/LLMServerModels/ModelInfo.swift`
-- `Sources/LLMServerModels/ModelCapabilities.swift`
-- `API.md`
-
-TDD tasks:
-
-- Add pure profile-rendering tests for every tool. Assert endpoint path,
-  selected model ID, auth environment variable name, capability-dependent
-  fields, escaping, and output syntax.
-- Add filesystem tests that create profiles in a temporary application-support
-  directory and never touch real dotfiles.
-- Add merge/non-destructive tests for formats that permit structured merge;
-  fail with an explanation instead of overwriting malformed or user-managed
-  config.
-- Add tests for token references: generated profiles must reference an
-  environment variable or user-selected Keychain export path, never write the
-  raw server token into a file.
-- Add view-model tests for available tools, selected model validation, preview,
-  copy, write, and launch command generation.
-
-Implementation tasks:
-
-1. Introduce `IntegrationProfile` models and a renderer per target under a new
-   UI-support module. Keep renderers pure and file I/O in a narrow manager.
-2. Generate owned files under
-   `~/Library/Application Support/LLMServerPlus/Integrations/` by default.
-   Give users an explicit export/copy action before modifying a tool's global
-   configuration.
-3. Model endpoint selection from actual server settings: OpenAI base URL,
-   Anthropic base URL, host/port, TLS state if added later, selected model, and
-   capabilities. Do not hardcode port 5801.
-4. For tools requiring a persistent token, create a named environment variable
-   and provide terminal launch commands. Do not display the token in command
-   history or profile previews.
-5. Add a Settings/Integrations section that presents support level, current
-   detection state, generated-file location, preview, copy, export, and restore
-   guidance. External tool launching is optional and must use quoted arguments.
-6. Update the client recipes in `README.md` to point to generated profiles and
-   retain manual setup instructions.
-
-Acceptance criteria:
-
-- Generated profiles are deterministic, syntactically valid, and isolated from
-  user-owned configuration by default.
-- A user can connect at least Claude Code, OpenCode, Codex, Pi, Aider, Goose,
-  Continue, Zed, and OpenClaw with the configured server/model.
-- No generated file or UI preview includes a raw bearer token.
-- External-tool version drift produces a visible unsupported/out-of-date state,
-  not a silent destructive rewrite.
-
-Required verification:
-
-```bash
-swift build
-swift test
-Scripts/xcode-mlx.sh test-ui
-swiftlint --strict
-swiftformat --lint .
-periphery scan
-```
-
 ## Phase 4: Multi-Root Model Library And Fit Guidance
 
 Status: Not Started.
@@ -534,9 +466,186 @@ swiftformat --lint .
 periphery scan
 ```
 
-## Phase 5: Curated MCP Catalog And Verification
+## Phase 8: Signed Distribution And Notarization
 
 Status: Not Started.
+
+Goal: turn the current local deployment flow into a reproducible, verifiable
+production distribution for the UI app. In-app auto-update (Sparkle) is
+deferred while the app is for personal use only; revisit if and when wider
+distribution is needed.
+
+Scope constraints:
+
+- In-app updates are deferred. The app is currently for personal use only; add
+  Sparkle/in-app auto-update only if and when wider distribution is warranted.
+- The standalone CLI needs its own signed archive/Homebrew distribution plan.
+- Do not check certificates, private keys, notarization credentials, EdDSA
+  private keys, appcasts, or exported archives into the repository.
+- Do not weaken hardened runtime or library validation merely to make signing
+  pass. Any entitlement change needs packaged-app MLX validation.
+
+Existing code to inspect first:
+
+- `project.yml`
+- `Xcode/Info.plist`
+- `Xcode/LLMServerPlus.entitlements`
+- `Scripts/xcode-mlx.sh`
+- `docs/releases/v0.6.1.md`
+- `.github/workflows/ci.yml`
+
+TDD and release-contract tasks:
+
+- Add script tests or deterministic dry runs for archive paths, required
+  environment variables, version/tag agreement, missing signing material, and
+  absence of secret files in the archive.
+- Add a release smoke test that validates the outer bundle and every nested
+  Mach-O executable/framework, the embedded Metal bundle, expected version,
+  and isolated `/health` plus authenticated-route lifecycle.
+- Add a Gatekeeper/notarization verification step against the final stapled DMG
+  on a clean test location.
+
+Implementation tasks:
+
+1. Harden the existing version injection instead of adding a new one:
+   `project.yml` already sets `CFBundleShortVersionString` and
+   `CFBundleVersion` from the git tag/commit in a post-build script. Verify
+   tag/commit agreement, fail release builds when git metadata is missing or
+   the tree is dirty, and confirm tracked plist files are never mutated.
+2. Add Developer ID signing configuration via ignored local/CI xcconfig or
+   environment values. Sign nested executable/framework content inside-out,
+   then sign the outer application with hardened runtime and timestamp.
+3. Add archive, DMG, notarization, stapling, and assessment scripts under
+   `Scripts/release/`. Make each script fail closed on missing credentials or
+   unsigned nested code.
+4. Add a release CI workflow that uses temporary keychains, restricted file
+   permissions, explicit secret presence checks, and artifact retention.
+5. Add a separate CLI release artifact plan and document that it is not updated
+   by the UI updater (when one exists).
+6. Audit `com.apple.security.cs.disable-library-validation` against the
+   Developer ID/notarized bundle. Remove it only after live MLX serving from the
+   final packaged app passes; retain it with a documented rationale otherwise.
+7. Update install, upgrade, rollback, signing, and incident documentation.
+
+Acceptance criteria:
+
+- A clean checkout plus authorized CI secrets can produce a signed, notarized,
+  stapled DMG and verify it before publication.
+- The installed packaged application serves local MLX models, including a live
+  Metal-backed request, after Gatekeeper assessment.
+- Rollback is a documented prior signed release, not an ad-hoc bundle copy.
+
+Required verification:
+
+```bash
+swift build
+swift test
+Scripts/xcode-mlx.sh test
+Scripts/xcode-mlx.sh test-ui
+Scripts/xcode-mlx.sh build --release
+swiftlint --strict
+swiftformat --lint .
+periphery scan
+Scripts/release/verify_release_bundle.sh <path-to-app>
+```
+
+## Deferred Candidate Phases
+
+The phases below are **not** part of the core track. Each requires an explicit
+product decision before starting. They are ordered best-fit first; the highest
+is a natural extension of the server's existing use, the lowest is orchestration
+territory that sits least comfortably inside a focused inference server.
+
+### Phase 3: Coding-Agent And Editor Integration Profiles
+
+Status: Deferred.
+
+Fit rationale: strong fit because the product's primary consumers are coding
+agents and editors, but it is convenience glue rather than a capability gap.
+
+Goal: let users generate isolated, reviewable connection profiles for common
+tools without overwriting unmanaged user configuration.
+
+Initial supported targets, in implementation order:
+
+1. Claude Code and OpenCode.
+2. Codex, Pi, Aider, Goose, and Continue.
+3. Zed and OpenClaw.
+4. Cursor, Cline, VS Code, JetBrains, and other tools only when their current
+   configuration contract can be verified without writing fragile global files.
+
+Existing code to inspect first:
+
+- `README.md` client recipes.
+- `Sources/LLMServerUI/SettingsView.swift`
+- `Sources/LLMServerUI/MenuBarViewModel.swift`
+- `Sources/LLMServerModels/ModelInfo.swift`
+- `Sources/LLMServerModels/ModelCapabilities.swift`
+- `API.md`
+
+TDD tasks:
+
+- Add pure profile-rendering tests for every tool. Assert endpoint path,
+  selected model ID, auth environment variable name, capability-dependent
+  fields, escaping, and output syntax.
+- Add filesystem tests that create profiles in a temporary application-support
+  directory and never touch real dotfiles.
+- Add merge/non-destructive tests for formats that permit structured merge;
+  fail with an explanation instead of overwriting malformed or user-managed
+  config.
+- Add tests for token references: generated profiles must reference an
+  environment variable or user-selected Keychain export path, never write the
+  raw server token into a file.
+- Add view-model tests for available tools, selected model validation, preview,
+  copy, write, and launch command generation.
+
+Implementation tasks:
+
+1. Introduce `IntegrationProfile` models and a renderer per target under a new
+   UI-support module. Keep renderers pure and file I/O in a narrow manager.
+2. Generate owned files under
+   `~/Library/Application Support/LLMServerPlus/Integrations/` by default.
+   Give users an explicit export/copy action before modifying a tool's global
+   configuration.
+3. Model endpoint selection from actual server settings: OpenAI base URL,
+   Anthropic base URL, host/port, TLS state if added later, selected model, and
+   capabilities. Do not hardcode port 5801.
+4. For tools requiring a persistent token, create a named environment variable
+   and provide terminal launch commands. Do not display the token in command
+   history or profile previews.
+5. Add a Settings/Integrations section that presents support level, current
+   detection state, generated-file location, preview, copy, export, and restore
+   guidance. External tool launching is optional and must use quoted arguments.
+6. Update the client recipes in `README.md` to point to generated profiles and
+   retain manual setup instructions.
+
+Acceptance criteria:
+
+- Generated profiles are deterministic, syntactically valid, and isolated from
+  user-owned configuration by default.
+- A user can connect at least Claude Code, OpenCode, Codex, Pi, Aider, Goose,
+  Continue, Zed, and OpenClaw with the configured server/model.
+- No generated file or UI preview includes a raw bearer token.
+- External-tool version drift produces a visible unsupported/out-of-date state,
+  not a silent destructive rewrite.
+
+Required verification:
+
+```bash
+swift build
+swift test
+Scripts/xcode-mlx.sh test-ui
+swiftlint --strict
+swiftformat --lint .
+periphery scan
+```
+
+### Phase 5: Curated MCP Catalog And Verification
+
+Status: Deferred.
+
+Fit rationale: the app already hosts MCP; a catalog is a browse/install
+convenience layer, lower priority than the core hardening track.
 
 Goal: offer a small, pinned, continuously verified catalog of MCP server
 templates on top of the existing MCP transport/runtime.
@@ -616,12 +725,23 @@ swiftformat --lint .
 periphery scan
 ```
 
-## Phase 6: Opt-In Durable Aggregate Metrics
+### Phase 6: Opt-In Durable Aggregate Metrics
 
-Status: Not Started.
+Status: Deferred.
+
+Fit rationale: borderline scope creep. The app already has request logs and an
+Insights view; a metrics database is analytics-product surface area and should
+only proceed on an explicit product decision.
 
 Goal: complement bounded request logs with privacy-aware aggregate operational
 metrics without adding latency to streaming inference.
+
+Decisions to make before implementation:
+
+- Persistence dependency. Choose between Apple's system `SQLite3` module (no
+  new package dependency) and a pinned SwiftPM SQLite package. Neither exists
+  in `Package.swift` today. Record the choice and rationale in the phase notes
+  before writing store tests. Do not introduce a generic ORM either way.
 
 Design constraints:
 
@@ -635,13 +755,6 @@ Design constraints:
   do not introduce a generic ORM without a demonstrated need.
 - Retention, clear/export behavior, and database path are explicit configuration
   with safe defaults.
-
-Decisions to make before implementation:
-
-- Persistence dependency. Choose between Apple's system `SQLite3` module (no
-  new package dependency) and a pinned SwiftPM SQLite package. Neither exists
-  in `Package.swift` today. Record the choice and rationale in the phase notes
-  before writing store tests. Do not introduce a generic ORM either way.
 
 Existing code to inspect first:
 
@@ -705,14 +818,21 @@ swiftformat --lint .
 periphery scan
 ```
 
-## Phase 7: Server-Owned Routines
+### Phase 7: Server-Owned Routines
 
-Status: Not Started.
+Status: Deferred.
+
+Fit rationale: weakest match. Scheduled prompt jobs with persisted results,
+cron, and run history are orchestration/workflow territory that sits least
+comfortably inside a focused inference server. Reconsider only if there is an
+explicit decision to add a server-side scheduling layer; otherwise the natural
+home for job scheduling is a client (coding agent, chat app) over the existing
+APIs.
 
 Goal: provide durable scheduled and API-triggered inference jobs without
 requiring a foreground UI, chat workspace, or filesystem handoff.
 
-Preconditions:
+Preconditions (if reactivated):
 
 - Phase 1 is required, so API-triggered routines have a safe authentication
   story.
@@ -789,93 +909,6 @@ swiftformat --lint .
 periphery scan
 ```
 
-## Phase 8: Signed Distribution, Notarization, And Updates
-
-Status: Not Started.
-
-Goal: turn the current local deployment flow into a reproducible, verifiable
-production distribution for the UI app.
-
-Scope constraints:
-
-- Sparkle updates only `LLMServerPlusUI.app`. Do not promise automatic update of
-  a separately installed CLI binary.
-- The standalone CLI needs its own signed archive/Homebrew distribution plan.
-- Do not check certificates, private keys, notarization credentials, EdDSA
-  private keys, appcasts, or exported archives into the repository.
-- Do not weaken hardened runtime or library validation merely to make signing
-  pass. Any entitlement change needs packaged-app MLX validation.
-
-Existing code to inspect first:
-
-- `project.yml`
-- `Xcode/Info.plist`
-- `Xcode/LLMServerPlus.entitlements`
-- `Scripts/xcode-mlx.sh`
-- `docs/releases/v0.6.1.md`
-- `.github/workflows/ci.yml`
-
-TDD and release-contract tasks:
-
-- Add script tests or deterministic dry runs for archive paths, required
-  environment variables, version/tag agreement, missing signing material, and
-  absence of secret files in the archive.
-- Add a release smoke test that validates the outer bundle and every nested
-  Mach-O executable/framework, the embedded Metal bundle, expected version,
-  and isolated `/health` plus authenticated-route lifecycle.
-- Add a Gatekeeper/notarization verification step against the final stapled DMG
-  on a clean test location.
-- Add appcast verification tests for version, enclosure hash/signature, HTTPS
-  URL, and release notes link.
-
-Implementation tasks:
-
-1. Harden the existing version injection instead of adding a new one:
-   `project.yml` already sets `CFBundleShortVersionString` and
-   `CFBundleVersion` from the git tag/commit in a post-build script. Verify
-   tag/commit agreement, fail release builds when git metadata is missing or
-   the tree is dirty, and confirm tracked plist files are never mutated.
-2. Add Developer ID signing configuration via ignored local/CI xcconfig or
-   environment values. Sign nested executable/framework content inside-out,
-   then sign the outer application with hardened runtime and timestamp.
-3. Add archive, DMG, notarization, stapling, and assessment scripts under
-   `Scripts/release/`. Make each script fail closed on missing credentials or
-   unsigned nested code.
-4. Add Sparkle only after signing architecture is in place. Generate an
-   EdDSA-signed HTTPS appcast and verify the published tagged and latest feeds
-   after upload.
-5. Add a release CI workflow that uses temporary keychains, restricted file
-   permissions, explicit secret presence checks, and artifact retention.
-6. Add a separate CLI release artifact plan and document that it is not updated
-   by the UI updater.
-7. Audit `com.apple.security.cs.disable-library-validation` against the
-   Developer ID/notarized bundle. Remove it only after live MLX serving from the
-   final packaged app passes; retain it with a documented rationale otherwise.
-8. Update install, upgrade, rollback, signing, and incident documentation.
-
-Acceptance criteria:
-
-- A clean checkout plus authorized CI secrets can produce a signed, notarized,
-  stapled DMG and verify it before publication.
-- The installed packaged application serves local MLX models, including a live
-  Metal-backed request, after Gatekeeper assessment.
-- Sparkle updates are signed, HTTPS-hosted, and independently verified.
-- Rollback is a documented prior signed release, not an ad-hoc bundle copy.
-
-Required verification:
-
-```bash
-swift build
-swift test
-Scripts/xcode-mlx.sh test
-Scripts/xcode-mlx.sh test-ui
-Scripts/xcode-mlx.sh build --release
-swiftlint --strict
-swiftformat --lint .
-periphery scan
-Scripts/release/verify_release_bundle.sh <path-to-app>
-```
-
 ## Deferred And Watch Items
 
 ### Foundation Models Backend
@@ -892,7 +925,7 @@ explicitly selected, tested with fakes, and never replace MLX by default.
 
 Status: Deferred.
 
-There is no demonstrated Core AI path that serves the project’s Hugging Face
+There is no demonstrated Core AI path that serves the project's Hugging Face
 safetensors models better than MLX. Reopen only after direct SDK validation
 shows compatible model loading and benchmark evidence for latency, memory, and
 stability.

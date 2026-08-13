@@ -331,7 +331,7 @@ periphery scan
 
 ## Phase 4: Model Discovery Hardening And Fit Guidance
 
-Status: Not Started.
+Status: Complete.
 
 Goal: make single-root model discovery correct, honest about loadability,
 and informative about memory fit — without multi-root scaffolding or

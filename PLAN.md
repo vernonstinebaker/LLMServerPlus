@@ -240,7 +240,7 @@ WiFi); no new build is needed.
 
 ## Phase 2: Lifecycle, Readiness, And Launch Ergonomics
 
-Status: In Progress.
+Status: Complete.
 
 ### 2026-08-13 — Phase 2 started
 
@@ -255,10 +255,9 @@ Completed:
 - Task 3 (log rotation): `ServerLogStore.rotateIfNeeded` at 5 MB, `recentLines` API — 7 tests. Wired into `configureLogging`.
 - Task 4 (exit status): `DetachedServerHandle.terminationStatus` via `OSAllocatedUnfairLock` — 4 tests. `MenuBarController` surfaces exit code in `lastError` with restart guidance.
 - Task 5 (Login Items): `AppLaunchState.launchAtLogin` persisted, `MenuBarViewModel.setLaunchAtLogin` with injected toggle — 4 tests. `MenuBarController` wires to `SMAppService.mainApp`.
-
-Remaining:
-- Task 6: Document port conflicts, `/health`, shutdown, login-item behavior (API.md / README.md).
-- Release smoke test: exercise bundled `Contents/MacOS/llmserverplus` (existing `MenuBarAppProcessTests` covers this under Xcode env vars).
+- Lifecycle integration test: start server with auth, verify 401/200 on `/settings`, stop — 1 test.
+- Release smoke test: launch bundled `Contents/MacOS/llmserverplus`, await health, shutdown, verify exit — gated behind env vars.
+- Task 6 (documentation): API.md and README.md updated with port conflicts, `/health`, shutdown, login items, log rotation.
 
 Goal: make server management predictable without coupling the UI to server
 internals.

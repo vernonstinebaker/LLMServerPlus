@@ -1,5 +1,9 @@
 import Foundation
 import LLMServerModels
+import MLXEmbedders
+import MLXLLM
+@preconcurrency import MLXLMCommon
+import MLXVLM
 
 public struct ModelDiscovery {
     private let fm: FileManager
@@ -9,8 +13,7 @@ public struct ModelDiscovery {
     }
 
     public func scanModels(at rootPath: String) -> [ModelInfo] {
-        let rootURL = URL(filePath: rootPath, directoryHint: .isDirectory)
-        return scanModels(at: rootURL)
+        scanModels(at: URL(filePath: rootPath, directoryHint: .isDirectory))
     }
 
     public func scanModels(at rootURL: URL) -> [ModelInfo] {
@@ -33,11 +36,27 @@ public struct ModelDiscovery {
                     options: [.skipsHiddenFiles]
                 ) else { continue }
 
-            for repoDir in repoDirs where isValidModel(at: repoDir) {
+            for repoDir in repoDirs {
+                guard isValidModel(at: repoDir) else { continue }
                 let orgName = orgDir.lastPathComponent
                 let repoName = repoDir.lastPathComponent
                 let id = "\(orgName)/\(repoName)"
                 let size = directorySize(at: repoDir)
+                let config = jsonObject(at: repoDir.appendingPathComponent("config.json"))
+                let quantBits = quantizationBits(from: config)
+                let modDate = modificationDate(at: repoDir)
+
+                var caps = capabilities(at: repoDir, modelID: id)
+                if caps.unsupportedReason == nil {
+                    caps.unsupportedReason = validationReason(at: repoDir, config: config)
+                }
+
+                let memoryFit = MemoryFitEstimate.estimate(
+                    modelWeightsBytes: size,
+                    quantizationBits: quantBits,
+                    availableMemoryBytes: Int64(ProcessInfo.processInfo.physicalMemory),
+                    wiredLimitBytes: nil
+                )
 
                 models.append(ModelInfo(
                     id: id,
@@ -46,7 +65,10 @@ public struct ModelDiscovery {
                     sizeBytes: size,
                     format: .safetensors,
                     contextLength: contextLength(at: repoDir),
-                    capabilities: capabilities(at: repoDir, modelID: id)
+                    capabilities: caps,
+                    quantizationBits: quantBits,
+                    modificationDate: modDate,
+                    memoryFit: memoryFit
                 ))
             }
         }
@@ -128,6 +150,124 @@ public struct ModelDiscovery {
             .map(\.id)
     }
 
+    // MARK: - Validation
+
+    private func validationReason(at url: URL, config: [String: Any]) -> String? {
+        if !isConfigParseable(at: url.appendingPathComponent("config.json")) {
+            return "config.json is not valid JSON"
+        }
+
+        if let shardReason = shardValidationReason(at: url) {
+            return shardReason
+        }
+
+        if !hasNonZeroWeights(at: url) {
+            return "Safetensors weights are empty or missing"
+        }
+
+        if let typeReason = modelTypeValidationReason(at: url, config: config) {
+            return typeReason
+        }
+
+        return nil
+    }
+
+    private func isConfigParseable(at url: URL) -> Bool {
+        guard let data = try? Data(contentsOf: url) else { return false }
+        return (try? JSONSerialization.jsonObject(with: data)) != nil
+    }
+
+    private func shardValidationReason(at url: URL) -> String? {
+        let indexURL = url.appendingPathComponent("model.safetensors.index.json")
+        guard fm.fileExists(atPath: indexURL.path) else { return nil }
+
+        guard
+            let data = try? Data(contentsOf: indexURL),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let weightMap = object["weight_map"] as? [String: String] else
+        {
+            return "model.safetensors.index.json is not valid JSON"
+        }
+
+        let shardNames = Set(weightMap.values)
+        for shardName in shardNames.sorted() where !fm.fileExists(atPath: url.appendingPathComponent(shardName).path) {
+            return "Missing shard: \(shardName)"
+        }
+        return nil
+    }
+
+    private func hasNonZeroWeights(at url: URL) -> Bool {
+        guard
+            let contents = try? fm.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: [.fileSizeKey],
+                options: [.skipsHiddenFiles]
+            ) else { return false }
+
+        for fileURL in contents where fileURL.pathExtension == "safetensors" {
+            if
+                let resolved = try? fileURL.resolvingSymlinksInPath(),
+                let attrs = try? fm.attributesOfItem(atPath: resolved.path),
+                let size = attrs[.size] as? NSNumber,
+                size.int64Value > 0
+            {
+                return true
+            }
+        }
+        return false
+    }
+
+    private func modelTypeValidationReason(at url: URL, config: [String: Any]) -> String? {
+        guard let rawType = config["model_type"] as? String else { return nil }
+        let modelType = rawType.lowercased()
+
+        let isVLM = isVisionModel(at: url)
+        let isEmbedding = isEmbeddingModel(
+            modelType: modelType,
+            architectures: (config["architectures"] as? [String] ?? []).map { $0.lowercased() },
+            id: url.lastPathComponent.lowercased()
+        )
+
+        let knownTypes: Set<String> = knownLLMTypes
+            .union(knownVLMTypes)
+            .union(knownEmbedderTypes)
+
+        if !knownTypes.contains(modelType) {
+            return "Unsupported model type: \(modelType)"
+        }
+        return nil
+    }
+
+    // MARK: - Metadata helpers
+
+    private func quantizationBits(from config: [String: Any]) -> Int? {
+        if
+            let quant = config["quantization"] as? [String: Any],
+            let bits = quant["bits"] as? Int
+        {
+            return bits
+        }
+        if
+            let quant = config["quantization"] as? [String: Any],
+            let bits = quant["bits"] as? NSNumber
+        {
+            return bits.intValue
+        }
+        return nil
+    }
+
+    private func modificationDate(at url: URL) -> Date? {
+        if
+            let attrs = try? fm.attributesOfItem(atPath: url.path),
+            let date = attrs[.modificationDate] as? Date
+        {
+            return date
+        }
+        return nil
+    }
+
+    // MARK: - Private helpers
+
     private func contextLength(at url: URL) -> Int64? {
         let config = jsonObject(at: url.appendingPathComponent("config.json"))
         let keys = ["max_position_embeddings", "sliding_window", "model_max_length", "max_sequence_length"]
@@ -185,10 +325,51 @@ public struct ModelDiscovery {
         guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
         var size: Int64 = 0
         while let fileURL = enumerator.nextObject() as? URL {
-            if let fileSize = try? fileURL.resourceValues(forKeys: [.fileSizeKey]).fileSize {
-                size += Int64(fileSize)
+            let resolvedURL = (try? fileURL.resolvingSymlinksInPath()) ?? fileURL
+            if
+                let attrs = try? fm.attributesOfItem(atPath: resolvedURL.path),
+                let fileSize = attrs[.size] as? NSNumber
+            {
+                size += fileSize.int64Value
             }
         }
         return size
     }
 }
+
+// MARK: - Known model types (mirrors vMLX registries)
+
+private let knownLLMTypes: Set<String> = [
+    "mistral", "mixtral", "llama", "phi", "phi3", "phimoe",
+    "gemma", "gemma2", "gemma3", "gemma3_text", "gemma3n",
+    "gemma4", "gemma4_unified", "gemma4_text",
+    "qwen2", "qwen3", "qwen3_moe", "qwen3_next",
+    "qwen3_5", "qwen3_5_moe", "qwen3_5_text",
+    "nanbeige", "minicpm", "starcoder2", "cohere", "openelm",
+    "internlm2", "deepseek_v2", "deepseek_v3",
+    "granite", "granitemoehybrid",
+    "mimo", "mimo_v2_flash", "minimax",
+    "glm4", "glm4_moe", "glm4_moe_lite",
+    "acereason", "falcon_h1", "bitnet", "smollm3",
+    "ernie4_5", "lfm2", "baichuan_m1", "exaone4",
+    "gpt_oss", "lille-130m", "olmoe", "olmo2", "olmo3",
+    "bailing_moe", "lfm2_moe", "nanochat",
+    "nemotron_h", "afmoe", "jamba", "mamba2",
+    "mistral3", "apertus", "hunyuan_v1_dense",
+    "nemotron_labs_diffusion"
+]
+
+private let knownVLMTypes: Set<String> = [
+    "paligemma", "qwen2_vl", "qwen2_5_vl", "qwen3_vl", "qwen3_vl_moe",
+    "qwen3_5", "qwen3_5_moe",
+    "idefics3", "gemma3", "gemma4", "gemma4_unified",
+    "smolvlm", "fastvlm", "llava_qwen2",
+    "pixtral", "mistral3", "lfm2_vl", "lfm2-vl",
+    "glm_ocr", "muse_glimmer"
+]
+
+private let knownEmbedderTypes: Set<String> = [
+    "bert", "roberta", "xlm-roberta", "distilbert",
+    "nomic_bert", "qwen3", "lfm2",
+    "gemma3", "gemma3_text", "gemma3n"
+]

@@ -240,7 +240,14 @@ WiFi); no new build is needed.
 
 ## Phase 2: Lifecycle, Readiness, And Launch Ergonomics
 
-Status: Not Started.
+Status: In Progress.
+
+### 2026-08-13 — Phase 2 started
+
+Status: In Progress.
+Objective: start with the Darwin bind preflight utility (port availability classification).
+Decisions: build on existing `DetachedServerController.configureLogging` server.log redirection; do not add a parallel ring buffer. /ready not needed yet (no async init beyond bind).
+Next action: write failing tests for `ServerPortProbe`, then implement.
 
 Goal: make server management predictable without coupling the UI to server
 internals.

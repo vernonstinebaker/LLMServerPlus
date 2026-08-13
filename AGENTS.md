@@ -158,7 +158,7 @@ The current local inference dependencies are:
 
 - MLX-Swift: official `ml-explore/mlx-swift` declared from `0.31.4` (the lock file currently resolves `0.31.6`)
 - vMLX: `vernonstinebaker/vmlx-swift-lm` at `dda0d2c49e62b4492ead9379e7ba4760495d150b` on `llmserverplus/2026-08-upstream-sync`. It rebases the required BatchEngine, CacheCoordinator, and DFlash/DDTree delta onto `ml-explore/mlx-swift-lm` main as of 2026-08-11, adds Muse Glimmer and Nemotron 3.5 Lightning support, routes framed protocol output through BatchEngine decoders, and preserves model continuation state for warm cache reuse.
-- LLMServerPlus opts out of vMLX's default-enabled `FoundationModelsIntegration` trait (`Package.swift` `traits: []`); the deferred `MLXFoundationModels` target (Phase 8) is not built. Re-enable only if Phase 8 is reactivated and the fork compiles against the then-current FoundationModels API.
+- LLMServerPlus opts out of vMLX's default-enabled `FoundationModelsIntegration` trait (`Package.swift` `traits: []`); the deferred `MLXFoundationModels` target (Foundation Models backend) is not built. Re-enable only if that work is reactivated and the fork compiles against the then-current FoundationModels API.
 
 Track the following upstream dependency changes as external follow-up, not as a blocker for the current pinned pair:
 

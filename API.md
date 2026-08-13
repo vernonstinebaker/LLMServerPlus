@@ -122,6 +122,64 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 {"status":"healthy","name":"llmserverplus"}
 ```
 
+### Server Lifecycle
+
+#### Port conflict detection (UI)
+
+Before launching the server process, `LLMServerPlusUI.app` performs a
+Darwin bind preflight via `ServerPortProbe` on the configured host and
+port. If the port is already in use, the UI shows an error and does not
+attempt to launch. This is advisory — the actual bind in `LLMServer`
+remains authoritative because the port may be claimed after preflight.
+
+#### `/health` (liveness)
+
+`GET /health` is a cheap, model-independent liveness endpoint. It returns
+200 as soon as the NIO server channel is bound. It does not indicate that
+any model is loaded or that a models directory is accessible.
+
+There is no `/ready` endpoint. On-demand model loading means there is no
+asynchronous initialization state that liveness cannot already represent.
+
+#### Shutdown
+
+| Method | Path | Description |
+|---|---|---|
+| `POST` | `/v1/shutdown` | Gracefully shut down the server |
+
+The shutdown endpoint closes the NIO channel, stops the event loop group,
+and calls `exit(0)`. The process terminates after the response is sent.
+
+From the CLI:
+```bash
+llmserverplus stop                # stops the server on the configured port
+curl -X POST http://127.0.0.1:5801/v1/shutdown   # direct shutdown
+```
+
+When the UI app is running and the server is active, quitting the app
+prompts the user to either keep the server running or stop it first.
+
+#### Unexpected termination
+
+If the child server process exits unexpectedly, the UI reports the exit
+status in the error banner and automatically attempts a restart after a
+brief delay.
+
+#### Log rotation
+
+The child server's stdout/stderr is redirected to
+`~/.llmserverplus/server.log`. Before each launch, if the log exceeds 5 MB
+it is rotated to `server.log.1` (replacing any previous backup). Recent
+log lines are available via `ServerLogStore.recentLines`.
+
+#### Login Items
+
+`LLMServerPlusUI.app` supports opt-in launch at login via
+`SMAppService.mainApp`. When enabled in Settings, the app registers with
+macOS Login Items. On next login, the app launches and follows its normal
+server lifecycle workflow (preflight, launch, health check). The user
+must approve the login item in macOS System Settings the first time.
+
 ---
 
 ### Models

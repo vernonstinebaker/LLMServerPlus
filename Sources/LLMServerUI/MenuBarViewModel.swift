@@ -8,6 +8,7 @@ import os.log
 public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var config: ServerConfig
     @Published public private(set) var launchState: AppLaunchState
+    @Published public private(set) var launchAtLoginEnabled: Bool
     @Published public private(set) var isBusy = false
     @Published public private(set) var endpointReachable = false
     @Published public private(set) var providerState: ServiceIndicatorState = .unavailable
@@ -34,6 +35,7 @@ public final class MenuBarViewModel: ObservableObject {
     private let quitAllAction: (() -> Void)?
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
+    private let launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)?
     private let serverModelsFetcher: @Sendable (String, Int) async -> (
         local: [LocalModelInfo]?,
         remote: [LocalModelInfo]?
@@ -50,6 +52,7 @@ public final class MenuBarViewModel: ObservableObject {
         quitAllAction: (() -> Void)? = nil,
         diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
+        launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)? = nil,
         serverModelsFetcher: (@Sendable (String, Int) async -> (local: [LocalModelInfo]?, remote: [LocalModelInfo]?))? =
             nil
     ) {
@@ -60,6 +63,7 @@ public final class MenuBarViewModel: ObservableObject {
         self.quitAllAction = quitAllAction
         self.diagnosticsProvider = diagnosticsProvider
         self.configMutator = configMutator
+        self.launchAtLoginToggle = launchAtLoginToggle
         self.serverModelsFetcher = serverModelsFetcher ?? { host, port in
             async let local = MenuBarViewModel.fetchModelsFromServer(
                 host: host,
@@ -78,6 +82,7 @@ public final class MenuBarViewModel: ObservableObject {
         let initialLaunchState = (try? store.loadLaunchState()) ?? AppLaunchState()
         config = initialConfig
         launchState = initialLaunchState
+        launchAtLoginEnabled = initialLaunchState.launchAtLogin
         editableConfig = initialConfig
     }
 
@@ -400,6 +405,20 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func stopServer() {
         stopServerAction?()
+    }
+
+    public func setLaunchAtLogin(_ enabled: Bool) async {
+        if let toggle = launchAtLoginToggle {
+            do {
+                try await toggle(enabled)
+            } catch {
+                lastError = error.localizedDescription
+                return
+            }
+        }
+        launchState.launchAtLogin = enabled
+        launchAtLoginEnabled = enabled
+        try? store.saveLaunchState(launchState)
     }
 
     public func startDiagnosticsPolling(interval: Duration = .seconds(10)) {

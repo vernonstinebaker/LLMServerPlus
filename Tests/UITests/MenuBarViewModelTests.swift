@@ -557,6 +557,89 @@ struct MenuBarViewModelTests {
 
         #expect(viewModel.cacheStats == expectedStats)
     }
+
+    @Test("launchAtLogin reflects stored launch state on init")
+    func launchAtLoginReadsStoredState() {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(),
+            launchState: .init(hasCompletedOnboarding: true, launchAtLogin: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        #expect(viewModel.launchAtLoginEnabled)
+    }
+
+    @Test("setLaunchAtLogin(true) persists and calls toggle closure")
+    func setLaunchAtLoginTrue() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(),
+            launchState: .init(hasCompletedOnboarding: true, launchAtLogin: false)
+        )
+        let recorder = ToggleCallRecorder()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            launchAtLoginToggle: { enabled in
+                await recorder.record(enabled)
+            }
+        )
+
+        await viewModel.setLaunchAtLogin(true)
+
+        #expect(viewModel.launchAtLoginEnabled)
+        #expect(await recorder.calls == [true])
+        #expect(try store.loadLaunchState().launchAtLogin)
+    }
+
+    @Test("setLaunchAtLogin(false) persists and calls toggle closure")
+    func setLaunchAtLoginFalse() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(),
+            launchState: .init(hasCompletedOnboarding: true, launchAtLogin: true)
+        )
+        let recorder = ToggleCallRecorder()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            launchAtLoginToggle: { enabled in
+                await recorder.record(enabled)
+            }
+        )
+
+        await viewModel.setLaunchAtLogin(false)
+
+        #expect(!viewModel.launchAtLoginEnabled)
+        #expect(await recorder.calls == [false])
+        #expect(try !store.loadLaunchState().launchAtLogin)
+    }
+
+    @Test("setLaunchAtLogin sets error and does not persist when toggle throws")
+    func setLaunchAtLoginErrorOnThrow() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(),
+            launchState: .init(hasCompletedOnboarding: true, launchAtLogin: false)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            launchAtLoginToggle: { _ in
+                throw URLError(.cannotConnectToHost)
+            }
+        )
+
+        await viewModel.setLaunchAtLogin(true)
+
+        #expect(!viewModel.launchAtLoginEnabled)
+        #expect(viewModel.lastError != nil)
+        #expect(try !store.loadLaunchState().launchAtLogin)
+    }
 }
 
 private actor LockedCounter {
@@ -569,5 +652,17 @@ private actor LockedCounter {
 
     var count: Int {
         _value
+    }
+}
+
+private actor ToggleCallRecorder {
+    private var _calls: [Bool] = []
+
+    func record(_ enabled: Bool) {
+        _calls.append(enabled)
+    }
+
+    var calls: [Bool] {
+        _calls
     }
 }

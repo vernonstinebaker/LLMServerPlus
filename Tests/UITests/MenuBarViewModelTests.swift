@@ -653,6 +653,38 @@ private actor LockedCounter {
     var count: Int {
         _value
     }
+
+    @Test("AppLaunchState decodes missing launchAtLogin as false (backward compat)")
+    func launchStateBackwardCompat() throws {
+        let json = Data(#"{"hasCompletedOnboarding":true}"#.utf8)
+        let state = try JSONCoding.decode(AppLaunchState.self, from: json)
+        #expect(state.hasCompletedOnboarding)
+        #expect(!state.launchAtLogin)
+    }
+
+    @Test("AppLaunchState decodes missing hasCompletedOnboarding as false (backward compat)")
+    func launchStateMissingOnboarding() throws {
+        let json = Data(#"{"launchAtLogin":true}"#.utf8)
+        let state = try JSONCoding.decode(AppLaunchState.self, from: json)
+        #expect(!state.hasCompletedOnboarding)
+        #expect(state.launchAtLogin)
+    }
+
+    @Test("AppLaunchState decodes empty JSON object as all false")
+    func launchStateEmptyObject() throws {
+        let json = Data("{}".utf8)
+        let state = try JSONCoding.decode(AppLaunchState.self, from: json)
+        #expect(!state.hasCompletedOnboarding)
+        #expect(!state.launchAtLogin)
+    }
+
+    @Test("AppLaunchState round-trips through encode/decode")
+    func launchStateRoundTrip() throws {
+        let original = AppLaunchState(hasCompletedOnboarding: true, launchAtLogin: true)
+        let data = try JSONCoding.encode(original)
+        let decoded = try JSONCoding.decode(AppLaunchState.self, from: data)
+        #expect(decoded == original)
+    }
 }
 
 private actor ToggleCallRecorder {

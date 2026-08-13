@@ -16,6 +16,55 @@ struct ServerLifecycleTests {
         try await server.stop()
         #expect(await !(server.isRunning))
     }
+
+    @Test("authenticated non-public route rejects without token and accepts with token")
+    func authenticatedRouteEnforcesToken() async throws {
+        let config = ServerConfig(
+            port: 0,
+            authToken: "test-secret-key",
+            trustLoopback: false
+        )
+        let server = LLMServer(config: config, modelService: IntegrationModelService(), persist: { _ in })
+
+        let port = try await server.start()
+        #expect(port > 0)
+
+        try await Self.awaitLiveness(port: port)
+
+        let settingsURL = try #require(URL(string: "http://127.0.0.1:\(port)/settings"))
+
+        var unauthRequest = URLRequest(url: settingsURL)
+        unauthRequest.timeoutInterval = 3
+        let (_, unauthResponse) = try await URLSession.shared.data(for: unauthRequest)
+        #expect((unauthResponse as? HTTPURLResponse)?.statusCode == 401)
+
+        var authRequest = URLRequest(url: settingsURL)
+        authRequest.timeoutInterval = 3
+        authRequest.setValue("Bearer test-secret-key", forHTTPHeaderField: "Authorization")
+        let (_, authResponse) = try await URLSession.shared.data(for: authRequest)
+        #expect((authResponse as? HTTPURLResponse)?.statusCode == 200)
+
+        try await server.stop()
+        #expect(await !(server.isRunning))
+    }
+
+    private static func awaitLiveness(port: Int) async throws {
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/health"))
+        var attempts = 0
+        while attempts < 50 {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 1
+            if
+                let (_, response) = try? await URLSession.shared.data(for: request),
+                (response as? HTTPURLResponse)?.statusCode == 200
+            {
+                return
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+            attempts += 1
+        }
+        throw URLError(.timedOut)
+    }
 }
 
 private struct IntegrationModelService: ModelService {

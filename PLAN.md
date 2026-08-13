@@ -247,7 +247,19 @@ Status: In Progress.
 Status: In Progress.
 Objective: start with the Darwin bind preflight utility (port availability classification).
 Decisions: build on existing `DetachedServerController.configureLogging` server.log redirection; do not add a parallel ring buffer. /ready not needed yet (no async init beyond bind).
-Next action: write failing tests for `ServerPortProbe`, then implement.
+
+### 2026-08-13 — Phase 2 progress
+
+Completed:
+- Task 1 (port preflight): `ServerPortProbe` — 3 tests. Wired into `MenuBarController.startServerFromUI`.
+- Task 3 (log rotation): `ServerLogStore.rotateIfNeeded` at 5 MB, `recentLines` API — 7 tests. Wired into `configureLogging`.
+- Task 4 (exit status): `DetachedServerHandle.terminationStatus` via `OSAllocatedUnfairLock` — 4 tests. `MenuBarController` surfaces exit code in `lastError` with restart guidance.
+- Task 5 (Login Items): `AppLaunchState.launchAtLogin` persisted, `MenuBarViewModel.setLaunchAtLogin` with injected toggle — 4 tests. `MenuBarController` wires to `SMAppService.mainApp`.
+
+Remaining:
+- Task 6: Document port conflicts, `/health`, shutdown, login-item behavior (API.md / README.md).
+- Lifecycle integration test: start isolated server, liveness, shutdown, child exits.
+- Release smoke test: exercise bundled `Contents/MacOS/llmserverplus`.
 
 Goal: make server management predictable without coupling the UI to server
 internals.

@@ -9,7 +9,7 @@ public enum ServerEndpointAvailability: Equatable, Sendable {
 
 public enum ServerPortProbe {
     public static func availability(host: String, port: Int) -> ServerEndpointAvailability {
-        guard (1 ... 65_535).contains(port) else {
+        guard (1 ... 65535).contains(port) else {
             return .invalidAddress
         }
 
@@ -20,9 +20,10 @@ public enum ServerPortProbe {
         hints.ai_protocol = IPPROTO_TCP
 
         var addresses: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, String(port), &hints, &addresses) == 0,
-              let firstAddress = addresses
-        else {
+        guard
+            getaddrinfo(host, String(port), &hints, &addresses) == 0,
+            let firstAddress = addresses else
+        {
             return .invalidAddress
         }
         defer { freeaddrinfo(firstAddress) }

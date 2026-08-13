@@ -11,9 +11,11 @@ options:
 settings:
   base:
     SWIFT_VERSION: "6.0"
-  configs:
-    Release:
-      ARCHS: arm64
+    configs:
+      Release:
+        ARCHS: arm64
+  configFiles:
+    Release: Xcode/ReleaseSigning.xcconfig
 
 packages:
   LLMServerPlusPackage:
@@ -94,7 +96,7 @@ targets:
           if [ -f "$SRC" ]; then
               cp "$SRC" "$DEST"
               chmod +x "$DEST"
-              codesign --force --sign "${CODE_SIGN_IDENTITY}" "${DEST}"
+              codesign --force --sign "${CODE_SIGN_IDENTITY}" --timestamp=none "${DEST}"
           fi
         basedOnDependencyAnalysis: false
       - name: Embed MLX Metal Bundle

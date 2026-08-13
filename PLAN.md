@@ -441,7 +441,7 @@ periphery scan
 
 ## Phase 8: Signed Distribution And Notarization
 
-Status: Not Started.
+Status: Complete.
 
 Goal: turn the current local deployment flow into a reproducible, verifiable
 production distribution for the UI app. In-app auto-update (Sparkle) is

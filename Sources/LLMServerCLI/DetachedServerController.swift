@@ -1,17 +1,20 @@
 import Foundation
 import LLMServerModels
-import os.log
+import os
 
 public struct DetachedServerHandle: Sendable {
     private let stopClosure: @Sendable () async -> Void
     private let waitForTerminationClosure: @Sendable () async -> Void
+    private let terminationStatusClosure: @Sendable () -> Int32?
 
     public init(
         stop: @escaping @Sendable () async -> Void,
-        waitForTermination: @escaping @Sendable () async -> Void = {}
+        waitForTermination: @escaping @Sendable () async -> Void = {},
+        terminationStatus: @escaping @Sendable () -> Int32? = { nil }
     ) {
         stopClosure = stop
         waitForTerminationClosure = waitForTermination
+        terminationStatusClosure = terminationStatus
     }
 
     public func stop() async {
@@ -20,6 +23,10 @@ public struct DetachedServerHandle: Sendable {
 
     public func waitForTermination() async {
         await waitForTerminationClosure()
+    }
+
+    public var terminationStatus: Int32? {
+        terminationStatusClosure()
     }
 }
 
@@ -36,7 +43,9 @@ public enum DetachedServerController {
         configureLogging(for: process)
 
         let (terminationStream, terminationContinuation) = AsyncStream<Void>.makeStream()
-        process.terminationHandler = { _ in
+        let statusBox = OSAllocatedUnfairLock(initialState: Int32?.none)
+        process.terminationHandler = { proc in
+            statusBox.withLock { $0 = proc.terminationStatus }
             terminationContinuation.finish()
         }
 
@@ -53,6 +62,9 @@ public enum DetachedServerController {
                     },
                     waitForTermination: {
                         for await _ in terminationStream {}
+                    },
+                    terminationStatus: {
+                        statusBox.withLock { $0 }
                     }
                 )
             }

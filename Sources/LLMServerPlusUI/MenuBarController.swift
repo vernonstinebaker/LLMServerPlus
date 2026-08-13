@@ -102,6 +102,19 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         startTask = Task { @MainActor [weak self] in
             guard let self else { return }
             let config = viewModel.config
+            let probe = ServerPortProbe.availability(host: config.localHost, port: config.port)
+            if probe == .addressInUse {
+                viewModel.lastError = "Port \(config.port) is already in use. Stop the existing server or choose a different port."
+                startTask = nil
+                viewModel.setBusy(false)
+                return
+            }
+            if probe == .invalidAddress {
+                viewModel.lastError = "Invalid bind address \(config.localHost):\(config.port)."
+                startTask = nil
+                viewModel.setBusy(false)
+                return
+            }
             do {
                 let executablePath = Bundle.main.bundleURL
                     .appendingPathComponent("Contents/MacOS/llmserverplus")
@@ -113,12 +126,17 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                     environment: env
                 )
                 try Task.checkCancellation()
-                await runtime.install(handle, onUnexpectedTermination: { [weak self] in
+                await runtime.install(handle, onUnexpectedTermination: { [weak self] exitStatus in
                     Task { @MainActor [weak self] in
                         guard
                             let self,
                             !viewModel.isBusy,
                             !viewModel.needsOnboarding else { return }
+                        if let exitStatus {
+                            viewModel.lastError = "Server process exited unexpectedly (status \(exitStatus)). Restarting…"
+                        } else {
+                            viewModel.lastError = "Server process exited unexpectedly. Restarting…"
+                        }
                         try? await Task.sleep(for: .seconds(1))
                         startServerFromUI()
                     }
@@ -208,7 +226,7 @@ private actor ManagedRuntimeController {
     private var handle: DetachedServerHandle?
     private var watchTask: Task<Void, Never>?
 
-    func install(_ handle: DetachedServerHandle, onUnexpectedTermination: @escaping @Sendable () -> Void) {
+    func install(_ handle: DetachedServerHandle, onUnexpectedTermination: @escaping @Sendable (Int32?) -> Void) {
         watchTask?.cancel()
         self.handle = handle
         watchTask = Task { [weak self] in
@@ -216,7 +234,7 @@ private actor ManagedRuntimeController {
             guard let self else { return }
             let wasUnexpected = await consumeHandleIfPresent()
             if wasUnexpected {
-                onUnexpectedTermination()
+                onUnexpectedTermination(handle.terminationStatus)
             }
         }
     }

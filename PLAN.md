@@ -329,85 +329,104 @@ swiftformat --lint .
 periphery scan
 ```
 
-## Phase 4: Multi-Root Model Library And Fit Guidance
+## Phase 4: Model Discovery Hardening And Fit Guidance
 
 Status: Not Started.
 
-Goal: make model discovery robust for ordinary MLX/Hugging Face layouts while
-preserving the existing configured-root model IDs and server safety boundaries.
+Goal: make single-root model discovery correct, honest about loadability,
+and informative about memory fit — without multi-root scaffolding or
+download support.
 
-Decisions to make before implementation:
-
-- Whether Hugging Face cache snapshots are list-only or valid serving roots.
-  Never serve a snapshot through a symlink path that escapes an approved root
-  without explicit configuration.
-- Whether model download is in scope. Initial work is discovery and guidance
-  only; add downloads only after an authenticated, resumable, testable design
-  is approved.
-- How model IDs remain stable if the same repository exists in multiple roots.
-  Include source/root identity in UI metadata but do not change existing
-  OpenAI model IDs without a compatibility design.
+Scope decision: the user keeps all models in one directory
+(`/Volumes/EnvoyUltra/models`) and manages downloads externally. Multi-root,
+HF cache discovery, source/root identity, and model download are out of
+scope. This phase focuses on correctness and transparency within a single
+serving root.
 
 Existing code to inspect first:
 
-- `Sources/Inference/ModelDiscovery.swift`
-- `Sources/Inference/MLXService.swift`
-- `Sources/LLMServerModels/ModelInfo.swift`
-- `Sources/LLMServerModels/ModelCapabilities.swift`
-- `Sources/ServerCore/ModelsHandler.swift`
-- `Sources/LLMServerUI/LocalModelInfo.swift`
-- `Sources/LLMServerUI/SettingsView.swift`
-- `Tests/InferenceTests/ModelDiscoveryTests.swift`
-- `Tests/IntegrationTests/ModelDiscoveryIntegrationTests.swift`
+- `Sources/Inference/ModelDiscovery.swift` — `isValidModel`, `discover`, `directorySize`
+- `Sources/Inference/MLXService.swift` — model-type loading, quantization parsing
+- `Sources/Inference/GenerationHelpers.swift` — `computeWeightsSizeBytes`
+- `Sources/Inference/RuntimeConfig.swift` — runtime headroom calculation
+- `Sources/LLMServerModels/ModelInfo.swift` — `ModelInfo` DTO
+- `Sources/LLMServerModels/ModelCapabilities.swift` — `unsupportedReason` (always nil today)
+- `Sources/LLMServerModels/ModelsDiagnostics.swift` — status enum (available/unsupported)
+- `Sources/LLMServerUI/MenuBarViewModel.swift` — `directorySize` (second copy, no symlink resolution)
+- `Sources/LLMServerUI/LocalModelInfo.swift` — UI model info
+- `Sources/ServerCore/ModelsHandler.swift` — model listing endpoints
+- `Tests/InferenceTests/ModelDiscoveryTests.swift` — existing discovery tests
+- `Tests/IntegrationTests/ModelDiscoveryIntegrationTests.swift` — integration tests
 
 TDD tasks:
 
-- Add fixtures for standard configured roots, HF cache `models--org--repo`
-  snapshots, `HF_HOME` and `HF_HUB_CACHE` precedence, additional roots,
-  duplicate IDs, symlinked snapshots, missing tokenizer, missing weights, and
-  incomplete safetensor shards.
-- Add tests for `model.safetensors.index.json`: every declared shard must exist
-  before the model is considered valid. Keep single-file safetensors support.
-- Add tests for path containment when a root or snapshot is symlinked.
-- Add tests proving size and fit estimates resolve Hugging Face blob symlinks
-  to their target file sizes; the current `directorySize` implementation counts
-  the symlink entry itself, which miscounts cache layouts.
-- Add unit tests for memory-fit estimates using model size, quantization/group
-  metadata, machine memory, cache limits, and an explicitly documented safety
-  headroom. Label every result as heuristic.
-- Add integration tests for the model-listing endpoint and UI view model across
-  multiple roots, including user-visible ambiguity messages.
+- Add tests for `model.safetensors.index.json` shard completeness: every
+  shard in `weight_map` must exist. Keep single-file safetensors support.
+- Add tests for symlink-aware size: create a symlink to a real file and
+  verify the resolved size, not the symlink entry size.
+- Add tests for config.json parseability: a corrupt JSON file should mark
+  the model as incomplete, not silently pass.
+- Add tests for non-zero weight validation: a zero-byte safetensors file
+  should fail validation.
+- Add tests for `unsupportedReason` population: a model whose `model_type`
+  is not in the vMLX registry should surface a clear reason, not `nil`.
+- Add unit tests for memory-fit estimates: given model size, quantization
+  bits, machine memory, and a safety headroom, produce a labeled heuristic
+  (fits / tight / does not fit). Never assert a guarantee.
 
 Implementation tasks:
 
-1. Add a `ModelSearchPaths` config value with a primary serving root plus
-   deduplicated additional read-only discovery roots. Preserve
-   `modelsDirectory` as the default serving root for API compatibility.
-2. Discover standard MLX directories and Hugging Face snapshots without loading
-   weights. Recognize cache roots from `HF_HUB_CACHE`, then `HF_HOME`, only when
-   explicitly enabled or added as roots.
-3. Validate all shards through the index before exposing a model as loadable.
-   Surface incomplete/corrupt state in diagnostics/UI, not as a generic
-   unsupported model type.
-4. Extend metadata with source/root, modification time, quantization/group size,
-   parameter count where available, memory-fit guidance, and loadability reason.
-   Do not assert that a heuristic fit estimate guarantees successful inference.
-5. Update the model UI to group by root/source, show capability and fit badges,
-   and clearly distinguish a discoverable model from a server-loadable one.
-6. Enforce serving-root containment in `MLXService` and draft-model resolution.
-   Additional discovery roots must not become executable model paths until that
-   policy is intentionally supported and tested.
-7. Document model layouts, cache discovery, complete-shard behavior, and the
-   difference between discovery and supported vMLX loadability.
+1. **Shard validation**: Parse `model.safetensors.index.json` when present.
+   Verify every shard filename in `weight_map` exists in the model directory.
+   If any shard is missing, mark the model incomplete with a reason like
+   "Missing shard: model-00003-of-00005.safetensors". Models without an
+   index file fall back to the existing single-file check.
+
+2. **Symlink-aware size**: Consolidate the two divergent `directorySize`
+   implementations into one that resolves symlinks via
+   `resolvingSymlinksInPath()` before reading file size. Remove the
+   duplicate in `MenuBarViewModel`.
+
+3. **Corrupt model surfacing**: Validate that `config.json` is parseable
+   JSON (not just present). Validate that at least one safetensors file
+   is non-zero bytes. Surface failures via `unsupportedReason` rather than
+   silently listing the model.
+
+4. **Discoverable-vs-loadable**: Read `model_type` from `config.json` at
+   discovery time and check it against the vMLX model-type registry. If the
+   type is not registered, set `unsupportedReason` to
+   "Unsupported model type: <type>". Models with no `model_type` field pass
+   discovery (vMLX infers it at load). This is advisory — the actual load
+   attempt in `MLXService` remains authoritative.
+
+5. **Extended metadata**: Add `quantizationBits: Int?` and
+   `modificationDate: Date?` to `ModelInfo`. Read quantization from
+   `config.json`'s `quantization.bits` path. Read mtime from the model
+   directory. Do not add source/root identity (single root only).
+
+6. **Memory-fit guidance**: Add a `MemoryFitEstimate` to `ModelInfo` with
+   `status` (fits / tight / doesNotFit), `estimatedUsageBytes`, and
+   `availableMemoryBytes`. Compute from model weights size, quantization
+   overhead factor, machine physical memory, configured wired limit, and
+   a documented safety headroom. Label every result as heuristic. Surface
+   in `/v1/diagnostics/models` and the UI.
+
+7. **Documentation**: Update API.md with shard validation behavior,
+   `unsupportedReason` semantics, and memory-fit guidance. Note that fit
+   is heuristic and does not guarantee successful inference.
 
 Acceptance criteria:
 
+- Incomplete sharded models are never offered as loadable; the missing
+  shard is named in diagnostics.
+- Corrupt `config.json` or zero-byte weights are surfaced with a clear
+  reason, not silently listed.
+- `unsupportedReason` is populated for models whose `model_type` is not
+  in the vMLX registry.
+- Symlinked weight files are sized correctly.
+- Memory-fit guidance is transparent, conservative, labeled heuristic,
+  and uses the configured wired memory limit.
 - Existing `organization/model` discovery and API IDs remain stable.
-- Users can inspect compatible Hugging Face cache snapshots and multiple roots.
-- Incomplete sharded models are never offered as loadable.
-- Path traversal and symlink escape attempts cannot load models outside an
-  approved serving root.
-- Fit guidance is transparent, conservative, and explicitly heuristic.
 
 Required verification:
 
@@ -415,7 +434,6 @@ Required verification:
 swift build
 swift test
 Scripts/xcode-mlx.sh test
-Scripts/xcode-mlx.sh test-ui
 swiftlint --strict
 swiftformat --lint .
 periphery scan

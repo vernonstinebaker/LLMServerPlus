@@ -554,7 +554,9 @@ public final class MenuBarViewModel: ObservableObject {
         var total: Int64 = 0
         for case let file as String in enumerator {
             let filePath = (path as NSString).appendingPathComponent(file)
-            let attrs = try? fm.attributesOfItem(atPath: filePath)
+            let resolvedPath = (try? URL(fileURLWithPath: filePath).resolvingSymlinksInPath())?
+                .path ?? filePath
+            let attrs = try? fm.attributesOfItem(atPath: resolvedPath)
             total += (attrs?[.size] as? Int64) ?? 0
         }
         return total

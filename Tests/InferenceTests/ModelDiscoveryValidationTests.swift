@@ -1,0 +1,356 @@
+import Foundation
+import Inference
+import LLMServerModels
+import Testing
+
+struct ModelDiscoveryValidationTests {
+    private func createModelDir(
+        root: String,
+        org: String = "org",
+        name: String,
+        config: String = #"{"model_type":"llama"}"#,
+        tokenizer: Bool = true,
+        weights: [String] = ["model.safetensors"],
+        weightsData: [Data] = [Data([1, 2, 3])],
+        extraFiles: [String: String] = [:]
+    ) throws -> String {
+        let modelDir = "\(root)/\(org)/\(name)"
+        try FileManager.default.createDirectory(atPath: modelDir, withIntermediateDirectories: true)
+        try config.write(toFile: "\(modelDir)/config.json", atomically: true, encoding: .utf8)
+        if tokenizer {
+            try "{}".write(toFile: "\(modelDir)/tokenizer.json", atomically: true, encoding: .utf8)
+        }
+        for (index, name) in weights.enumerated() {
+            let data = index < weightsData.count ? weightsData[index] : Data([1])
+            try data.write(to: URL(fileURLWithPath: "\(modelDir)/\(name)"))
+        }
+        for (fileName, content) in extraFiles {
+            try content.write(toFile: "\(modelDir)/\(fileName)", atomically: true, encoding: .utf8)
+        }
+        return modelDir
+    }
+
+    // MARK: - Shard validation
+
+    @Test("sharded model with all shards passes validation")
+    func allShardsPresent() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        let index = """
+        {"weight_map":{"model.layers.0":"model-00001-of-00003.safetensors",
+        "model.layers.1":"model-00002-of-00003.safetensors",
+        "model.layers.2":"model-00003-of-00003.safetensors"}}
+        """
+
+        let modelDir = try createModelDir(
+            root: tempDir,
+            name: "sharded-model",
+            weights: [
+                "model-00001-of-00003.safetensors",
+                "model-00002-of-00003.safetensors",
+                "model-00003-of-00003.safetensors"
+            ]
+        )
+        try index.write(toFile: "\(modelDir)/model.safetensors.index.json", atomically: true, encoding: .utf8)
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].capabilities.unsupportedReason == nil)
+    }
+
+    @Test("sharded model with missing shard fails validation with shard name")
+    func missingShardFails() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        let index = """
+        {"weight_map":{"model.layers.0":"model-00001-of-00003.safetensors",
+        "model.layers.1":"model-00002-of-00003.safetensors",
+        "model.layers.2":"model-00003-of-00003.safetensors"}}
+        """
+
+        let modelDir = try createModelDir(
+            root: tempDir,
+            name: "incomplete-sharded",
+            weights: ["model-00001-of-00003.safetensors", "model-00003-of-00003.safetensors"]
+        )
+        try index.write(toFile: "\(modelDir)/model.safetensors.index.json", atomically: true, encoding: .utf8)
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        let reason = try #require(models[0].capabilities.unsupportedReason)
+        #expect(reason.contains("model-00002-of-00003.safetensors"))
+    }
+
+    @Test("single safetensors without index file passes validation")
+    func singleFileNoIndex() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(root: tempDir, name: "single-file")
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].capabilities.unsupportedReason == nil)
+    }
+
+    // MARK: - Corrupt config / zero-byte weights
+
+    @Test("corrupt config.json surfaces unsupportedReason")
+    func corruptConfigFails() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        let modelDir = "\(tempDir)/org/corrupt-config"
+        try FileManager.default.createDirectory(atPath: modelDir, withIntermediateDirectories: true)
+        try "not valid json {{{".write(toFile: "\(modelDir)/config.json", atomically: true, encoding: .utf8)
+        try "{}".write(toFile: "\(modelDir)/tokenizer.json", atomically: true, encoding: .utf8)
+        try Data([1]).write(to: URL(fileURLWithPath: "\(modelDir)/model.safetensors"))
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        let reason = try #require(models[0].capabilities.unsupportedReason)
+        #expect(reason.contains("config"))
+    }
+
+    @Test("zero-byte safetensors surfaces unsupportedReason")
+    func zeroByteWeightsFail() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            name: "zero-weights",
+            weights: ["model.safetensors"],
+            weightsData: [Data()]
+        )
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        let reason = try #require(models[0].capabilities.unsupportedReason)
+        #expect(reason.contains("weight") || reason.contains("safetensors"))
+    }
+
+    // MARK: - Symlink-aware size
+
+    @Test("directorySize resolves symlinks to target file size")
+    func symlinkAwareSize() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        let realFile = "\(tempDir)/real-weights.bin"
+        let payload = Data(repeating: 0xFF, count: 4096)
+        try payload.write(to: URL(fileURLWithPath: realFile))
+
+        let modelDir = "\(tempDir)/org/symlinked-model"
+        try FileManager.default.createDirectory(atPath: modelDir, withIntermediateDirectories: true)
+        try #"{"model_type":"llama"}"#.write(toFile: "\(modelDir)/config.json", atomically: true, encoding: .utf8)
+        try "{}".write(toFile: "\(modelDir)/tokenizer.json", atomically: true, encoding: .utf8)
+        try FileManager.default.createSymbolicLink(
+            atPath: "\(modelDir)/model.safetensors",
+            withDestinationPath: realFile
+        )
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].sizeBytes >= 4096)
+    }
+
+    // MARK: - Extended metadata
+
+    @Test("ModelInfo includes quantization bits from config")
+    func quantizationBits() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            name: "quantized-model",
+            config: #"{"model_type":"llama","quantization":{"bits":4}}"#
+        )
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].quantizationBits == 4)
+    }
+
+    @Test("ModelInfo includes modification date from model directory")
+    func modificationDate() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(root: tempDir, name: "dated-model")
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].modificationDate != nil)
+    }
+
+    @Test("ModelInfo quantizationBits is nil when not present")
+    func quantizationNil() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(root: tempDir, name: "no-quant")
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].quantizationBits == nil)
+    }
+
+    // MARK: - Memory fit
+
+    @Test("MemoryFit fits when model is small relative to available memory")
+    func memoryFitFits() {
+        let estimate = MemoryFitEstimate.estimate(
+            modelWeightsBytes: 5_000_000_000,
+            quantizationBits: 4,
+            availableMemoryBytes: 32_000_000_000,
+            wiredLimitBytes: nil
+        )
+        #expect(estimate.status == .fits)
+    }
+
+    @Test("MemoryFit doesNotFit when model exceeds available memory")
+    func memoryFitDoesNotFit() {
+        let estimate = MemoryFitEstimate.estimate(
+            modelWeightsBytes: 40_000_000_000,
+            quantizationBits: 4,
+            availableMemoryBytes: 16_000_000_000,
+            wiredLimitBytes: nil
+        )
+        #expect(estimate.status == .doesNotFit)
+    }
+
+    @Test("MemoryFit tight when model is close to available memory")
+    func memoryFitTight() {
+        let estimate = MemoryFitEstimate.estimate(
+            modelWeightsBytes: 12_000_000_000,
+            quantizationBits: 4,
+            availableMemoryBytes: 16_000_000_000,
+            wiredLimitBytes: nil
+        )
+        #expect(estimate.status == .tight)
+    }
+
+    @Test("MemoryFit uses wired limit when set")
+    func memoryFitUsesWiredLimit() {
+        let estimate = MemoryFitEstimate.estimate(
+            modelWeightsBytes: 5_000_000_000,
+            quantizationBits: 4,
+            availableMemoryBytes: 64_000_000_000,
+            wiredLimitBytes: 4_000_000_000
+        )
+        #expect(estimate.status == .doesNotFit)
+        #expect(estimate.availableMemoryBytes == 4_000_000_000)
+    }
+
+    @Test("MemoryFit includes overhead factor for quantized models")
+    func memoryFitOverhead() {
+        let weights: Int64 = 10_000_000_000
+        let available: Int64 = 20_000_000_000
+        let estimate4bit = MemoryFitEstimate.estimate(
+            modelWeightsBytes: weights,
+            quantizationBits: 4,
+            availableMemoryBytes: available,
+            wiredLimitBytes: nil
+        )
+        let estimate8bit = MemoryFitEstimate.estimate(
+            modelWeightsBytes: weights,
+            quantizationBits: 8,
+            availableMemoryBytes: available,
+            wiredLimitBytes: nil
+        )
+        #expect(estimate4bit.estimatedUsageBytes != estimate8bit.estimatedUsageBytes)
+    }
+
+    // MARK: - Discoverable vs loadable
+
+    @Test("unsupported model_type surfaces unsupportedReason")
+    func unsupportedModelType() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            name: "unknown-type",
+            config: #"{"model_type":"totally_fake_architecture"}"#
+        )
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        let reason = try #require(models[0].capabilities.unsupportedReason)
+        #expect(reason.contains("totally_fake_architecture"))
+    }
+
+    @Test("known LLM model_type passes without unsupportedReason")
+    func knownLLMType() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            name: "llama-model",
+            config: #"{"model_type":"llama"}"#
+        )
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].capabilities.unsupportedReason == nil)
+    }
+
+    @Test("known VLM model_type passes without unsupportedReason")
+    func knownVLMType() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            name: "qwen-vlm",
+            config: #"{"model_type":"qwen2_vl","vision_config":{}}"#,
+            extraFiles: ["processor_config.json": #"{"image_processor":{"image_mean":[0.5]}}"#]
+        )
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].capabilities.unsupportedReason == nil)
+    }
+
+    @Test("missing model_type field passes (vMLX infers at load)")
+    func missingModelType() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            name: "no-type",
+            config: "{}"
+        )
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].capabilities.unsupportedReason == nil)
+    }
+
+    // MARK: - Helpers
+
+    private func createTempDir() throws -> String {
+        let tempDir = NSTemporaryDirectory() + "llm-test-\(UUID().uuidString)"
+        try FileManager.default.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        return tempDir
+    }
+}

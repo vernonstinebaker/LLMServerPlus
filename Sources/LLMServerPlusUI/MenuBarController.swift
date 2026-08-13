@@ -4,6 +4,7 @@ import Foundation
 import LLMServerCLI
 import LLMServerModels
 import LLMServerUI
+import ServiceManagement
 
 @MainActor
 final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerforming, NSApplicationDelegate {
@@ -45,7 +46,8 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                     return dto.apply(to: config)
                 }
                 return config
-            }
+            },
+            launchAtLoginToggle: Self.toggleLaunchAtLogin
         )
         viewModel = vm
         super.init()
@@ -186,6 +188,19 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         windowManager.showOnboarding(viewModel: viewModel)
     }
 
+    private static func toggleLaunchAtLogin(_ enabled: Bool) throws {
+        let service = SMAppService.mainApp
+        if enabled {
+            do {
+                try service.register()
+            } catch {
+                throw LoginItemError.registrationFailed(error.localizedDescription)
+            }
+        } else {
+            try? service.unregister()
+        }
+    }
+
     nonisolated func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let controller = self
         return MainActor.assumeIsolated {
@@ -251,5 +266,16 @@ private actor ManagedRuntimeController {
         guard handle != nil else { return false }
         handle = nil
         return true
+    }
+}
+
+enum LoginItemError: LocalizedError {
+    case registrationFailed(String)
+
+    var errorDescription: String? {
+        switch self {
+        case let .registrationFailed(detail):
+            "Failed to enable launch at login: \(detail)"
+        }
     }
 }

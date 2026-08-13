@@ -7,11 +7,11 @@ struct ServerPortProbeTests {
     func invalidPort() {
         #expect(ServerPortProbe.availability(host: "127.0.0.1", port: 0) == .invalidAddress)
         #expect(ServerPortProbe.availability(host: "127.0.0.1", port: -1) == .invalidAddress)
-        #expect(ServerPortProbe.availability(host: "127.0.0.1", port: 65_536) == .invalidAddress)
+        #expect(ServerPortProbe.availability(host: "127.0.0.1", port: 65536) == .invalidAddress)
     }
 
     @Test("bound port returns addressInUse")
-    func boundPort() throws {
+    func boundPort() {
         let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
         #expect(fd >= 0)
         defer { close(fd) }
@@ -46,7 +46,7 @@ struct ServerPortProbeTests {
     }
 
     @Test("freed port returns available")
-    func freedPort() throws {
+    func freedPort() {
         let fd = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP)
         #expect(fd >= 0)
 

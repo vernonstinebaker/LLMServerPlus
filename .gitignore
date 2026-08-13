@@ -12,6 +12,16 @@ results/
 mlx/
 .zcode/
 
+# Signing and notarization — never commit credentials
+Xcode/ReleaseSigning.local.xcconfig
+*.p12
+*.cer
+*.key
+*.mobileprovision
+*.dmg
+*.zip
+.build-release/
+
 # Python virtualenvs and caches
 .bench-venv/
 .venv-bench/

@@ -1,0 +1,25 @@
+//
+// ReleaseSigning.xcconfig
+//
+// Copy this file to ReleaseSigning.local.xcconfig and fill in your
+// Developer ID values. The local copy is gitignored and never committed.
+//
+// For ad-hoc / debug builds, CODE_SIGN_IDENTITY is set to "-" in project.yml.
+// For release distribution, set these values:
+//
+//   CODE_SIGN_IDENTITY = Developer ID Application: Your Name (TEAMID)
+//   DEVELOPMENT_TEAM = TEAMID
+//
+// The release scripts under Scripts/release/ also use these environment
+// variables:
+//
+//   CODE_SIGN_IDENTITY   — Developer ID Application identity name
+//   DEVELOPMENT_TEAM      — Apple Developer Team ID
+//   NOTARIZATION_APPLE_ID — Apple ID for notarization
+//   NOTARIZATION_TEAM_ID  — App Store Connect / Developer Team ID
+//   NOTARIZATION_PASSWORD — App-specific password (see appleid.apple.com)
+//   NOTARIZATION_KEYCHAIN_PROFILE — optional, stored notarytool credentials
+//
+
+CODE_SIGN_IDENTITY = Developer ID Application: Your Name (TEAMID)
+DEVELOPMENT_TEAM = TEAMID

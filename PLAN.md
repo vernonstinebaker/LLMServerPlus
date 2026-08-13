@@ -258,8 +258,7 @@ Completed:
 
 Remaining:
 - Task 6: Document port conflicts, `/health`, shutdown, login-item behavior (API.md / README.md).
-- Lifecycle integration test: start isolated server, liveness, shutdown, child exits.
-- Release smoke test: exercise bundled `Contents/MacOS/llmserverplus`.
+- Release smoke test: exercise bundled `Contents/MacOS/llmserverplus` (existing `MenuBarAppProcessTests` covers this under Xcode env vars).
 
 Goal: make server management predictable without coupling the UI to server
 internals.

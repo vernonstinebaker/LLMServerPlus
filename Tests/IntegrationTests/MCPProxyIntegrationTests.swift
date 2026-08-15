@@ -411,6 +411,22 @@ struct MCPProxyIntegrationTests {
         #expect(error?["message"] as? String == "Invalid Request: Method Not Allowed")
     }
 
+    @Test("GET /mcp/messages returns 405 so Streamable HTTP clients skip SSE")
+    func proxyMessagesGETIsExplicitlyUnsupported() async throws {
+        let svc = StubProxyMCPService()
+        try await svc.startProxyServer()
+        let (server, port) = try await makeServer(mcpService: svc)
+        defer { _ = makeServerStopTask(server) }
+
+        let (data, response) = try await mcpGet(port: port, path: "/mcp/messages")
+        #expect(response.statusCode == 405)
+        #expect(response.value(forHTTPHeaderField: "Allow") == "POST")
+
+        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let error = parsed?["error"] as? [String: Any]
+        #expect(error?["message"] as? String == "Invalid Request: Method Not Allowed")
+    }
+
     @Test("MCP proxy endpoints require bearer auth when configured")
     func proxyEndpointsRequireAuth() async throws {
         let svc = try await StubProxyMCPService.withEchoTool()

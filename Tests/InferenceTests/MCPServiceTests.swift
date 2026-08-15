@@ -693,6 +693,24 @@ struct MCPServiceTests {
         await manager.stopProxyServer()
     }
 
+    @Test("handleProxyRequest GET returns 405 Method Not Allowed")
+    func handleProxyRequestGETReturns405() async throws {
+        let manager = MCPServiceManager(configuredServers: [], mcpAllowedHosts: ["*"])
+        let response = await manager.handleProxyRequest(
+            method: "GET",
+            path: "/mcp/messages",
+            headers: [
+                "Host": "127.0.0.1:5801",
+                "Accept": "text/event-stream"
+            ],
+            body: nil
+        )
+        let resp = try #require(response)
+        #expect(resp.statusCode == 405)
+        #expect(resp.headers["Allow"] == "POST" || resp.headers["allow"] == "POST")
+        await manager.stopProxyServer()
+    }
+
     @Test("handleProxyRequest accepts non-localhost Host when allowedHosts opens it")
     func handleProxyRequestAcceptsNonLocalhostHostWhenAllowed() async throws {
         // Manager opened to any Host (matches an --expose / 0.0.0.0 deployment):

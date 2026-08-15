@@ -128,10 +128,11 @@ struct RouterTests {
         #expect(Router.route(method: .POST, path: "/mcp/sse") == .notFound)
     }
 
-    @Test("POST /mcp/messages routes to v1MCPMessage")
+    @Test("POST GET and DELETE /mcp/messages route to v1MCPMessage")
     func routeMCPMessage() {
         #expect(Router.route(method: .POST, path: "/mcp/messages") == .v1MCPMessage)
-        #expect(Router.route(method: .GET, path: "/mcp/messages") == .notFound)
+        #expect(Router.route(method: .GET, path: "/mcp/messages") == .v1MCPMessage)
+        #expect(Router.route(method: .DELETE, path: "/mcp/messages") == .v1MCPMessage)
     }
 
     @Test("GET /mcp/tools/search routes to v1MCPToolsSearch")

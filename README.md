@@ -224,7 +224,7 @@ Recommended remote-client settings example:
 
 Known MVP limitations:
 
-- Remote MCP transport is `POST /mcp/messages`; `/mcp/sse` remains unsupported.
+- Remote MCP transport is `POST /mcp/messages`. `GET`/`DELETE /mcp/messages` and `/mcp/sse` remain unsupported and return `405 Method Not Allowed` so Streamable HTTP clients skip SSE instead of treating the hub as gone.
 - Tool search is lexical ranking only.
 - The mobile client currently focuses on simple string-argument forms generated from the tool schema.
 - Network security is expected to come from VPN or Tailscale unless you add your own reverse proxy or TLS termination.

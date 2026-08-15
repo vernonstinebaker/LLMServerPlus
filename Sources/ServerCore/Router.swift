@@ -104,7 +104,7 @@ public enum Router {
             return .mcpHealth
         case (.GET, "/mcp/sse"):
             return .v1MCPSse
-        case (.POST, "/mcp/messages"):
+        case (.POST, "/mcp/messages"), (.GET, "/mcp/messages"), (.DELETE, "/mcp/messages"):
             return .v1MCPMessage
         case (.GET, "/mcp/status"):
             return .mcpStatus

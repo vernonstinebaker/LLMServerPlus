@@ -510,6 +510,8 @@ These fields affect local MLX inference only. They do not affect remote provider
 | `GET` | `/mcp/tools/search` | Ranked MCP tool discovery query |
 | `POST` | `/mcp/call` | Call an MCP tool |
 | `POST` | `/mcp/messages` | Supported MCP hub transport for remote clients |
+| `GET` | `/mcp/messages` | Optional Streamable HTTP SSE stream; returns `405 Method Not Allowed` (JSON-only hub) |
+| `DELETE` | `/mcp/messages` | Optional Streamable HTTP session termination; returns `405 Method Not Allowed` |
 | `GET` | `/mcp/sse` | Reserved MCP SSE path; returns `405 Method Not Allowed` in MVP |
 | `GET` | `/mcp/servers` | List configured MCP servers |
 | `POST` | `/mcp/servers` | Add or replace an MCP server (matched by `name`) |
@@ -529,7 +531,7 @@ These fields affect local MLX inference only. They do not affect remote provider
 - Supported JSON-RPC methods through the hub: `initialize`, `tools/list`, `tools/call`
 - Current transport mode is stateless request/response JSON
 - `MCP-Session-Id` is not required and is not used for hub state in MVP
-- `GET /mcp/sse` is not supported in MVP and currently returns `405 Method Not Allowed` with `Allow: POST`
+- `GET /mcp/messages`, `DELETE /mcp/messages`, and `GET /mcp/sse` are not supported in MVP and return `405 Method Not Allowed` with `Allow: POST`. Streamable HTTP clients (Cursor, Claude Code, and the MCP TypeScript SDK) treat `405` as “SSE/session teardown not offered” and continue with POST; a `404` is treated as a dead session and breaks tool discovery.
 - `/mcp/tools` and `/mcp/call` remain useful admin and diagnostic shortcuts, but they are not the MCP transport contract for remote clients
 - `tools/call` now preserves rich MCP results, including `structuredContent`, top-level `_meta`, and mixed content payloads such as text, image, audio, and embedded resources
 - Both stdio-backed and streamable HTTP MCP servers can be reached through the hub surface

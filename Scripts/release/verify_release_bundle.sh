@@ -32,7 +32,7 @@ ok() {
 }
 
 # 1. Outer bundle codesign verification
-if codesign --verify --strict --verbose=2 "$APP" 2>&1 | grep -q "valid on disk"; then
+if codesign --verify --strict --verbose=2 "$APP" 2>&1 | grep -q "satisfies its Designated Requirement"; then
     ok "Outer bundle signature valid"
 else
     fail "Outer bundle signature invalid"
@@ -48,7 +48,7 @@ fi
 # 3. Embedded CLI binary
 CLI="${APP}/Contents/MacOS/llmserverplus"
 if [[ -x "$CLI" ]]; then
-    if codesign --verify --strict --verbose=1 "$CLI" 2>&1 | grep -q "valid on disk"; then
+    if codesign --verify --strict --verbose=1 "$CLI" 2>&1 | grep -q "satisfies"; then
         ok "Embedded CLI signature valid"
     else
         fail "Embedded CLI signature invalid"
@@ -62,7 +62,7 @@ MACHO_COUNT=0
 SIGNED_COUNT=0
 while IFS= read -r -d '' macho; do
     MACHO_COUNT=$((MACHO_COUNT + 1))
-    if codesign --verify --strict --verbose=1 "$macho" 2>&1 | grep -q "valid on disk"; then
+    if codesign --verify --strict --verbose=1 "$macho" 2>&1 | grep -q "satisfies"; then
         SIGNED_COUNT=$((SIGNED_COUNT + 1))
     else
         fail "Unsigned or invalid nested Mach-O: ${macho}"

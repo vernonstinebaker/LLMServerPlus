@@ -10,6 +10,7 @@ struct VMLXSpeculativeDecodingTests {
         #expect(DraftStrategy.autoregressive(numDraftTokens: 4).kindName == "autoregressive")
         #expect(DraftStrategy.dflash(blockSize: 4).kindName == "dflash")
         #expect(DraftStrategy.ddtree(branchingBudget: 16, blockSize: 4).kindName == "ddtree")
+        #expect(DraftStrategy.mtp(blockSize: 4).kindName == "mtp")
     }
 
     @Test("DraftStrategy.usesBlockDiffusion discriminates strategies")
@@ -17,6 +18,8 @@ struct VMLXSpeculativeDecodingTests {
         #expect(DraftStrategy.autoregressive(numDraftTokens: 2).usesBlockDiffusion == false)
         #expect(DraftStrategy.dflash(blockSize: 4).usesBlockDiffusion == true)
         #expect(DraftStrategy.ddtree(branchingBudget: 16, blockSize: 4).usesBlockDiffusion == true)
+        #expect(DraftStrategy.mtp(blockSize: 4).usesBlockDiffusion == false)
+        #expect(DraftStrategy.mtp(blockSize: 4).usesMTP == true)
     }
 
     @Test("DraftStrategy defaults to nil in GenerationParameters")

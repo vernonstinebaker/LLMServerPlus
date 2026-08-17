@@ -109,6 +109,25 @@ struct ModelDiscoveryTests {
         #expect(!discovery.isValidModel(at: tempDir))
     }
 
+    @Test("isValidModel accepts DFlash drafters without a tokenizer")
+    func dflashDrafterWithoutTokenizer() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+
+        try #"{"model_type":"qwen3","dflash_config":{"mask_token_id":1,"target_layer_ids":[1]}}"#.write(
+            toFile: "\(tempDir)/config.json",
+            atomically: true,
+            encoding: .utf8
+        )
+        try Data([1]).write(to: URL(fileURLWithPath: "\(tempDir)/model.safetensors"))
+
+        let discovery = ModelDiscovery(fileManager: fm)
+        #expect(discovery.isValidModel(at: tempDir))
+        #expect(discovery.isDFlashDrafter(at: URL(filePath: tempDir)))
+    }
+
     @Test("isValidModel accepts tokenizer.model (SentencePiece)")
     func sentencePieceTokenizer() throws {
         let fm = FileManager.default
@@ -257,5 +276,65 @@ struct ModelDiscoveryTests {
         #expect(model.capabilities.visionInput == true)
         #expect(model.capabilities.speculativeDecoding == false)
         #expect(model.capabilities.unsupportedReason == nil)
+    }
+
+    @Test("mtpHiddenLayerCount reads nested text_config and ignores stripped 4-bit conversions")
+    func mtpHiddenLayerCountReadsNestedConfigAndWeightMap() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+
+        let nested = try createModel(
+            root: tempDir,
+            name: "qwen38-nested",
+            config: #"{"model_type":"qwen3_5","text_config":{"mtp_num_hidden_layers":1}}"#
+        )
+        let stripped = try createModel(
+            root: tempDir,
+            name: "qwen38-stripped",
+            config: #"{"model_type":"qwen3_5","text_config":{"mtp_num_hidden_layers":1}}"#
+        )
+        try #"{"weight_map":{"language_model.norm.weight":"model.safetensors"}}"#.write(
+            toFile: "\(stripped)/model.safetensors.index.json",
+            atomically: true,
+            encoding: .utf8
+        )
+        let kept = try createModel(
+            root: tempDir,
+            name: "qwen36-full",
+            config: #"{"model_type":"qwen3_5","mtp_num_hidden_layers":1}"#
+        )
+        try #"{"weight_map":{"mtp.fc.weight":"model.safetensors"}}"#.write(
+            toFile: "\(kept)/model.safetensors.index.json",
+            atomically: true,
+            encoding: .utf8
+        )
+
+        let discovery = ModelDiscovery(fileManager: fm)
+        #expect(discovery.mtpHiddenLayerCount(at: URL(filePath: nested)) == 1)
+        #expect(discovery.mtpHiddenLayerCount(at: URL(filePath: stripped)) == 0)
+        #expect(discovery.mtpHiddenLayerCount(at: URL(filePath: kept)) == 1)
+    }
+
+    @Test("scan treats qwen3_5_mtp adapters as speculative drafters")
+    func detectsMTPDrafterCapabilities() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+        _ = try createModel(
+            root: tempDir,
+            org: "mlx-community",
+            name: "Qwen3.8-27B-MTP-4bit",
+            config: #"{"model_type":"qwen3_5_mtp","text_config":{"mtp_num_hidden_layers":1},"vision_config":{}}"#
+        )
+
+        let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir).first)
+        #expect(model.id == "mlx-community/Qwen3.8-27B-MTP-4bit")
+        #expect(model.capabilities.textGeneration == false)
+        #expect(model.capabilities.visionInput == false)
+        #expect(model.capabilities.speculativeDecoding == true)
+        #expect(ModelDiscovery(fileManager: fm).isMTPDrafter(at: URL(filePath: model.path)))
     }
 }

@@ -243,6 +243,44 @@ struct MLXServiceTests {
         #expect(generation?.enableThinking == true)
     }
 
+    @Test("completeChat propagates thinking_budget into runtime generation parameters")
+    func completeChatPropagatesThinkingBudget() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            thinkingBudget: 96
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.thinkingBudgetTokens == 96)
+    }
+
+    @Test("draftStrategy is propagated from request when draft_strategy=mtp")
+    func draftStrategyMTPPropagated() async throws {
+        let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3_5","mtp_num_hidden_layers":1}"#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftStrategy: "mtp",
+            blockSize: 6
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftStrategy == .mtp(blockSize: 6))
+        #expect(generation?.draftModelPath != nil)
+    }
+
     @Test("MLXService accepts maxConcurrentInferenceSlots parameter")
     func acceptsConcurrencyParameter() async {
         let service = MLXService(modelsDirectory: "/tmp", maxConcurrentInferenceSlots: 4)

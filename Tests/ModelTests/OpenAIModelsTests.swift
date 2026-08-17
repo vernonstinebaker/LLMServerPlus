@@ -27,6 +27,55 @@ struct OpenAIModelsTests {
         #expect(req.minP == 0.15)
     }
 
+    @Test("ChatCompletionRequest decodes thinking_budget")
+    func decodeThinkingBudget() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "thinking_budget": 128
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.thinkingBudget == 128)
+    }
+
+    @Test("ChatCompletionRequest thinking_budget round-trips")
+    func thinkingBudgetRoundTrip() throws {
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: "local",
+            messages: [.init(role: "user", content: .text("hi"))],
+            thinkingBudget: 64
+        )
+        let data = try JSONCoding.encode(request)
+        let decoded = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: data)
+        #expect(decoded.thinkingBudget == 64)
+    }
+
+    @Test("ContentPart decodes video_url")
+    func decodeVideoURLPart() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": "describe this"},
+                    {"type": "video_url", "video_url": {"url": "https://example.com/clip.mp4"}}
+                ]
+            }]
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        guard case let .parts(parts)? = req.messages[0].content else {
+            Issue.record("Expected multipart content")
+            return
+        }
+        #expect(parts.count == 2)
+        #expect(parts[1].type == "video_url")
+        #expect(parts[1].videoUrl?.url == "https://example.com/clip.mp4")
+    }
+
     @Test("ChatCompletionRequest decodes string stop and JSON schema parameters")
     func decodeRequestWithStringStopAndToolSchema() throws {
         let json = Data("""

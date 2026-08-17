@@ -242,6 +242,31 @@ struct GenerationSessionManagerTests {
         #expect(mapped[1].content.contains("<tool_call_id>call_1</tool_call_id>") == true)
     }
 
+    @Test("chat mapping copies video_url parts into MLX UserInput videos")
+    func chatMappingCopiesVideoSources() {
+        let messages: [OpenAIModels.ChatMessage] = [
+            .init(
+                role: "user",
+                content: .parts([
+                    .init(type: "text", text: "what happens in this clip?"),
+                    .init(
+                        type: "video_url",
+                        videoUrl: .init(url: "https://example.com/clip.mp4")
+                    )
+                ])
+            )
+        ]
+
+        let mapped = mapOpenAIChatToMLX(messages)
+        #expect(mapped.count == 1)
+        #expect(mapped[0].videos.count == 1)
+        guard case let .url(url) = mapped[0].videos[0] else {
+            Issue.record("Expected a URL video source")
+            return
+        }
+        #expect(url.absoluteString == "https://example.com/clip.mp4")
+    }
+
     @Test("cacheLimitForLoad returns min of model size and system max")
     func cacheLimitForLoadTest() {
         let smallModel: Int64 = 2 * 1024 * 1024 * 1024
@@ -486,6 +511,31 @@ struct GenerationSessionManagerTests {
 
         let captured = await backend.capturedParameters()
         #expect(captured.enableThinking == nil)
+        #expect(captured.sessionId != nil)
+    }
+
+    @Test("dispatchSlot preserves thinkingBudgetTokens through ephemeral session path")
+    func dispatchSlotPreservesThinkingBudget() async throws {
+        let backend = CapturingBackend()
+        let runtime = GenerationSessionManager(generationBackend: backend)
+
+        let stream = try await runtime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(
+                temperature: nil,
+                maxTokens: 10,
+                thinkingBudgetTokens: 32
+            ),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        for try await _ in stream {}
+
+        let captured = await backend.capturedParameters()
+        #expect(captured.thinkingBudgetTokens == 32)
         #expect(captured.sessionId != nil)
     }
 }

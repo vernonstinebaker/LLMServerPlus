@@ -20,7 +20,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-08-13.
+Last audited: 2026-08-17.
 
 Current release: `v0.6.1` at `c2d780efd98b16f5999d2368210f8b2adce2a1bf`.
 
@@ -29,8 +29,8 @@ Current runtime pair:
 - MLX-Swift: `ml-explore/mlx-swift` declared from `0.31.4`; the lock file
   resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021`.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `dda0d2c49e62b4492ead9379e7ba4760495d150b` on
-  `llmserverplus/2026-08-upstream-sync`.
+  `9e80b75d51707b4db0b532d5116bab88306dfa7c` on
+  `llmserverplus/2026-08-17-upstream-sync`.
 
 The v0.6.1 runtime has live validation for
 `mlx-community/Muse-Glimmer-30B-4bit` and

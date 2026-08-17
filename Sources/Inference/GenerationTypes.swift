@@ -65,11 +65,19 @@ public enum DraftStrategy: Sendable, Equatable {
     case autoregressive(numDraftTokens: Int)
     case dflash(blockSize: Int)
     case ddtree(branchingBudget: Int, blockSize: Int)
+    case mtp(blockSize: Int)
 
     public var usesBlockDiffusion: Bool {
         switch self {
         case .dflash, .ddtree: true
-        case .autoregressive: false
+        case .autoregressive, .mtp: false
+        }
+    }
+
+    public var usesMTP: Bool {
+        switch self {
+        case .mtp: true
+        case .autoregressive, .dflash, .ddtree: false
         }
     }
 
@@ -78,6 +86,7 @@ public enum DraftStrategy: Sendable, Equatable {
         case .autoregressive: "autoregressive"
         case .dflash: "dflash"
         case .ddtree: "ddtree"
+        case .mtp: "mtp"
         }
     }
 }
@@ -101,6 +110,7 @@ public struct GenerationParameters: Sendable {
     /// When non-nil, passed to the chat template via `additionalContext["enable_thinking"]`.
     /// `true` → model thinks before responding; `false` → model skips thinking block.
     public let enableThinking: Bool?
+    public let thinkingBudgetTokens: Int?
     public let draftStrategy: DraftStrategy?
 
     public init(
@@ -120,6 +130,7 @@ public struct GenerationParameters: Sendable {
         numDraftTokens: Int = 2,
         topLogprobs: Int? = nil,
         enableThinking: Bool? = nil,
+        thinkingBudgetTokens: Int? = nil,
         draftStrategy: DraftStrategy? = nil
     ) {
         self.temperature = temperature
@@ -138,6 +149,7 @@ public struct GenerationParameters: Sendable {
         self.numDraftTokens = numDraftTokens
         self.topLogprobs = topLogprobs
         self.enableThinking = enableThinking
+        self.thinkingBudgetTokens = thinkingBudgetTokens
         self.draftStrategy = draftStrategy
     }
 }
@@ -410,6 +422,14 @@ extension OpenAIModels.ChatMessage {
         return parts.compactMap { part in
             guard part.type == "image_url" else { return nil }
             return part.imageUrl?.url
+        }
+    }
+
+    var videoURLs: [String] {
+        guard case let .parts(parts) = content else { return [] }
+        return parts.compactMap { part in
+            guard part.type == "video_url" else { return nil }
+            return part.videoUrl?.url
         }
     }
 }

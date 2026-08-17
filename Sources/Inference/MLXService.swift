@@ -515,6 +515,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
             numDraftTokens: request.numDraftTokens ?? 2,
             topLogprobs: request.topLogprobs,
             enableThinking: request.includeReasoning ?? false,
+            thinkingBudgetTokens: request.thinkingBudget,
             draftStrategy: resolution.strategy
         )
         return (parameters, resolution)

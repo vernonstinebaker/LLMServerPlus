@@ -37,8 +37,8 @@ public enum StandaloneMTPDrafterLoader {
         targetDirectory: URL
     ) throws -> any MTPDrafterModel {
         if isVisionModel(at: targetDirectory) {
-            let config = try JSONDecoder.json5().decode(MLXVLM.Qwen35Configuration.self, from: configData)
-            return Qwen35VLMNextNDraftModel(config, preconvertedNorms: true)
+            let sidecar = try JSONDecoder.json5().decode(MTPSidecarFile.self, from: configData)
+            return Qwen35VLMNextNDraftModel(sidecar.textConfig, preconvertedNorms: true)
         }
         let config = try JSONDecoder.json5().decode(MLXLLM.Qwen35Configuration.self, from: configData)
         return Qwen35MTPDraftModel(config, preconvertedNorms: true)
@@ -93,6 +93,14 @@ public enum StandaloneMTPDrafterLoader {
             includingPropertiesForKeys: nil,
             options: [.skipsHiddenFiles]
         ).filter { $0.pathExtension == "safetensors" }
+    }
+}
+
+private struct MTPSidecarFile: Decodable {
+    let textConfig: MLXVLM.Qwen35Configuration.TextConfiguration
+
+    enum CodingKeys: String, CodingKey {
+        case textConfig = "text_config"
     }
 }
 

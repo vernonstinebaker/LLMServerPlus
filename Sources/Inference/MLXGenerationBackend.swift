@@ -262,7 +262,11 @@ public actor MLXGenerationBackend: GenerationBackend {
         let drafterModel: (any MTPDrafterModel)?
         if mtpBlockSize != nil {
             let drafterPath = draftModelPath ?? modelPath
-            let drafterContainer = try await loadMTPDrafter(modelPath: drafterPath, name: modelName)
+            let drafterContainer = try await loadMTPDrafter(
+                modelPath: drafterPath,
+                name: modelName,
+                targetPath: modelPath
+            )
             drafterModel = try await drafterContainer.perform { UncheckedMTPDrafter(model: $0.model) }.model
         } else {
             drafterModel = nil
@@ -343,19 +347,32 @@ public actor MLXGenerationBackend: GenerationBackend {
         return output
     }
 
-    private func loadMTPDrafter(modelPath: String, name: String) async throws -> MTPDrafterContainer {
+    private func loadMTPDrafter(
+        modelPath: String,
+        name: String,
+        targetPath: String
+    ) async throws -> MTPDrafterContainer {
         if let existing = mtpDrafters[name] {
             return existing
         }
-        if !didRegisterMTPTypes {
-            await Qwen35TextMTPRegistration.register()
-            await Qwen35VLMMTPRegistration.register()
-            didRegisterMTPTypes = true
+        let drafterURL = URL(fileURLWithPath: modelPath)
+        let container: MTPDrafterContainer
+        if ModelDiscovery().isMTPDrafter(at: drafterURL) {
+            container = try StandaloneMTPDrafterLoader.loadContainer(
+                from: drafterURL,
+                targetDirectory: URL(fileURLWithPath: targetPath)
+            )
+        } else {
+            if !didRegisterMTPTypes {
+                await Qwen35TextMTPRegistration.register()
+                await Qwen35VLMMTPRegistration.register()
+                didRegisterMTPTypes = true
+            }
+            container = try await MTPDrafterModelFactory.shared.loadContainer(
+                from: drafterURL,
+                using: #huggingFaceTokenizerLoader()
+            )
         }
-        let container = try await MTPDrafterModelFactory.shared.loadContainer(
-            from: URL(fileURLWithPath: modelPath),
-            using: #huggingFaceTokenizerLoader()
-        )
         mtpDrafters[name] = container
         return container
     }

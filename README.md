@@ -100,7 +100,7 @@ sudo xcodebuild -runFirstLaunch
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
 declared from `0.31.4` (the lock file currently resolves `0.31.6`) with
 `vernonstinebaker/vmlx-swift-lm` revision
-`dda0d2c49e62b4492ead9379e7ba4760495d150b`. MLX-Swift PR #450 and vMLX PR
+`9e80b75d51707b4db0b532d5116bab88306dfa7c`. MLX-Swift PR #450 and vMLX PR
 #8 remain pending external upstream follow-up; neither blocks this pinned
 release. See `docs/mlx-upstream-migration-plan.md` for the rollback pair and
 validation record.
@@ -375,14 +375,20 @@ PASSES=2 \
 OUT_PREFIX="$PWD/results/llmserverplus-stateless-prefix" \
 Scripts/benchmark/run_bench.sh
 
-# Compare Qwen DFlash against autoregressive decoding (keep the server profile off)
-Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.5-27B-4bit
-Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.5-27B-4bit \
-  --draft-strategy dflash --draft-model z-lab/Qwen3.5-27B-DFlash
+# Compare Qwen3.6 DFlash against autoregressive decoding (keep the server profile off).
+# Official z-lab DFlash exists for Qwen3.6-27B; there is no official Qwen3.8 DFlash.
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit \
+  --draft-strategy dflash --draft-model z-lab/Qwen3.6-27B-DFlash
 
 # Repeat with DDTree
-Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.5-27B-4bit \
-  --draft-strategy ddtree --draft-model z-lab/Qwen3.5-27B-DFlash
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit \
+  --draft-strategy ddtree --draft-model z-lab/Qwen3.6-27B-DFlash
+
+# Qwen 3.8-27B drafting uses the official split MTP sidecar, not DFlash.
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.8-27B-4bit
+Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.8-27B-4bit \
+  --draft-strategy mtp --draft-model mlx-community/Qwen3.8-27B-MTP-4bit
 
 # Run the configured remote-provider matrix. Provider credentials stay in the
 # server configuration or environment; never place them in this command.

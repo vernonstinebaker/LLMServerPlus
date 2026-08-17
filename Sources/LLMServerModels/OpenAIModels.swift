@@ -27,6 +27,7 @@ public enum OpenAIModels {
         public let branchingBudget: Int?
         public let logprobs: Bool?
         public let topLogprobs: Int?
+        public let thinkingBudget: Int?
 
         private enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, stop, tools, logprobs
@@ -48,6 +49,7 @@ public enum OpenAIModels {
             case blockSize = "block_size"
             case branchingBudget = "branching_budget"
             case topLogprobs = "top_logprobs"
+            case thinkingBudget = "thinking_budget"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -76,6 +78,7 @@ public enum OpenAIModels {
             branchingBudget = try container.decodeIfPresent(Int.self, forKey: .branchingBudget)
             logprobs = try container.decodeIfPresent(Bool.self, forKey: .logprobs)
             topLogprobs = try container.decodeIfPresent(Int.self, forKey: .topLogprobs)
+            thinkingBudget = try container.decodeIfPresent(Int.self, forKey: .thinkingBudget)
 
             if let stops = try? container.decode([String].self, forKey: .stop) {
                 stop = stops
@@ -111,7 +114,8 @@ public enum OpenAIModels {
             blockSize: Int? = nil,
             branchingBudget: Int? = nil,
             logprobs: Bool? = nil,
-            topLogprobs: Int? = nil
+            topLogprobs: Int? = nil,
+            thinkingBudget: Int? = nil
         ) {
             self.model = model
             self.messages = messages
@@ -138,6 +142,7 @@ public enum OpenAIModels {
             self.branchingBudget = branchingBudget
             self.logprobs = logprobs
             self.topLogprobs = topLogprobs
+            self.thinkingBudget = thinkingBudget
         }
     }
 
@@ -202,20 +207,36 @@ public enum OpenAIModels {
         public let type: String
         public let text: String?
         public let imageUrl: ImageURL?
+        public let videoUrl: VideoURL?
 
         private enum CodingKeys: String, CodingKey {
             case type, text
             case imageUrl = "image_url"
+            case videoUrl = "video_url"
         }
 
-        public init(type: String, text: String? = nil, imageUrl: ImageURL? = nil) {
+        public init(
+            type: String,
+            text: String? = nil,
+            imageUrl: ImageURL? = nil,
+            videoUrl: VideoURL? = nil
+        ) {
             self.type = type
             self.text = text
             self.imageUrl = imageUrl
+            self.videoUrl = videoUrl
         }
     }
 
     public struct ImageURL: Codable, Sendable {
+        public let url: String
+        // periphery:ignore
+        public init(url: String) {
+            self.url = url
+        }
+    }
+
+    public struct VideoURL: Codable, Sendable {
         public let url: String
         // periphery:ignore
         public init(url: String) {

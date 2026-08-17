@@ -575,7 +575,7 @@ public struct SettingsView: View {
                     }
                     SettingsField(
                         label: "Speculative decoding",
-                        hint: "Off is the safe default. Auto uses a validated known draft-model pairing when available."
+                        hint: "Off is the safe default. Auto prefers in-checkpoint MTP when the checkpoint keeps MTP heads, otherwise a validated DFlash drafter."
                     ) {
                         Picker(
                             "Speculative decoding",

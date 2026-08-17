@@ -144,28 +144,28 @@ public func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLM
                 role: .system,
                 content: content,
                 images: extractImageSources(from: message),
-                videos: []
+                videos: extractVideoSources(from: message)
             )
         case "assistant":
             return MLXLMCommon.Chat.Message(
                 role: .assistant,
                 content: content,
                 images: extractImageSources(from: message),
-                videos: []
+                videos: extractVideoSources(from: message)
             )
         case "tool":
             return MLXLMCommon.Chat.Message(
                 role: .tool,
                 content: content,
                 images: extractImageSources(from: message),
-                videos: []
+                videos: extractVideoSources(from: message)
             )
         default:
             return MLXLMCommon.Chat.Message(
                 role: .user,
                 content: content,
                 images: extractImageSources(from: message),
-                videos: []
+                videos: extractVideoSources(from: message)
             )
         }
     }
@@ -224,6 +224,18 @@ private func extractImageSources(from message: OpenAIModels.ChatMessage) -> [MLX
                 sources.append(.ciImage(image))
             }
         } else if let url = URL(string: urlString) {
+            sources.append(.url(url))
+        }
+    }
+    return sources
+}
+
+private func extractVideoSources(from message: OpenAIModels.ChatMessage) -> [MLXLMCommon.UserInput.Video] {
+    guard !message.videoURLs.isEmpty else { return [] }
+
+    var sources: [MLXLMCommon.UserInput.Video] = []
+    for urlString in message.videoURLs {
+        if let url = URL(string: urlString) {
             sources.append(.url(url))
         }
     }

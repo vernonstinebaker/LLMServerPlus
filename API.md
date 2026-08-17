@@ -211,7 +211,7 @@ must approve the login item in macOS System Settings the first time.
   "object": "list",
   "data": [
     {
-      "id": "mlx-community/Qwen3.6-27B-8bit",
+      "id": "mlx-community/Qwen3.6-27B-4bit",
       "object": "model",
       "created": 0,
       "owned_by": "llmserverplus",
@@ -254,7 +254,7 @@ must approve the login item in macOS System Settings the first time.
 
 **Model routing:**
 
-- Local model: pass the model name directly (e.g. `mlx-community/Qwen3.6-27B-8bit`)
+- Local model: pass the model name directly (e.g. `mlx-community/Qwen3.6-27B-4bit`)
 - Remote model: use `provider/model` format (e.g. `openai/gpt-4o`, `gemini/gemini-2.0-flash`)
 
 **Rate limiting:** 429 responses include `Retry-After`, `X-Queue-Depth`, and `X-Queue-Max` headers. The body type is `rate_limit_error`.
@@ -301,7 +301,19 @@ The server does not parse or mutate Python benchmark artifacts and exposes no un
 
 #### Speculative decoding
 
-Local chat requests may set `draft_strategy` to `"dflash"` or `"ddtree"`, together with either `draft_model` (a model ID under the configured models directory) or `drafter_path` (a path below that directory). `block_size` defaults to `4`; `branching_budget` defaults to `16` for DDTree. Request draft fields override the persisted settings profile and mapping. Drafters outside the models root, incomplete model directories, non-text drafters, and model-type mismatches are never passed to the runtime; the request safely uses autoregressive decoding and reports a fallback reason through runtime diagnostics.
+Local chat requests may set `draft_strategy` to `"dflash"`, `"ddtree"`, or `"mtp"`. DFlash and DDTree need either `draft_model` (a model ID under the configured models directory) or `drafter_path` (a path below that directory). Split MTP sidecars may use the same fields; in-checkpoint MTP does not. `block_size` defaults to `4`; `branching_budget` defaults to `16` for DDTree.
+
+`"mtp"` uses Multi-Token Prediction heads. Those heads may ship in the target checkpoint (`qwen3_5` architecture bundles that declare `mtp_num_hidden_layers` and retain `mtp.*` weights) or as a split mlx-community sidecar (`model_type: qwen3_5_mtp`, named `{stem}-MTP-{quant}` next to `{stem}-{quant}`). In-checkpoint heads do not need a separate drafter; a sidecar is selected automatically when the 4-bit conversion dropped `mtp.*` tensors. Vision targets are eligible. The official Qwen 3.8 pair is `mlx-community/Qwen3.8-27B-4bit` plus `mlx-community/Qwen3.8-27B-MTP-4bit`. The `auto` speculative-decoding profile prefers in-checkpoint MTP, then a discovered MTP sidecar, otherwise DFlash discovery. Official DFlash exists for Qwen 3.6; there is no official Qwen 3.8 DFlash.
+
+Request draft fields override the persisted settings profile and mapping. Drafters outside the models root, incomplete model directories, non-text DFlash/DDTree drafters, missing MTP layers, and model-type mismatches are never passed to the runtime; the request safely uses autoregressive decoding and reports a fallback reason through runtime diagnostics.
+
+#### Thinking budget (`thinking_budget`)
+
+Local chat requests may set `"thinking_budget": <token count>` to cap model-selected reasoning tokens. Protocol tokens that enter or leave a thinking span are not charged to the budget. The overall `max_tokens` limit must still leave room for the forced protocol transition and at least one answer token. Models whose reasoning protocol does not declare a safe budget transition reject the request rather than guessing a close sequence.
+
+#### Video inputs (`video_url`)
+
+Multipart `messages[].content` parts may include `"type": "video_url"` with a `video_url.url` string, alongside the existing `"image_url"` parts. Local VLM requests map those URLs into vMLX `UserInput` video containers.
 
 #### Reasoning-aware streaming (`include_reasoning`)
 
@@ -484,7 +496,7 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 26+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
 - `localStreamMode`: Local MLX stream mode. Values are `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. The default is `"scoped_new_stream"`; alternate modes are exposed for benchmarking and diagnostics and do not change the production execution path until validated.
 - `runtimeProfile`: Local runtime profile. Values are `"fast"`, `"balanced"`, `"long_context"`, or `"agent"`. The default is `"balanced"`. Profile defaults are applied before the advanced local runtime override fields above, so explicit numeric overrides still win.
-- `speculativeDecodingProfile`: Local speculative decoding profile. Values are `"off"`, `"auto"`, `"dflash"`, and `"ddtree"`; the safe default is `"off"`. `"auto"` only selects a validated known draft-model naming pair and does not change the default profile.
+- `speculativeDecodingProfile`: Local speculative decoding profile. Values are `"off"`, `"auto"`, `"mtp"`, `"dflash"`, and `"ddtree"`; the safe default is `"off"`. `"auto"` prefers in-checkpoint MTP when the target declares and retains MTP heads, then a discovered `{stem}-MTP-{quant}` sidecar, otherwise a validated DFlash/draft-model naming pair.
 - `draftModelPaths`: Map of target model IDs to drafter paths. Relative paths are resolved below `modelsDirectory`; absolute paths must also remain below that directory. Configured mappings take precedence over discovered naming pairs.
 - `distributedInference`: Distributed inference configuration surface.
 

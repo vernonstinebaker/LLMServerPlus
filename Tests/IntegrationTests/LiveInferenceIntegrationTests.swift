@@ -267,7 +267,7 @@ struct LiveInferenceIntegrationTests {
         defer { stopServer(process) }
 
         let sessionID = "live-hybrid-session"
-        let model = "mlx-community/Qwen3.6-27B-8bit"
+        let model = "mlx-community/Qwen3.6-27B-4bit"
         let prompts = [
             "In one sentence, explain what a transformer does well.",
             "In one sentence, explain what a state-space model does well.",

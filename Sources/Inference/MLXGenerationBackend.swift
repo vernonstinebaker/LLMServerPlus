@@ -19,6 +19,8 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     private var modelCache: [String: ModelEntry] = [:]
     private var batchEngines: [String: BatchEngine] = [:]
+    private var mtpDrafters: [String: MTPDrafterContainer] = [:]
+    private var didRegisterMTPTypes = false
     private var loadingTasks: [String: Task<ModelEntry, Error>] = [:]
     private var cachedConfig: RuntimeConfig?
     private var lastUsedAt: [String: Date] = [:]
@@ -72,6 +74,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
         batchEngines.removeValue(forKey: name)
+        mtpDrafters.removeValue(forKey: name)
         cachedConfig = nil
         purgeGPU()
     }
@@ -96,6 +99,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                 enginesToShutdown.append(engine)
             }
             batchEngines.removeValue(forKey: modelName)
+        }
+        for modelName in Array(mtpDrafters.keys) where modelName != name {
+            mtpDrafters.removeValue(forKey: modelName)
         }
         for engine in enginesToShutdown {
             await engine.shutdown()
@@ -129,8 +135,8 @@ public actor MLXGenerationBackend: GenerationBackend {
         maxConcurrentInferenceSlots == 1
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private func generateWithBatchEngine(
+        modelPath: String,
         modelName: String,
         container: ModelContainer,
         messages: [MLXLMCommon.Chat.Message],
@@ -167,6 +173,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             genParams.enableCompiledBatchDecode = false
         }
 
+        var mtpBlockSize: Int?
         if let strategy = parameters.draftStrategy {
             switch strategy {
             case let .dflash(blockSize):
@@ -190,9 +197,29 @@ public actor MLXGenerationBackend: GenerationBackend {
                         lastAppliedDraftStrategy = strategy
                     #endif
                 }
+            case let .mtp(blockSize):
+                mtpBlockSize = blockSize
+                #if DEBUG || ENABLE_TESTING
+                    lastAppliedDraftStrategy = strategy
+                #endif
             case .autoregressive:
                 break
             }
+        }
+
+        if mtpBlockSize != nil || parameters.thinkingBudgetTokens != nil {
+            return try await generateDirect(
+                modelPath: modelPath,
+                modelName: modelName,
+                container: container,
+                messages: messages,
+                genParams: genParams,
+                toolsSpec: toolsSpec,
+                thinkingContext: thinkingContext,
+                mtpBlockSize: mtpBlockSize,
+                thinkingBudgetTokens: parameters.thinkingBudgetTokens,
+                draftModelPath: parameters.draftModelPath
+            )
         }
 
         nonisolated(unsafe) let capturedMessages = messages
@@ -212,6 +239,81 @@ public actor MLXGenerationBackend: GenerationBackend {
             return await engine.generate(input: sendableInput, parameters: capturedGenParams)
         }
 
+        return streamRuntimeEvents(from: genStream)
+    }
+
+    private func generateDirect(
+        modelPath: String,
+        modelName: String,
+        container: ModelContainer,
+        messages: [MLXLMCommon.Chat.Message],
+        genParams: GenerateParameters,
+        toolsSpec: [[String: any Sendable]]?,
+        thinkingContext: [String: any Sendable]?,
+        mtpBlockSize: Int?,
+        thinkingBudgetTokens: Int?,
+        draftModelPath: String?
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        nonisolated(unsafe) let capturedMessages = messages
+        let capturedToolsSpec = toolsSpec
+        let capturedThinkingContext = thinkingContext
+        let capturedGenParams = genParams
+        let capturedBudget = thinkingBudgetTokens
+        let drafterModel: (any MTPDrafterModel)?
+        if mtpBlockSize != nil {
+            let drafterPath = draftModelPath ?? modelPath
+            let drafterContainer = try await loadMTPDrafter(modelPath: drafterPath, name: modelName)
+            drafterModel = try await drafterContainer.perform { UncheckedMTPDrafter(model: $0.model) }.model
+        } else {
+            drafterModel = nil
+        }
+        nonisolated(unsafe) let capturedDrafter = drafterModel
+        let capturedMTPBlockSize = mtpBlockSize
+
+        let genStream: AsyncStream<Generation> = try await container.perform { context in
+            let fullInput = MLXLMCommon.UserInput(
+                chat: capturedMessages,
+                processing: .init(),
+                tools: capturedToolsSpec,
+                additionalContext: capturedThinkingContext
+            )
+            let lmInput = try await context.processor.prepare(input: fullInput)
+            var components = GenerationComponents()
+            if let budget = capturedBudget {
+                guard let reasoning = context.configuration.reasoningConfig else {
+                    throw ThinkingBudgetError.unsupportedReasoningProtocol
+                }
+                components = try components.applyingThinkingBudget(
+                    ThinkingBudgetConfiguration(maximumTokenCount: budget),
+                    reasoning: reasoning,
+                    tokenizer: context.tokenizer
+                )
+            }
+            if let drafter = capturedDrafter, let blockSize = capturedMTPBlockSize {
+                return try MLXLMCommon.generate(
+                    input: lmInput,
+                    parameters: capturedGenParams,
+                    context: context,
+                    mtpDrafter: drafter,
+                    blockSize: blockSize,
+                    components: components
+                )
+            }
+            return try MLXLMCommon.generate(
+                input: lmInput,
+                parameters: capturedGenParams,
+                context: context,
+                components: components,
+                tools: capturedToolsSpec
+            )
+        }
+
+        return streamRuntimeEvents(from: genStream)
+    }
+
+    private func streamRuntimeEvents(
+        from genStream: AsyncStream<Generation>
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         Task {
             for await event in genStream {
@@ -225,6 +327,8 @@ public actor MLXGenerationBackend: GenerationBackend {
                         .data(withJSONObject: tc.function.arguments.mapValues { $0.anyValue })
                     let argsJSON = argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
                     continuation.yield(.toolInvocation(name: tc.function.name, argsJSON: argsJSON))
+                case .rejectedToolCall:
+                    break
                 case let .info(info):
                     continuation.yield(.usage(
                         promptTokens: info.promptTokenCount,
@@ -237,6 +341,23 @@ public actor MLXGenerationBackend: GenerationBackend {
             continuation.finish()
         }
         return output
+    }
+
+    private func loadMTPDrafter(modelPath: String, name: String) async throws -> MTPDrafterContainer {
+        if let existing = mtpDrafters[name] {
+            return existing
+        }
+        if !didRegisterMTPTypes {
+            await Qwen35TextMTPRegistration.register()
+            await Qwen35VLMMTPRegistration.register()
+            didRegisterMTPTypes = true
+        }
+        let container = try await MTPDrafterModelFactory.shared.loadContainer(
+            from: URL(fileURLWithPath: modelPath),
+            using: #huggingFaceTokenizerLoader()
+        )
+        mtpDrafters[name] = container
+        return container
     }
 
     public nonisolated func generate(
@@ -298,6 +419,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         let thinkingContext: [String: any Sendable]? = parameters.enableThinking.map { ["enable_thinking": $0] }
 
         return try await generateWithBatchEngine(
+            modelPath: modelPath,
             modelName: modelName,
             container: entry.container,
             messages: mlxMessages,
@@ -365,6 +487,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                     enginesToShutdown.append(engine)
                 }
                 batchEngines.removeValue(forKey: modelName)
+                mtpDrafters.removeValue(forKey: modelName)
                 idleEvictionTasks[modelName]?.cancel()
                 idleEvictionTasks.removeValue(forKey: modelName)
                 lastUsedAt.removeValue(forKey: modelName)
@@ -432,6 +555,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
         batchEngines.removeValue(forKey: name)
+        mtpDrafters.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)
         idleEvictionTasks.removeValue(forKey: name)
         cachedConfig = nil
@@ -518,6 +642,10 @@ public actor MLXGenerationBackend: GenerationBackend {
             container: container,
             weightsSizeBytes: weightsSizeBytes
         )
+    }
+
+    private struct UncheckedMTPDrafter: @unchecked Sendable {
+        let model: any MTPDrafterModel
     }
 
     static func loadContainerForURL(_ url: URL, isVLM: Bool) async throws -> ModelContainer {

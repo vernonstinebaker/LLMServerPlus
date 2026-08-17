@@ -416,6 +416,7 @@ public actor GenerationSessionManager {
             numDraftTokens: parameters.numDraftTokens,
             topLogprobs: parameters.topLogprobs,
             enableThinking: parameters.enableThinking,
+            thinkingBudgetTokens: parameters.thinkingBudgetTokens,
             draftStrategy: parameters.draftStrategy
         )
     }

@@ -89,7 +89,9 @@ public struct ModelDiscovery {
         let hasTokenizer = tokenizerNames.contains { name in
             fm.fileExists(atPath: url.appendingPathComponent(name).path)
         }
-        guard hasTokenizer else { return false }
+        if !hasTokenizer, !isDFlashDrafter(at: url) {
+            return false
+        }
 
         guard
             let contents = try? fm.contentsOfDirectory(
@@ -101,6 +103,14 @@ public struct ModelDiscovery {
         return contents.contains { $0.pathExtension == "safetensors" }
     }
 
+    public func isDFlashDrafter(at url: URL) -> Bool {
+        jsonObject(at: url.appendingPathComponent("config.json"))["dflash_config"] != nil
+    }
+
+    public func isMTPDrafter(at url: URL) -> Bool {
+        modelType(at: url) == "qwen3_5_mtp"
+    }
+
     public func capabilities(at path: String, modelID: String? = nil) -> ModelCapabilities {
         capabilities(at: URL(filePath: path), modelID: modelID)
     }
@@ -110,6 +120,19 @@ public struct ModelDiscovery {
         let modelType = (config["model_type"] as? String)?.lowercased() ?? ""
         let architectures = (config["architectures"] as? [String] ?? []).map { $0.lowercased() }
         let id = (modelID ?? url.lastPathComponent).lowercased()
+
+        if modelType == "qwen3_5_mtp" {
+            return ModelCapabilities(
+                textGeneration: false,
+                visionInput: false,
+                embeddings: false,
+                toolCalling: false,
+                thinking: false,
+                speculativeDecoding: true,
+                kvQuantization: false,
+                unsupportedReason: nil
+            )
+        }
 
         let embeddings = isEmbeddingModel(modelType: modelType, architectures: architectures, id: id)
         let textGeneration = !embeddings
@@ -136,6 +159,16 @@ public struct ModelDiscovery {
 
     public func modelType(at url: URL) -> String {
         (jsonObject(at: url.appendingPathComponent("config.json"))["model_type"] as? String)?.lowercased() ?? ""
+    }
+
+    public func mtpHiddenLayerCount(at url: URL) -> Int {
+        let config = jsonObject(at: url.appendingPathComponent("config.json"))
+        let declared = mtpLayerCount(in: config)
+        guard declared > 0 else { return 0 }
+        if mtpWeightsMissing(at: url) {
+            return 0
+        }
+        return declared
     }
 
     public func draftModelCandidates(for targetModelID: String, at rootPath: String) -> [String] {
@@ -240,6 +273,43 @@ public struct ModelDiscovery {
 
     // MARK: - Metadata helpers
 
+    private func mtpLayerCount(in config: [String: Any]) -> Int {
+        if let count = intValue(config["mtp_num_hidden_layers"]) {
+            return max(0, count)
+        }
+        if
+            let text = config["text_config"] as? [String: Any],
+            let count = intValue(text["mtp_num_hidden_layers"])
+        {
+            return max(0, count)
+        }
+        return 0
+    }
+
+    private func mtpWeightsMissing(at url: URL) -> Bool {
+        let indexURL = url.appendingPathComponent("model.safetensors.index.json")
+        guard
+            let data = try? Data(contentsOf: indexURL),
+            let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let weightMap = object["weight_map"] as? [String: String] else
+        {
+            return false
+        }
+        return !weightMap.keys.contains { key in
+            key == "mtp" || key.hasPrefix("mtp.") || key.contains(".mtp.")
+        }
+    }
+
+    private func intValue(_ value: Any?) -> Int? {
+        if let count = value as? Int {
+            return count
+        }
+        if let count = value as? NSNumber {
+            return count.intValue
+        }
+        return nil
+    }
+
     private func quantizationBits(from config: [String: Any]) -> Int? {
         if
             let quant = config["quantization"] as? [String: Any],
@@ -297,7 +367,16 @@ public struct ModelDiscovery {
         var names: Set<String> = []
         for suffix in ["draft", "drafter", "dflash"] {
             names.insert("\(targetName)-\(suffix)")
-            names.insert(targetName.replacingOccurrences(of: "-mlx-", with: "-\(suffix)-mlx-"))
+            let mlxReplaced = targetName.replacingOccurrences(of: "-mlx-", with: "-\(suffix)-mlx-")
+            if mlxReplaced != targetName {
+                names.insert(mlxReplaced)
+            }
+        }
+        for quant in ["4bit", "8bit", "bf16", "mxfp8", "nvfp4", "mxfp4"] {
+            let suffix = "-\(quant)"
+            guard targetName.hasSuffix(suffix) else { continue }
+            let stem = String(targetName.dropLast(suffix.count))
+            names.insert("\(stem)-mtp-\(quant)")
         }
         return names
     }
@@ -344,7 +423,7 @@ private let knownLLMTypes: Set<String> = [
     "gemma", "gemma2", "gemma3", "gemma3_text", "gemma3n",
     "gemma4", "gemma4_unified", "gemma4_text",
     "qwen2", "qwen3", "qwen3_moe", "qwen3_next",
-    "qwen3_5", "qwen3_5_moe", "qwen3_5_text",
+    "qwen3_5", "qwen3_5_moe", "qwen3_5_text", "qwen3_5_mtp",
     "nanbeige", "minicpm", "starcoder2", "cohere", "openelm",
     "internlm2", "deepseek_v2", "deepseek_v3",
     "granite", "granitemoehybrid",

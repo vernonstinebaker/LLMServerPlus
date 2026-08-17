@@ -909,7 +909,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--draft-strategy",
-        choices=["dflash", "ddtree"],
+        choices=["dflash", "ddtree", "mtp"],
         default=None,
         help="Request a speculative draft strategy for every benchmark request.",
     )

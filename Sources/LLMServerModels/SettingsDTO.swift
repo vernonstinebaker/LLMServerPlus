@@ -13,6 +13,12 @@ public struct SettingsDTO: Codable {
     public var maxCachedModels: Int
     public var maxConcurrentInferenceSlots: Int
     public var maxInferenceQueueDepth: Int
+    public var maxPrefixCachesPerModel: Int
+    public var maxPrefixKeyTokens: Int
+    public var enableDiskCache: Bool
+    public var diskCacheDirectory: String?
+    public var diskCacheMaxGB: Float
+    public var kvCachePolicy: KVCachePolicy
     public var localTopP: Float?
     public var localKVBits: Int?
     public var localKVGroupSize: Int?
@@ -30,6 +36,8 @@ public struct SettingsDTO: Codable {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
+             maxPrefixCachesPerModel, maxPrefixKeyTokens, enableDiskCache, diskCacheDirectory, diskCacheMaxGB,
+             kvCachePolicy,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
              localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, draftModelPaths,
              distributedInference
@@ -48,6 +56,12 @@ public struct SettingsDTO: Codable {
         maxCachedModels = config.maxCachedModels
         maxConcurrentInferenceSlots = config.maxConcurrentInferenceSlots
         maxInferenceQueueDepth = config.maxInferenceQueueDepth
+        maxPrefixCachesPerModel = config.maxPrefixCachesPerModel
+        maxPrefixKeyTokens = config.maxPrefixKeyTokens
+        enableDiskCache = config.enableDiskCache
+        diskCacheDirectory = config.diskCacheDirectory
+        diskCacheMaxGB = config.diskCacheMaxGB
+        kvCachePolicy = config.kvCachePolicy
         localTopP = config.localTopP
         localKVBits = config.localKVBits
         localKVGroupSize = config.localKVGroupSize
@@ -80,6 +94,14 @@ public struct SettingsDTO: Codable {
             .maxConcurrentInferenceSlots
         maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? defaults
             .maxInferenceQueueDepth
+        maxPrefixCachesPerModel = try c.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel) ?? defaults
+            .maxPrefixCachesPerModel
+        maxPrefixKeyTokens = try c.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens) ?? defaults
+            .maxPrefixKeyTokens
+        enableDiskCache = try c.decodeIfPresent(Bool.self, forKey: .enableDiskCache) ?? defaults.enableDiskCache
+        diskCacheDirectory = try c.decodeIfPresent(String.self, forKey: .diskCacheDirectory)
+        diskCacheMaxGB = try c.decodeIfPresent(Float.self, forKey: .diskCacheMaxGB) ?? defaults.diskCacheMaxGB
+        kvCachePolicy = try c.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy) ?? defaults.kvCachePolicy
         localTopP = try c.decodeIfPresent(Float.self, forKey: .localTopP)
         localKVBits = try c.decodeIfPresent(Int.self, forKey: .localKVBits)
         localKVGroupSize = try c.decodeIfPresent(Int.self, forKey: .localKVGroupSize)
@@ -115,6 +137,12 @@ public struct SettingsDTO: Codable {
             maxCachedModels: maxCachedModels,
             maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
             maxInferenceQueueDepth: maxInferenceQueueDepth,
+            maxPrefixCachesPerModel: maxPrefixCachesPerModel,
+            maxPrefixKeyTokens: maxPrefixKeyTokens,
+            enableDiskCache: enableDiskCache,
+            diskCacheDirectory: .some(diskCacheDirectory),
+            diskCacheMaxGB: diskCacheMaxGB,
+            kvCachePolicy: kvCachePolicy,
             localTopP: .some(localTopP),
             localKVBits: .some(localKVBits),
             localKVGroupSize: .some(localKVGroupSize),

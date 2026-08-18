@@ -261,6 +261,7 @@ public final class MenuBarViewModel: ObservableObject {
             modelsDirectory: expandedModelsDir,
             listenHost: listenHost
         )
+        try updated.validateDiskCacheConfiguration()
         let result = try await applyMutation(updated)
         config = result
         editableConfig = result

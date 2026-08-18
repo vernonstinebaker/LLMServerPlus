@@ -37,6 +37,9 @@ struct SettingsHandler {
             return (.badRequest, #"{"error":"invalid JSON"}"#)
         }
         let config = mergedConfig(base: dto)
+        if let error = validateDiskCache(in: config) {
+            return (.badRequest, error)
+        }
         guard let result = try? await mutate(config) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }
@@ -58,6 +61,9 @@ struct SettingsHandler {
             return (.badRequest, #"{"error":"invalid JSON"}"#)
         }
         let config = mergedConfig(base: patch)
+        if let error = validateDiskCache(in: config) {
+            return (.badRequest, error)
+        }
         guard let result = try? await mutate(config) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)
         }
@@ -79,5 +85,14 @@ struct SettingsHandler {
     private func mergedConfig(base patch: SettingsPatchDTO) -> ServerConfig {
         let diskConfig = diskLoader() ?? currentConfig()
         return patch.apply(to: diskConfig)
+    }
+
+    private func validateDiskCache(in config: ServerConfig) -> String? {
+        do {
+            try config.validateDiskCacheConfiguration()
+            return nil
+        } catch {
+            return #"{"error":"invalid disk cache directory"}"#
+        }
     }
 }

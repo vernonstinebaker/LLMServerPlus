@@ -105,4 +105,29 @@ struct VMLXCacheCoordinatorIntegrationTests {
         #expect(stats.prefixCacheMisses == 0)
         #expect(stats.availability == .authoritative)
     }
+
+    @Test("model load enables disk cache tier when configured", .timeLimit(.minutes(1)))
+    func modelLoadEnablesDiskCacheTierWhenConfigured() async throws {
+        guard runtimeTestsEnabled, let modelPath = testModelPath else {
+            return
+        }
+
+        let mlxTestLock = lockSerializedMLXTest()
+        defer { mlxTestLock.unlock() }
+
+        let policy = PrefixCachePolicy(
+            maxPrefixCachesPerModel: 4,
+            enableDiskCache: true,
+            diskCacheDirectory: ServerConfig.defaultDiskCacheDirectory,
+            diskCacheMaxGB: 1
+        )
+        let backend = MLXGenerationBackend(prefixCachePolicy: policy)
+        try await backend.preloadModel(at: modelPath, name: "disk-cache-model")
+
+        let coordinator = try #require(await backend._testCacheCoordinator(for: "disk-cache-model"))
+        #expect(coordinator.pagedCache != nil)
+        #expect(coordinator.diskCache != nil)
+        #expect(coordinator.config.enableDiskCache == true)
+        #expect(coordinator.config.diskCacheDir != nil)
+    }
 }

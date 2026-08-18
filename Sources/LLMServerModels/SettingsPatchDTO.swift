@@ -15,6 +15,9 @@ public struct SettingsPatchDTO: Codable {
     public var maxInferenceQueueDepth: Int?
     public var maxPrefixCachesPerModel: Int?
     public var maxPrefixKeyTokens: Int?
+    public var enableDiskCache: Bool?
+    public var diskCacheDirectory: String??
+    public var diskCacheMaxGB: Float?
     public var kvCachePolicy: KVCachePolicy?
     public var localTopP: Float??
     public var localKVBits: Int??
@@ -35,7 +38,8 @@ public struct SettingsPatchDTO: Codable {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
-             maxPrefixCachesPerModel, maxPrefixKeyTokens, kvCachePolicy,
+             maxPrefixCachesPerModel, maxPrefixKeyTokens, enableDiskCache, diskCacheDirectory, diskCacheMaxGB,
+             kvCachePolicy,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
              localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, draftModelPaths,
              distributedInference
@@ -56,6 +60,13 @@ public struct SettingsPatchDTO: Codable {
         maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth)
         maxPrefixCachesPerModel = try c.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel)
         maxPrefixKeyTokens = try c.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens)
+        enableDiskCache = try c.decodeIfPresent(Bool.self, forKey: .enableDiskCache)
+        if c.contains(.diskCacheDirectory) {
+            diskCacheDirectory = try c.decodeIfPresent(String.self, forKey: .diskCacheDirectory)
+        } else {
+            diskCacheDirectory = nil
+        }
+        diskCacheMaxGB = try c.decodeIfPresent(Float.self, forKey: .diskCacheMaxGB)
         kvCachePolicy = try c.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy)
         if c.contains(.localTopP) {
             localTopP = try c.decodeIfPresent(Float.self, forKey: .localTopP)
@@ -122,6 +133,9 @@ public struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(maxInferenceQueueDepth, forKey: .maxInferenceQueueDepth)
         try c.encodeIfPresent(maxPrefixCachesPerModel, forKey: .maxPrefixCachesPerModel)
         try c.encodeIfPresent(maxPrefixKeyTokens, forKey: .maxPrefixKeyTokens)
+        try c.encodeIfPresent(enableDiskCache, forKey: .enableDiskCache)
+        try encode(diskCacheDirectory, into: &c, forKey: .diskCacheDirectory)
+        try c.encodeIfPresent(diskCacheMaxGB, forKey: .diskCacheMaxGB)
         try c.encodeIfPresent(kvCachePolicy, forKey: .kvCachePolicy)
         try encode(localTopP, into: &c, forKey: .localTopP)
         try encode(localKVBits, into: &c, forKey: .localKVBits)
@@ -153,6 +167,9 @@ public struct SettingsPatchDTO: Codable {
             maxInferenceQueueDepth: maxInferenceQueueDepth,
             maxPrefixCachesPerModel: maxPrefixCachesPerModel,
             maxPrefixKeyTokens: maxPrefixKeyTokens,
+            enableDiskCache: enableDiskCache,
+            diskCacheDirectory: diskCacheDirectory,
+            diskCacheMaxGB: diskCacheMaxGB,
             kvCachePolicy: kvCachePolicy,
             localTopP: localTopP,
             localKVBits: localKVBits,
@@ -167,6 +184,18 @@ public struct SettingsPatchDTO: Codable {
             draftModelPaths: draftModelPaths,
             distributedInference: distributedInference
         )
+    }
+
+    private func encode(
+        _ value: String??,
+        into container: inout KeyedEncodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) throws {
+        if let value {
+            try container.encode(value, forKey: key)
+        } else if value != nil {
+            try container.encodeNil(forKey: key)
+        }
     }
 
     private func encode(

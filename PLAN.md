@@ -108,7 +108,7 @@ Do not replan these as missing:
   DFlash/DDTree/MTP, request priority, model capabilities, and benchmark
   scripts are implemented. **Prefix cache policy is wired to vMLX**
   (Phase 12). **Cache counters are authoritative** via LLMServerPlus instrumentation
-  (Phase 13). **Disk tier cache is not enabled** (Phase 14).
+  (Phase 13). **Disk tier cache is opt-in** via `enableDiskCache` (Phase 14).
 - `ModelDiscovery` already reads local `config.json` context limits, detects
   standard tokenizer files, model capabilities, and safetensor presence.
 - MCP supports stdio and streamable HTTP, per-server enablement, connection
@@ -139,8 +139,9 @@ Known gaps confirmed during the audit:
 - `maxPrefixCachesPerModel` and `maxPrefixKeyTokens` are wired through
   `MLXService` / `MLXGenerationBackend` into vMLX `CacheCoordinatorConfig` and
   `PrefixCacheKeyBuilder` (Phase 12).
-- vMLX `CacheCoordinator.diskCache` exists but is **never enabled**; no
-  `enableDiskCache` or disk path in `ServerConfig`.
+- vMLX `CacheCoordinator.diskCache` is **opt-in** via `enableDiskCache` in
+  `ServerConfig` (Phase 14). Disk-tier hits surface in `sessionCacheHits` /
+  `sessionCacheMisses` when the tier is active.
 - `/v1/diagnostics/cache` and `PrefixCacheStats` report `availability: limited`
   because counters often stay at zero despite measurable warm-pass TTFT gains
   in stateless two-pass benchmarks (`docs/benchmark-matrix.md`,
@@ -187,7 +188,7 @@ product decision before starting.
 | 8 | Complete | Core | Signed distribution and notarization | Phase 2 |
 | **12** | **Complete** | **Agent** | Wire prefix-cache policy to vMLX runtime | Phase 2 |
 | **13** | **Complete** | **Agent** | Authoritative cache counter instrumentation | Phase 12 |
-| **14** | **Not Started** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
+| **14** | **Complete** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
 | **15** | **Not Started** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
 | **16** | **Not Started** | **Agent** | Priority queue and latency percentiles | Phase 13 |
 | **17** | **Watch** | **Agent** | Multi-slot compiled batch decode | MLX-Swift PR #450 |
@@ -778,7 +779,7 @@ Scripts/xcode-mlx.sh test
 
 ## Phase 14: Opt-In Tiered SSD KV Cache
 
-Status: Not Started.
+Status: Complete (2026-08-18).
 
 Goal: expose vMLX's existing `diskCache` tier as an opt-in server feature for
 cross-restart and cold-tier prefix retention — oMLX's primary serving

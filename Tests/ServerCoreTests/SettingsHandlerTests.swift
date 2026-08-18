@@ -293,6 +293,23 @@ struct SettingsHandlerTests {
         #expect(received?.providers.first?.name == "xiaome")
         #expect(received?.mcpEnabled == true)
     }
+
+    @Test("PATCH settings with escaped disk cache directory returns 400")
+    func patchSettingsRejectsInvalidDiskCacheDirectory() async {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+            .path
+        let config = ServerConfig(
+            modelsDirectory: "/tmp/models",
+            enableDiskCache: true,
+            diskCacheDirectory: root + "/../outside"
+        )
+        let handler = SettingsHandler(currentConfig: { config }, mutate: { $0 })
+        let patch = #"{"enableDiskCache":true,"diskCacheDirectory":"\#(root)/../outside"}"#
+        let (status, body) = await handler.handlePatch(body: patch.data(using: .utf8))
+        #expect(status.code == 400)
+        #expect(body.contains("invalid disk cache directory"))
+    }
 }
 
 private actor ConfigSpy {

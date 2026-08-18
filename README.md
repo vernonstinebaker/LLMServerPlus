@@ -379,6 +379,11 @@ Scripts/benchmark/run_bench.sh
 # Enable in config.json or settings: enableDiskCache=true,
 # diskCacheDirectory under ~/.llmserverplus, diskCacheMaxGB=10.
 # Requires server restart; inspect /v1/diagnostics/cache for disk-tier hits.
+# Restart benchmark: Scripts/benchmark/run_disk_cache_restart_bench.sh
+
+# Agent serving preset (runtimeProfile=agent, Qwen 3.8 MTP)
+# See docs/agent-serving.md and config/agent-serving.example.json
+BENCHMARK_PRESET=agent LLMSP_BASE=http://127.0.0.1:5802 Scripts/benchmark/run_bench.sh
 
 # Compare Qwen3.6 DFlash against autoregressive decoding (keep the server profile off).
 # Official z-lab DFlash exists for Qwen3.6-27B; there is no official Qwen3.8 DFlash.

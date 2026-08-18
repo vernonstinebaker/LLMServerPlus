@@ -63,6 +63,41 @@ in `GET /v1/models` during the prior remote suite.
 `BENCHMARK_SUITE=remote` for the remote matrix, or set `MODELS` explicitly to
 override either suite.
 
+## Latest Run: 2026-08-18-disk-cache-restart
+
+Isolated Xcode-built server on port 5802 with `enableDiskCache=true`,
+`diskCacheDirectory=/tmp/llmtest-disk-cache-2026-08-18/disk-cache`, and
+`appliedWiredLimitMB: 32768`. Production 5801 was not used. Harness:
+`Scripts/benchmark/run_disk_cache_restart_bench.sh` on
+`mlx-community/Qwen3.8-27B-4bit`, `prompt_profile=large-system`.
+
+| Phase | Mean TTFT | Mean Total | Turn-1 TTFT | Cache notes |
+| --- | ---: | ---: | ---: | --- |
+| Warmup (3-turn session) | 5,011 ms | 32,440 ms | 5,012 ms | `sessionCacheHits=2`, `prefixCacheMisses=1`, `availability=authoritative` |
+| Post-restart stateless | 5,031 ms | 29,366 ms | 5,012 ms | `prefixCacheHits=1` on turn 2; turn-1 TTFT unchanged vs warmup |
+
+Post-restart turn-1 TTFT did **not** improve versus the warmup cold prefill while
+vMLX's disk tier remains a stub (no persisted KV blocks). Prefix/session
+instrumentation is authoritative and records hits across the restart boundary for
+in-memory prefix keys. Artifact prefix: `2026-08-18-disk-cache-restart-*`.
+
+## Latest Run: 2026-08-18-agent-preset
+
+Isolated Xcode-built server on port 5802 (`appliedWiredLimitMB: 32768`,
+`slotCapacity: 1`). Compared `runtimeProfile=balanced` autoregressive against the
+agent serving preset (`runtimeProfile=agent`, `speculativeDecodingProfile=mtp`,
+MTP sidecar) on `mlx-community/Qwen3.8-27B-4bit`, three-turn large-system
+session reuse. Harness: `Scripts/benchmark/run_agent_serving_bench.sh`.
+
+| Profile | Mean TTFT | Mean Total | Artifact prefix |
+| --- | ---: | ---: | --- |
+| Balanced (AR) | 5,014 ms | 31,607 ms | `2026-08-18-agent-preset-balanced-c1-c1` |
+| Agent preset (MTP) | 5,010 ms | 30,491 ms | `2026-08-18-agent-preset-agent-c1-c1` |
+
+MTP under the agent preset reduced mean total latency by ~3.5% in this single
+sequential sample; TTFT was unchanged. See `docs/agent-serving.md` and
+`config/agent-serving.example.json` for the reproducible preset.
+
 ## Latest Run: 2026-08-17-mtp
 
 A follow-up isolated Xcode-built server on port 5802 completed the three local

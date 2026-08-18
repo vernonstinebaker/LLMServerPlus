@@ -85,6 +85,21 @@ struct RequestLogStoreTests {
         #expect(decoded.completionTokens == 250)
         #expect(decoded.tokensPerSecond == 45.5)
         #expect(decoded.finishReason == "stop")
+        #expect(decoded.queueWaitMs == nil)
+    }
+
+    @Test("RequestLogEntry Codable round-trip with queue wait")
+    func requestLogEntryCodableWithQueueWait() throws {
+        let entry = RequestLogEntry(
+            method: "POST",
+            path: "/v1/chat/completions",
+            statusCode: 200,
+            durationMs: 120.0,
+            model: "test/model",
+            queueWaitMs: 42.5
+        )
+        let decoded = try JSONCoding.decode(RequestLogEntry.self, from: JSONCoding.encode(entry))
+        #expect(decoded.queueWaitMs == 42.5)
     }
 
     @Test("RequestLogEntry Codable round-trip without inference fields (backward compat)")
@@ -97,6 +112,7 @@ struct RequestLogStoreTests {
         #expect(decoded.completionTokens == nil)
         #expect(decoded.tokensPerSecond == nil)
         #expect(decoded.finishReason == nil)
+        #expect(decoded.queueWaitMs == nil)
     }
 
     @Test("logClear route is recognized")

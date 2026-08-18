@@ -1525,8 +1525,10 @@ private actor StubRuntime: GenerationSessionManaging {
             var toolInvocations: [ServiceToolInvocation] = []
             for try await event in factory() {
                 switch event {
-                case let .tokens(t): text += t
-                case .reasoning: break
+                case .scheduling, .reasoning:
+                    break
+                case let .tokens(t):
+                    text += t
                 case let .usage(p, c, cached, loop):
                     promptTokens = p
                     completionTokens = c

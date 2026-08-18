@@ -314,7 +314,7 @@ struct GenerationSessionManagerTests {
         for try await event in stream {
             events.append(event)
         }
-        #expect(events == [.reasoning("because"), .tokens("answer")])
+        #expect(events == [.scheduling(queueWaitMs: 0), .reasoning("because"), .tokens("answer")])
     }
 
     @Test("streamWithTools flattens only tokens and drops reasoning")
@@ -359,7 +359,7 @@ struct GenerationSessionManagerTests {
         for try await event in stream {
             events.append(event)
         }
-        #expect(events == [.toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)])
+        #expect(events == [.scheduling(queueWaitMs: 0), .toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)])
     }
 
     @Test("respondWithTools returns only token text, reasoning excluded")

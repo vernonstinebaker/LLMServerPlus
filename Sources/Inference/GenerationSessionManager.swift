@@ -18,6 +18,7 @@ public actor GenerationSessionManager {
         let stopSequences: [String]
         let tools: [OpenAIModels.ToolDefinition]
         let toolChoice: ToolChoiceOption?
+        let enqueuedAt: Date
         let continuation: AsyncThrowingStream<ModelRuntimeEvent, Error>.Continuation
     }
 
@@ -88,6 +89,7 @@ public actor GenerationSessionManager {
         var loopDetected = false
         var logprobs: [TokenLogprobData] = []
         var toolInvocations: [ServiceToolInvocation] = []
+        var queueWaitMs: Double?
         let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
@@ -100,6 +102,8 @@ public actor GenerationSessionManager {
 
         for try await event in events {
             switch event {
+            case let .scheduling(waitMs):
+                queueWaitMs = waitMs
             case let .tokens(text):
                 accumulated += text
             case let .reasoning(text):
@@ -132,7 +136,8 @@ public actor GenerationSessionManager {
             completionTokens: completionTokens,
             cachedTokens: cachedTokens,
             loopDetected: loopDetected,
-            logprobs: logprobs
+            logprobs: logprobs,
+            queueWaitMs: queueWaitMs
         )
     }
 
@@ -185,14 +190,10 @@ public actor GenerationSessionManager {
                             if !text.isEmpty {
                                 continuation.yield(text)
                             }
-                        case .reasoning:
-                            break
-                        case .usage:
-                            break
                         case let .toolInvocation(name, argsJSON):
                             let invocation = ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
                             toolInvocations.append(invocation)
-                        case .tokenLogprobs:
+                        case .scheduling, .reasoning, .usage, .tokenLogprobs:
                             break
                         }
                     }
@@ -278,6 +279,7 @@ public actor GenerationSessionManager {
                 stopSequences: stopSequences,
                 tools: tools,
                 toolChoice: toolChoice,
+                queueWaitMs: 0,
                 continuation: continuation
             )
         } else {
@@ -296,6 +298,7 @@ public actor GenerationSessionManager {
                 stopSequences: stopSequences,
                 tools: tools,
                 toolChoice: toolChoice,
+                enqueuedAt: Date(),
                 continuation: continuation
             ))
         }
@@ -318,11 +321,15 @@ public actor GenerationSessionManager {
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition],
         toolChoice: ToolChoiceOption?,
+        queueWaitMs: Double,
         continuation: AsyncThrowingStream<ModelRuntimeEvent, Error>.Continuation
     ) {
         let backend = generationBackend
         let task = Task {
             await withTaskCancellationHandler {
+                if case .terminated = continuation.yield(.scheduling(queueWaitMs: queueWaitMs)) {
+                    return
+                }
                 let iterator = backend.generate(
                     requestId: requestId,
                     modelPath: modelPath,
@@ -369,6 +376,7 @@ public actor GenerationSessionManager {
     private func startPendingRequestsIfCapacityAllows() {
         while activeTasks.count < maxConcurrentSlots, !pendingRequests.isEmpty {
             let pending = pendingRequests.removeFirst()
+            let queueWaitMs = Date().timeIntervalSince(pending.enqueuedAt) * 1000
             startGeneration(
                 requestId: pending.requestId,
                 modelPath: pending.modelPath,
@@ -378,6 +386,7 @@ public actor GenerationSessionManager {
                 stopSequences: pending.stopSequences,
                 tools: pending.tools,
                 toolChoice: pending.toolChoice,
+                queueWaitMs: queueWaitMs,
                 continuation: pending.continuation
             )
         }

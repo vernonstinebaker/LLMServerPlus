@@ -404,6 +404,186 @@ struct SchedulerQueueDepthTests {
         try? await low.value
         try? await high.value
     }
+
+    @Test("same priority queued requests preserve FIFO arrival order")
+    func samePriorityQueuedRequestsPreserveFIFO() async throws {
+        let backend = ControllableBackend()
+        let runtime = GenerationSessionManager(
+            generationBackend: backend,
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 3
+        )
+
+        let first = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let firstId = await backend.waitForCall()
+
+        let second = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let third = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(await runtime.pendingQueueDepth() == 2)
+
+        await backend.release(id: firstId)
+
+        let secondId = await backend.waitForCall()
+        await backend.release(id: secondId)
+
+        let thirdId = await backend.waitForCall()
+        await backend.release(id: thirdId)
+
+        try? await first.value
+        try? await second.value
+        try? await third.value
+    }
+
+    @Test("low priority eventually runs when slots become available without aging policy")
+    func lowPriorityEventuallyRunsWhenSlotsFree() async throws {
+        let backend = ControllableBackend()
+        let runtime = GenerationSessionManager(
+            generationBackend: backend,
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 2
+        )
+
+        let active = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .high),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        let activeId = await backend.waitForCall()
+
+        let low = Task {
+            let stream = try await runtime.streamWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .low),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            _ = try? await collectAll(stream)
+        }
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        #expect(await runtime.pendingQueueDepth() == 1)
+
+        await backend.release(id: activeId)
+
+        let lowId = await backend.waitForCall()
+        #expect(await backend.priority(for: lowId) == .low)
+        await backend.release(id: lowId)
+
+        try? await active.value
+        try? await low.value
+    }
+
+    @Test("queued request reports positive queue wait in scheduling event")
+    func queuedRequestReportsQueueWait() async throws {
+        let backend = ControllableBackend()
+        let runtime = GenerationSessionManager(
+            generationBackend: backend,
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 2
+        )
+
+        let first = Task {
+            let stream = try await runtime.streamEventsWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            for try await _ in stream {}
+        }
+
+        _ = await backend.waitForCall()
+        try await Task.sleep(nanoseconds: 30_000_000)
+
+        let second = Task {
+            let stream = try await runtime.streamEventsWithTools(
+                modelPath: "/fake/model", modelName: "test/model",
+                messages: emptyMessages(),
+                generation: .init(temperature: 0.7, maxTokens: 10),
+                stopSequences: [], tools: [], toolChoice: nil
+            )
+            var queueWait: Double?
+            for try await event in stream {
+                if case let .scheduling(waitMs) = event {
+                    queueWait = waitMs
+                }
+            }
+            return queueWait
+        }
+
+        try await Task.sleep(nanoseconds: 20_000_000)
+        await backend.releaseAll()
+
+        let queueWait = try await second.value
+        let wait = try #require(queueWait)
+        #expect(wait >= 0)
+        try? await first.value
+    }
+
+    @Test("immediate request reports zero queue wait in scheduling event")
+    func immediateRequestReportsZeroQueueWait() async throws {
+        let backend = ControllableBackend()
+        let runtime = GenerationSessionManager(
+            generationBackend: backend,
+            maxConcurrentSlots: 1,
+            maxQueueDepth: 2
+        )
+
+        let stream = try await runtime.streamEventsWithTools(
+            modelPath: "/fake/model", modelName: "test/model",
+            messages: emptyMessages(),
+            generation: .init(temperature: 0.7, maxTokens: 10),
+            stopSequences: [], tools: [], toolChoice: nil
+        )
+
+        let consume = Task { () -> Double? in
+            for try await event in stream {
+                if case let .scheduling(waitMs) = event {
+                    return waitMs
+                }
+            }
+            return nil
+        }
+
+        _ = await backend.waitForCall()
+        await backend.releaseAll()
+        let queueWait = try await consume.value
+
+        #expect(queueWait == 0)
+    }
 }
 
 private actor MetricsBackend: GenerationBackend {

@@ -63,6 +63,19 @@ in `GET /v1/models` during the prior remote suite.
 `BENCHMARK_SUITE=remote` for the remote matrix, or set `MODELS` explicitly to
 override either suite.
 
+Benchmark summary artifacts now include `p50_ttft_ms` and `p95_ttft_ms` in each
+model's `summaries` block. Use `Scripts/benchmark/summarize_percentiles.py` on
+any `*.results.json` artifact to recompute p50/p95/p99 TTFT and total latency
+percentiles without rerunning inference.
+
+| Column | Meaning |
+| --- | --- |
+| Mean TTFT | Arithmetic mean time-to-first-token across successful turns |
+| P50 TTFT | Median TTFT across successful turns |
+| P95 TTFT | 95th-percentile TTFT across successful turns |
+| Mean Total | Arithmetic mean end-to-end completion latency |
+| P50/P95 Total | Median and 95th-percentile total latency |
+
 ## Latest Run: 2026-08-18-disk-cache-restart
 
 Isolated Xcode-built server on port 5802 with `enableDiskCache=true`,

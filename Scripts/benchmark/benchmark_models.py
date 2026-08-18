@@ -171,6 +171,8 @@ class ConcurrentSummary:
     sessions_per_second: float
     mean_ttft_ms: Optional[float]
     mean_total_ms: Optional[float]
+    p50_ttft_ms: Optional[float]
+    p95_ttft_ms: Optional[float]
     p50_total_ms: Optional[float]
     p95_total_ms: Optional[float]
 
@@ -745,9 +747,18 @@ async def benchmark_model(
     total_samples = sorted(
         t.total_ms for t in all_turns if t.total_ms is not None and t.success
     )
+    sorted_ttft_samples = sorted(ttft_samples)
 
     mean_ttft = sum(ttft_samples) / len(ttft_samples) if ttft_samples else None
     mean_total = sum(total_samples) / len(total_samples) if total_samples else None
+    p50_ttft = (
+        sorted_ttft_samples[len(sorted_ttft_samples) // 2] if sorted_ttft_samples else None
+    )
+    p95_ttft = (
+        sorted_ttft_samples[int(len(sorted_ttft_samples) * 0.95)]
+        if sorted_ttft_samples
+        else None
+    )
     p50 = total_samples[len(total_samples) // 2] if total_samples else None
     p95 = total_samples[int(len(total_samples) * 0.95)] if total_samples else None
 
@@ -762,6 +773,8 @@ async def benchmark_model(
         else 0.0,
         mean_ttft_ms=mean_ttft,
         mean_total_ms=mean_total,
+        p50_ttft_ms=p50_ttft,
+        p95_ttft_ms=p95_ttft,
         p50_total_ms=p50,
         p95_total_ms=p95,
     )
@@ -818,7 +831,7 @@ def export_csv(path_prefix: str, results: List[TurnResult]) -> None:
 def print_summary_table(summaries: List[ConcurrentSummary]) -> None:
     print("\n" + "=" * 82)
     print(
-        f"{'MODEL':<42} {'C':>2}  {'OK/N':>5}  {'WALL':>8}  {'MEAN_TTFT':>10}  {'MEAN_TOTAL':>11}"
+        f"{'MODEL':<42} {'C':>2}  {'OK/N':>5}  {'WALL':>8}  {'MEAN_TTFT':>10}  {'P50_TTFT':>10}  {'MEAN_TOTAL':>11}"
     )
     print("-" * 82)
     for s in summaries:
@@ -826,9 +839,10 @@ def print_summary_table(summaries: List[ConcurrentSummary]) -> None:
         ok_n = f"{s.sessions_succeeded}/{s.sessions_total}"
         wall = f"{s.wall_seconds:.1f}s"
         ttft = f"{s.mean_ttft_ms:.0f}ms" if s.mean_ttft_ms is not None else "n/a"
+        p50_ttft = f"{s.p50_ttft_ms:.0f}ms" if s.p50_ttft_ms is not None else "n/a"
         total = f"{s.mean_total_ms:.0f}ms" if s.mean_total_ms is not None else "n/a"
         print(
-            f"{name:<42} {s.concurrency:>2}  {ok_n:>5}  {wall:>8}  {ttft:>10}  {total:>11}"
+            f"{name:<42} {s.concurrency:>2}  {ok_n:>5}  {wall:>8}  {ttft:>10}  {p50_ttft:>10}  {total:>11}"
         )
     print("=" * 82 + "\n")
 

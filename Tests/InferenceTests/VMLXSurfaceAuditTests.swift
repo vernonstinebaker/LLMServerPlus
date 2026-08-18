@@ -39,6 +39,17 @@ struct VMLXSurfaceAuditTests {
         #expect(coordinator.diskCache == nil)
     }
 
+    @Test("vmlx cache coordinator exposes disk tier when enabled")
+    func cacheCoordinatorExposesDiskTierWhenEnabled() {
+        let coordinator = CacheCoordinator(config: CacheCoordinatorConfig(
+            enableDiskCache: true,
+            diskCacheDir: URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
+        ))
+
+        #expect(coordinator.pagedCache != nil)
+        #expect(coordinator.diskCache != nil)
+    }
+
     @Test("vmlx batch generate parameters still expose speculative decoding and batching controls")
     func generateParametersExposeBatchingAndSpeculativeControls() {
         let parameters = GenerateParameters()

@@ -26,6 +26,9 @@ public struct ServerConfig: Codable, Sendable {
     public var maxInferenceQueueDepth: Int
     public var maxPrefixCachesPerModel: Int
     public var maxPrefixKeyTokens: Int
+    public var enableDiskCache: Bool
+    public var diskCacheDirectory: String?
+    public var diskCacheMaxGB: Float
     public var kvCachePolicy: KVCachePolicy
     public var localTopP: Float?
     public var localKVBits: Int?
@@ -60,6 +63,9 @@ public struct ServerConfig: Codable, Sendable {
         case maxInferenceQueueDepth
         case maxPrefixCachesPerModel
         case maxPrefixKeyTokens
+        case enableDiskCache
+        case diskCacheDirectory
+        case diskCacheMaxGB
         case kvCachePolicy
         case localTopP
         case localKVBits
@@ -96,6 +102,14 @@ public struct ServerConfig: Codable, Sendable {
         return configDirectory + "/config.json"
     }
 
+    public static var defaultDiskCacheDirectory: String {
+        configDirectory + "/disk-cache"
+    }
+
+    public var defaultDiskCacheDirectoryPath: String {
+        Self.defaultDiskCacheDirectory
+    }
+
     public init(
         port: Int = defaultPort,
         modelsDirectory: String? = nil,
@@ -114,6 +128,9 @@ public struct ServerConfig: Codable, Sendable {
         maxInferenceQueueDepth: Int = 10,
         maxPrefixCachesPerModel: Int = 2,
         maxPrefixKeyTokens: Int = 512,
+        enableDiskCache: Bool = false,
+        diskCacheDirectory: String? = nil,
+        diskCacheMaxGB: Float = 10,
         kvCachePolicy: KVCachePolicy = .auto,
         localTopP: Float? = nil,
         localKVBits: Int? = nil,
@@ -145,6 +162,9 @@ public struct ServerConfig: Codable, Sendable {
         self.maxInferenceQueueDepth = maxInferenceQueueDepth
         self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
         self.maxPrefixKeyTokens = maxPrefixKeyTokens
+        self.enableDiskCache = enableDiskCache
+        self.diskCacheDirectory = diskCacheDirectory
+        self.diskCacheMaxGB = max(0.1, diskCacheMaxGB)
         self.kvCachePolicy = kvCachePolicy
         self.localTopP = localTopP
         self.localKVBits = localKVBits
@@ -178,6 +198,9 @@ public struct ServerConfig: Codable, Sendable {
         maxInferenceQueueDepth: Int? = nil,
         maxPrefixCachesPerModel: Int? = nil,
         maxPrefixKeyTokens: Int? = nil,
+        enableDiskCache: Bool? = nil,
+        diskCacheDirectory: String?? = nil,
+        diskCacheMaxGB: Float? = nil,
         kvCachePolicy: KVCachePolicy? = nil,
         localTopP: Float?? = nil,
         localKVBits: Int?? = nil,
@@ -210,6 +233,9 @@ public struct ServerConfig: Codable, Sendable {
             maxInferenceQueueDepth: maxInferenceQueueDepth ?? self.maxInferenceQueueDepth,
             maxPrefixCachesPerModel: maxPrefixCachesPerModel ?? self.maxPrefixCachesPerModel,
             maxPrefixKeyTokens: maxPrefixKeyTokens ?? self.maxPrefixKeyTokens,
+            enableDiskCache: enableDiskCache ?? self.enableDiskCache,
+            diskCacheDirectory: diskCacheDirectory ?? self.diskCacheDirectory,
+            diskCacheMaxGB: diskCacheMaxGB ?? self.diskCacheMaxGB,
             kvCachePolicy: kvCachePolicy ?? self.kvCachePolicy,
             localTopP: localTopP ?? self.localTopP,
             localKVBits: localKVBits ?? self.localKVBits,
@@ -254,6 +280,12 @@ public struct ServerConfig: Codable, Sendable {
         maxPrefixKeyTokens = try max(
             0,
             container.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens) ?? 512
+        )
+        enableDiskCache = try container.decodeIfPresent(Bool.self, forKey: .enableDiskCache) ?? false
+        diskCacheDirectory = try container.decodeIfPresent(String.self, forKey: .diskCacheDirectory)
+        diskCacheMaxGB = try max(
+            0.1,
+            container.decodeIfPresent(Float.self, forKey: .diskCacheMaxGB) ?? 10
         )
         kvCachePolicy = try container.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy) ?? .auto
         localTopP = try container.decodeIfPresent(Float.self, forKey: .localTopP)
@@ -330,6 +362,7 @@ public struct ServerConfig: Codable, Sendable {
     }
 
     public func save(to path: String) throws {
+        try validateDiskCacheConfiguration()
         let dir = URL(fileURLWithPath: path).deletingLastPathComponent().path
         if !FileManager.default.fileExists(atPath: dir) {
             try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -338,5 +371,11 @@ public struct ServerConfig: Codable, Sendable {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(self)
         try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+    }
+
+    public func validateDiskCacheConfiguration(
+        configRoot: String = ServerConfig.configDirectory
+    ) throws {
+        _ = try PrefixCachePolicy(config: self).resolvedDiskCacheDirectoryURL(configRoot: configRoot)
     }
 }

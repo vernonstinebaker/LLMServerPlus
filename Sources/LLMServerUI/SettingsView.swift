@@ -458,6 +458,29 @@ public struct SettingsView: View {
         )
     }
 
+    private var diskCacheDirectoryBinding: Binding<String> {
+        Binding(
+            get: { viewModel.editableConfig.diskCacheDirectory ?? "" },
+            set: { viewModel.editableConfig.diskCacheDirectory = $0.isEmpty ? nil : $0 }
+        )
+    }
+
+    private var diskCacheMaxGBBinding: Binding<String> {
+        Binding(
+            get: {
+                let value = viewModel.editableConfig.diskCacheMaxGB
+                return value.truncatingRemainder(dividingBy: 1) == 0
+                    ? String(Int(value))
+                    : String(value)
+            },
+            set: {
+                if let parsed = Float($0) {
+                    viewModel.editableConfig.diskCacheMaxGB = max(0.1, parsed)
+                }
+            }
+        )
+    }
+
     private var draftModelPathsBinding: Binding<String> {
         Binding(
             get: {
@@ -680,6 +703,33 @@ public struct SettingsView: View {
                         .frame(maxWidth: .infinity)
                         Spacer()
                             .frame(maxWidth: .infinity)
+                    }
+                    TagBadge(text: "Requires restart")
+                }
+            }
+
+            SettingsSection(
+                title: "Prefix Cache",
+                icon: "externaldrive.fill",
+                description: "Disk cache persists prefix KV blocks on SSD for cross-restart reuse. Cached prompts are stored on disk."
+            ) {
+                VStack(alignment: .leading, spacing: 12) {
+                    SettingsToggle(
+                        title: "Enable SSD disk cache",
+                        description: "Opt-in cold tier for prefix retention across server restarts.",
+                        isOn: $viewModel.editableConfig.enableDiskCache
+                    )
+                    SettingsField(
+                        label: "Disk cache directory",
+                        hint: "Must stay under ~/.llmserverplus. Leave empty for ~/.llmserverplus/disk-cache."
+                    ) {
+                        StyledSettingsTextField(text: diskCacheDirectoryBinding, placeholder: "default")
+                    }
+                    SettingsField(
+                        label: "Disk cache size limit (GB)",
+                        hint: "Maximum disk space for cached prefix blocks."
+                    ) {
+                        StyledSettingsTextField(text: diskCacheMaxGBBinding, placeholder: "10")
                     }
                     TagBadge(text: "Requires restart")
                 }

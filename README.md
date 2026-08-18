@@ -375,6 +375,11 @@ PASSES=2 \
 OUT_PREFIX="$PWD/results/llmserverplus-stateless-prefix" \
 Scripts/benchmark/run_bench.sh
 
+# Opt-in SSD disk cache (cross-restart prefix retention)
+# Enable in config.json or settings: enableDiskCache=true,
+# diskCacheDirectory under ~/.llmserverplus, diskCacheMaxGB=10.
+# Requires server restart; inspect /v1/diagnostics/cache for disk-tier hits.
+
 # Compare Qwen3.6 DFlash against autoregressive decoding (keep the server profile off).
 # Official z-lab DFlash exists for Qwen3.6-27B; there is no official Qwen3.8 DFlash.
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit

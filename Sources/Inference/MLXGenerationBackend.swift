@@ -715,7 +715,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         let isVLM = isVisionModel(at: modelURL)
         let container = try await loadContainerForURL(modelURL, isVLM: isVLM)
         if container.cacheCoordinator == nil {
-            container.enableCaching(config: policy.makeCacheCoordinatorConfig(modelKey: modelName))
+            try container.enableCaching(config: policy.makeCacheCoordinatorConfig(modelKey: modelName))
         }
         let weightsSizeBytes = computeWeightsSizeBytes(at: modelURL)
         return ModelEntry(

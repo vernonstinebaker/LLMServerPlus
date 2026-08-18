@@ -271,7 +271,7 @@ must approve the login item in macOS System Settings the first time.
 {"hits":12,"misses":3,"warmups":2,"invalidations":1,"sessionCacheHits":8,"sessionCacheMisses":2,"prefixCacheHits":4,"prefixCacheMisses":1,"availability":"authoritative","limitation":""}
 ```
 
-Counters are in-process values and reset on server restart. `sessionCacheHits` / `sessionCacheMisses` and `prefixCacheHits` / `prefixCacheMisses` track session-scoped and prefix-key reuse respectively. `warmups` counts new prefix keys registered after generation, and `invalidations` counts model-scoped cache clears on unload or eviction. The MLX backend reports `availability: authoritative` when counters come from LLMServerPlus instrumentation; remote or stub backends may still return `limited`.
+Counters are in-process values and reset on server restart. `sessionCacheHits` / `sessionCacheMisses` include the SSD disk tier when `enableDiskCache` is on (vMLX `diskCache` counters). `prefixCacheHits` / `prefixCacheMisses` track in-memory prefix-key reuse via LLMServerPlus instrumentation. `warmups` counts new prefix keys registered after generation, and `invalidations` counts model-scoped cache clears on unload or eviction. The MLX backend reports `availability: authoritative` when counters come from LLMServerPlus instrumentation; remote or stub backends may still return `limited`.
 
 **Response** `GET /v1/diagnostics/runtime`:
 ```json
@@ -449,6 +449,9 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "maxInferenceQueueDepth": 10,
   "maxPrefixCachesPerModel": 2,
   "maxPrefixKeyTokens": 512,
+  "enableDiskCache": false,
+  "diskCacheDirectory": null,
+  "diskCacheMaxGB": 10,
   "kvCachePolicy": "auto",
   "localTopP": null,
   "localKVBits": null,
@@ -482,6 +485,12 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 `maxPrefixCachesPerModel`: Maximum number of prefix KV-cache entries retained per model (default `2`, minimum `1`). Older entries are evicted LRU when the limit is exceeded.
 
 `maxPrefixKeyTokens`: Maximum number of conversation history tokens included in the prefix cache key (default `512`). Increasing this value allows longer conversation prefixes to be matched but increases tokenization overhead on each request. Set to `0` to disable token-based prefix matching and fall back to system-prompt-only keys.
+
+`enableDiskCache`: Opt-in SSD tier for prefix KV retention across server restarts (default `false`). When enabled, vMLX's disk cache tier is activated at model load.
+
+`diskCacheDirectory`: Optional directory for cached prefix blocks. Must resolve under the server config directory (`~/.llmserverplus` by default). When unset or `null`, defaults to `~/.llmserverplus/disk-cache`.
+
+`diskCacheMaxGB`: Maximum disk space for the SSD cache tier in gigabytes (default `10`, minimum `0.1`).
 
 `kvCachePolicy`: KV-cache quantization policy. `"auto"` (default) applies 8-bit quantization when system RAM headroom is below 16 GB; `"int8"` always forces 8-bit quantization; `"none"` disables quantization regardless of available RAM.
 

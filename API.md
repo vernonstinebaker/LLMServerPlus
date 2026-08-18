@@ -268,10 +268,10 @@ must approve the login item in macOS System Settings the first time.
 
 **Response** `GET /v1/diagnostics/cache`:
 ```json
-{"hits":12,"misses":3,"warmups":2,"invalidations":1,"sessionCacheHits":8,"sessionCacheMisses":2,"prefixCacheHits":4,"prefixCacheMisses":1,"availability":"limited","limitation":"Raw backend counters may be flat or incomplete; no cache hit rate is authoritative."}
+{"hits":12,"misses":3,"warmups":2,"invalidations":1,"sessionCacheHits":8,"sessionCacheMisses":2,"prefixCacheHits":4,"prefixCacheMisses":1,"availability":"authoritative","limitation":""}
 ```
 
-Counters are raw in-process backend values and reset on server restart. `sessionCacheHits` / `sessionCacheMisses` and `prefixCacheHits` / `prefixCacheMisses` expose the available cache sources. `warmups` counts background prefix-cache warming tasks enqueued, and `invalidations` counts individual prefix-cache entries invalidated due to generation errors. Current backend counters can remain flat or incomplete, so clients must not calculate or present a cache hit rate as authoritative.
+Counters are in-process values and reset on server restart. `sessionCacheHits` / `sessionCacheMisses` and `prefixCacheHits` / `prefixCacheMisses` track session-scoped and prefix-key reuse respectively. `warmups` counts new prefix keys registered after generation, and `invalidations` counts model-scoped cache clears on unload or eviction. The MLX backend reports `availability: authoritative` when counters come from LLMServerPlus instrumentation; remote or stub backends may still return `limited`.
 
 **Response** `GET /v1/diagnostics/runtime`:
 ```json

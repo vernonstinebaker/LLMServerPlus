@@ -103,5 +103,6 @@ struct VMLXCacheCoordinatorIntegrationTests {
         #expect(stats.sessionCacheMisses == 0)
         #expect(stats.prefixCacheHits == 0)
         #expect(stats.prefixCacheMisses == 0)
+        #expect(stats.availability == .authoritative)
     }
 }

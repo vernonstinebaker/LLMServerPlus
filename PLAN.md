@@ -107,8 +107,8 @@ Do not replan these as missing:
 - Runtime profiles, KV-cache controls, prefix cache policy **config fields**,
   DFlash/DDTree/MTP, request priority, model capabilities, and benchmark
   scripts are implemented. **Prefix cache policy is wired to vMLX**
-  (Phase 12). **Disk tier cache is not enabled** (Phase 14). **Cache counters are
-  not authoritative** (Phase 13).
+  (Phase 12). **Cache counters are authoritative** via LLMServerPlus instrumentation
+  (Phase 13). **Disk tier cache is not enabled** (Phase 14).
 - `ModelDiscovery` already reads local `config.json` context limits, detects
   standard tokenizer files, model capabilities, and safetensor presence.
 - MCP supports stdio and streamable HTTP, per-server enablement, connection
@@ -186,7 +186,7 @@ product decision before starting.
 | 4 | Complete | Core | Multi-root model library and fit guidance | Phase 2 |
 | 8 | Complete | Core | Signed distribution and notarization | Phase 2 |
 | **12** | **Complete** | **Agent** | Wire prefix-cache policy to vMLX runtime | Phase 2 |
-| **13** | **Not Started** | **Agent** | Authoritative cache counter instrumentation | Phase 12 |
+| **13** | **Complete** | **Agent** | Authoritative cache counter instrumentation | Phase 12 |
 | **14** | **Not Started** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
 | **15** | **Not Started** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
 | **16** | **Not Started** | **Agent** | Priority queue and latency percentiles | Phase 13 |
@@ -708,7 +708,7 @@ swiftformat --lint .
 
 ## Phase 13: Authoritative Cache Counter Instrumentation
 
-Status: Not Started.
+Status: Complete (2026-08-18).
 
 Goal: make `/v1/diagnostics/cache` and `PrefixCacheStats` reflect real prefix and
 session cache activity so tuning and benchmarks are data-driven.

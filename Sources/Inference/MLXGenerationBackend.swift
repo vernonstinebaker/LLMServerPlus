@@ -27,6 +27,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var idleEvictionTasks: [String: Task<Void, Never>] = [:]
     private var activeGenerations: [String: Int] = [:]
     private var cacheInvalidationCount = 0
+    private var prefixCacheTracker = PrefixCacheTracker()
     #if DEBUG || ENABLE_TESTING
         private var lastAppliedDraftStrategy: DraftStrategy?
     #endif
@@ -444,8 +445,13 @@ public actor MLXGenerationBackend: GenerationBackend {
             container: entry.container,
             modelPath: modelPath
         )
+        prefixCacheTracker.recordLookup(
+            modelName: modelName,
+            sessionId: resolvedParameters.sessionId,
+            cacheHint: resolvedParameters.cacheHint
+        )
 
-        return try await generateWithBatchEngine(
+        let generationStream = try await generateWithBatchEngine(
             modelPath: modelPath,
             modelName: modelName,
             container: entry.container,
@@ -455,6 +461,58 @@ public actor MLXGenerationBackend: GenerationBackend {
             tools: tools,
             toolsSpec: toolsSpec,
             thinkingContext: thinkingContext
+        )
+        return attachCacheCommit(
+            to: generationStream,
+            modelName: modelName,
+            sessionId: resolvedParameters.sessionId,
+            cacheHint: resolvedParameters.cacheHint
+        )
+    }
+
+    private func attachCacheCommit(
+        to stream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
+        modelName: String,
+        sessionId: String?,
+        cacheHint: String?
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        let policy = prefixCachePolicy
+        let task = Task {
+            do {
+                for try await event in stream {
+                    if case .terminated = continuation.yield(event) {
+                        break
+                    }
+                }
+                await self.commitPrefixCache(
+                    modelName: modelName,
+                    sessionId: sessionId,
+                    cacheHint: cacheHint,
+                    maxPrefixCachesPerModel: policy.maxPrefixCachesPerModel
+                )
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { @Sendable _ in
+            task.cancel()
+        }
+        return output
+    }
+
+    private func commitPrefixCache(
+        modelName: String,
+        sessionId: String?,
+        cacheHint: String?,
+        maxPrefixCachesPerModel: Int
+    ) {
+        prefixCacheTracker.commit(
+            modelName: modelName,
+            sessionId: sessionId,
+            cacheHint: cacheHint,
+            maxPrefixCachesPerModel: maxPrefixCachesPerModel
         )
     }
 
@@ -595,6 +653,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     private func clearCacheCoordinator(for name: String) {
+        prefixCacheTracker.clear(modelName: name)
         guard let coordinator = modelCache[name]?.container.cacheCoordinator else {
             return
         }
@@ -616,37 +675,26 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     public func prefixCacheStats() async -> PrefixCacheStats {
-        var prefixCacheHits = 0
-        var prefixCacheMisses = 0
-        var sessionCacheHits = 0
-        var sessionCacheMisses = 0
-        var warmups = 0
+        var stats = prefixCacheTracker.makeStats(invalidations: cacheInvalidationCount)
 
         for entry in modelCache.values {
             guard let coordinator = entry.container.cacheCoordinator else {
                 continue
             }
             if let pagedStats = coordinator.pagedCache?.stats {
-                prefixCacheHits += pagedStats.cacheHits
-                prefixCacheMisses += pagedStats.cacheMisses
+                stats.prefixCacheHits += pagedStats.cacheHits
+                stats.prefixCacheMisses += pagedStats.cacheMisses
             }
             if let diskCache = coordinator.diskCache {
-                sessionCacheHits += diskCache.hits
-                sessionCacheMisses += diskCache.misses
+                stats.sessionCacheHits += diskCache.hits
+                stats.sessionCacheMisses += diskCache.misses
             }
-            warmups += coordinator.ssmStateCache.reDerives
+            stats.warmups += coordinator.ssmStateCache.reDerives
         }
 
-        return PrefixCacheStats(
-            hits: prefixCacheHits + sessionCacheHits,
-            misses: prefixCacheMisses + sessionCacheMisses,
-            warmups: warmups,
-            invalidations: cacheInvalidationCount,
-            sessionCacheHits: sessionCacheHits,
-            sessionCacheMisses: sessionCacheMisses,
-            prefixCacheHits: prefixCacheHits,
-            prefixCacheMisses: prefixCacheMisses
-        )
+        stats.hits = stats.sessionCacheHits + stats.prefixCacheHits
+        stats.misses = stats.sessionCacheMisses + stats.prefixCacheMisses
+        return stats
     }
 
     public func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
@@ -802,6 +850,36 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         func _testLastAppliedDraftStrategy() -> DraftStrategy? {
             lastAppliedDraftStrategy
+        }
+
+        func _testSimulateCompletedGeneration(
+            modelName: String,
+            sessionId: String?,
+            cacheHint: String?
+        ) {
+            prefixCacheTracker.recordLookup(
+                modelName: modelName,
+                sessionId: sessionId,
+                cacheHint: cacheHint
+            )
+            prefixCacheTracker.commit(
+                modelName: modelName,
+                sessionId: sessionId,
+                cacheHint: cacheHint,
+                maxPrefixCachesPerModel: prefixCachePolicy.maxPrefixCachesPerModel
+            )
+        }
+
+        func _testRecordCacheLookup(
+            modelName: String,
+            sessionId: String?,
+            cacheHint: String?
+        ) {
+            prefixCacheTracker.recordLookup(
+                modelName: modelName,
+                sessionId: sessionId,
+                cacheHint: cacheHint
+            )
         }
     }
 #endif

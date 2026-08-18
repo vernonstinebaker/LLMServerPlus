@@ -18,6 +18,7 @@ set -euo pipefail
 #   CONCURRENCY (default 1 — number of simultaneous sessions per model)
 #   OUT_PREFIX (default ./results/llmserverplus-<suite>-session-benchmark)
 #   BENCHMARK_SUITE (default local; local or remote)
+#   BENCHMARK_PRESET (optional agent; composes agent-serving defaults)
 #   MODELS (optional comma-separated model ids; overrides the selected suite)
 #   PROMPTS_FILE (optional file with exactly three prompts)
 #   SYSTEM_PROMPT_FILE (optional file containing a system prompt)
@@ -48,6 +49,7 @@ PAUSE=${PAUSE:-3}
 TIMEOUT=${TIMEOUT:-300}
 CONCURRENCY=${CONCURRENCY:-1}
 BENCHMARK_SUITE=${BENCHMARK_SUITE:-"local"}
+BENCHMARK_PRESET=${BENCHMARK_PRESET:-""}
 case "${BENCHMARK_SUITE}" in
   local) DEFAULT_MODELS="${LOCAL_MODELS}" ;;
   remote) DEFAULT_MODELS="${REMOTE_MODELS}" ;;
@@ -67,6 +69,24 @@ PASSES=${PASSES:-1}
 DRAFT_STRATEGY=${DRAFT_STRATEGY:-""}
 DRAFTER_PATH=${DRAFTER_PATH:-""}
 DRAFT_MODEL=${DRAFT_MODEL:-""}
+
+if [[ -n "${BENCHMARK_PRESET}" ]]; then
+  case "${BENCHMARK_PRESET}" in
+    agent)
+      MODELS="mlx-community/Qwen3.8-27B-4bit"
+      PROMPT_PROFILE="large-system"
+      DRAFT_STRATEGY="mtp"
+      DRAFT_MODEL="mlx-community/Qwen3.8-27B-MTP-4bit"
+      if [[ "${OUT_PREFIX}" == "${ROOT_DIR}/results/llmserverplus-${BENCHMARK_SUITE}-session-benchmark" ]]; then
+        OUT_PREFIX="${ROOT_DIR}/results/llmserverplus-agent-preset-benchmark"
+      fi
+      ;;
+    *)
+      printf 'BENCHMARK_PRESET must be agent when set, got: %s\n' "${BENCHMARK_PRESET}" >&2
+      exit 2
+      ;;
+  esac
+fi
 
 ARGS=(
   --base-url "${LLMSP_BASE}"

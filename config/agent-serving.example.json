@@ -1,0 +1,19 @@
+{
+  "port": 5801,
+  "modelsDirectory": "/Volumes/EnvoyUltra/models",
+  "localWiredLimitMB": 32768,
+  "runtimeProfile": "agent",
+  "speculativeDecodingProfile": "mtp",
+  "maxConcurrentInferenceSlots": 1,
+  "maxInferenceQueueDepth": 10,
+  "maxCachedModels": 1,
+  "maxPrefixCachesPerModel": 2,
+  "maxPrefixKeyTokens": 512,
+  "enableDiskCache": false,
+  "diskCacheDirectory": null,
+  "diskCacheMaxGB": 10,
+  "kvCachePolicy": "auto",
+  "draftModelPaths": {
+    "mlx-community/Qwen3.8-27B-4bit": "mlx-community/Qwen3.8-27B-MTP-4bit"
+  }
+}

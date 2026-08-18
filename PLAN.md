@@ -189,7 +189,7 @@ product decision before starting.
 | **12** | **Complete** | **Agent** | Wire prefix-cache policy to vMLX runtime | Phase 2 |
 | **13** | **Complete** | **Agent** | Authoritative cache counter instrumentation | Phase 12 |
 | **14** | **Complete** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
-| **15** | **Not Started** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
+| **15** | **Complete** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
 | **16** | **Not Started** | **Agent** | Priority queue and latency percentiles | Phase 13 |
 | **17** | **Watch** | **Agent** | Multi-slot compiled batch decode | MLX-Swift PR #450 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
@@ -846,7 +846,7 @@ swiftformat --lint .
 
 ## Phase 15: Agent Serving Preset, Docs, And Benchmark
 
-Status: Not Started.
+Status: Complete (2026-08-18).
 
 Goal: ship a documented, reproducible **agent serving** configuration without new
 engine code — compose existing knobs into a preset oMLX-style users can adopt.

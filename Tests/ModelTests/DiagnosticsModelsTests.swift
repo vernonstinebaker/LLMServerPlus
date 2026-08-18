@@ -64,5 +64,6 @@ struct DiagnosticsModelsTests {
         #expect(diagnostics.runtimeProfile == .balanced)
         #expect(diagnostics.queueStatus.queueCapacity == 0)
         #expect(diagnostics.cacheStats.availability == .limited)
+        #expect(diagnostics.rollingLatency == nil)
     }
 }

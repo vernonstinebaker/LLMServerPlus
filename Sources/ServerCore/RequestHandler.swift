@@ -179,7 +179,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                         promptTokens: logContext.promptTokens,
                         completionTokens: logContext.completionTokens,
                         tokensPerSecond: logContext.tokensPerSecond,
-                        finishReason: logContext.finishReason
+                        finishReason: logContext.finishReason,
+                        queueWaitMs: logContext.queueWaitMs
                     )
                     await store.append(entry)
                     if let inferenceStore = inferenceLogStore, logContext.isInference {
@@ -200,6 +201,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var completionTokens: Int?
         var tokensPerSecond: Double?
         var finishReason: String?
+        var queueWaitMs: Double?
         var shouldLog: Bool = true
         var isInference: Bool = false
     }
@@ -566,6 +568,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             )
             log.promptTokens = streamUsage.promptTokens
             log.completionTokens = streamUsage.completionTokens
+            log.queueWaitMs = streamUsage.queueWaitMs
             if let ct = streamUsage.completionTokens, ct > 0 {
                 let d = Date().timeIntervalSince(requestStart)
                 if d > 0 {
@@ -589,6 +592,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 log.promptTokens = resp.usage?.promptTokens
                 log.completionTokens = resp.usage?.completionTokens
                 log.finishReason = resp.choices.first?.finishReason
+                log.queueWaitMs = resp.usage?.xQueueWaitMs
                 if let ct = resp.usage?.completionTokens, ct > 0 {
                     let d = Date().timeIntervalSince(requestStart)
                     if d > 0 {

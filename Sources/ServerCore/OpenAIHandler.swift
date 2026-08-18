@@ -8,6 +8,7 @@ public struct OpenAIHandler {
     public struct StreamUsage: Sendable {
         public let promptTokens: Int?
         public let completionTokens: Int?
+        public let queueWaitMs: Double?
     }
 
     private let modelService: any ModelService
@@ -108,7 +109,7 @@ public struct OpenAIHandler {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return StreamUsage(promptTokens: nil, completionTokens: nil)
+            return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
         }
 
         let bp = await modelService.backpressureHeaders()
@@ -165,38 +166,17 @@ public struct OpenAIHandler {
             let stream = await makeStream(
                 request: request, priority: priority, keepAliveTask: keepAliveTask,
                 bp: bp, context: context, eventLoop: eventLoop
-            ) else { return StreamUsage(promptTokens: nil, completionTokens: nil) }
+            ) else { return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil) }
 
         return await withTaskGroup(of: StreamUsage.self) { group in
             group.addTask {
-                var promptTokens: Int?
-                var completionTokens: Int?
-                var outputTokens = 0
-                do {
-                    for try await chunk in stream {
-                        keepAliveTask.cancel()
-                        let delta = Self.trackStreamChunk(chunk)
-                        if let pt = delta.promptTokens {
-                            promptTokens = pt
-                        }
-                        if let ct = delta.completionTokens {
-                            completionTokens = ct
-                        }
-                        outputTokens += delta.outputDelta
-                        guard let json = try? JSONCoding.encodeString(chunk) else { break }
-                        writer.writeChunk(json)
-                    }
-                    keepAliveTask.cancel()
-                    writer.writeDone()
-                } catch is CancellationError {
-                    writer.flush()
-                } catch {
-                    keepAliveTask.cancel()
-                    writer.flush()
-                    SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
-                    SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                }
-                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens ?? outputTokens)
+                await Self.drainDefaultStream(
+                    stream,
+                    writer: writer,
+                    keepAliveTask: keepAliveTask,
+                    context: context,
+                    eventLoop: eventLoop
+                )
             }
             group.addTask {
                 while !Task.isCancelled {
@@ -206,12 +186,51 @@ public struct OpenAIHandler {
                         break
                     }
                 }
-                return StreamUsage(promptTokens: nil, completionTokens: nil)
+                return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
             }
-            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil)
+            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
             group.cancelAll()
             return result
         }
+    }
+
+    private static func drainDefaultStream(
+        _ stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>,
+        writer: SSEStream.BufferedWriter,
+        keepAliveTask: Task<Void, Never>,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop
+    ) async -> StreamUsage {
+        var promptTokens: Int?
+        var completionTokens: Int?
+        var outputTokens = 0
+        var queueWaitMs: Double?
+        do {
+            for try await chunk in stream {
+                keepAliveTask.cancel()
+                let delta = trackStreamChunk(chunk)
+                promptTokens = delta.promptTokens ?? promptTokens
+                completionTokens = delta.completionTokens ?? completionTokens
+                queueWaitMs = delta.queueWaitMs ?? queueWaitMs
+                outputTokens += delta.outputDelta
+                guard let json = try? JSONCoding.encodeString(chunk) else { break }
+                writer.writeChunk(json)
+            }
+            keepAliveTask.cancel()
+            writer.writeDone()
+        } catch is CancellationError {
+            writer.flush()
+        } catch {
+            keepAliveTask.cancel()
+            writer.flush()
+            SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+        }
+        return StreamUsage(
+            promptTokens: promptTokens,
+            completionTokens: completionTokens ?? outputTokens,
+            queueWaitMs: queueWaitMs
+        )
     }
 
     private func makeStream(
@@ -244,18 +263,21 @@ public struct OpenAIHandler {
         let promptTokens: Int?
         let completionTokens: Int?
         let outputDelta: Int
+        let queueWaitMs: Double?
     }
 
     private static func trackStreamChunk(_ chunk: OpenAIModels.ChatCompletionChunk) -> StreamChunkDelta {
         let promptTokens = chunk.usage?.promptTokens
         let completionTokens = chunk.usage?.completionTokens
+        let queueWaitMs = chunk.usage?.xQueueWaitMs
         let outputDelta = chunk.choices.reduce(0) { sum, choice in
             sum + (choice.delta.content?.isEmpty == false ? 1 : 0)
         }
         return StreamChunkDelta(
             promptTokens: promptTokens,
             completionTokens: completionTokens,
-            outputDelta: outputDelta
+            outputDelta: outputDelta,
+            queueWaitMs: queueWaitMs
         )
     }
 
@@ -275,7 +297,7 @@ public struct OpenAIHandler {
             keepAliveTask.cancel()
             SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return StreamUsage(promptTokens: nil, completionTokens: nil)
+            return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
         }
 
         let id = "chatcmpl-\(UUID().uuidString.prefix(8))"
@@ -311,7 +333,7 @@ public struct OpenAIHandler {
                     SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
                     SSEStream.writeDone(context: context, eventLoop: eventLoop)
                 }
-                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens)
+                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens, queueWaitMs: nil)
             }
             group.addTask {
                 while !Task.isCancelled {
@@ -321,9 +343,9 @@ public struct OpenAIHandler {
                         break
                     }
                 }
-                return StreamUsage(promptTokens: nil, completionTokens: nil)
+                return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
             }
-            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil)
+            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
             group.cancelAll()
             return result
         }

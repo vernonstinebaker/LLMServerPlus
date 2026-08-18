@@ -218,6 +218,7 @@ public enum StreamingToolHint: Sendable {
 }
 
 public enum ModelRuntimeEvent: Sendable, Equatable {
+    case scheduling(queueWaitMs: Double)
     case tokens(String)
     case reasoning(String)
     case toolInvocation(name: String, argsJSON: String)
@@ -226,6 +227,8 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
 
     public var normalized: NormalizedStreamEvent? {
         switch self {
+        case .scheduling:
+            nil
         case let .tokens(text):
             text.isEmpty ? nil : .content(text)
         case let .reasoning(text):
@@ -248,6 +251,7 @@ public struct UsageResult: Sendable {
     public let cachedTokens: Int
     public let loopDetected: Bool
     public let logprobs: [TokenLogprobData]
+    public let queueWaitMs: Double?
 
     public init(
         text: String,
@@ -256,7 +260,8 @@ public struct UsageResult: Sendable {
         completionTokens: Int,
         cachedTokens: Int = 0,
         loopDetected: Bool = false,
-        logprobs: [TokenLogprobData] = []
+        logprobs: [TokenLogprobData] = [],
+        queueWaitMs: Double? = nil
     ) {
         self.text = text
         self.reasoningText = reasoningText
@@ -265,6 +270,7 @@ public struct UsageResult: Sendable {
         self.cachedTokens = cachedTokens
         self.loopDetected = loopDetected
         self.logprobs = logprobs
+        self.queueWaitMs = queueWaitMs
     }
 }
 

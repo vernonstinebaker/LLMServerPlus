@@ -39,6 +39,32 @@ struct InsightsStatsTests {
         #expect(stats.successRate == nil)
         #expect(stats.trackingSince == nil)
         #expect(stats.speedSampleCount == 0)
+        #expect(stats.queueWaitSampleCount == 0)
+        #expect(stats.avgQueueWaitMs == nil)
+    }
+
+    @Test("Average queue wait is mean of available samples")
+    func avgQueueWaitMs() {
+        let entries = [
+            makeEntry(),
+            RequestLogEntry(
+                method: "POST",
+                path: "/v1/chat/completions",
+                statusCode: 200,
+                durationMs: 100,
+                queueWaitMs: 10
+            ),
+            RequestLogEntry(
+                method: "POST",
+                path: "/v1/chat/completions",
+                statusCode: 200,
+                durationMs: 100,
+                queueWaitMs: 30
+            )
+        ]
+        let stats = InsightsStats(entries: entries)
+        #expect(stats.queueWaitSampleCount == 2)
+        #expect(stats.avgQueueWaitMs == 20)
     }
 
     @Test("Counts all requests")

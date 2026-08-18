@@ -127,6 +127,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     private let speculativeDiagnostics: SpeculativeDiagnostics
     private let activeModelDiagnostics = ActiveModelDiagnostics()
     private let embeddingRuntime = EmbeddingRuntime()
+    private let latencyTracker = RollingLatencyTracker()
 
     public init(
         modelsDirectory: String,
@@ -288,6 +289,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     completionTokens: result.completionTokens,
                     totalTokens: result.promptTokens + result.completionTokens,
                     xLoopDetected: result.loopDetected ? true : nil,
+                    xQueueWaitMs: result.queueWaitMs,
                     promptTokensDetails: result.cachedTokens > 0 ? .init(cachedTokens: result.cachedTokens) : nil
                 )
             )
@@ -409,6 +411,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         let activeModelID = await activeModelDiagnostics.current()
         let queueStatus = await runtime.queueStatusSnapshot()
         let cacheStats = await runtime.prefixCacheStats()
+        let rollingLatency = await latencyTracker.diagnostics()
         return LocalRuntimeDiagnostics(
             backendIdentifier: backendIdentifier.rawValue,
             streamMode: streamMode,
@@ -422,7 +425,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             runtimeProfile: runtimeProfile,
             queueStatus: queueStatus,
             cacheStats: cacheStats,
-            mlxMemoryCacheLimitBytes: Memory.cacheLimit
+            mlxMemoryCacheLimitBytes: Memory.cacheLimit,
+            rollingLatency: rollingLatency
         )
     }
 
@@ -595,6 +599,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
         var toolInvocations: [ServiceToolInvocation] = []
         var pendingLogprobs: [TokenLogprobData] = []
+        var queueWaitMs: Double?
+        var recordedTTFT = false
+        let streamStartedAt = Date()
         do {
             for try await event in eventStream {
                 try Task.checkCancellation()
@@ -606,7 +613,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
                         created: created,
                         model: model,
                         toolInvocations: &toolInvocations,
-                        pendingLogprobs: &pendingLogprobs
+                        pendingLogprobs: &pendingLogprobs,
+                        queueWaitMs: &queueWaitMs,
+                        streamStartedAt: streamStartedAt,
+                        recordedTTFT: &recordedTTFT
                     ) else
                 {
                     if case .toolInvocation = event {
@@ -650,10 +660,17 @@ public final class MLXService: ModelService, @unchecked Sendable {
         created: Int64,
         model: String,
         toolInvocations: inout [ServiceToolInvocation],
-        pendingLogprobs: inout [TokenLogprobData]
+        pendingLogprobs: inout [TokenLogprobData],
+        queueWaitMs: inout Double?,
+        streamStartedAt: Date,
+        recordedTTFT: inout Bool
     ) -> Bool {
         switch event {
+        case let .scheduling(waitMs):
+            queueWaitMs = waitMs
+            return true
         case let .tokens(token):
+            recordTTFTIfNeeded(streamStartedAt: streamStartedAt, recordedTTFT: &recordedTTFT)
             let logprobs = pendingLogprobs.isEmpty ? nil : buildChoiceLogprobs(from: &pendingLogprobs)
             return yieldChatChunk(
                 to: continuation,
@@ -664,6 +681,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 logprobs: logprobs
             )
         case .reasoning:
+            recordTTFTIfNeeded(streamStartedAt: streamStartedAt, recordedTTFT: &recordedTTFT)
             return true
         case let .toolInvocation(name, argsJSON):
             toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
@@ -674,6 +692,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 completionTokens: completionTokens,
                 totalTokens: promptTokens + completionTokens,
                 xLoopDetected: loopDetected ? true : nil,
+                xQueueWaitMs: queueWaitMs,
                 promptTokensDetails: cachedTokens > 0 ? .init(cachedTokens: cachedTokens) : nil
             )
             return yieldChatChunk(
@@ -689,6 +708,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
             pendingLogprobs.append(data)
             return true
         }
+    }
+
+    private func recordTTFTIfNeeded(streamStartedAt: Date, recordedTTFT: inout Bool) {
+        guard !recordedTTFT else { return }
+        recordedTTFT = true
+        let ttftMs = Date().timeIntervalSince(streamStartedAt) * 1000
+        Task { await latencyTracker.recordTTFT(milliseconds: ttftMs) }
     }
 
     private func yieldToolInvocationChunk(
@@ -775,10 +801,19 @@ public final class MLXService: ModelService, @unchecked Sendable {
         from eventStream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
         to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
     ) async {
+        var recordedTTFT = false
+        let streamStartedAt = Date()
         do {
             for try await event in eventStream {
                 try Task.checkCancellation()
-                guard yieldNormalizedEvent(from: event, to: continuation) else {
+                guard
+                    propagateNormalizedRuntimeEvent(
+                        event,
+                        streamStartedAt: streamStartedAt,
+                        recordedTTFT: &recordedTTFT,
+                        to: continuation
+                    ) else
+                {
                     return
                 }
             }
@@ -803,11 +838,30 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
     }
 
+    private func propagateNormalizedRuntimeEvent(
+        _ event: ModelRuntimeEvent,
+        streamStartedAt: Date,
+        recordedTTFT: inout Bool,
+        to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
+    ) -> Bool {
+        if case .scheduling = event {
+            return true
+        }
+        if case .tokens = event {
+            recordTTFTIfNeeded(streamStartedAt: streamStartedAt, recordedTTFT: &recordedTTFT)
+        } else if case .reasoning = event {
+            recordTTFTIfNeeded(streamStartedAt: streamStartedAt, recordedTTFT: &recordedTTFT)
+        }
+        return yieldNormalizedEvent(from: event, to: continuation)
+    }
+
     private func yieldNormalizedEvent(
         from event: ModelRuntimeEvent,
         to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
     ) -> Bool {
         switch event {
+        case .scheduling:
+            true
         case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
             yieldNormalizedEvent(
                 .usage(

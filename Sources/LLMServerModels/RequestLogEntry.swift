@@ -12,6 +12,7 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
     public let completionTokens: Int?
     public let tokensPerSecond: Double?
     public let finishReason: String?
+    public let queueWaitMs: Double?
 
     public init(
         id: String = UUID().uuidString,
@@ -24,7 +25,8 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
         promptTokens: Int? = nil,
         completionTokens: Int? = nil,
         tokensPerSecond: Double? = nil,
-        finishReason: String? = nil
+        finishReason: String? = nil,
+        queueWaitMs: Double? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -37,6 +39,7 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
         self.completionTokens = completionTokens
         self.tokensPerSecond = tokensPerSecond
         self.finishReason = finishReason
+        self.queueWaitMs = queueWaitMs
     }
 }
 

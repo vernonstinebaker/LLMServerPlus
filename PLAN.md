@@ -190,7 +190,7 @@ product decision before starting.
 | **13** | **Complete** | **Agent** | Authoritative cache counter instrumentation | Phase 12 |
 | **14** | **Complete** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
 | **15** | **Complete** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
-| **16** | **Not Started** | **Agent** | Priority queue and latency percentiles | Phase 13 |
+| **16** | **Complete** | **Agent** | Priority queue and latency percentiles | Phase 13 |
 | **17** | **Watch** | **Agent** | Multi-slot compiled batch decode | MLX-Swift PR #450 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
@@ -905,7 +905,7 @@ swift test
 
 ## Phase 16: Priority-Aware Queue And Latency Percentiles
 
-Status: Not Started.
+Status: Complete (2026-08-18).
 
 Goal: improve agent UX under concurrent load by honoring `RequestPriority` in
 scheduling and reporting p50/p95 TTFT from benchmark artifacts — oMLX's

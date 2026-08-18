@@ -15,6 +15,8 @@ public struct InsightsStats: Sendable {
     public let successRate: Double?
     public let trackingSince: Date?
     public let speedSampleCount: Int
+    public let queueWaitSampleCount: Int
+    public let avgQueueWaitMs: Double?
 
     public init(entries: [RequestLogEntry]) {
         let total = entries.count
@@ -25,6 +27,9 @@ public struct InsightsStats: Sendable {
         let speeds = entries.compactMap(\.tokensPerSecond)
         speedSampleCount = speeds.count
         avgTokensPerSecond = speeds.isEmpty ? nil : speeds.reduce(0, +) / Double(speeds.count)
+        let queueWaits = entries.compactMap(\.queueWaitMs)
+        queueWaitSampleCount = queueWaits.count
+        avgQueueWaitMs = queueWaits.isEmpty ? nil : queueWaits.reduce(0, +) / Double(queueWaits.count)
         let topEntry = Dictionary(grouping: entries.compactMap(\.model), by: { $0 })
             .max(by: { $0.value.count < $1.value.count })
         topModel = topEntry?.key

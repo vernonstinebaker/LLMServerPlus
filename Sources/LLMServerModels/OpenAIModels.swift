@@ -532,6 +532,7 @@ public enum OpenAIModels {
         public let completionTokens: Int
         public let totalTokens: Int
         public let xLoopDetected: Bool?
+        public let xQueueWaitMs: Double?
         public let promptTokensDetails: PromptTokensDetails?
 
         private enum CodingKeys: String, CodingKey {
@@ -539,6 +540,7 @@ public enum OpenAIModels {
             case completionTokens = "completion_tokens"
             case totalTokens = "total_tokens"
             case xLoopDetected = "x_loop_detected"
+            case xQueueWaitMs = "x_queue_wait_ms"
             case promptTokensDetails = "prompt_tokens_details"
         }
 
@@ -547,12 +549,14 @@ public enum OpenAIModels {
             completionTokens: Int,
             totalTokens: Int,
             xLoopDetected: Bool? = nil,
+            xQueueWaitMs: Double? = nil,
             promptTokensDetails: PromptTokensDetails? = nil
         ) {
             self.promptTokens = promptTokens
             self.completionTokens = completionTokens
             self.totalTokens = totalTokens
             self.xLoopDetected = xLoopDetected
+            self.xQueueWaitMs = xQueueWaitMs
             self.promptTokensDetails = promptTokensDetails
         }
 
@@ -562,6 +566,7 @@ public enum OpenAIModels {
             try container.encode(completionTokens, forKey: .completionTokens)
             try container.encode(totalTokens, forKey: .totalTokens)
             try container.encodeIfPresent(xLoopDetected, forKey: .xLoopDetected)
+            try container.encodeIfPresent(xQueueWaitMs, forKey: .xQueueWaitMs)
             try container.encodeIfPresent(promptTokensDetails, forKey: .promptTokensDetails)
         }
     }

@@ -40,6 +40,12 @@ struct ModelRuntimeEventNormalizationTests {
         #expect(event.normalized == .usage(promptTokens: 10, completionTokens: 5))
     }
 
+    @Test("scheduling case normalized returns nil")
+    func schedulingNormalizesToNil() {
+        let event = ModelRuntimeEvent.scheduling(queueWaitMs: 12.5)
+        #expect(event.normalized == nil)
+    }
+
     @Test("usage case with cachedTokens propagates cachedTokens through normalized")
     func usageNormalizationPropagatesCachedTokens() {
         let event = ModelRuntimeEvent.usage(promptTokens: 10, completionTokens: 5, cachedTokens: 4)

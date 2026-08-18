@@ -106,7 +106,7 @@ Do not replan these as missing:
   stop controls through `MenuBarViewModel`.
 - Runtime profiles, KV-cache controls, prefix cache policy **config fields**,
   DFlash/DDTree/MTP, request priority, model capabilities, and benchmark
-  scripts are implemented. **Prefix cache policy is not yet wired to vMLX**
+  scripts are implemented. **Prefix cache policy is wired to vMLX**
   (Phase 12). **Disk tier cache is not enabled** (Phase 14). **Cache counters are
   not authoritative** (Phase 13).
 - `ModelDiscovery` already reads local `config.json` context limits, detects
@@ -136,9 +136,9 @@ Known gaps confirmed during the audit:
 
 **Agent-serving gaps (oMLX comparison, confirmed 2026-08-18):**
 
-- `maxPrefixCachesPerModel` and `maxPrefixKeyTokens` are in `ServerConfig`,
-  `API.md`, settings UI, and README but are **not wired** into
-  `MLXService` / `MLXGenerationBackend` / vMLX `CacheCoordinator`.
+- `maxPrefixCachesPerModel` and `maxPrefixKeyTokens` are wired through
+  `MLXService` / `MLXGenerationBackend` into vMLX `CacheCoordinatorConfig` and
+  `PrefixCacheKeyBuilder` (Phase 12).
 - vMLX `CacheCoordinator.diskCache` exists but is **never enabled**; no
   `enableDiskCache` or disk path in `ServerConfig`.
 - `/v1/diagnostics/cache` and `PrefixCacheStats` report `availability: limited`
@@ -185,7 +185,7 @@ product decision before starting.
 | 2 | Complete | Core | Lifecycle, readiness, and UI launch ergonomics | Phase 0.5 |
 | 4 | Complete | Core | Multi-root model library and fit guidance | Phase 2 |
 | 8 | Complete | Core | Signed distribution and notarization | Phase 2 |
-| **12** | **Not Started** | **Agent** | Wire prefix-cache policy to vMLX runtime | Phase 2 |
+| **12** | **Complete** | **Agent** | Wire prefix-cache policy to vMLX runtime | Phase 2 |
 | **13** | **Not Started** | **Agent** | Authoritative cache counter instrumentation | Phase 12 |
 | **14** | **Not Started** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
 | **15** | **Not Started** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
@@ -621,7 +621,7 @@ Phase 14 before cache counters are trustworthy.
 
 ## Phase 12: Wire Prefix-Cache Policy To vMLX Runtime
 
-Status: Not Started.
+Status: Complete (2026-08-18).
 
 Goal: make `maxPrefixCachesPerModel` and `maxPrefixKeyTokens` — already in
 `ServerConfig`, settings API, and documentation — actually control vMLX prefix

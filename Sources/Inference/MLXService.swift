@@ -122,6 +122,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     private let speculativeDecodingProfile: SpeculativeDecodingProfile
     private let runtimeProfile: RuntimeProfile
     private let draftModelPaths: [String: String]
+    private let prefixCachePolicy: PrefixCachePolicy
     private let speculativeResolver: SpeculativeDecodingResolver
     private let speculativeDiagnostics: SpeculativeDiagnostics
     private let activeModelDiagnostics = ActiveModelDiagnostics()
@@ -146,6 +147,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         runtimeProfile: RuntimeProfile = .balanced,
         speculativeDecodingProfile: SpeculativeDecodingProfile = .off,
         draftModelPaths: [String: String] = [:],
+        prefixCachePolicy: PrefixCachePolicy = .init(),
         appliedWiredLimitMB: Int? = nil,
         distributedInference: DistributedInferenceConfig = .init()
     ) {
@@ -155,6 +157,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         self.speculativeDecodingProfile = speculativeDecodingProfile
         self.runtimeProfile = runtimeProfile
         self.draftModelPaths = draftModelPaths
+        self.prefixCachePolicy = prefixCachePolicy
         speculativeResolver = .init(discovery: discovery)
         speculativeDiagnostics = .init(profile: speculativeDecodingProfile)
         if let runtime {
@@ -165,6 +168,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 maxCachedModels: maxCachedModels,
                 maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
                 kvCachePolicy: kvCachePolicy,
+                prefixCachePolicy: prefixCachePolicy,
                 runtimeOverrides: .init(
                     profile: runtimeProfile,
                     topP: localTopP,
@@ -852,3 +856,11 @@ public enum MLXServiceError: Error, Sendable, Equatable, CustomStringConvertible
         }
     }
 }
+
+#if DEBUG || ENABLE_TESTING
+    extension MLXService {
+        func _testPrefixCachePolicy() -> PrefixCachePolicy {
+            prefixCachePolicy
+        }
+    }
+#endif

@@ -252,7 +252,7 @@ public struct ServerConfig: Codable, Sendable {
             container.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel) ?? 2
         )
         maxPrefixKeyTokens = try max(
-            1,
+            0,
             container.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens) ?? 512
         )
         kvCachePolicy = try container.decodeIfPresent(KVCachePolicy.self, forKey: .kvCachePolicy) ?? .auto

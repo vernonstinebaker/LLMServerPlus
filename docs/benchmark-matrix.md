@@ -63,7 +63,37 @@ in `GET /v1/models` during the prior remote suite.
 `BENCHMARK_SUITE=remote` for the remote matrix, or set `MODELS` explicitly to
 override either suite.
 
-## Latest Run: 2026-08-17
+## Latest Run: 2026-08-17-mtp
+
+A follow-up isolated Xcode-built server on port 5802 completed the three local
+suites, a targeted Qwen3.8 MTP bench, and the remote matrix after the split MTP
+sidecar wiring landed (`appliedWiredLimitMB: 32768`, `slotCapacity: 1`).
+Production 5801 was not running. The autoregressive baseline and MTP targeted
+bench used the same three-turn, 300-token session-reuse protocol. MTP drafting
+used target `mlx-community/Qwen3.8-27B-4bit` with sidecar
+`mlx-community/Qwen3.8-27B-MTP-4bit` (`draft_strategy=mtp`).
+
+| Suite | Result | Artifact Prefix |
+| --- | --- | --- |
+| Local matrix | 12 of 12 passed | `2026-08-17-mtp-local-matrix-c1-c1` |
+| Local large-system | 12 of 12 passed | `2026-08-17-mtp-local-large-system-c1-c1` |
+| Local stateless two-pass | 12 of 12 passed in both passes | `2026-08-17-mtp-local-stateless-prefix-c1-c1` |
+| Qwen3.8 MTP | 3 of 3 turns passed | `2026-08-17-mtp-qwen38-mtp-c1-c1` |
+| Remote matrix | 4 of 5 passed; `OpenCode Go/qwen3.8-max` HTTP 503 | `2026-08-17-mtp-remote-c1-c1` |
+
+Targeted Qwen3.8 speculative-decoding mean latency summary:
+
+| Strategy | Mean TTFT | Mean Total |
+| --- | ---: | ---: |
+| Autoregressive | 4,833 ms | 32,545 ms |
+| MTP | 3,416 ms | 31,071 ms |
+
+The autoregressive row is the `mlx-community/Qwen3.8-27B-4bit` line from the
+same run's local matrix artifact (`2026-08-17-mtp-local-matrix-c1-c1`). MTP
+reduces mean TTFT by 29% and mean total latency by 4.5% in this single
+sequential sample; it is not a general throughput claim.
+
+## Prior Run: 2026-08-17
 
 An isolated Xcode-built server on port 5802 completed the three local suites
 (`appliedWiredLimitMB: 32768`, `slotCapacity: 1`) earlier on 2026-08-17, then a

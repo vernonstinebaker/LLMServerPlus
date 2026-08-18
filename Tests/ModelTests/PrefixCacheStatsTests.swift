@@ -13,7 +13,9 @@ struct PrefixCacheStatsTests {
             sessionCacheHits: 7,
             sessionCacheMisses: 4,
             prefixCacheHits: 5,
-            prefixCacheMisses: 2
+            prefixCacheMisses: 2,
+            availability: .authoritative,
+            limitation: ""
         )
 
         let data = try JSONCoding.encode(stats)

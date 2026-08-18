@@ -12,6 +12,7 @@ public struct PrefixCacheStats: Sendable, Codable, Equatable {
 
     public enum Availability: String, Codable, Sendable {
         case limited
+        case authoritative
     }
 
     public init(

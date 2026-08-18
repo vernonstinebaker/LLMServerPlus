@@ -20,23 +20,29 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-08-17.
+Last audited: 2026-08-18.
 
-Current release: `v0.6.1` at `c2d780efd98b16f5999d2368210f8b2adce2a1bf`.
+Current branch: `main` (synced with `orangepi/main`).
 
 Current runtime pair:
 
 - MLX-Swift: `ml-explore/mlx-swift` declared from `0.31.4`; the lock file
-  resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021`.
+  resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` (vendored
+  MLX core `0.31.1`). MLX core `v0.32.1` is upstream; no mlx-swift release yet.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
   `9e80b75d51707b4db0b532d5116bab88306dfa7c` on
   `llmserverplus/2026-08-17-upstream-sync`.
 
-The v0.6.1 runtime has live validation for
-`mlx-community/Muse-Glimmer-30B-4bit` and
-`mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit`. The isolated
-12-model benchmark completed all 36 requests. See
-`docs/releases/v0.6.1.md` and `docs/benchmark-matrix.md`.
+Recent validation:
+
+- Qwen 3.8 split MTP sidecar wiring landed; live MLX tests and isolated 5802
+  benchmark `2026-08-17-mtp` recorded in `docs/benchmark-matrix.md`.
+- Osaurus `vmlx-swift-lm` is frozen (last push 2026-05-18); active Osaurus work
+  moved to the `vmlx-swift` monorepo. LLMServerPlus stays on the Vernon
+  reconciliation fork — do not switch to stale osaurus `main`.
+
+**Active workstream:** Agent Serving & Cache track (Phases 12–17). Start at
+Phase 12 unless a phase note says otherwise.
 
 ## Why This Plan Exists
 
@@ -61,11 +67,26 @@ the durable decision record `llmserverplus-architecture-decisions.md` on the
 WebDAV docs server (ADR-001: secrets stay in config/env, not Keychain;
 ADR-002: Tailscale is the trust boundary, bearer auth remains optional).
 
+**Agent serving track — oMLX-inspired cache and agent workload hardening
+(execute in order after core Phases 2, 4, and 8 are complete):**
+
+1. Wire prefix-cache policy config to vMLX runtime (Phase 12).
+2. Fix prefix/disk cache counter instrumentation (Phase 13).
+3. Opt-in tiered SSD KV cache (Phase 14).
+4. Agent serving preset, docs, and benchmark row (Phase 15).
+5. Priority-aware queue and latency percentiles (Phase 16).
+6. Revisit compiled batch decode after MLX 0.32.x (Phase 17 — upstream-gated).
+
+These phases adopt the **serving** lessons from [oMLX](https://github.com/jundot/omlx)
+(persistent prefix retention, observability, agent-oriented defaults). They do
+**not** adopt oMLX's Python stack. Unsloth MLX is training-only and out of scope.
+
 **Deferred candidates — product-decision-gated, best-fit first:**
 
 6. One-click coding-agent and editor integration profiles (Phase 3).
 7. Curated, continuously verified MCP catalog (Phase 5).
-8. Opt-in durable aggregate metrics (Phase 6).
+8. Opt-in durable aggregate metrics (Phase 6 — Phase 16 delivers lighter-weight
+   queue/TTFT percentiles first; Phase 6 remains the durable SQLite store).
 9. Server-owned routines/scheduler (Phase 7) — weakest fit; orchestration
    territory.
 
@@ -83,8 +104,11 @@ Do not replan these as missing:
 - The UI has onboarding, server settings, model discovery, provider and MCP
   configuration, request history, runtime/memory/model diagnostics, and start/
   stop controls through `MenuBarViewModel`.
-- Runtime profiles, KV-cache controls, prefix cache policy, DFlash/DDTree,
-  request priority, model capabilities, and benchmark scripts are implemented.
+- Runtime profiles, KV-cache controls, prefix cache policy **config fields**,
+  DFlash/DDTree/MTP, request priority, model capabilities, and benchmark
+  scripts are implemented. **Prefix cache policy is not yet wired to vMLX**
+  (Phase 12). **Disk tier cache is not enabled** (Phase 14). **Cache counters are
+  not authoritative** (Phase 13).
 - `ModelDiscovery` already reads local `config.json` context limits, detects
   standard tokenizer files, model capabilities, and safetensor presence.
 - MCP supports stdio and streamable HTTP, per-server enablement, connection
@@ -109,6 +133,22 @@ Known gaps confirmed during the audit:
 - Request logs and live diagnostics exist, but there is no opt-in aggregate
   metrics store with bounded time buckets.
 - No Login Items preference, UI port preflight, or production updater exists.
+
+**Agent-serving gaps (oMLX comparison, confirmed 2026-08-18):**
+
+- `maxPrefixCachesPerModel` and `maxPrefixKeyTokens` are in `ServerConfig`,
+  `API.md`, settings UI, and README but are **not wired** into
+  `MLXService` / `MLXGenerationBackend` / vMLX `CacheCoordinator`.
+- vMLX `CacheCoordinator.diskCache` exists but is **never enabled**; no
+  `enableDiskCache` or disk path in `ServerConfig`.
+- `/v1/diagnostics/cache` and `PrefixCacheStats` report `availability: limited`
+  because counters often stay at zero despite measurable warm-pass TTFT gains
+  in stateless two-pass benchmarks (`docs/benchmark-matrix.md`,
+  `docs/local-inference-performance.md`).
+- `RequestPriority` propagates to generation parameters but
+  `GenerationSessionManager` schedules FIFO, not priority.
+- `enableCompiledBatchDecode` is disabled for multi-slot `BatchEngine` instances
+  for Metal safety; revisit only after MLX-Swift PR #450 lands.
 
 ## Operating Rules
 
@@ -142,12 +182,18 @@ product decision before starting.
 | 0 | Done | Core | Evidence capture and plan replacement | None |
 | 0.5 | Done | Core | Formatting and lint baseline cleanup | None |
 | 1 | Rejected | — | Secret persistence and exposed-server safety | See ADR-001/002 |
-| 2 | Not Started | Core | Lifecycle, readiness, and UI launch ergonomics | Phase 0.5 |
-| 4 | Not Started | Core | Multi-root model library and fit guidance | Phase 2 |
-| 8 | Not Started | Core | Signed distribution and notarization | Phase 2 |
-| 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2 |
+| 2 | Complete | Core | Lifecycle, readiness, and UI launch ergonomics | Phase 0.5 |
+| 4 | Complete | Core | Multi-root model library and fit guidance | Phase 2 |
+| 8 | Complete | Core | Signed distribution and notarization | Phase 2 |
+| **12** | **Not Started** | **Agent** | Wire prefix-cache policy to vMLX runtime | Phase 2 |
+| **13** | **Not Started** | **Agent** | Authoritative cache counter instrumentation | Phase 12 |
+| **14** | **Not Started** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
+| **15** | **Not Started** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
+| **16** | **Not Started** | **Agent** | Priority queue and latency percentiles | Phase 13 |
+| **17** | **Watch** | **Agent** | Multi-slot compiled batch decode | MLX-Swift PR #450 |
+| 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
-| 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 2 |
+| 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
 | 7 | Deferred | Candidate | Server-owned routines | Phase 2 |
 | 9 | Deferred | Watch | Foundation Models backend evaluation | Regional availability and API validation |
 | 10 | Deferred | Watch | Core AI backend evaluation | Demonstrated model-format value |
@@ -522,6 +568,443 @@ periphery scan
 Scripts/release/verify_release_bundle.sh <path-to-app>
 ```
 
+## Agent Serving & Cache Track (Phases 12–17)
+
+This track implements the serving lessons learned from oMLX without adopting its
+Python stack. Phases are ordered by dependency and by **smallest safe
+increment** first. Each phase is independently resumable; read the full phase
+before editing and search the codebase — config fields may already exist in
+`ServerConfig` / `API.md` without runtime wiring.
+
+| oMLX-inspired learning | Phase | First action for a resuming agent |
+| --- | --- | --- |
+| Wire prefix retention knobs | **12** | Grep `maxPrefixCachesPerModel`; trace to `enableCachingAsync` |
+| Trustworthy cache metrics | **13** | Reproduce zero counters in stateless two-pass test |
+| SSD-tier persistent KV | **14** | Read `enableDiskCache` in `VMLXCacheTests.swift` |
+| Agent preset + benchmark | **15** | Compose `RuntimeProfile.agent` + MTP docs |
+| Priority + p50/p95 TTFT | **16** | Read `GenerationSessionManager` FIFO queue |
+| Compiled multi-slot decode | **17** | Check mlx-swift PR #450 status; do not code yet |
+
+**Parallelism note:** Phases 15 and 16 can run in parallel **after** Phase 12
+(15) and Phase 13 (16) respectively. Phase 14 requires Phase 13. Do not start
+Phase 14 before cache counters are trustworthy.
+
+**Out of scope for this track:**
+
+- Replacing vMLX with oMLX or `osaurus-ai/vmlx-swift`.
+- Unsloth training, fine-tuning, CCE, or export pipelines.
+- A full analytics/metrics database (see deferred Phase 6; Phase 16 adds lighter
+  percentile reporting first).
+
+**vMLX surfaces to inspect before every phase:**
+
+- `CacheCoordinator`, `CacheCoordinatorConfig` (MLXLMCommon / vMLX fork)
+- `ModelContainer.enableCachingAsync()` and `cacheCoordinator`
+- `Tests/InferenceTests/VMLXCacheTests.swift`
+- `Tests/InferenceTests/VMLXCacheCoordinatorIntegrationTests.swift`
+- `Tests/InferenceTests/VMLXSurfaceAuditTests.swift`
+- `Sources/Inference/MLXGenerationBackend.swift` (`loadModelEntry`, `prefixCacheStats`)
+- `Sources/Inference/MLXService.swift` (init and `RuntimeConfig`)
+- `Sources/LLMServerPlus/CLICommandRunner.swift` (MLXService construction)
+- `Sources/LLMServerModels/ServerConfig.swift`, `PrefixCacheStats.swift`
+
+**Benchmark fixtures for cache phases:**
+
+- Stateless two-pass: `Scripts/benchmark/run_bench.sh` with default `MODELS`
+- Agent long-context: reuse `mlx-community/Qwen3.8-27B-4bit` or
+  `mlx-community/Qwen3.6-27B-4bit` from `docs/benchmark-matrix.md`
+- Record artifacts under `results/` with prefix `YYYY-MM-DD-agent-cache-*`
+- Always use isolated `LLMSERVERPLUS_CONFIG_DIR`, port 5802, shutdown via
+  `POST /v1/shutdown`
+
+---
+
+## Phase 12: Wire Prefix-Cache Policy To vMLX Runtime
+
+Status: Not Started.
+
+Goal: make `maxPrefixCachesPerModel` and `maxPrefixKeyTokens` — already in
+`ServerConfig`, settings API, and documentation — actually control vMLX prefix
+cache behavior at model load time.
+
+**Problem statement:** Grep confirms these fields exist only in
+`ServerConfig` / `SettingsPatchDTO` / `API.md`. They are not passed through
+`CLICommandRunner` → `MLXService` → `MLXGenerationBackend` →
+`CacheCoordinatorConfig`. Users and agents cannot rely on documented retention
+behavior today.
+
+Existing code to inspect first:
+
+- `Sources/LLMServerModels/ServerConfig.swift` — `maxPrefixCachesPerModel`,
+  `maxPrefixKeyTokens`
+- `Sources/Inference/MLXService.swift` — initializer, `RuntimeConfig`
+- `Sources/Inference/RuntimeConfig.swift` — `makeParameters`, cache limits
+- `Sources/Inference/MLXGenerationBackend.swift` — `loadModelEntry`,
+  `enableCachingAsync()`
+- `Sources/LLMServerPlus/CLICommandRunner.swift` — `MLXService` construction
+- `Sources/LLMServerUI/MenuBarViewModel.swift` — settings persistence
+- `Tests/InferenceTests/VMLXCacheTests.swift` — `CacheCoordinatorConfig` fields:
+  `usePagedCache`, `pagedBlockSize`, `maxCacheBlocks`, `modelKey`
+- `API.md` — documented semantics for both fields
+
+TDD tasks (write failing tests first):
+
+1. **Config plumbing unit test:** Given `ServerConfig(maxPrefixCachesPerModel: 3,
+   maxPrefixKeyTokens: 1024)`, assert `MLXService` / backend receives equivalent
+   values in a test-only `PrefixCachePolicy` or `CacheCoordinatorConfig` builder.
+2. **Coordinator wiring integration test:** Load a mock or minimal model fixture;
+   read `_testCacheCoordinator(for:)` and assert `pagedCache.maxBlocks` or the
+   vMLX-equivalent retention field reflects `maxPrefixCachesPerModel` (map field
+   names after reading vMLX source — do not guess).
+3. **Prefix key token test:** With `maxPrefixKeyTokens: 0`, assert system-prompt-only
+   key behavior per `API.md`. With a positive value, assert longer histories
+   participate in prefix matching (use deterministic message fixtures).
+4. **Settings round-trip test:** PUT `/settings` with new values → reload inference
+   path on next model load → coordinator reflects updated policy. Unloaded models
+   pick up policy on next load; document whether hot-loaded models require reload.
+5. **CLI flag or config file test:** If adding CLI overrides, test
+   `llmserverplus serve` parses them; otherwise confirm `config.json` alone is
+   sufficient and document that.
+
+Implementation tasks:
+
+1. Introduce a narrow `PrefixCachePolicy` struct in `LLMServerModels` (or extend
+   `RuntimeConfig`) holding `maxPrefixCachesPerModel` and `maxPrefixKeyTokens`.
+   Thread from `ServerConfig` through `MLXService` init and
+   `CLICommandRunner` / `LLMServer` startup.
+2. In `MLXGenerationBackend.loadModelEntry`, replace bare
+   `enableCachingAsync()` with explicit `CacheCoordinatorConfig` construction:
+   `usePagedCache: true`, `modelKey: name`, map retention fields from policy.
+   Read vMLX `CacheCoordinatorConfig` initializer for exact parameter names
+   (`maxCacheBlocks`, prefix entry limits, etc.) before mapping.
+3. Apply `maxPrefixKeyTokens` at prefix-key construction time in the inference
+   path (locate vMLX prefix-key builder or LLMServerPlus wrapper — search
+   `prefix` + `cache` in `Sources/Inference/`).
+4. Update `API.md` only if behavior differs from current docs; otherwise add a
+   note that the fields are now enforced (previously config-only).
+5. Add UI settings fields if not already editable (verify `SettingsView`).
+
+Acceptance criteria:
+
+- Changing `maxPrefixCachesPerModel` in config affects vMLX coordinator state
+  on the next model load (test proves it).
+- `maxPrefixKeyTokens` behavior matches `API.md` semantics.
+- No regression in existing `VMLXCacheCoordinatorIntegrationTests`.
+- Stateless two-pass benchmark still passes with default config.
+
+Required verification:
+
+```bash
+swift build
+swift test --filter VMLXCache
+swift test --filter MLXGenerationBackend
+swift test --filter MLXService
+Scripts/xcode-mlx.sh test
+swiftlint --strict
+swiftformat --lint .
+```
+
+---
+
+## Phase 13: Authoritative Cache Counter Instrumentation
+
+Status: Not Started.
+
+Goal: make `/v1/diagnostics/cache` and `PrefixCacheStats` reflect real prefix and
+session cache activity so tuning and benchmarks are data-driven.
+
+**Problem statement:** Release benchmarks show warm-pass TTFT improvements in
+stateless two-pass runs while cache counters remain zero. `PrefixCacheStats`
+defaults to `availability: .limited` with a disclaimer. oMLX's product value
+depends on provable cache hits; we need the same honesty before Phase 14 disk
+cache.
+
+Depends on: Phase 12 (policy wired; otherwise counters may reflect wrong layer).
+
+Existing code to inspect first:
+
+- `Sources/Inference/MLXGenerationBackend.swift` — `prefixCacheStats()`
+- `Sources/LLMServerModels/PrefixCacheStats.swift`
+- `Sources/ServerCore/` — diagnostics handler for `/v1/diagnostics/cache`
+- `Tests/InferenceTests/VMLXCacheCoordinatorIntegrationTests.swift`
+- `docs/local-inference-performance.md` — documented counter mismatch
+- `NEW-BASELINE.md` — stateless two-pass protocol
+
+TDD tasks:
+
+1. **Synthetic hit/miss test:** Using `_testCacheCoordinator`, simulate or drive
+   two requests with identical prefix; assert `prefixCacheHits` increments (or
+   document the correct vMLX counter to read if naming differs).
+2. **Miss test:** Change prefix; assert `prefixCacheMisses` increments.
+3. **Session vs prefix split:** Assert `sessionCacheHits` / `prefixCacheHits`
+   populate independently when vMLX distinguishes them.
+4. **Diagnostics endpoint integration test:** Two-turn HTTP chat on isolated
+   server; GET `/v1/diagnostics/cache` returns non-zero hits on turn 2 when
+   prefix is stable.
+5. **Availability promotion test:** When counters are wired and validated, set
+   `availability` to a new case (e.g. `.authoritative`) or remove the limitation
+   string — only after tests prove non-zero hits.
+
+Implementation tasks:
+
+1. Trace `prefixCacheStats()` aggregation in `MLXGenerationBackend` against vMLX
+   `PagedCacheManager` / `CacheCoordinator` counter APIs. Fix any wrong property,
+   stale coordinator reference, or per-request reset.
+2. Ensure stats survive across turns within a loaded model session; reset only on
+   model unload or explicit invalidation.
+3. If vMLX counters are per-slot in `BatchEngine`, aggregate across slots.
+4. Update `PrefixCacheStats` limitation text and `API.md` diagnostics section.
+5. Re-run stateless two-pass benchmark; record hits/misses in phase note alongside
+   TTFT numbers. Artifact prefix: `YYYY-MM-DD-cache-instrumentation-*`.
+
+Acceptance criteria:
+
+- Turn 2 of stateless two-pass shows `prefixCacheHits > 0` in diagnostics for
+  at least one matrix model in integration test.
+- `PrefixCacheStats` no longer claims counters are flat when hits are occurring.
+- Benchmark note documents before/after counter behavior.
+
+Required verification:
+
+```bash
+swift build
+swift test --filter VMLXCache
+swift test --filter CacheDiagnostics
+swift test --filter Stateless
+Scripts/xcode-mlx.sh test
+```
+
+---
+
+## Phase 14: Opt-In Tiered SSD KV Cache
+
+Status: Not Started.
+
+Goal: expose vMLX's existing `diskCache` tier as an opt-in server feature for
+cross-restart and cold-tier prefix retention — oMLX's primary serving
+differentiator.
+
+Depends on: Phase 13 (must be able to measure disk-tier hits/misses separately).
+
+Existing code to inspect first:
+
+- `Tests/InferenceTests/VMLXCacheTests.swift` — `enableDiskCache: false` default
+- `Tests/InferenceTests/VMLXSurfaceAuditTests.swift` — `diskCache == nil`
+- `MLXGenerationBackend.prefixCacheStats()` — already reads `diskCache.hits`
+- vMLX fork: `PagedSSDCacheManager`, disk serialization (search in checkout)
+
+TDD tasks:
+
+1. **Config default test:** `enableDiskCache` defaults to `false`; disk path
+   unset; `diskCache == nil` on load.
+2. **Opt-in enable test:** With `enableDiskCache: true` and temp disk path,
+   coordinator exposes non-nil `diskCache` after model load.
+3. **Hit accounting test:** After warm request + server-internal eviction or
+   simulated cold tier read, `diskCache.hits` increments (may require vMLX API
+   probe or integration test with small `maxCacheBlocks`).
+4. **Restart persistence test (integration):** Start server → warm long prefix →
+   shutdown → restart with same config dir and disk path → second process shows
+   faster TTFT than cold prefill (record ratio in phase note; do not hardcode
+   oMLX marketing numbers).
+5. **Migration test:** Old `config.json` without new fields loads with disk cache
+   disabled.
+6. **Security test:** Disk path must stay under user-controlled directory (default
+   `~/.llmserverplus/disk-cache/` or configurable); reject path traversal.
+
+Implementation tasks:
+
+1. Add to `ServerConfig`: `enableDiskCache: Bool` (default `false`),
+   `diskCacheDirectory: String?` (default under config dir), optional
+   `pagedBlockSize`, `maxCacheBlocks` if not already wired in Phase 12.
+2. Thread into `CacheCoordinatorConfig` at `loadModelEntry` when enabled.
+3. Surface in settings UI, `API.md`, `README.md` agent-serving section.
+4. Add CLI documentation; no secrets in disk cache files.
+5. Document trade-offs: SSD wear, disk space, privacy (cached prompts on disk).
+6. Run isolated benchmark: cold restart vs warm disk restore on
+   `mlx-community/Qwen3.8-27B-4bit` long system prompt. Record in
+   `docs/benchmark-matrix.md` as new row when complete.
+
+Acceptance criteria:
+
+- Disk cache off by default; enabling works without breaking existing tests.
+- Disk hits visible in diagnostics when tier is used.
+- Restart persistence test shows measurable TTFT improvement on documented fixture.
+- Live MLX tests pass with disk cache enabled in at least one dedicated test.
+
+Required verification:
+
+```bash
+swift build
+swift test
+Scripts/xcode-mlx.sh test
+swiftlint --strict
+swiftformat --lint .
+```
+
+---
+
+## Phase 15: Agent Serving Preset, Docs, And Benchmark
+
+Status: Not Started.
+
+Goal: ship a documented, reproducible **agent serving** configuration without new
+engine code — compose existing knobs into a preset oMLX-style users can adopt.
+
+Depends on: Phase 12 (prefix policy must work; Phase 14 optional enhancement).
+
+Existing pieces to compose:
+
+- `RuntimeProfile.agent` — int8 KV, 8192 maxKV, 1024 prefill step
+- `SpeculativeDecodingProfile` — `.auto` / `.mtp` for Qwen 3.8
+- `localWiredLimitMB` — wired memory reservation
+- `maxConcurrentInferenceSlots`, queue depth
+- `draft_strategy=mtp` + sidecar for Qwen 3.8 (`docs/benchmark-matrix.md`)
+
+TDD tasks:
+
+1. **Preset config decode test:** Add `config/agent-serving.example.json` (or
+   documented env block); assert `ServerConfig` decodes all fields.
+2. **Profile application test:** Loading preset yields `runtimeProfile == .agent`
+   and expected speculative profile when configured.
+3. **Documentation link test (optional):** Script or unit test that example JSON
+   paths referenced in README exist.
+
+Implementation tasks:
+
+1. Add `docs/agent-serving.md` (or README section) with:
+   - Recommended `config.json` snippet
+   - Qwen 3.8 MTP sidecar setup
+   - When to enable disk cache (Phase 14)
+   - Client connection examples (Claude Code, Cursor, OpenClaw) — link Phase 3
+     for generated profiles later
+2. Add benchmark harness target or `MODELS` + env var preset in
+   `Scripts/benchmark/run_bench.sh` for agent workload (long system prompt,
+   3-turn session-reuse, optional restart pass).
+3. Record baseline in `docs/benchmark-matrix.md` when run completes.
+4. Update `API.md` with `runtimeProfile: agent` guidance cross-links.
+
+Acceptance criteria:
+
+- A new agent can follow `docs/agent-serving.md` and reproduce config on a clean
+  install without reading source code.
+- Benchmark row exists with TTFT/total for agent preset vs balanced default on
+  at least one Qwen model.
+- No new inference code required unless preset exposes a gap — file gaps as new
+  phase notes, do not scope-creep.
+
+Required verification:
+
+```bash
+swift build
+swift test
+# Manual or scripted bench on 5802 — record in phase note
+```
+
+---
+
+## Phase 16: Priority-Aware Queue And Latency Percentiles
+
+Status: Not Started.
+
+Goal: improve agent UX under concurrent load by honoring `RequestPriority` in
+scheduling and reporting p50/p95 TTFT from benchmark artifacts — oMLX's
+stability story without building Phase 6's SQLite store yet.
+
+Depends on: Phase 13 (latency metrics should include queue wait when cache stats
+are trustworthy).
+
+Existing code to inspect first:
+
+- `Sources/Inference/GenerationSessionManager.swift` — FIFO `pendingRequests`
+- `Sources/LLMServerModels/RequestPriority.swift` (or equivalent)
+- `Sources/ServerCore/OpenAIHandler.swift` — priority propagation
+- `Sources/LLMServerModels/InsightsStats.swift`, `RequestLogStore`
+- `Scripts/benchmark/benchmark_models.py` — result JSON schema
+
+TDD tasks:
+
+1. **Priority ordering unit test:** Enqueue low then high priority; assert high
+   dequeues first when slot opens.
+2. **FIFO within priority test:** Same priority preserves arrival order.
+3. **Starvation guard test:** Low priority eventually runs (optional max wait or
+   aging policy — document choice).
+4. **Queue wait field test:** Diagnostics or request log includes
+   `queueWaitMs` for each completed request.
+5. **Percentile script test:** Given fixture JSONL/CSV from benchmark, compute
+   p50/p95 TTFT; assert against known fixture values.
+
+Implementation tasks:
+
+1. Replace FIFO `pendingRequests` scheduling with priority queue (min-heap or
+   sorted insert by `RequestPriority` then timestamp).
+2. Record `queueWaitMs` at dequeue time in request log metadata (no prompt bodies).
+3. Extend `Scripts/benchmark/benchmark_models.py` or add
+   `Scripts/benchmark/summarize_percentiles.py` for p50/p95/p99 from artifacts.
+4. Surface recent p50/p95 in `/v1/diagnostics` or Insights (in-memory rolling
+   window, bounded — not durable DB). Document as non-authoritative sample.
+5. Note in Phase 6 deferred section that durable metrics supersede rolling window.
+
+Acceptance criteria:
+
+- High-priority request queued behind low-priority work is serviced first.
+- Benchmark summary prints percentiles; `docs/benchmark-matrix.md` template updated.
+- No regression in single-slot default behavior.
+
+Required verification:
+
+```bash
+swift build
+swift test --filter GenerationSessionManager
+swift test --filter RequestPriority
+Scripts/xcode-mlx.sh test
+```
+
+---
+
+## Phase 17: Multi-Slot Compiled Batch Decode (Upstream-Gated)
+
+Status: Watch — blocked on MLX-Swift PR #450 and vMLX reconciliation.
+
+Goal: re-enable `enableCompiledBatchDecode` for multi-slot `BatchEngine` after
+MLX 0.32.x and Metal stream safety are validated — potential decode throughput
+win without oMLX's Python layer.
+
+**Do not start implementation until:**
+
+1. [mlx-swift PR #450](https://github.com/ml-explore/mlx-swift/pull/450) merges
+   and Vernon fork rebases (`docs/mlx-upstream-migration-plan.md`).
+2. `MetalStreamOwnershipTests` passes with compiled decode on 2 slots.
+3. `MLXGenerationBackendTests.compiledBatchDecodeDisabledForMultiSlotBatchEngines`
+   is updated only after live proof.
+
+Pre-work (can run while blocked):
+
+1. Read `MLXGenerationBackend.shouldEnableCompiledBatchDecode()` and document why
+   multi-slot disables it (`docs/local-inference-performance.md`).
+2. Add phase note when PR #450 status changes.
+
+TDD tasks (when unblocked):
+
+1. Re-enable compiled decode for `maxConcurrentInferenceSlots > 1` behind config
+   flag `enableCompiledBatchDecodeMultiSlot` default `false`.
+2. `MetalStreamOwnershipTests` — two concurrent requests, compiled on.
+3. Benchmark compare: 2-slot with/without compiled on Qwen 3.6 or Phi-mini.
+
+Acceptance criteria:
+
+- Compiled multi-slot off by default until benchmark proves safe.
+- Documented rollback pin if regression found.
+
+Required verification:
+
+```bash
+swift test
+Scripts/xcode-mlx.sh test
+# Must include MetalStreamOwnershipTests
+```
+
+---
+
 ## Deferred Candidate Phases
 
 The phases below are **not** part of the core track. Each requires an explicit
@@ -705,6 +1188,11 @@ Status: Deferred.
 Fit rationale: borderline scope creep. The app already has request logs and an
 Insights view; a metrics database is analytics-product surface area and should
 only proceed on an explicit product decision.
+
+**Relationship to Phase 16:** Phase 16 delivers in-memory rolling p50/p95 TTFT,
+queue-wait reporting, and benchmark percentile scripts without SQLite. Phase 6
+adds durable retention, export, and richer aggregates. Complete Phase 16 first
+unless product explicitly wants the full metrics store earlier.
 
 Goal: complement bounded request logs with privacy-aware aggregate operational
 metrics without adding latency to streaming inference.
@@ -966,13 +1454,16 @@ git log --oneline -10
 Then:
 
 1. Read this plan's phase tracker and the full active phase.
-2. Read `AGENTS.md`, `API.md`, and the listed existing-code files before
+2. For Agent track (Phases 12–17): read the **Agent Serving & Cache Track**
+   preamble and inspect vMLX `CacheCoordinatorConfig` in the pinned checkout
+   before assuming field names.
+3. Read `AGENTS.md`, `API.md`, and the listed existing-code files before
    proposing implementation work.
-3. Search the codebase for the intended capability and tests. A Nativ feature is
-   not evidence that LLMServerPlus lacks it.
-4. Record the phase as `In Progress` and add a dated note before editing.
-5. Add failing tests, implement minimally, then run the phase gate.
-6. Update the active phase note immediately after a decision, test result,
+4. Search the codebase for the intended capability and tests. A Nativ or oMLX
+   feature is not evidence that LLMServerPlus lacks it — verify wiring.
+5. Record the phase as `In Progress` and add a dated note before editing.
+6. Add failing tests, implement minimally, then run the phase gate.
+7. Update the active phase note immediately after a decision, test result,
    benchmark, migration, release, or blocker; do not defer notes to session end.
 
 ## Active Phase Note Template

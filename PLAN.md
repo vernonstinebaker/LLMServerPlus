@@ -22,7 +22,32 @@ The product remains a focused macOS local-model server and management app:
 
 Last audited: 2026-08-18.
 
-Current branch: `main` (synced with `orangepi/main`).
+Current branch: `main` (synced with `orangepi/main` through Phase 16,
+`c235635`).
+
+### Post-Reboot Follow-Ups (2026-08-19)
+
+Status: **Pending** — macOS update reboot scheduled. Check and perform each
+item as needed after the machine is back up; mark complete in a phase note when
+done.
+
+1. **Metal Toolchain** — if the OS update touched Xcode and `swift build` fails
+   with a missing Metal Toolchain error:
+   `xcodebuild -downloadComponent MetalToolchain`
+2. **Restart production server** — port **5801** was serving with
+   `--expose --models-dir /Volumes/EnvoyUltra/models`. Restart via the menu bar
+   app or `llmserverplus serve`. Confirm:
+   `curl -s http://127.0.0.1:5801/v1/health`
+3. **Restart LLMServerPlusUI** — menu bar app if it does not auto-start from
+   login items.
+4. **MLX live test gate (Phase 16)** — **Done (2026-08-19).** Re-ran
+   `Scripts/xcode-mlx.sh test`; **90 tests in 11 suites passed** (~26 min wall
+   time including build).
+5. **Package tests** — if anything looks off after the OS/Xcode update:
+   `swift test` (normally **~15–20s** warm).
+6. **Stale test processes** — kill any orphaned `xcode-mlx.sh test` or
+   `swift test` shells left from the pre-reboot session if they survived the
+   reboot (unlikely).
 
 Current runtime pair:
 
@@ -41,8 +66,9 @@ Recent validation:
   moved to the `vmlx-swift` monorepo. LLMServerPlus stays on the Vernon
   reconciliation fork — do not switch to stale osaurus `main`.
 
-**Active workstream:** Agent Serving & Cache track (Phases 12–17). Start at
-Phase 12 unless a phase note says otherwise.
+**Active workstream:** Agent Serving & Cache track (Phases 12–17). Phases
+12–16 are complete. **Next:** complete post-reboot follow-ups above, then watch
+Phase 17 (upstream-gated).
 
 ## Why This Plan Exists
 
@@ -959,6 +985,10 @@ swift test --filter GenerationSessionManager
 swift test --filter RequestPriority
 Scripts/xcode-mlx.sh test
 ```
+
+Phase note (2026-08-18): package tests, lint, and format passed before commit
+(`c235635`). MLX live gate completed 2026-08-19 — see item 4 in **Post-Reboot
+Follow-Ups**.
 
 ---
 

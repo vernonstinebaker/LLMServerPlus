@@ -1,5 +1,6 @@
 import Foundation
 @testable import Inference
+import LLMServerModels
 import MLX
 import Testing
 
@@ -22,7 +23,7 @@ struct VMLXCacheCoordinatorIntegrationTests {
         let mlxTestLock = lockSerializedMLXTest()
         defer { mlxTestLock.unlock() }
 
-        let backend = MLXGenerationBackend()
+        let backend = MLXGenerationBackend(prefixCachePolicy: PrefixCachePolicy(maxPrefixCachesPerModel: 4))
         try await backend.preloadModel(at: modelPath, name: "cache-test-model")
 
         let coordinator = await backend._testCacheCoordinator(for: "cache-test-model")
@@ -31,6 +32,7 @@ struct VMLXCacheCoordinatorIntegrationTests {
         #expect(loadedModels.contains("cache-test-model"))
         #expect(coordinator != nil)
         #expect(coordinator?.pagedCache != nil)
+        #expect(coordinator?.pagedCache?.maxBlocks == 4)
     }
 
     @Test("unload clears coordinator-backed cache state", .timeLimit(.minutes(1)))

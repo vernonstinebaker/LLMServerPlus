@@ -137,6 +137,7 @@ enum CLICommandRunner {
                     runtimeProfile: newConfig.runtimeProfile,
                     speculativeDecodingProfile: newConfig.speculativeDecodingProfile,
                     draftModelPaths: newConfig.draftModelPaths,
+                    prefixCachePolicy: PrefixCachePolicy(config: newConfig),
                     appliedWiredLimitMB: appliedWiredLimitMB,
                     distributedInference: newConfig.distributedInference
                 )
@@ -214,6 +215,7 @@ enum CLICommandRunner {
             runtimeProfile: config.runtimeProfile,
             speculativeDecodingProfile: config.speculativeDecodingProfile,
             draftModelPaths: config.draftModelPaths,
+            prefixCachePolicy: PrefixCachePolicy(config: config),
             appliedWiredLimitMB: appliedWiredLimitMB,
             distributedInference: config.distributedInference
         )
@@ -252,6 +254,7 @@ enum CLICommandRunner {
                 runtimeProfile: newConfig.runtimeProfile,
                 speculativeDecodingProfile: newConfig.speculativeDecodingProfile,
                 draftModelPaths: newConfig.draftModelPaths,
+                prefixCachePolicy: PrefixCachePolicy(config: newConfig),
                 appliedWiredLimitMB: appliedWiredLimitMB,
                 distributedInference: newConfig.distributedInference
             )
@@ -280,6 +283,7 @@ enum CLICommandRunner {
                     runtimeProfile: newConfig.runtimeProfile,
                     speculativeDecodingProfile: newConfig.speculativeDecodingProfile,
                     draftModelPaths: newConfig.draftModelPaths,
+                    prefixCachePolicy: PrefixCachePolicy(config: newConfig),
                     appliedWiredLimitMB: WiredMemoryIntegration
                         .limitBytes(forMegabytes: newConfig.localWiredLimitMB) == nil
                         ? nil

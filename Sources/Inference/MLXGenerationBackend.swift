@@ -34,6 +34,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let maxCachedModels: Int
     private let maxConcurrentInferenceSlots: Int
     private let kvCachePolicy: KVCachePolicy
+    private let prefixCachePolicy: PrefixCachePolicy
     private let runtimeOverrides: RuntimeConfig.Overrides
 
     public init(
@@ -41,6 +42,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         maxCachedModels: Int = 1,
         maxConcurrentInferenceSlots: Int = 1,
         kvCachePolicy: KVCachePolicy = .auto,
+        prefixCachePolicy: PrefixCachePolicy = .init(),
         runtimeOverrides: RuntimeConfig.Overrides = .init(),
         streamMode: MLXStreamMode = .scopedNewStream
     ) {
@@ -48,6 +50,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.maxCachedModels = maxCachedModels
         self.maxConcurrentInferenceSlots = max(1, maxConcurrentInferenceSlots)
         self.kvCachePolicy = kvCachePolicy
+        self.prefixCachePolicy = prefixCachePolicy
         let effectiveStreamMode = runtimeOverrides.streamMode ?? streamMode
         self.runtimeOverrides = RuntimeConfig.Overrides(
             topP: runtimeOverrides.topP,
@@ -434,13 +437,20 @@ public actor MLXGenerationBackend: GenerationBackend {
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
         let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
         let thinkingContext: [String: any Sendable]? = parameters.enableThinking.map { ["enable_thinking": $0] }
+        let resolvedParameters = await resolveGenerationParameters(
+            parameters,
+            messages: messages,
+            tools: tools,
+            container: entry.container,
+            modelPath: modelPath
+        )
 
         return try await generateWithBatchEngine(
             modelPath: modelPath,
             modelName: modelName,
             container: entry.container,
             messages: mlxMessages,
-            parameters: parameters,
+            parameters: resolvedParameters,
             stopSequences: stopSeqs,
             tools: tools,
             toolsSpec: toolsSpec,
@@ -461,10 +471,11 @@ public actor MLXGenerationBackend: GenerationBackend {
             return try await loadingTask.value
         }
 
+        let policy = prefixCachePolicy
         let task = Task<ModelEntry, Error> {
             try await MLXInferenceStream.withDefaultStream { @Sendable in
                 let url = URL(fileURLWithPath: modelPath)
-                return try await Self.loadModelEntry(from: url)
+                return try await Self.loadModelEntry(from: url, modelName: name, policy: policy)
             }
         }
 
@@ -648,17 +659,91 @@ public actor MLXGenerationBackend: GenerationBackend {
         return BackendConcurrencySnapshot(pendingCount: pendingCount, activeCount: activeCount)
     }
 
-    private static func loadModelEntry(from modelURL: URL) async throws -> ModelEntry {
+    private static func loadModelEntry(
+        from modelURL: URL,
+        modelName: String,
+        policy: PrefixCachePolicy
+    ) async throws -> ModelEntry {
         let isVLM = isVisionModel(at: modelURL)
         let container = try await loadContainerForURL(modelURL, isVLM: isVLM)
         if container.cacheCoordinator == nil {
-            await container.enableCachingAsync()
+            container.enableCaching(config: policy.makeCacheCoordinatorConfig(modelKey: modelName))
         }
         let weightsSizeBytes = computeWeightsSizeBytes(at: modelURL)
         return ModelEntry(
             container: container,
             weightsSizeBytes: weightsSizeBytes
         )
+    }
+
+    private func resolveGenerationParameters(
+        _ parameters: GenerationParameters,
+        messages: [OpenAIModels.ChatMessage],
+        tools: [OpenAIModels.ToolDefinition],
+        container: ModelContainer,
+        modelPath: String
+    ) async -> GenerationParameters {
+        guard parameters.cacheHint == nil else { return parameters }
+
+        let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
+        let toolNames = tools.map(\.function.name)
+        let prefixTokens: [Int]
+        if prefixCachePolicy.maxPrefixKeyTokens > 0, !isVisionModel(at: URL(fileURLWithPath: modelPath)) {
+            let mlxMessages = mapOpenAIChatToMLX(messages)
+            prefixTokens = await (try? Self.tokenizeMessages(
+                container: container,
+                messages: mlxMessages,
+                toolsSpec: makeTokenizerTools(tools: tools, toolChoice: nil)
+            )) ?? []
+        } else {
+            prefixTokens = []
+        }
+
+        let cacheHint = PrefixCacheKeyBuilder.cacheKey(
+            systemContent: systemContent,
+            toolNames: toolNames,
+            prefixTokens: prefixTokens,
+            policy: prefixCachePolicy
+        )
+
+        return GenerationParameters(
+            temperature: parameters.temperature,
+            maxTokens: parameters.maxTokens,
+            topPOverride: parameters.topPOverride,
+            topKOverride: parameters.topKOverride,
+            minPOverride: parameters.minPOverride,
+            repetitionPenalty: parameters.repetitionPenalty,
+            presencePenalty: parameters.presencePenalty,
+            frequencyPenalty: parameters.frequencyPenalty,
+            sessionId: parameters.sessionId,
+            cacheHint: cacheHint,
+            priority: parameters.priority,
+            draftModelId: parameters.draftModelId,
+            draftModelPath: parameters.draftModelPath,
+            numDraftTokens: parameters.numDraftTokens,
+            topLogprobs: parameters.topLogprobs,
+            enableThinking: parameters.enableThinking,
+            thinkingBudgetTokens: parameters.thinkingBudgetTokens,
+            draftStrategy: parameters.draftStrategy
+        )
+    }
+
+    private static func tokenizeMessages(
+        container: ModelContainer,
+        messages: [MLXLMCommon.Chat.Message],
+        toolsSpec: [[String: any Sendable]]?
+    ) async throws -> [Int] {
+        nonisolated(unsafe) let capturedMessages = messages
+        let capturedToolsSpec = toolsSpec
+        return try await container.perform { context in
+            let fullInput = MLXLMCommon.UserInput(
+                chat: capturedMessages,
+                processing: .init(),
+                tools: capturedToolsSpec
+            )
+            let lmInput = try await context.processor.prepare(input: fullInput)
+            return lmInput.text.tokens.asArray(Int.self)
+        }
     }
 
     private struct UncheckedMTPDrafter: @unchecked Sendable {
@@ -705,6 +790,10 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         func _testCacheCoordinator(for name: String) -> CacheCoordinator? {
             modelCache[name]?.container.cacheCoordinator
+        }
+
+        func _testPrefixCachePolicy() -> PrefixCachePolicy {
+            prefixCachePolicy
         }
 
         func _testCacheInvalidationCount() -> Int {

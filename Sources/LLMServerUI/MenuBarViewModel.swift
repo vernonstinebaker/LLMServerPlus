@@ -160,8 +160,8 @@ public final class MenuBarViewModel: ObservableObject {
             lastDiagnosticsRefreshDate = Date()
             return
         }
-        let md = await Self.loadMCPDiagnostics(config: config)
-        mcpState = Self.aggregateMCPState(md)
+        let md = await Self.loadMCPDiagnostics(config: config, connect: true)
+        mcpState = MCPDiagnosticsAggregation.aggregateState(md)
         mcpDiagnostics = md
         lastDiagnosticsRefreshDate = Date()
     }
@@ -655,7 +655,7 @@ public final class MenuBarViewModel: ObservableObject {
         return RuntimeDiagnostics(
             endpointReachable: endpointReachable,
             providerState: aggregateProviderState(pd),
-            mcpState: aggregateMCPState(md),
+            mcpState: MCPDiagnosticsAggregation.aggregateState(md),
             providerDetails: pd,
             mcpDetails: md,
             cacheStats: cs,
@@ -694,10 +694,46 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
-    nonisolated static func loadMCPDiagnostics(config: ServerConfig) async -> [MCPServerDiagnostic] {
+    nonisolated static func loadMCPDiagnostics(
+        config: ServerConfig,
+        connect: Bool = false
+    ) async -> [MCPServerDiagnostic] {
         guard !config.mcpServers.isEmpty else { return [] }
+        if connect {
+            return await loadConnectedMCPDiagnostics(config: config)
+        }
+        return await loadCachedMCPDiagnostics(config: config)
+    }
 
-        return await withTaskGroup(of: MCPServerDiagnostic.self) { group in
+    private nonisolated static func loadConnectedMCPDiagnostics(config: ServerConfig) async -> [MCPServerDiagnostic] {
+        guard let url = config.localURL(path: "/mcp/tools") else {
+            return config.mcpServers.map {
+                MCPServerDiagnostic(name: $0.name, connected: false, toolCount: 0)
+            }
+        }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 60
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                return await loadCachedMCPDiagnostics(config: config)
+            }
+            let toolsResponse = try JSONCoding.decode(MCPToolsResponse.self, from: data)
+            let summariesByName = Dictionary(uniqueKeysWithValues: toolsResponse.servers.map { ($0.name, $0) })
+            return config.mcpServers.map { server in
+                if let summary = summariesByName[server.name] {
+                    return MCPServerDiagnostic(summary: summary)
+                }
+                return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0)
+            }
+        } catch {
+            return await loadCachedMCPDiagnostics(config: config)
+        }
+    }
+
+    private nonisolated static func loadCachedMCPDiagnostics(config: ServerConfig) async -> [MCPServerDiagnostic] {
+        await withTaskGroup(of: MCPServerDiagnostic.self) { group in
             for server in config.mcpServers {
                 group.addTask {
                     guard let url = config.localURL(path: "/mcp/servers/\(server.name)/health") else {
@@ -719,12 +755,7 @@ public final class MenuBarViewModel: ObservableObject {
                             )
                         }
                         let summary = try JSONCoding.decode(MCPServerSummary.self, from: data)
-                        return MCPServerDiagnostic(
-                            name: summary.name,
-                            connected: summary.connected,
-                            toolCount: summary.toolCount,
-                            tools: summary.tools ?? []
-                        )
+                        return MCPServerDiagnostic(summary: summary)
                     } catch {
                         return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0)
                     }
@@ -810,16 +841,4 @@ public final class MenuBarViewModel: ObservableObject {
         try? JSONCoding.encode(config)
     }
 
-    private nonisolated static func aggregateMCPState(_ diagnostics: [MCPServerDiagnostic]) -> ServiceIndicatorState {
-        if diagnostics.isEmpty {
-            return .unavailable
-        }
-        if diagnostics.allSatisfy(\.connected) {
-            return .healthy
-        }
-        if diagnostics.contains(where: \.connected) {
-            return .degraded
-        }
-        return .unhealthy
-    }
 }

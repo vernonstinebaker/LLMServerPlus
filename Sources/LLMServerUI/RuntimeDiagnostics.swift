@@ -34,12 +34,48 @@ public struct MCPServerDiagnostic: Equatable, Sendable {
     public let connected: Bool
     public let toolCount: Int
     public let tools: [MCPToolDescriptor]
+    public let lastError: String?
 
-    public init(name: String, connected: Bool, toolCount: Int, tools: [MCPToolDescriptor] = []) {
+    public init(
+        name: String,
+        connected: Bool,
+        toolCount: Int,
+        tools: [MCPToolDescriptor] = [],
+        lastError: String? = nil
+    ) {
         self.name = name
         self.connected = connected
         self.toolCount = toolCount
         self.tools = tools
+        self.lastError = lastError
+    }
+
+    public init(summary: MCPServerSummary) {
+        self.init(
+            name: summary.name,
+            connected: summary.connected,
+            toolCount: summary.toolCount,
+            tools: summary.tools ?? [],
+            lastError: summary.lastError
+        )
+    }
+}
+
+public enum MCPDiagnosticsAggregation {
+    public static func aggregateState(_ diagnostics: [MCPServerDiagnostic]) -> ServiceIndicatorState {
+        if diagnostics.isEmpty {
+            return .unavailable
+        }
+        if diagnostics.allSatisfy(\.connected) {
+            return .healthy
+        }
+        if diagnostics.contains(where: \.connected) {
+            return .degraded
+        }
+        if diagnostics.contains(where: { !$0.connected && $0.lastError != nil }) {
+            return .unhealthy
+        }
+        return .unknown
     }
 }
 

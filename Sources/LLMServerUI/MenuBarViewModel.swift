@@ -46,6 +46,12 @@ public final class MenuBarViewModel: ObservableObject {
     private var diagnosticsTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
+    private var mcpDiagnosticsWarmed = false
+    private var mcpConnectInFlight = false
+    private var mcpRefreshGeneration = 0
+    private var statusPanelWantsPolling = false
+    private var settingsWantsPolling = false
+    private var pollingInterval: Duration = .seconds(10)
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
@@ -129,7 +135,7 @@ public final class MenuBarViewModel: ObservableObject {
             await diagnosticsProvider(config)
         }
         let modelCounts = await modelCountsTask
-        endpointReachable = diagnostics.endpointReachable
+        applyEndpointReachability(diagnostics.endpointReachable)
         providerState = diagnostics.providerState
         providerDiagnostics = diagnostics.providerDetails
         cacheStats = diagnostics.cacheStats
@@ -171,15 +177,35 @@ public final class MenuBarViewModel: ObservableObject {
         lastDiagnosticsRefreshDate = Date()
     }
 
-    public func refreshMCPDiagnostics() async {
+    public func refreshMCPDiagnostics(forceConnect: Bool = false) async {
         reloadPersistedConfig()
-        guard !config.mcpServers.isEmpty else {
+        let enabledServers = config.mcpServers.filter(\.enabled)
+        guard !enabledServers.isEmpty else {
             mcpState = .unavailable
             mcpDiagnostics = []
+            mcpDiagnosticsWarmed = false
+            mcpConnectInFlight = false
             lastDiagnosticsRefreshDate = Date()
             return
         }
-        let md = await mcpDiagnosticsFetcher(config, true)
+
+        let shouldConnect = forceConnect || !mcpDiagnosticsWarmed
+        if mcpConnectInFlight, !forceConnect {
+            return
+        }
+
+        mcpRefreshGeneration += 1
+        let generation = mcpRefreshGeneration
+        if shouldConnect {
+            mcpConnectInFlight = true
+        }
+        let md = await mcpDiagnosticsFetcher(config, shouldConnect)
+        if shouldConnect, generation == mcpRefreshGeneration {
+            mcpConnectInFlight = false
+            mcpDiagnosticsWarmed = true
+        }
+        guard generation == mcpRefreshGeneration else { return }
+
         mcpState = MCPDiagnosticsAggregation.aggregateState(md)
         mcpDiagnostics = md
         lastDiagnosticsRefreshDate = Date()
@@ -194,9 +220,18 @@ public final class MenuBarViewModel: ObservableObject {
         request.timeoutInterval = 1.5
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
-            endpointReachable = (response as? HTTPURLResponse)?.statusCode == 200
+            applyEndpointReachability((response as? HTTPURLResponse)?.statusCode == 200)
         } catch {
-            endpointReachable = false
+            applyEndpointReachability(false)
+        }
+    }
+
+    private func applyEndpointReachability(_ reachable: Bool) {
+        let lostServer = endpointReachable && !reachable
+        endpointReachable = reachable
+        if lostServer {
+            mcpDiagnosticsWarmed = false
+            mcpConnectInFlight = false
         }
     }
 
@@ -456,7 +491,8 @@ public final class MenuBarViewModel: ObservableObject {
         config = result
         editableConfig = editableConfig.with(mcpEnabled: result.mcpEnabled, mcpServers: result.mcpServers)
         lastError = nil
-        scheduleDiagnosticsRefresh()
+        mcpDiagnosticsWarmed = false
+        await refreshMCPDiagnostics(forceConnect: true)
     }
 
     public func removeMCPServer(name: String) async throws {
@@ -466,7 +502,8 @@ public final class MenuBarViewModel: ObservableObject {
         config = result
         editableConfig = editableConfig.with(mcpEnabled: result.mcpEnabled, mcpServers: result.mcpServers)
         lastError = nil
-        scheduleDiagnosticsRefresh()
+        mcpDiagnosticsWarmed = false
+        await refreshMCPDiagnostics(forceConnect: true)
     }
 
     public func quit() {
@@ -537,31 +574,71 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func startDiagnosticsPolling(interval: Duration = .seconds(10)) {
-        pollingTask?.cancel()
-        pollingTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await refreshMCPDiagnostics()
-            while !Task.isCancelled {
-                await refreshProviderDiagnostics()
-                await refreshMCPDiagnostics()
-                await refreshModelCounts()
-                try? await Task.sleep(for: interval)
-            }
+        setStatusPanelPolling(true, interval: interval)
+    }
+
+    public func stopDiagnosticsPolling() {
+        setStatusPanelPolling(false)
+    }
+
+    public var isDiagnosticsPolling: Bool {
+        pollingTask != nil
+    }
+
+    public func setStatusPanelPolling(_ enabled: Bool, interval: Duration = .seconds(10)) {
+        statusPanelWantsPolling = enabled
+        if enabled {
+            pollingInterval = interval
         }
+        updateDiagnosticsPolling()
+    }
+
+    public func setSettingsPolling(_ enabled: Bool, interval: Duration = .seconds(10)) {
+        settingsWantsPolling = enabled
+        if enabled {
+            pollingInterval = interval
+        }
+        updateDiagnosticsPolling()
     }
 
     public func configureDiagnostics(for tab: SettingsTab) {
         switch tab {
         case .dashboard, .providers, .mcp, .insights:
-            startDiagnosticsPolling()
+            setSettingsPolling(true)
         case .server, .models:
-            stopDiagnosticsPolling()
+            setSettingsPolling(false)
         }
     }
 
-    public func stopDiagnosticsPolling() {
+    private func updateDiagnosticsPolling() {
+        let shouldPoll = statusPanelWantsPolling || settingsWantsPolling
+        if shouldPoll {
+            if pollingTask == nil {
+                startDiagnosticsPollingLoop(interval: pollingInterval)
+            }
+        } else {
+            pollingTask?.cancel()
+            pollingTask = nil
+        }
+    }
+
+    private func startDiagnosticsPollingLoop(interval: Duration) {
         pollingTask?.cancel()
-        pollingTask = nil
+        pollingTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await refreshModelCounts()
+            if endpointReachable {
+                await refreshMCPDiagnostics(forceConnect: false)
+            }
+            while !Task.isCancelled {
+                await refreshModelCounts()
+                await refreshProviderDiagnostics()
+                if endpointReachable {
+                    await refreshMCPDiagnostics(forceConnect: false)
+                }
+                try? await Task.sleep(for: interval)
+            }
+        }
     }
 
     private func scheduleDiagnosticsRefresh() {
@@ -633,13 +710,14 @@ public final class MenuBarViewModel: ObservableObject {
 
     public nonisolated static func loadRuntimeDiagnostics(
         config: ServerConfig,
-        includeModels: Bool = false
+        includeModels: Bool = false,
+        includeMCP: Bool = false
     ) async -> RuntimeDiagnostics {
         guard let healthURL = config.localURL(path: "/health") else {
             return RuntimeDiagnostics(
                 endpointReachable: false,
                 providerState: config.providers.isEmpty ? .unavailable : .unknown,
-                mcpState: config.mcpServers.isEmpty ? .unavailable : .unknown
+                mcpState: config.mcpServers.contains(where: \.enabled) ? .unknown : .unavailable
             )
         }
 
@@ -653,12 +731,14 @@ public final class MenuBarViewModel: ObservableObject {
             return RuntimeDiagnostics(
                 endpointReachable: false,
                 providerState: config.providers.isEmpty ? .unavailable : .unhealthy,
-                mcpState: config.mcpServers.isEmpty ? .unavailable : .unhealthy
+                mcpState: config.mcpServers.contains(where: \.enabled) ? .unknown : .unavailable
             )
         }
 
         async let providerResult = loadProviderDiagnostics(config: config)
-        async let mcpResult = loadMCPDiagnostics(config: config)
+        async let mcpResult: [MCPServerDiagnostic] = includeMCP
+            ? loadMCPDiagnostics(config: config, connect: false)
+            : []
         async let cacheResult = loadCacheStats(config: config)
         async let localRuntimeResult = loadLocalRuntimeDiagnostics(config: config)
         async let memoryResult = loadMemoryDiagnostics(config: config)
@@ -760,16 +840,20 @@ public final class MenuBarViewModel: ObservableObject {
         config: ServerConfig,
         connect: Bool = false
     ) async -> [MCPServerDiagnostic] {
-        guard !config.mcpServers.isEmpty else { return [] }
+        let servers = config.mcpServers.filter(\.enabled)
+        guard !servers.isEmpty else { return [] }
         if connect {
-            return await loadConnectedMCPDiagnostics(config: config)
+            return await loadConnectedMCPDiagnostics(config: config, servers: servers)
         }
-        return await loadCachedMCPDiagnostics(config: config)
+        return await loadCachedMCPDiagnostics(config: config, servers: servers)
     }
 
-    private nonisolated static func loadConnectedMCPDiagnostics(config: ServerConfig) async -> [MCPServerDiagnostic] {
+    private nonisolated static func loadConnectedMCPDiagnostics(
+        config: ServerConfig,
+        servers: [MCPServerConfig]
+    ) async -> [MCPServerDiagnostic] {
         guard let url = config.localURL(path: "/mcp/tools") else {
-            return config.mcpServers.map {
+            return servers.map {
                 MCPServerDiagnostic(name: $0.name, connected: false, toolCount: 0)
             }
         }
@@ -779,24 +863,27 @@ public final class MenuBarViewModel: ObservableObject {
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return await loadCachedMCPDiagnostics(config: config)
+                return await loadCachedMCPDiagnostics(config: config, servers: servers)
             }
             let toolsResponse = try JSONCoding.decode(MCPToolsResponse.self, from: data)
             let summariesByName = Dictionary(uniqueKeysWithValues: toolsResponse.servers.map { ($0.name, $0) })
-            return config.mcpServers.map { server in
+            return servers.map { server in
                 if let summary = summariesByName[server.name] {
                     return MCPServerDiagnostic(summary: summary)
                 }
                 return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0)
             }
         } catch {
-            return await loadCachedMCPDiagnostics(config: config)
+            return await loadCachedMCPDiagnostics(config: config, servers: servers)
         }
     }
 
-    private nonisolated static func loadCachedMCPDiagnostics(config: ServerConfig) async -> [MCPServerDiagnostic] {
+    private nonisolated static func loadCachedMCPDiagnostics(
+        config: ServerConfig,
+        servers: [MCPServerConfig]
+    ) async -> [MCPServerDiagnostic] {
         await withTaskGroup(of: MCPServerDiagnostic.self) { group in
-            for server in config.mcpServers {
+            for server in servers {
                 group.addTask {
                     guard let url = config.localURL(path: "/mcp/servers/\(server.name)/health") else {
                         return MCPServerDiagnostic(
@@ -827,7 +914,7 @@ public final class MenuBarViewModel: ObservableObject {
             for await result in group {
                 results.append(result)
             }
-            let order = Dictionary(uniqueKeysWithValues: config.mcpServers.enumerated().map {
+            let order = Dictionary(uniqueKeysWithValues: servers.enumerated().map {
                 ($0.element.name, $0.offset)
             })
             return results.sorted { (order[$0.name] ?? 0) < (order[$1.name] ?? 0) }

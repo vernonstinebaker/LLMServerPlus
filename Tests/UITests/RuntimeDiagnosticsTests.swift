@@ -37,4 +37,9 @@ struct RuntimeDiagnosticsTests {
     ]
     #expect(MCPDiagnosticsAggregation.aggregateState(diagnostics) == .degraded)
   }
+
+  @Test("aggregate MCP state treats empty diagnostics as unavailable")
+  func aggregateEmptyAsUnavailable() {
+    #expect(MCPDiagnosticsAggregation.aggregateState([]) == .unavailable)
+  }
 }

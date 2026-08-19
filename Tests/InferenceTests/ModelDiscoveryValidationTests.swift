@@ -55,7 +55,7 @@ struct ModelDiscoveryValidationTests {
         try index.write(toFile: "\(modelDir)/model.safetensors.index.json", atomically: true, encoding: .utf8)
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].capabilities.unsupportedReason == nil)
     }
@@ -79,7 +79,7 @@ struct ModelDiscoveryValidationTests {
         try index.write(toFile: "\(modelDir)/model.safetensors.index.json", atomically: true, encoding: .utf8)
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         let reason = try #require(models[0].capabilities.unsupportedReason)
         #expect(reason.contains("model-00002-of-00003.safetensors"))
@@ -93,7 +93,7 @@ struct ModelDiscoveryValidationTests {
         _ = try createModelDir(root: tempDir, name: "single-file")
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].capabilities.unsupportedReason == nil)
     }
@@ -112,7 +112,7 @@ struct ModelDiscoveryValidationTests {
         try Data([1]).write(to: URL(fileURLWithPath: "\(modelDir)/model.safetensors"))
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         let reason = try #require(models[0].capabilities.unsupportedReason)
         #expect(reason.contains("config"))
@@ -131,7 +131,7 @@ struct ModelDiscoveryValidationTests {
         )
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         let reason = try #require(models[0].capabilities.unsupportedReason)
         #expect(reason.contains("weight") || reason.contains("safetensors"))
@@ -155,9 +155,30 @@ struct ModelDiscoveryValidationTests {
         try Data(repeating: 0xCD, count: 8_192_000).write(to: URL(fileURLWithPath: "\(nestedDir)/huge.bin"))
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].sizeBytes == 1024)
+    }
+
+    @Test("listing scan skips tokenizer-derived capability hints")
+    func listingSkipsTokenizerHints() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            name: "template-only-tools",
+            config: #"{"model_type":"llama"}"#,
+            extraFiles: [
+                "tokenizer_config.json": #"{"chat_template":"{% if tools %}<tool_call></tool_call>{% endif %}"}"#
+            ]
+        )
+
+        let discovery = ModelDiscovery()
+        let listing = try #require(discovery.scanModels(at: tempDir, detail: .listing).first)
+        let full = try #require(discovery.scanModels(at: tempDir, detail: .full).first)
+        #expect(listing.capabilities.toolCalling == false)
+        #expect(full.capabilities.toolCalling == true)
     }
 
     @Test("directorySize resolves symlinks to target file size")
@@ -179,7 +200,7 @@ struct ModelDiscoveryValidationTests {
         )
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].sizeBytes >= 4096)
     }
@@ -198,7 +219,7 @@ struct ModelDiscoveryValidationTests {
         )
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].quantizationBits == 4)
     }
@@ -211,7 +232,7 @@ struct ModelDiscoveryValidationTests {
         _ = try createModelDir(root: tempDir, name: "dated-model")
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].modificationDate != nil)
     }
@@ -224,7 +245,7 @@ struct ModelDiscoveryValidationTests {
         _ = try createModelDir(root: tempDir, name: "no-quant")
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].quantizationBits == nil)
     }
@@ -309,7 +330,7 @@ struct ModelDiscoveryValidationTests {
         )
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         let reason = try #require(models[0].capabilities.unsupportedReason)
         #expect(reason.contains("totally_fake_architecture"))
@@ -327,7 +348,7 @@ struct ModelDiscoveryValidationTests {
         )
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].capabilities.unsupportedReason == nil)
     }
@@ -345,7 +366,7 @@ struct ModelDiscoveryValidationTests {
         )
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].capabilities.unsupportedReason == nil)
     }
@@ -362,7 +383,7 @@ struct ModelDiscoveryValidationTests {
         )
 
         let discovery = ModelDiscovery()
-        let models = discovery.scanModels(at: tempDir)
+        let models = discovery.scanModels(at: tempDir, detail: .full)
         #expect(models.count == 1)
         #expect(models[0].capabilities.unsupportedReason == nil)
     }

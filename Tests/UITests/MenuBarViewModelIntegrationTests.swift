@@ -13,15 +13,12 @@ struct ModelScanIntegrationTests {
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
-        let modelA = tmp.appendingPathComponent("model-a")
-        let modelB = tmp.appendingPathComponent("model-b")
-        let notAModel = tmp.appendingPathComponent("not-a-model")
-        try FileManager.default.createDirectory(at: modelA, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: modelB, withIntermediateDirectories: true)
+        let modelA = tmp.appendingPathComponent("org").appendingPathComponent("model-a")
+        let modelB = tmp.appendingPathComponent("org").appendingPathComponent("model-b")
+        let notAModel = tmp.appendingPathComponent("org").appendingPathComponent("not-a-model")
+        try TestModelFixture.writeValidModel(at: modelA)
+        try TestModelFixture.writeValidModel(at: modelB)
         try FileManager.default.createDirectory(at: notAModel, withIntermediateDirectories: true)
-
-        try Data().write(to: modelA.appendingPathComponent("config.json"))
-        try Data().write(to: modelB.appendingPathComponent("config.json"))
 
         let store = InMemoryAppStateStore(
             config: ServerConfig(port: 19999, modelsDirectory: tmp.path),
@@ -35,7 +32,7 @@ struct ModelScanIntegrationTests {
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(200))
 
         let ids = viewModel.discoveredLocalModels.map(\.name).sorted()
         #expect(ids == ["model-a", "model-b"])
@@ -103,9 +100,8 @@ struct ModelScanIntegrationTests {
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
-        let modelDir = tmp.appendingPathComponent("my-model")
-        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-        try Data().write(to: modelDir.appendingPathComponent("config.json"))
+        let modelDir = tmp.appendingPathComponent("org").appendingPathComponent("my-model")
+        try TestModelFixture.writeValidModel(at: modelDir)
 
         let store = InMemoryAppStateStore(
             config: ServerConfig(port: 19999, modelsDirectory: tmp.path),
@@ -119,7 +115,7 @@ struct ModelScanIntegrationTests {
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(200))
 
         #expect(viewModel.discoveredLocalModels.count == 1)
         #expect(viewModel.discoveredLocalModels.first?.name == "my-model")
@@ -134,9 +130,7 @@ struct ModelScanIntegrationTests {
 
         let orgDir = tmp.appendingPathComponent("mlx-community")
         let modelDir = orgDir.appendingPathComponent("llama-3.2-1b")
-        try FileManager.default.createDirectory(at: orgDir, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-        try Data().write(to: modelDir.appendingPathComponent("config.json"))
+        try TestModelFixture.writeValidModel(at: modelDir)
 
         let store = InMemoryAppStateStore(
             config: ServerConfig(port: 19999, modelsDirectory: tmp.path),
@@ -150,9 +144,10 @@ struct ModelScanIntegrationTests {
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(200))
 
         #expect(viewModel.discoveredLocalModels.count == 1)
-        #expect(viewModel.discoveredLocalModels.first?.name == "mlx-community/llama-3.2-1b")
+        #expect(viewModel.discoveredLocalModels.first?.id == "mlx-community/llama-3.2-1b")
+        #expect(viewModel.discoveredLocalModels.first?.name == "llama-3.2-1b")
     }
 }

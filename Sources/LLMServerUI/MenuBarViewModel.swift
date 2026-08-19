@@ -37,6 +37,7 @@ public final class MenuBarViewModel: ObservableObject {
     private let stopServerAction: (() -> Void)?
     private let quitMenuBarAction: (() -> Void)?
     private let quitAllAction: (() -> Void)?
+    private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let mcpDiagnosticsFetcher: @Sendable (ServerConfig, Bool) async -> [MCPServerDiagnostic]
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private let launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)?
@@ -52,9 +53,7 @@ public final class MenuBarViewModel: ObservableObject {
         stopServerAction: (() -> Void)? = nil,
         quitMenuBarAction: (() -> Void)? = nil,
         quitAllAction: (() -> Void)? = nil,
-        diagnosticsProvider _: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics = { _ in
-            RuntimeDiagnostics()
-        },
+        diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
         launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)? = nil,
         serverModelsFetcher: (@Sendable (ServerConfig) async -> [LocalModelInfo]?)? = nil,
@@ -66,6 +65,7 @@ public final class MenuBarViewModel: ObservableObject {
         self.stopServerAction = stopServerAction
         self.quitMenuBarAction = quitMenuBarAction
         self.quitAllAction = quitAllAction
+        self.diagnosticsProvider = diagnosticsProvider
         self.configMutator = configMutator
         self.launchAtLoginToggle = launchAtLoginToggle
         self.mcpDiagnosticsFetcher = mcpDiagnosticsFetcher ?? { config, connect in
@@ -123,7 +123,11 @@ public final class MenuBarViewModel: ObservableObject {
     public func refreshDiagnostics(includeModels: Bool = false) async {
         reloadPersistedConfig()
         async let modelCountsTask = Self.loadModelCounts(config: config)
-        let diagnostics = await Self.loadRuntimeDiagnostics(config: config, includeModels: includeModels)
+        let diagnostics: RuntimeDiagnostics = if includeModels {
+            await Self.loadRuntimeDiagnostics(config: config, includeModels: true)
+        } else {
+            await diagnosticsProvider(config)
+        }
         let modelCounts = await modelCountsTask
         endpointReachable = diagnostics.endpointReachable
         providerState = diagnostics.providerState

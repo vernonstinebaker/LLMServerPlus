@@ -24,7 +24,7 @@ public protocol GenerationBackend: Sendable {
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error>
 
     func unloadModel(name: String) async
-    func unloadAllModels(except name: String?) async
+    func unloadAllModels(except name: String?) async -> [String]
     func preloadModel(at path: String, name: String) async throws
     func prefixCacheStats() async -> PrefixCacheStats
     func concurrencySnapshot() async -> BackendConcurrencySnapshot?
@@ -46,7 +46,10 @@ public extension GenerationBackend {
     }
 
     func unloadModel(name _: String) async {}
-    func unloadAllModels(except _: String?) async {}
+    func unloadAllModels(except _: String?) async -> [String] {
+        []
+    }
+
     func preloadModel(at _: String, name _: String) async throws {}
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
@@ -324,6 +327,7 @@ public protocol GenerationSessionManaging: Sendable {
     func slotCapacity() async -> Int
     func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
+    func unloadAllCachedModels() async -> [String]
 }
 
 public extension GenerationSessionManaging {
@@ -353,6 +357,10 @@ public extension GenerationSessionManaging {
 
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
+    }
+
+    func unloadAllCachedModels() async -> [String] {
+        []
     }
 
     func respondWithToolsAndUsage(

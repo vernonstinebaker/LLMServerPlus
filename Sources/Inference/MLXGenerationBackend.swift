@@ -83,7 +83,18 @@ public actor MLXGenerationBackend: GenerationBackend {
         purgeGPU()
     }
 
-    public func unloadAllModels(except name: String? = nil) async {
+    public func unloadAllModels(except name: String? = nil) async -> [String] {
+        var names = Set<String>()
+        names.formUnion(idleEvictionTasks.keys)
+        names.formUnion(modelCache.keys)
+        names.formUnion(loadingTasks.keys)
+        names.formUnion(batchEngines.keys)
+        names.formUnion(mtpDrafters.keys)
+        if let name {
+            names.remove(name)
+        }
+        let unloaded = names.sorted()
+
         for modelName in idleEvictionTasks.keys where modelName != name {
             idleEvictionTasks[modelName]?.cancel()
             idleEvictionTasks.removeValue(forKey: modelName)
@@ -115,6 +126,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
         cachedConfig = nil
         purgeGPU()
+        return unloaded
     }
 
     public func preloadModel(at path: String, name: String) async throws {

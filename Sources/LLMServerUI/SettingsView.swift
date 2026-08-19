@@ -61,6 +61,7 @@ public struct SettingsView: View {
     @State private var editingMCPServer: MCPServerConfig?
     @State private var showQuitMenubarConfirm = false
     @State private var showQuitAllConfirm = false
+    @State private var showUnloadModelsConfirm = false
     @Namespace private var sidebarNamespace
 
     public init(viewModel: MenuBarViewModel) {
@@ -99,6 +100,14 @@ public struct SettingsView: View {
         .onDisappear { viewModel.stopDiagnosticsPolling() }
         .sheet(isPresented: $viewModel.showingAbout) {
             AboutView(viewModel: viewModel)
+        }
+        .alert("Unload Cached Models?", isPresented: $showUnloadModelsConfirm) {
+            Button("Unload", role: .destructive) {
+                Task { await viewModel.unloadCachedModels() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Clears all locally cached MLX models from memory. The next request will reload models from disk.")
         }
         .alert("Quit Menubar App?", isPresented: $showQuitMenubarConfirm) {
             Button("Quit Menubar", role: .destructive) { viewModel.quitMenuBar() }
@@ -387,6 +396,12 @@ public struct SettingsView: View {
                         }
                         .buttonStyle(DashboardActionButtonStyle(color: .red))
 
+                        Button { showUnloadModelsConfirm = true } label: {
+                            Label("Unload Cached Models", systemImage: "memorychip")
+                        }
+                        .buttonStyle(DashboardActionButtonStyle(color: .orange))
+                        .disabled(!viewModel.canUnloadCachedModels)
+
                         Spacer()
                     }
                 }
@@ -641,6 +656,34 @@ public struct SettingsView: View {
                             in: 0 ... 256
                         ) {
                             Text("\(viewModel.editableConfig.maxInferenceQueueDepth)")
+                                .monospacedDigit()
+                        }
+                    }
+                    SettingsDivider()
+                    SettingsField(
+                        label: "Max cached models",
+                        hint: "Maximum MLX models kept in memory at once. Older models are evicted LRU when exceeded."
+                    ) {
+                        Stepper(
+                            value: $viewModel.editableConfig.maxCachedModels,
+                            in: 1 ... 8
+                        ) {
+                            Text("\(viewModel.editableConfig.maxCachedModels)")
+                                .monospacedDigit()
+                        }
+                    }
+                    SettingsField(
+                        label: "Model idle timeout",
+                        hint: "Seconds of inactivity before an unused cached model is unloaded (0 = never unload on idle)."
+                    ) {
+                        Stepper(
+                            value: $viewModel.editableConfig.modelIdleTimeoutSeconds,
+                            in: 0 ... 86400,
+                            step: 60
+                        ) {
+                            Text(viewModel.editableConfig.modelIdleTimeoutSeconds == 0
+                                ? "Never"
+                                : "\(viewModel.editableConfig.modelIdleTimeoutSeconds)s")
                                 .monospacedDigit()
                         }
                     }

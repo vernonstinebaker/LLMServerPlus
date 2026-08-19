@@ -105,6 +105,18 @@ struct ManagementAPIRouterTests {
         #expect(Router.route(method: .GET, path: "/models/remote/health") == .v1ModelsRemoteHealth)
     }
 
+    @Test("POST /models/unload routes to v1ModelsUnload")
+    func modelsUnloadRoute() {
+        #expect(Router.route(method: .POST, path: "/models/unload") == .v1ModelsUnload)
+        #expect(Router.route(method: .GET, path: "/models/unload") == .notFound)
+    }
+
+    @Test("POST /v1/models/unload round-trips through normalize")
+    func modelsUnloadNormalizeRoundTrip() {
+        let path = Router.normalize("/v1/models/unload")
+        #expect(Router.route(method: .POST, path: path) == .v1ModelsUnload)
+    }
+
     @Test("GET /v1/models/local round-trips through normalize")
     func modelsLocalNormalizeRoundTrip() {
         let path = Router.normalize("/v1/models/local")

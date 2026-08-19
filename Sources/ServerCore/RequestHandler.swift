@@ -68,7 +68,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         modelsHandler = ModelsHandler(
             localLister: localLister,
             remoteLister: remoteLister,
-            modelsDirectory: config.modelsDirectory
+            modelsDirectory: config.modelsDirectory,
+            unloadCachedModels: { try await modelService.unloadCachedModels() }
         )
 
         mcpServersHandler = MCPServersHandler(currentConfig: getConfig, mutate: throwingMutator, mcpService: mcpService)
@@ -789,6 +790,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case .v1ModelsRemoteHealth:
             log.shouldLog = false
             let (status, body) = await modelsHandler.handleRemoteHealth()
+            log.status = status
+            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
+        case .v1ModelsUnload:
+            log.shouldLog = false
+            let (status, body) = await modelsHandler.handleUnload()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true

@@ -39,6 +39,7 @@ public protocol ModelService: Sendable {
     func localMemoryDiagnostics() async -> MemoryDiagnostics
     func latestBenchmarkDiagnostics() async -> BenchmarkDiagnostics
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics
+    func unloadCachedModels() async throws -> [String]
 }
 
 public extension ModelService {
@@ -155,5 +156,9 @@ public extension ModelService {
             recommendedAction: "Distributed inference is disabled.",
             notes: []
         )
+    }
+
+    func unloadCachedModels() async throws -> [String] {
+        throw NSError(domain: "LLMServerPlus", code: 501)
     }
 }

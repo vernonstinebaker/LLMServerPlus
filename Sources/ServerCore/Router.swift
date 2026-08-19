@@ -37,6 +37,7 @@ public enum Router {
         case v1ModelsLocalHealth
         case v1ModelsRemoteGet
         case v1ModelsRemoteHealth
+        case v1ModelsUnload
         case v1MCPServersGet
         case v1MCPServersUpsert
         case v1MCPServersDelete(name: String)
@@ -96,6 +97,8 @@ public enum Router {
             return .v1ModelsRemoteGet
         case (.GET, "/models/remote/health"):
             return .v1ModelsRemoteHealth
+        case (.POST, "/models/unload"):
+            return .v1ModelsUnload
         case (.POST, "/chat/completions"):
             return .chatCompletions
         case (.POST, "/messages"):

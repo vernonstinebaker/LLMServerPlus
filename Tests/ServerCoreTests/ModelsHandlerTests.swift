@@ -143,4 +143,33 @@ struct ModelsHandlerTests {
         let obj = try #require(try? JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(obj["modelCount"] as? Int == 3)
     }
+
+    // MARK: - handleUnload
+
+    @Test("handleUnload returns unloaded model names")
+    func unloadSuccess() async throws {
+        let handler = ModelsHandler(
+            localLister: { [] },
+            remoteLister: { [] },
+            modelsDirectory: "/tmp",
+            unloadCachedModels: { ["model/a", "model/b"] }
+        )
+        let (status, body) = await handler.handleUnload()
+        #expect(status.code == 200)
+        let response = try JSONCoding.decode(ModelUnloadResponse.self, from: Data(body.utf8))
+        #expect(response.unloaded == ["model/a", "model/b"])
+    }
+
+    @Test("handleUnload returns 409 when inference is busy")
+    func unloadBusy() async {
+        let handler = ModelsHandler(
+            localLister: { [] },
+            remoteLister: { [] },
+            modelsDirectory: "/tmp",
+            unloadCachedModels: { throw ModelUnloadError.inferenceBusy }
+        )
+        let (status, body) = await handler.handleUnload()
+        #expect(status.code == 409)
+        #expect(body.contains("inference_busy"))
+    }
 }

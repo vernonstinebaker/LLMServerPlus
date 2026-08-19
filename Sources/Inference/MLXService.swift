@@ -42,6 +42,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         func current() -> String? {
             modelID
         }
+
+        func clear() {
+            modelID = nil
+        }
     }
 
     private enum DistributedRuntimeProbe {
@@ -110,6 +114,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
             )
             containers[modelPath] = loaded
             return loaded
+        }
+
+        func clearAll() {
+            containers.removeAll()
         }
     }
 
@@ -403,6 +411,16 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
     public func prefixCacheStats() async -> PrefixCacheStats {
         await runtime.prefixCacheStats()
+    }
+
+    public func unloadCachedModels() async throws -> [String] {
+        let snapshot = await runtime.queueStatusSnapshot()
+        if snapshot.activeSlots > 0 || snapshot.queueDepth > 0 {
+            throw ModelUnloadError.inferenceBusy
+        }
+        await embeddingRuntime.clearAll()
+        await activeModelDiagnostics.clear()
+        return await runtime.unloadAllCachedModels()
     }
 
     public func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {

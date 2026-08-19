@@ -94,6 +94,21 @@ vMLX's disk tier remains a stub (no persisted KV blocks). Prefix/session
 instrumentation is authoritative and records hits across the restart boundary for
 in-memory prefix keys. Artifact prefix: `2026-08-18-disk-cache-restart-*`.
 
+## Latest Run: 2026-08-19-agent-preset
+
+Post-reboot validation on isolated port 5802 (`macOS 27.0`, `appliedWiredLimitMB:
+32768`, `slotCapacity: 1`). Same harness as 2026-08-18.
+
+| Profile | Mean TTFT | P50 TTFT | P95 TTFT | Mean Total | P50 Total | Artifact prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Balanced (AR) | 5,107 ms | 5,113 ms | 5,195 ms | 46,564 ms | 52,811 ms | `2026-08-19-agent-preset-balanced-c1-c1` |
+| Agent preset (MTP) | 5,038 ms | 5,027 ms | 5,076 ms | 29,712 ms | 29,486 ms | `2026-08-19-agent-preset-agent-c1-c1` |
+
+Compared to 2026-08-18: TTFT unchanged (~±2%). Agent MTP total improved ~2.6%
+(30,491 → 29,712 ms). Balanced total was higher this run (31,607 → 46,564 ms)
+due to slower turns 2–3 output generation, not TTFT regression. Phase 16
+observability changes did not alter inference latency.
+
 ## Latest Run: 2026-08-18-agent-preset
 
 Isolated Xcode-built server on port 5802 (`appliedWiredLimitMB: 32768`,

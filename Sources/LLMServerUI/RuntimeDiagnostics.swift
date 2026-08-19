@@ -1,6 +1,16 @@
 import Foundation
 import LLMServerModels
 
+public struct ModelCounts: Equatable, Sendable {
+    public let local: Int
+    public let remote: Int
+
+    public init(local: Int, remote: Int) {
+        self.local = local
+        self.remote = remote
+    }
+}
+
 public enum ServiceIndicatorState: Equatable, Sendable {
     case unknown
     case healthy

@@ -381,13 +381,13 @@ public struct SettingsView: View {
                 DashboardStatCard(
                     icon: "cube.fill",
                     iconColor: .blue,
-                    count: viewModel.discoveredLocalModels.count,
+                    count: viewModel.localModelCount,
                     label: "Local Models"
                 )
                 DashboardStatCard(
                     icon: "globe",
                     iconColor: .teal,
-                    count: viewModel.discoveredRemoteModels.count,
+                    count: viewModel.remoteModelCount,
                     label: "Remote Models"
                 )
             }

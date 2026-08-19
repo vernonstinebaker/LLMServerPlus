@@ -525,7 +525,7 @@ struct SchedulerQueueDepthTests {
             for try await _ in stream {}
         }
 
-        _ = await backend.waitForCall()
+        let firstId = await backend.waitForCall()
         try await Task.sleep(nanoseconds: 30_000_000)
 
         let second = Task {
@@ -545,11 +545,13 @@ struct SchedulerQueueDepthTests {
         }
 
         try await Task.sleep(nanoseconds: 20_000_000)
-        await backend.releaseAll()
+        await backend.release(id: firstId)
+        let secondId = await backend.waitForCall()
+        await backend.release(id: secondId)
 
         let queueWait = try await second.value
         let wait = try #require(queueWait)
-        #expect(wait >= 0)
+        #expect(wait > 0)
         try? await first.value
     }
 

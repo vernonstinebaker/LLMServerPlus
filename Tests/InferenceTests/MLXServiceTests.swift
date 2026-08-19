@@ -331,6 +331,35 @@ struct MLXServiceTests {
         #expect(result == snapshot)
     }
 
+    @Test("unloadCachedModels rejects when inference is active")
+    func unloadCachedModelsRejectsWhenBusy() async {
+        let snapshot = QueueStatusSnapshot(queueDepth: 0, activeSlots: 1, queueCapacity: 8, slotCapacity: 4)
+        let runtime = StubRuntime(queueStatusSnapshot: snapshot)
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        await #expect(throws: ModelUnloadError.inferenceBusy) {
+            try await service.unloadCachedModels()
+        }
+    }
+
+    @Test("unloadCachedModels rejects when queue has pending requests")
+    func unloadCachedModelsRejectsWhenQueued() async {
+        let snapshot = QueueStatusSnapshot(queueDepth: 2, activeSlots: 0, queueCapacity: 8, slotCapacity: 4)
+        let runtime = StubRuntime(queueStatusSnapshot: snapshot)
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        await #expect(throws: ModelUnloadError.inferenceBusy) {
+            try await service.unloadCachedModels()
+        }
+    }
+
+    @Test("unloadCachedModels delegates to runtime when idle")
+    func unloadCachedModelsWhenIdle() async throws {
+        let runtime = StubRuntime(unloadResult: ["org/model-a", "org/model-b"])
+        let service = MLXService(modelsDirectory: "/tmp", runtime: runtime)
+        let unloaded = try await service.unloadCachedModels()
+        #expect(unloaded == ["org/model-a", "org/model-b"])
+        #expect(await runtime.didUnload == true)
+    }
+
     @Test("prefixCacheStats() returns runtime stats")
     func prefixCacheStatsDelegatesToRuntime() async {
         let runtime = StubRuntime(prefixCacheStats: PrefixCacheStats(hits: 3, misses: 5, warmups: 2, invalidations: 1))
@@ -1446,6 +1475,8 @@ private actor StubRuntime: GenerationSessionManaging {
     private let slotCapacityValue: Int
     private let queueStatusSnapshotValue: QueueStatusSnapshot
     private let prefixCacheStatsValue: PrefixCacheStats
+    private let unloadResult: [String]
+    private(set) var didUnload = false
     private(set) var lastGeneration: GenerationParameters?
 
     init(
@@ -1462,7 +1493,8 @@ private actor StubRuntime: GenerationSessionManaging {
         queueCapacity: Int = 0,
         slotCapacity: Int = 0,
         queueStatusSnapshot: QueueStatusSnapshot? = nil,
-        prefixCacheStats: PrefixCacheStats = PrefixCacheStats()
+        prefixCacheStats: PrefixCacheStats = PrefixCacheStats(),
+        unloadResult: [String] = []
     ) {
         self.response = response
         self.streamFactory = streamFactory
@@ -1479,6 +1511,7 @@ private actor StubRuntime: GenerationSessionManaging {
                 slotCapacity: slotCapacity
             )
         prefixCacheStatsValue = prefixCacheStats
+        self.unloadResult = unloadResult
     }
 
     func pendingQueueDepth() async -> Int {
@@ -1503,6 +1536,11 @@ private actor StubRuntime: GenerationSessionManaging {
 
     func prefixCacheStats() async -> PrefixCacheStats {
         prefixCacheStatsValue
+    }
+
+    func unloadAllCachedModels() async -> [String] {
+        didUnload = true
+        return unloadResult
     }
 
     func respondWithToolsAndUsage(

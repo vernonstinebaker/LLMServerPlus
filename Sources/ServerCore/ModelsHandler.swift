@@ -6,15 +6,18 @@ struct ModelsHandler {
     private let localLister: @Sendable () async -> [ModelInfo]
     private let remoteLister: @Sendable () async -> [ModelInfo]
     private let modelsDirectory: String
+    private let unloadCachedModels: @Sendable () async throws -> [String]
 
     init(
         localLister: @escaping @Sendable () async -> [ModelInfo],
         remoteLister: @escaping @Sendable () async -> [ModelInfo],
-        modelsDirectory: String
+        modelsDirectory: String,
+        unloadCachedModels: @escaping @Sendable () async throws -> [String] = { [] }
     ) {
         self.localLister = localLister
         self.remoteLister = remoteLister
         self.modelsDirectory = modelsDirectory
+        self.unloadCachedModels = unloadCachedModels
     }
 
     func handleGetLocal() async -> (HTTPResponseStatus, String) {
@@ -85,5 +88,23 @@ struct ModelsHandler {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }
         return (.ok, json)
+    }
+
+    func handleUnload() async -> (HTTPResponseStatus, String) {
+        do {
+            let unloaded = try await unloadCachedModels()
+            let response = ModelUnloadResponse(unloaded: unloaded)
+            guard let json = try? JSONCoding.encodeString(response) else {
+                return (.internalServerError, #"{"error":"encoding failed"}"#)
+            }
+            return (.ok, json)
+        } catch ModelUnloadError.inferenceBusy {
+            return (
+                .conflict,
+                #"{"error":{"message":"Cannot unload models while inference is active","type":"inference_busy"}}"#
+            )
+        } catch {
+            return (.internalServerError, #"{"error":"unload failed"}"#)
+        }
     }
 }

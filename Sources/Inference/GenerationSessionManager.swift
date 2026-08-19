@@ -42,8 +42,12 @@ public actor GenerationSessionManager {
     }
 
     // periphery:ignore
-    public func unloadAllModels(except name: String? = nil) async {
+    public func unloadAllModels(except name: String? = nil) async -> [String] {
         await generationBackend.unloadAllModels(except: name)
+    }
+
+    public func unloadAllCachedModels() async -> [String] {
+        await unloadAllModels()
     }
 
     // periphery:ignore

@@ -94,6 +94,12 @@ public final class MenuBarViewModel: ObservableObject {
         !isBusy
     }
 
+    public var canUnloadCachedModels: Bool {
+        guard isServerAvailable, !isBusy else { return false }
+        guard let queueStatus = localRuntimeDiagnostics?.queueStatus else { return true }
+        return queueStatus.activeSlots == 0 && queueStatus.queueDepth == 0
+    }
+
     public var needsOnboarding: Bool {
         !launchState.hasCompletedOnboarding
     }
@@ -406,6 +412,43 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func stopServer() {
         stopServerAction?()
+    }
+
+    public func unloadCachedModels() async {
+        guard canUnloadCachedModels else { return }
+        isBusy = true
+        defer { isBusy = false }
+        lastError = nil
+        guard let url = config.localURL(path: "/v1/models/unload") else {
+            lastError = "Invalid server URL"
+            return
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.timeoutInterval = 30
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse else {
+                lastError = "Invalid server response"
+                return
+            }
+            switch http.statusCode {
+            case 200:
+                if let result = try? JSONCoding.decode(ModelUnloadResponse.self, from: data) {
+                    let count = result.unloaded.count
+                    if count == 0 {
+                        lastError = nil
+                    }
+                }
+                await refreshDiagnostics()
+            case 409:
+                lastError = "Cannot unload models while inference is active"
+            default:
+                lastError = "Failed to unload cached models (HTTP \(http.statusCode))"
+            }
+        } catch {
+            lastError = error.localizedDescription
+        }
     }
 
     public func setLaunchAtLogin(_ enabled: Bool) async {

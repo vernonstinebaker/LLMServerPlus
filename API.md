@@ -192,6 +192,7 @@ must approve the login item in macOS System Settings the first time.
 | `GET` | `/models/health` | Health of local model source |
 | `GET` | `/models/local/health` | Health of local model source |
 | `GET` | `/models/remote/health` | Health of remote model sources |
+| `POST` | `/models/unload` | Unload all cached local MLX models from memory |
 
 **Response** `GET /models/local/health`:
 ```json
@@ -204,6 +205,15 @@ must approve the login item in macOS System Settings the first time.
 ```json
 {"modelCount": 12}
 ```
+
+**Request** `POST /models/unload`: no body.
+
+**Response** `POST /models/unload` (200):
+```json
+{"unloaded": ["mlx-community/Qwen3-8B-MLX-4bit", "mlx-community/Qwen3-Embed-4bit"]}
+```
+
+Returns HTTP 409 when inference is active (queued or in-flight requests). The server rejects unload while `active_slots > 0` or `queue_depth > 0`.
 
 **Response** `GET /v1/models`, `GET /models/local`, and `GET /models/remote`:
 ```json
@@ -481,6 +491,10 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 `listenHost`: `"127.0.0.1"` (loopback only) or `"0.0.0.0"` (all interfaces). Setting `--expose` at startup sets this to `"0.0.0.0"`.
 
 `mcp_allowed_hosts` (config file only, not in the settings object): optional array of `Host` header patterns accepted by the MCP Streamable-HTTP proxy (`POST /mcp/messages`), used for DNS-rebinding protection. When unset, the effective list is derived from `listenHost` (loopback-bound → `localhost`-only; `0.0.0.0` → any Host). See [Host header validation](#host-header-validation-dns-rebinding-protection) below.
+
+`modelIdleTimeoutSeconds`: Seconds of inactivity before an unused cached MLX model is unloaded from memory (default `600`). Set to `0` to disable idle eviction. Idle eviction runs per model after the last completed request; active generations prevent eviction. Use `POST /models/unload` to force immediate unload of all cached models when the server is idle.
+
+`maxCachedModels`: Maximum number of MLX models kept loaded in memory at once (default `2`). When exceeded, the least-recently-used cached model is evicted before loading a new one.
 
 `maxPrefixCachesPerModel`: Maximum number of prefix KV-cache entries retained per model (default `2`, minimum `1`). Older entries are evicted LRU when the limit is exceeded.
 

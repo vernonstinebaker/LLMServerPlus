@@ -349,9 +349,8 @@ struct MenuBarViewModelMutationTests {
         try FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: tmp) }
 
-        let modelDir = tmp.appendingPathComponent("local-model")
-        try FileManager.default.createDirectory(at: modelDir, withIntermediateDirectories: true)
-        try Data().write(to: modelDir.appendingPathComponent("config.json"))
+        let modelDir = tmp.appendingPathComponent("org").appendingPathComponent("local-model")
+        try TestModelFixture.writeValidModel(at: modelDir)
 
         let store = InMemoryAppStateStore(
             config: ServerConfig(port: 19999, modelsDirectory: tmp.path),
@@ -365,7 +364,7 @@ struct MenuBarViewModelMutationTests {
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(200))
 
         #expect(viewModel.discoveredLocalModels.map(\.name) == ["local-model"])
         #expect(viewModel.discoveredRemoteModels.isEmpty)

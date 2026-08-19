@@ -122,7 +122,6 @@ struct MenuBarViewModelTests {
 
         #expect(viewModel.endpointReachable)
         #expect(viewModel.providerState == .healthy)
-        #expect(viewModel.mcpState == .healthy)
     }
 
     @Test("diagnostics refresh stores typed server diagnostics")

@@ -136,6 +136,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     private let activeModelDiagnostics = ActiveModelDiagnostics()
     private let embeddingRuntime = EmbeddingRuntime()
     private let latencyTracker = RollingLatencyTracker()
+    private var listingCache: (path: String, mtime: Date?, models: [ModelInfo])?
 
     public init(
         modelsDirectory: String,
@@ -201,7 +202,11 @@ public final class MLXService: ModelService, @unchecked Sendable {
     }
 
     public func listModels() async -> [ModelInfo] {
-        discovery.scanModels(at: modelsDirectory)
+        await listModels(detail: .listing)
+    }
+
+    public func listModels(detail: ModelScanDetail) async -> [ModelInfo] {
+        discovery.scanModels(at: modelsDirectory, detail: detail)
     }
 
     public func createEmbeddings(
@@ -499,6 +504,30 @@ public final class MLXService: ModelService, @unchecked Sendable {
         return candidatePath
     }
 
+    private func modelsDirectoryModificationDate() -> Date? {
+        if
+            let attrs = try? FileManager.default.attributesOfItem(atPath: modelsDirectory),
+            let date = attrs[.modificationDate] as? Date
+        {
+            return date
+        }
+        return nil
+    }
+
+    private func cachedModelsListing() -> [ModelInfo] {
+        let mtime = modelsDirectoryModificationDate()
+        if
+            let listingCache,
+            listingCache.path == modelsDirectory,
+            listingCache.mtime == mtime
+        {
+            return listingCache.models
+        }
+        let models = discovery.scanModels(at: modelsDirectory, detail: .listing)
+        listingCache = (modelsDirectory, mtime, models)
+        return models
+    }
+
     private func validateModelConfig(at path: String) throws {
         let configURL = URL(fileURLWithPath: path).appendingPathComponent("config.json")
         guard
@@ -522,7 +551,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             request: request,
             modelsDirectory: modelsDirectory,
             profile: speculativeDecodingProfile,
-            draftModelPaths: draftModelPaths
+            draftModelPaths: draftModelPaths,
+            cachedListing: cachedModelsListing()
         )
         let parameters = GenerationParameters(
             temperature: Float(request.temperature ?? 0.7),

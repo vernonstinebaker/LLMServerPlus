@@ -9,6 +9,7 @@ import MCP
 
 public protocol MCPService: Sendable {
     func status() async throws -> MCPStatusResponse
+    func serverStatus(name: String) async -> MCPServerSummary?
     func listTools() async throws -> MCPToolsResponse
     func listToolsForServer(_ name: String) async throws -> MCPServerSummary
     func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse
@@ -358,8 +359,22 @@ public final actor MCPServiceManager: MCPService {
     }
 
     public func status() async throws -> MCPStatusResponse {
-        await ensureAutoConnectedServersAreConnected()
-        return MCPStatusResponse(servers: currentServerSummaries())
+        MCPStatusResponse(servers: currentServerSummaries())
+    }
+
+    public func serverStatus(name: String) async -> MCPServerSummary? {
+        guard let server = configuredServers.first(where: { $0.name == name }) else {
+            return nil
+        }
+        let state = states[server.id] ?? MCPServerState(id: server.id)
+        return MCPServerSummary(
+            id: server.id,
+            name: server.name,
+            connected: state.isConnected,
+            toolCount: state.toolCount,
+            lastError: state.lastError,
+            tools: nil
+        )
     }
 
     public func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse {

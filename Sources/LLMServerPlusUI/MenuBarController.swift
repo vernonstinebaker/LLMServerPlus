@@ -28,7 +28,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             quitMenuBarAction: { quitMenuBarBox.action?() },
             quitAllAction: { quitAllBox.action?() },
             diagnosticsProvider: { config in
-                await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+                await MenuBarViewModel.loadRuntimeDiagnostics(config: config, includeModels: false)
             },
             configMutator: { (config: ServerConfig) in
                 guard let url = config.localURL(path: "/settings") else {

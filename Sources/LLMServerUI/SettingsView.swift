@@ -81,15 +81,20 @@ public struct SettingsView: View {
             viewModel.configureDiagnostics(for: newTab)
             if newTab == .mcp {
                 Task { await viewModel.refreshMCPDiagnostics() }
+            } else if newTab == .models {
+                viewModel.scanModels()
+                Task { await viewModel.refreshModelsDiagnostics() }
             }
         }
         .onAppear {
             viewModel.configureDiagnostics(for: selectedTab)
             switch selectedTab {
             case .dashboard, .providers, .insights:
+                Task { await viewModel.refreshDiagnostics(includeModels: false) }
+            case .models:
                 Task {
-                    await viewModel.refreshDiagnostics()
                     viewModel.scanModels()
+                    await viewModel.refreshModelsDiagnostics()
                 }
             case .mcp:
                 Task { await viewModel.refreshMCPDiagnostics() }
@@ -347,7 +352,10 @@ public struct SettingsView: View {
             .padding(.top, 20)
             .padding(.bottom, 24)
         }
-        .refreshable { viewModel.scanModels() }
+        .refreshable {
+            viewModel.scanModels()
+            await viewModel.refreshModelsDiagnostics()
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -407,7 +415,6 @@ public struct SettingsView: View {
                 }
             }
         }
-        .onAppear { viewModel.scanModels() }
     }
 
     private var portStringBinding: Binding<String> {
@@ -1093,7 +1100,6 @@ public struct SettingsView: View {
                 }
             }
         }
-        .onAppear { viewModel.scanModels() }
     }
 
     private var inferenceEntries: [RequestLogEntry] {

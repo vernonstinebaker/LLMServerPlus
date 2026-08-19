@@ -4,10 +4,30 @@ import LLMServerModels
 import NIOCore
 import NIOEmbedded
 import NIOHTTP1
+import Providers
 @testable import ServerCore
 import Testing
 
 struct RequestHandlerTests {
+    @Test("GET /v1/diagnostics/models uses diagnostic model lister")
+    func diagnosticsModelsUsesDiagnosticLister() async throws {
+        let localModel = ModelInfo(id: "local/model", name: "model", path: "/m", sizeBytes: 1)
+        let remoteModel = ModelInfo(id: "remote/model", name: "remote", path: "", sizeBytes: 0)
+        let router = ModelServiceRouter(
+            localService: StubModelService(models: [localModel]),
+            providers: ["openai": StubRemoteProvider(models: [remoteModel])]
+        )
+        let channel = try await makeChannel(
+            modelService: router,
+            localModelLister: { [localModel] },
+            diagnosticModelLister: { [localModel] }
+        )
+        try await sendRequest(channel: channel, method: .GET, uri: "/v1/diagnostics/models")
+        let body = try await pollBody(channel: channel)
+        #expect(body.contains("local/model"))
+        #expect(!body.contains("remote/model"))
+    }
+
     @Test("health route responds 200 without rate limiter")
     func healthRouteResponds200() async throws {
         let channel = try await makeChannel()
@@ -208,7 +228,9 @@ struct RequestHandlerTests {
 // MARK: - Helpers
 
 private func makeChannel(
-    modelService: (any ModelService)? = nil
+    modelService: (any ModelService)? = nil,
+    localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+    diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil
 ) async throws -> NIOAsyncTestingChannel {
     let resolved: any ModelService = modelService ?? StubModelService()
     let loop = NIOAsyncTestingEventLoop()
@@ -218,7 +240,9 @@ private func makeChannel(
             modelService: resolved,
             config: config,
             eventLoop: loop,
-            mcpService: nil
+            mcpService: nil,
+            localModelLister: localModelLister,
+            diagnosticModelLister: diagnosticModelLister
         )
         try channel.pipeline.syncOperations.addHandler(handler)
     }
@@ -279,11 +303,16 @@ private func pollBody(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) as
 }
 
 private actor StubModelService: ModelService {
+    private let models: [ModelInfo]
     private(set) var lastPriority: RequestPriority?
     private(set) var lastEmbeddingPriority: RequestPriority?
 
+    init(models: [ModelInfo] = []) {
+        self.models = models
+    }
+
     func listModels() async -> [ModelInfo] {
-        []
+        models
     }
 
     func createEmbeddings(
@@ -362,6 +391,28 @@ private actor StubModelService: ModelService {
 }
 
 private enum StubError: Error { case notImplemented }
+
+private actor StubRemoteProvider: ProviderService {
+    let models: [ModelInfo]
+
+    init(models: [ModelInfo]) {
+        self.models = models
+    }
+
+    func listModels() async throws -> [ModelInfo] {
+        models
+    }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        throw StubError.notImplemented
+    }
+
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
+        throw StubError.notImplemented
+    }
+}
 
 private actor SlowStreamingModelService: ModelService {
     private(set) var activeRequestCount: Int = 0

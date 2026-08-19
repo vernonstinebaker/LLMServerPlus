@@ -328,6 +328,20 @@ struct OpenAIHandlerTests {
         #expect(json.contains("\"reasoning_content\":\"let me think\""))
     }
 
+    // MARK: - handleModels
+
+    @Test("handleModels uses injected local lister and ignores router remote models")
+    func handleModelsUsesLocalListerOnly() async {
+        let localModel = ModelInfo(id: "mlx/local", name: "local", path: "/m", sizeBytes: 1)
+        let handler = OpenAIHandler(
+            modelService: MockOpenAIModelService(),
+            localModelLister: { [localModel] }
+        )
+        let json = await handler.handleModels()
+        #expect(json.contains("mlx/local"))
+        #expect(!json.contains("openai/gpt-4o"))
+    }
+
     @Test("default streamChat produces only delta.content chunks")
     func defaultStreamChatProducesContentOnlyChunks() async throws {
         let service = MockOpenAIModelService(streamChunkCount: 3)

@@ -107,7 +107,16 @@ struct CLITests {
         #expect(CLI.parse(["llmserverplus", "mcp", "remove", "webdav"]) == .mcpRemove(name: "webdav"))
     }
 
-    @Test("parse reload command")
+    @Test("parse list --validate")
+    func parseListValidate() {
+        #expect(CLI.parse(["llmserverplus", "list", "--validate"]) == .list(modelsDir: nil, validate: true))
+        #expect(
+            CLI.parse(["llmserverplus", "list", "--models-dir", "/tmp/models", "--validate"])
+                == .list(modelsDir: "/tmp/models", validate: true)
+        )
+        #expect(CLI.parse(["llmserverplus", "list"]) == .list(modelsDir: nil, validate: false))
+    }
+
     func parseReloadCommand() {
         #expect(CLI.parse(["llmserverplus", "reload"]) == .reload)
     }

@@ -25,10 +25,12 @@ public actor LLMServer {
     public nonisolated let logStore: RequestLogStore
     public nonisolated let inferenceLogStore: RequestLogStore
     private var localModelLister: (@Sendable () async -> [ModelInfo])?
+    private var diagnosticModelLister: (@Sendable () async -> [ModelInfo])?
     private var remoteModelLister: (@Sendable () async -> [ModelInfo])?
     private var remoteProviderLister: (@Sendable (String) async -> [ModelInfo])?
     private let modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)?
     private let localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
+    private let diagnosticModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let remoteProviderListerFactory: (@Sendable (ServerConfig) async
         -> (@Sendable (String) async -> [ModelInfo]))?
@@ -40,10 +42,12 @@ public actor LLMServer {
         modelService: any ModelService,
         mcpService: (any MCPService)? = nil,
         localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+        diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteProviderLister: (@Sendable (String) async -> [ModelInfo])? = nil,
         modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)? = nil,
         localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
+        diagnosticModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         remoteProviderListerFactory: (@Sendable (ServerConfig) async
             -> (@Sendable (String) async -> [ModelInfo]))? = nil,
@@ -59,10 +63,12 @@ public actor LLMServer {
         self.modelService = modelService
         self.mcpService = mcpService
         self.localModelLister = localModelLister
+        self.diagnosticModelLister = diagnosticModelLister
         self.remoteModelLister = remoteModelLister
         self.remoteProviderLister = remoteProviderLister
         self.modelServiceFactory = modelServiceFactory
         self.localModelListerFactory = localModelListerFactory
+        self.diagnosticModelListerFactory = diagnosticModelListerFactory
         self.remoteModelListerFactory = remoteModelListerFactory
         self.remoteProviderListerFactory = remoteProviderListerFactory
         self.mcpServiceFactory = mcpServiceFactory
@@ -133,6 +139,7 @@ public actor LLMServer {
             logStore: RequestLogStore,
             inferenceLogStore: RequestLogStore,
             localModelLister: (@Sendable () async -> [ModelInfo])?,
+            diagnosticModelLister: (@Sendable () async -> [ModelInfo])?,
             remoteModelLister: (@Sendable () async -> [ModelInfo])?,
             remoteProviderLister: (@Sendable (String) async -> [ModelInfo])?
         )
@@ -144,6 +151,7 @@ public actor LLMServer {
             logStore,
             inferenceLogStore,
             localModelLister,
+            diagnosticModelLister,
             remoteModelLister,
             remoteProviderLister
         )
@@ -178,6 +186,9 @@ public actor LLMServer {
         }
         if let listerFactory = localModelListerFactory {
             localModelLister = await listerFactory(config)
+        }
+        if let listerFactory = diagnosticModelListerFactory {
+            diagnosticModelLister = await listerFactory(config)
         }
         if let listerFactory = remoteModelListerFactory {
             remoteModelLister = await listerFactory(config)
@@ -227,6 +238,7 @@ public actor LLMServer {
                                     configMutator: configMutator,
                                     shutdownHandler: shutdownHandler,
                                     localModelLister: deps.localModelLister,
+                                    diagnosticModelLister: deps.diagnosticModelLister,
                                     remoteModelLister: deps.remoteModelLister,
                                     remoteProviderLister: deps.remoteProviderLister,
                                     configProvider: configProvider,

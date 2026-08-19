@@ -7,6 +7,7 @@ struct ModelsHandler {
     private let remoteLister: @Sendable () async -> [ModelInfo]
     private let remoteProviderLister: @Sendable (String) async -> [ModelInfo]
     private let modelsDirectory: String
+    private let modelCounter: @Sendable () async -> Int
     private let unloadCachedModels: @Sendable () async throws -> [String]
 
     init(
@@ -14,12 +15,14 @@ struct ModelsHandler {
         remoteLister: @escaping @Sendable () async -> [ModelInfo],
         modelsDirectory: String,
         remoteProviderLister: @escaping @Sendable (String) async -> [ModelInfo] = { _ in [] },
+        modelCounter: (@Sendable () async -> Int)? = nil,
         unloadCachedModels: @escaping @Sendable () async throws -> [String] = { [] }
     ) {
         self.localLister = localLister
         self.remoteLister = remoteLister
         self.remoteProviderLister = remoteProviderLister
         self.modelsDirectory = modelsDirectory
+        self.modelCounter = modelCounter ?? { await localLister().count }
         self.unloadCachedModels = unloadCachedModels
     }
 
@@ -63,12 +66,10 @@ struct ModelsHandler {
         var isDir: ObjCBool = false
         let accessible = FileManager.default.fileExists(atPath: modelsDirectory, isDirectory: &isDir) && isDir.boolValue
 
-        let modelCount: Int
-        if accessible {
-            let models = await localLister()
-            modelCount = models.count
+        let modelCount: Int = if accessible {
+            await modelCounter()
         } else {
-            modelCount = 0
+            0
         }
 
         let response = LocalModelsHealthResponse(

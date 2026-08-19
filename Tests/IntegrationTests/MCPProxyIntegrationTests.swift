@@ -683,6 +683,10 @@ private final actor StubProxyMCPService: MCPService {
         MCPStatusResponse(servers: [])
     }
 
+    func serverStatus(name: String) async -> MCPServerSummary? {
+        nil
+    }
+
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(servers: [], tools: [])
     }

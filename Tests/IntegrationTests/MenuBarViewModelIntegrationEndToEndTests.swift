@@ -36,7 +36,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         defer { _ = makeServerStopTask(server) }
 
         let config = ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1")
-        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config, includeModels: true)
 
         #expect(diagnostics.endpointReachable)
         #expect(diagnostics.cacheStats == PrefixCacheStats(hits: 0, misses: 0, warmups: 0, invalidations: 0))

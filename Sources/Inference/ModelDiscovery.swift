@@ -151,7 +151,15 @@ public struct ModelDiscovery {
 
         let embeddings = isEmbeddingModel(modelType: modelType, architectures: architectures, id: id)
         let textGeneration = !embeddings
-        let visionInput = textGeneration && isVisionModel(at: url)
+        let visionInput: Bool = if includeTemplateHints {
+            textGeneration && isVisionModel(at: url)
+        } else {
+            textGeneration && isVisionModelType(
+                modelType: modelType,
+                architectures: architectures,
+                config: config
+            )
+        }
         let toolCalling: Bool
         let thinking: Bool
         if includeTemplateHints {
@@ -193,16 +201,51 @@ public struct ModelDiscovery {
         return declared
     }
 
-    public func draftModelCandidates(for targetModelID: String, at rootPath: String) -> [String] {
+    public func draftModelCandidates(
+        for targetModelID: String,
+        at rootPath: String,
+        listing: [ModelInfo]? = nil
+    ) -> [String] {
         let parts = targetModelID.split(separator: "/", maxSplits: 1).map(String.init)
         guard parts.count == 2 else { return [] }
         let targetName = parts[1].lowercased()
         let candidateNames = knownDraftNames(for: targetName)
-        return scanModels(at: rootPath)
+        let models = listing ?? scanModels(at: rootPath)
+        return models
             .filter { model in
                 model.id.hasPrefix(parts[0] + "/") && candidateNames.contains(model.name.lowercased())
             }
             .map(\.id)
+    }
+
+    public func countModels(at rootPath: String) -> Int {
+        countModels(at: URL(filePath: rootPath, directoryHint: .isDirectory))
+    }
+
+    public func countModels(at rootURL: URL) -> Int {
+        guard fm.fileExists(atPath: rootURL.path) else { return 0 }
+
+        guard
+            let orgDirs = try? fm.contentsOfDirectory(
+                at: rootURL,
+                includingPropertiesForKeys: [.isDirectoryKey],
+                options: [.skipsHiddenFiles]
+            ) else { return 0 }
+
+        var count = 0
+        for orgDir in orgDirs {
+            guard
+                let repoDirs = try? fm.contentsOfDirectory(
+                    at: orgDir,
+                    includingPropertiesForKeys: [.isDirectoryKey],
+                    options: [.skipsHiddenFiles]
+                ) else { continue }
+
+            for repoDir in repoDirs where isValidModel(at: repoDir) {
+                count += 1
+            }
+        }
+        return count
     }
 
     // MARK: - Validation
@@ -404,6 +447,23 @@ public struct ModelDiscovery {
             names.insert("\(stem)-mtp-\(quant)")
         }
         return names
+    }
+
+    private func isVisionModelType(modelType: String, architectures: [String], config: [String: Any]) -> Bool {
+        if knownVLMTypes.contains(modelType) {
+            return true
+        }
+        if config["vision_config"] != nil {
+            return true
+        }
+        if config["image_token_id"] != nil || config["video_token_id"] != nil {
+            return true
+        }
+        return architectures.contains { arch in
+            arch.contains("conditionalgeneration")
+                || arch.contains("vision")
+                || arch.contains("vlm")
+        }
     }
 
     private func templateText(at url: URL) -> String {

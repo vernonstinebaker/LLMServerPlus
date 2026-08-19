@@ -12,13 +12,18 @@ public struct OpenAIHandler {
     }
 
     private let modelService: any ModelService
+    private let localModelLister: @Sendable () async -> [ModelInfo]
 
-    public init(modelService: any ModelService) {
+    public init(
+        modelService: any ModelService,
+        localModelLister: (@Sendable () async -> [ModelInfo])? = nil
+    ) {
         self.modelService = modelService
+        self.localModelLister = localModelLister ?? { await modelService.listModels() }
     }
 
     public func handleModels() async -> String {
-        let localModels = await modelService.listModels()
+        let localModels = await localModelLister()
         let entries = localModels.map { model in
             OpenAIModels.ModelEntry(
                 id: model.id,

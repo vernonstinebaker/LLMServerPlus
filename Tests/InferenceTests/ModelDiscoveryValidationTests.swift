@@ -160,7 +160,22 @@ struct ModelDiscoveryValidationTests {
         #expect(models[0].sizeBytes == 1024)
     }
 
-    @Test("listing scan skips tokenizer-derived capability hints")
+    @Test("computeWeightsSizeBytes sums top-level safetensors only")
+    func computeWeightsSizeBytesTopLevelOnly() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        let modelDir = "\(tempDir)/org/fast-model"
+        try FileManager.default.createDirectory(atPath: modelDir, withIntermediateDirectories: true)
+        try Data(repeating: 0xAB, count: 2048).write(to: URL(fileURLWithPath: "\(modelDir)/model.safetensors"))
+
+        let nestedDir = "\(modelDir)/cache"
+        try FileManager.default.createDirectory(atPath: nestedDir, withIntermediateDirectories: true)
+        try Data(repeating: 0xCD, count: 8_192_000).write(to: URL(fileURLWithPath: "\(nestedDir)/nested.safetensors"))
+
+        #expect(computeWeightsSizeBytes(at: URL(fileURLWithPath: modelDir)) == 2048)
+    }
+
     func listingSkipsTokenizerHints() throws {
         let tempDir = try createTempDir()
         defer { try? FileManager.default.removeItem(atPath: tempDir) }
@@ -179,6 +194,37 @@ struct ModelDiscoveryValidationTests {
         let full = try #require(discovery.scanModels(at: tempDir, detail: .full).first)
         #expect(listing.capabilities.toolCalling == false)
         #expect(full.capabilities.toolCalling == true)
+    }
+
+    @Test("countModels matches listing scan count")
+    func countModelsMatchesListing() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(root: tempDir, name: "one")
+        _ = try createModelDir(root: tempDir, name: "two")
+
+        let discovery = ModelDiscovery()
+        #expect(discovery.countModels(at: tempDir) == 2)
+        #expect(discovery.scanModels(at: tempDir, detail: .listing).count == 2)
+    }
+
+    @Test("listing vision uses model type without preprocessor files")
+    func listingVisionUsesModelTypeOnly() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            name: "typed-vlm",
+            config: #"{"model_type":"qwen2_vl","vision_config":{}}"#
+        )
+
+        let discovery = ModelDiscovery()
+        let listing = try #require(discovery.scanModels(at: tempDir, detail: .listing).first)
+        let full = try #require(discovery.scanModels(at: tempDir, detail: .full).first)
+        #expect(listing.capabilities.visionInput == true)
+        #expect(full.capabilities.visionInput == false)
     }
 
     @Test("directorySize resolves symlinks to target file size")

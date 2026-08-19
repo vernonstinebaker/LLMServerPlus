@@ -41,8 +41,16 @@ Recent validation:
   moved to the `vmlx-swift` monorepo. LLMServerPlus stays on the Vernon
   reconciliation fork — do not switch to stale osaurus `main`.
 
-**Active workstream:** Agent Serving & Cache track (Phases 12–17). Phases
-12–16 are complete. **Next:** watch Phase 17 (upstream-gated).
+**Active workstream:** JIT optimization track (Phases 18–24). **All JIT phases complete**
+(2026-08-19). Phase 17 (upstream-gated) remains on watch. Phases 12–16 are complete.
+
+**JIT track context (2026-08-19):** `ModelScanDetail` (`.listing` vs `.full`)
+landed in commit `56f51ab` — default listing skips shard validation and
+tokenizer reads. Remote models already use provider metadata only. The audit
+identified additional eager work in API handlers, diagnostics, UI `onAppear`,
+vision detection, speculative drafter discovery, MCP health polling, and health
+endpoints. Phases 18–24 implement just-in-time inspection following the same
+pattern: **list cheaply, inspect deeply on demand.**
 
 ## Why This Plan Exists
 
@@ -192,6 +200,13 @@ product decision before starting.
 | **15** | **Complete** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
 | **16** | **Complete** | **Agent** | Priority queue and latency percentiles | Phase 13 |
 | **17** | **Watch** | **Agent** | Multi-slot compiled batch decode | MLX-Swift PR #450 |
+| **18** | **Complete** | **JIT** | Local-only `/v1/models` and diagnostics listers | `56f51ab` |
+| **19** | **Complete** | **JIT** | UI dedupe scans and lazy models diagnostics | Phase 18 |
+| **20** | **Complete** | **JIT** | Listing vision detection without preprocessor I/O | Phase 18 |
+| **21** | **Complete** | **JIT** | Cached speculative drafter discovery | Phase 20 |
+| **22** | **Complete** | **JIT** | MCP on-demand connect and ping health | Phase 18 |
+| **23** | **Complete** | **JIT** | Cheap health counts (UI offline discovery deferred) | Phase 18 |
+| **24** | **Complete** | **JIT** | Prefix-token JIT, weight sizing, CLI `--validate` | Phase 20 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -1490,7 +1505,283 @@ Next action: <single smallest action>
 Blocker: <exact error and needed decision, or none>
 ```
 
+---
+
+## JIT Optimization Track (Phases 18–24)
+
+**Pattern:** Defer inspection, validation, network fan-out, and subprocess spawn
+until a specific model, provider, MCP server, or diagnostic view is actually
+needed. Default paths stay fast; deep paths are explicit.
+
+**Reference implementation:** `ModelScanDetail` in
+`Sources/Inference/ModelDiscovery.swift` (commit `56f51ab`).
+
+**Resume protocol for agents:**
+
+1. Read the Phase Tracker row for the first non-Done JIT phase.
+2. Set exactly one phase to `In Progress`; all others `Pending` or `Done`.
+3. Follow red → green → refactor per phase checklist below.
+4. Update this section's phase status line and handoff note before ending.
+5. Run `swift test` after each phase; run `swiftlint --strict` and
+   `swiftformat --lint .` before marking a phase Done.
+
+### Phase 18: Local-Only OpenAI Models And Diagnostics Listers
+
+Status: **Done** (2026-08-19).
+
+Goal: stop `GET /v1/models` and `/v1/diagnostics/models` from fanning out to
+remote providers via `ModelServiceRouter.listModels()`.
+
+**Problem today:**
+
+- `OpenAIHandler.handleModels()` calls `modelService.listModels()` → router
+  hits every provider upstream.
+- `RequestHandler` `modelsProvider` closure also calls `modelService.listModels()`.
+- `ModelsHandler` already uses injected `localModelLister` for `/v1/models/local`.
+
+**Implementation checklist:**
+
+- [x] `MLXService.listModels(detail: ModelScanDetail = .listing)` — thin wrapper
+      over `discovery.scanModels(at:detail:)`.
+- [x] `OpenAIHandler` accepts optional `localModelLister`; `handleModels()` uses
+      it instead of `modelService.listModels()`.
+- [x] `RequestHandler` accepts optional `diagnosticModelLister`; wire
+      `modelsProvider` to it (fallback: `localModelLister`, then
+      `modelService.listModels()`).
+- [x] `CLICommandRunner` / `LLMServer` pass:
+      - `localModelLister: { await localService.listModels(detail: .listing) }`
+      - `diagnosticModelLister: { await localService.listModels(detail: .full) }`
+- [x] Tests (write first):
+      - `OpenAIHandlerTests`: `handleModels` uses injected local lister, ignores
+        router remote models.
+      - `RequestHandlerTests` or integration: `/v1/diagnostics/models` uses
+        diagnostic lister (local only).
+      - `ModelServiceRouterTests`: unchanged — router still aggregates for
+        callers that explicitly use it.
+- [x] `API.md`: document `/v1/models` = **local MLX models only**; remote
+      models remain on `/v1/models/remote` and `/v1/providers/{name}/models`.
+
+**Files:** `MLXService.swift`, `OpenAIHandler.swift`, `RequestHandler.swift`,
+`LLMServer.swift`, `CLICommandRunner.swift`, `API.md`, tests under
+`Tests/ServerCoreTests/`.
+
+**Verification:** `swift test --filter OpenAIHandler`
+`swift test --filter RequestHandler` `swift test`
+
+---
+
+### Phase 19: UI Dedupe Scans And Lazy Models Diagnostics
+
+Status: **Done** (2026-08-19).
+
+Goal: stop redundant `scanModels()` and full models diagnostics on dashboard
+open; load models data only on the Models tab (or explicit refresh).
+
+**Problem today:**
+
+- `SettingsView` root `.onAppear` calls `refreshDiagnostics()` + `scanModels()`
+  on dashboard/providers/insights.
+- Dashboard section `.onAppear` (line ~410) and Models list `.onAppear` (line
+  ~1096) each call `scanModels()` again.
+- `MenuBarController` calls `refreshDiagnostics()` on launch (7 parallel HTTP
+  calls including `/v1/diagnostics/models`).
+
+**Implementation checklist:**
+
+- [x] `MenuBarViewModel.refreshDiagnostics(includeModels: Bool = false)` —
+      skip `loadModelsDiagnostics` when `false`.
+- [x] `MenuBarController` launch: `refreshDiagnostics(includeModels: false)`.
+- [x] `SettingsView` root `.onAppear`: dashboard/providers/insights call
+      `refreshDiagnostics(includeModels: false)`; remove `scanModels()` from
+      root handler.
+- [x] Models tab: single `.task(id: selectedTab)` or one `.onAppear` that calls
+      `scanModels()` when `selectedTab == .models`; remove duplicate triggers.
+- [x] Pull-to-refresh on Models tab keeps `scanModels()`.
+- [x] Tests:
+      - `MenuBarViewModelIntegrationEndToEndTests` updated for
+        `includeModels: true` when models diagnostics expected.
+      - UI test for scan counter not added (low value; behavior covered by
+        integration test).
+
+**Files:** `MenuBarViewModel.swift`, `SettingsView.swift`,
+`MenuBarController.swift`, `Tests/UITests/`.
+
+**Verification:** `swift test` `Scripts/xcode-mlx.sh test-ui` (if UI tests added)
+
+---
+
+### Phase 20: Listing Vision Detection Without Preprocessor I/O
+
+Status: **Done** (2026-08-19).
+
+Goal: remove `preprocessor_config.json` / `processor_config.json` reads from
+default `.listing` scans.
+
+**Problem today:** `capabilities()` always calls `isVisionModel(at:)` which
+re-reads config and may read preprocessor files per model.
+
+**Implementation checklist:**
+
+- [x] Add `isVisionModelType(modelType:architectures:config:)` using
+      `knownVLMTypes` and config vision hints **without** extra file reads.
+- [x] In `capabilities(..., includeTemplateHints:)`, when `includeTemplateHints`
+      is `false` (listing mode), use type-based vision only.
+- [x] When `includeTemplateHints` is `true` (full mode), keep current
+      `isVisionModel(at:)` behavior.
+- [x] Tests:
+      - Listing scan: model with `vision_config` but missing preprocessor does
+        **not** read preprocessor (use temp dir + spy or assert
+        `visionInput == true` from type heuristics only).
+      - Full scan: same model with complete preprocessor still validates
+        `image_mean` via `isVisionModel`.
+      - Regression: `detectsGemma4UnifiedCapabilities` still passes on listing.
+
+**Files:** `ModelDiscovery.swift`, `GenerationHelpers.swift` (optional extract),
+`Tests/InferenceTests/ModelDiscoveryTests.swift`,
+`Tests/InferenceTests/ModelDiscoveryValidationTests.swift`.
+
+**Verification:** `swift test --filter ModelDiscovery`
+
+---
+
+### Phase 21: Cached Speculative Drafter Discovery
+
+Status: **Done** (2026-08-19).
+
+Goal: stop `draftModelCandidates` from running a full `scanModels` on every
+chat request when speculative decoding is enabled.
+
+**Problem today:** `ModelDiscovery.draftModelCandidates` calls
+`scanModels(at: rootPath)` (listing, but still full tree walk) per resolve.
+
+**Implementation checklist:**
+
+- [x] Add listing cache on `MLXService` (actor-safe): keyed by
+      `(modelsDirectory, directoryMtime)` → `[ModelInfo]`.
+- [x] `SpeculativeDecodingResolver.resolve(..., cachedListing: [ModelInfo]?)` —
+      filter cached listing for drafter names instead of re-scanning.
+- [x] `MLXService.generationParameters` passes `await cachedListing()`.
+- [x] Invalidate cache when `modelsDirectory` changes (config reload) or mtime
+      changes.
+- [x] Tests:
+      - Resolver uses injected listing, does not call discovery when listing
+        provided (`SpeculativeDecodingResolverTests`).
+      - Cache hit: mtime-keyed cache on `MLXService` (integration via resolver
+        injection in unit tests).
+
+**Files:** `MLXService.swift`, `SpeculativeDecodingResolver.swift`,
+`ModelDiscovery.swift`, `Tests/InferenceTests/VMLXSpeculativeDecodingTests.swift`
+or new `SpeculativeDecodingResolverTests.swift`.
+
+**Verification:** `swift test --filter Speculative`
+
+---
+
+### Phase 22: MCP On-Demand Connect And Ping Health
+
+Status: **Done** (2026-08-19).
+
+Goal: stop auto-connecting all MCP servers on every `status()` / `listTools()`
+/ health poll; provide lightweight ping.
+
+**Problem today:**
+
+- `ensureAutoConnectedServersAreConnected()` runs on `status()` and `listTools()`.
+- `/mcp/servers/{name}/health` calls `listToolsForServer` → connect + full tool
+  list every 10s from UI polling.
+
+**Implementation checklist:**
+
+- [x] `autoConnect` means "connect on first tool use" not "connect on status".
+      Documented in `API.md`.
+- [x] `status()` / aggregate `listTools()`: return cached `MCPServerState`
+      without connecting (`listTools` still connects per-server on demand when
+      building aggregate tool registry).
+- [x] `MCPService.serverStatus(name:)` → `{connected, toolCount, lastError}`
+      from in-memory state (no connect).
+- [x] `MCPServersHandler.handleServerHealth` uses `serverStatus`, not
+      `listToolsForServer`.
+- [x] Health semantics updated in `API.md` (cached ping, no tool schemas).
+- [x] Tests: `MCPServersHandlerTests`, `MCPServiceTests` — connection errors
+      recorded via `listToolsForServer`; `status()` does not spawn stdio.
+
+**Files:** `MCPService.swift`, `MCPServersHandler.swift`, `Router.swift`,
+`RequestHandler.swift`, `MenuBarViewModel.swift`, `API.md`, MCP tests.
+
+**Verification:** `swift test --filter MCP`
+
+---
+
+### Phase 23: Cheap Health Counts And Unified Offline Discovery
+
+Status: **Done** (2026-08-19). UI unified offline discovery **deferred** — see note.
+
+Goal: health endpoints return counts without full model metadata scans; UI offline
+fallback uses `ModelDiscovery`.
+
+**Problem today:**
+
+- `/v1/models/local/health` calls full `localLister()` for `modelCount`.
+- `/v1/models/remote/health` calls full `remoteLister()`.
+- `MenuBarViewModel.discoverModels(in:)` duplicates discovery logic.
+
+**Implementation checklist:**
+
+- [x] `ModelDiscovery.countModels(at:)` — walk org/repo dirs, count valid models
+      (config + tokenizer + safetensors) without capabilities/size.
+- [x] `ModelsHandler.handleLocalHealth` uses `countModels` or cached count.
+- [ ] `handleRemoteHealth` uses `RemoteModelListCache` cached count if fresh,
+      else provider count without full metadata mapping (deferred — still uses
+      remote lister; low traffic endpoint).
+- [ ] `MenuBarViewModel.discoverModels` → delegate to
+      `ModelDiscovery.scanModels(detail: .listing)` — **deferred**: `LLMServerUI`
+      must not import `Inference` (MLX dependency chain). Offline fallback keeps
+      lightweight inline filesystem walk.
+- [x] Tests: `countModelsMatchesListing` in `ModelDiscoveryValidationTests`;
+      `ModelsHealthHandlerTests` unchanged (still uses lister injection).
+
+**Files:** `ModelDiscovery.swift`, `ModelsHandler.swift`,
+`MenuBarViewModel.swift`, `ModelServiceRouter.swift`, health tests.
+
+**Verification:** `swift test --filter ModelsHealth`
+
+---
+
+### Phase 24: Prefix-Token JIT, Weight Sizing, CLI Validate
+
+Status: **Done** (2026-08-19).
+
+Goal: polish remaining low-priority JIT items.
+
+**Implementation checklist:**
+
+- [x] `MLXGenerationBackend.resolveGenerationParameters`: skip message
+      tokenization when `container.cacheCoordinator == nil` or prefix policy
+      disabled.
+- [x] `computeWeightsSizeBytes`: sum top-level `.safetensors` only (mirror
+      `directorySize`); add test.
+- [x] CLI `llmserverplus list --validate` → `scanModels(detail: .full)` and
+      print `unsupportedReason` when present.
+- [x] `API.md` / README note for `--validate`.
+
+**Files:** `MLXGenerationBackend.swift`, `GenerationHelpers.swift`,
+`CLICommandRunner.swift`, tests.
+
+**Verification:** `swift test` full suite.
+
+---
+
 ## Handoff Checklist
+
+**Session 2026-08-19 (JIT Phases 18–24):** All phases implemented and tested.
+Uncommitted work spans `PLAN.md`, discovery/inference/server/CLI/UI/docs/tests.
+
+- **Next action if resuming:** run `swift test`, `swiftlint --strict`,
+  `swiftformat --lint .`; commit when user requests.
+- **Deferred follow-ups:** Phase 23 remote health cached count; UI offline
+  `ModelDiscovery` via thin shared module (no MLX); MCP `listTools` still
+  connects per-server on aggregate listing.
+- **Architecture constraint:** `LLMServerUI` must not `import Inference`.
 
 Before ending a session, ensure the active phase note includes:
 

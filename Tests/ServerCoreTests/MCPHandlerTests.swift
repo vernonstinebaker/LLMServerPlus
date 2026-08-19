@@ -95,6 +95,10 @@ private actor StubMCPService: MCPService {
         MCPStatusResponse(servers: [.init(id: UUID(), name: "webdav", connected: true, toolCount: 1)])
     }
 
+    func serverStatus(name: String) async -> MCPServerSummary? {
+        MCPServerSummary(id: UUID(), name: name, connected: true, toolCount: 1)
+    }
+
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(
             servers: [.init(id: UUID(), name: "webdav", connected: true, toolCount: 1)],

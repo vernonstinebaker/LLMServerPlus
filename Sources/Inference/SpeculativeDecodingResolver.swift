@@ -35,7 +35,8 @@ public struct SpeculativeDecodingResolver {
         request: OpenAIModels.ChatCompletionRequest,
         modelsDirectory: String,
         profile: SpeculativeDecodingProfile,
-        draftModelPaths: [String: String]
+        draftModelPaths: [String: String],
+        cachedListing: [ModelInfo]? = nil
     ) -> SpeculativeDecodingResolution {
         let requestOverrides = request.draftStrategy != nil || request.drafterPath != nil || request.draftModel != nil
         if requestOverrides {
@@ -55,7 +56,8 @@ public struct SpeculativeDecodingResolver {
                 targetModelID: request.model,
                 blockSize: 4,
                 modelsDirectory: modelsDirectory,
-                profile: profile
+                profile: profile,
+                cachedListing: cachedListing
             )
             if mtp.isActive || profile == .mtp {
                 return mtp
@@ -78,7 +80,8 @@ public struct SpeculativeDecodingResolver {
         guard
             let discoveredModelID = discovery.draftModelCandidates(
                 for: request.model,
-                at: modelsDirectory
+                at: modelsDirectory,
+                listing: cachedListing
             ).first else
         {
             return fallback(profile: profile, reason: "no configured or discovered drafter model")
@@ -145,7 +148,8 @@ public struct SpeculativeDecodingResolver {
         blockSize: Int,
         modelsDirectory: String,
         profile: SpeculativeDecodingProfile,
-        adapterModelID: String? = nil
+        adapterModelID: String? = nil,
+        cachedListing: [ModelInfo]? = nil
     ) -> SpeculativeDecodingResolution {
         guard
             let targetURL = modelURL(for: targetModelID, in: modelsDirectory),
@@ -177,7 +181,8 @@ public struct SpeculativeDecodingResolver {
         if
             let adapterID = discovery.draftModelCandidates(
                 for: targetModelID,
-                at: modelsDirectory
+                at: modelsDirectory,
+                listing: cachedListing
             ).first(where: { candidate in
                 guard let url = modelURL(for: candidate, in: modelsDirectory) else { return false }
                 return discovery.isMTPDrafter(at: url)

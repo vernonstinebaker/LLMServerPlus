@@ -28,12 +28,14 @@ public actor LLMServer {
     private var diagnosticModelLister: (@Sendable () async -> [ModelInfo])?
     private var remoteModelLister: (@Sendable () async -> [ModelInfo])?
     private var remoteProviderLister: (@Sendable (String) async -> [ModelInfo])?
+    private var remoteModelCounter: (@Sendable () async -> Int)?
     private let modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)?
     private let localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let diagnosticModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))?
     private let remoteProviderListerFactory: (@Sendable (ServerConfig) async
         -> (@Sendable (String) async -> [ModelInfo]))?
+    private let remoteModelCounterFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> Int))?
     private let persist: @Sendable (ServerConfig) throws -> Void
     private let diskLoader: (@Sendable () -> ServerConfig?)?
 
@@ -45,12 +47,14 @@ public actor LLMServer {
         diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteProviderLister: (@Sendable (String) async -> [ModelInfo])? = nil,
+        remoteModelCounter: (@Sendable () async -> Int)? = nil,
         modelServiceFactory: (@Sendable (ServerConfig) async -> any ModelService)? = nil,
         localModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         diagnosticModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         remoteModelListerFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]))? = nil,
         remoteProviderListerFactory: (@Sendable (ServerConfig) async
             -> (@Sendable (String) async -> [ModelInfo]))? = nil,
+        remoteModelCounterFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> Int))? = nil,
         mcpServiceFactory: (@Sendable (ServerConfig) async -> (any MCPService)?)? = nil,
         persist: (@Sendable (ServerConfig) throws -> Void)? = nil,
         diskLoader: (@Sendable () -> ServerConfig?)? = nil,
@@ -66,11 +70,13 @@ public actor LLMServer {
         self.diagnosticModelLister = diagnosticModelLister
         self.remoteModelLister = remoteModelLister
         self.remoteProviderLister = remoteProviderLister
+        self.remoteModelCounter = remoteModelCounter
         self.modelServiceFactory = modelServiceFactory
         self.localModelListerFactory = localModelListerFactory
         self.diagnosticModelListerFactory = diagnosticModelListerFactory
         self.remoteModelListerFactory = remoteModelListerFactory
         self.remoteProviderListerFactory = remoteProviderListerFactory
+        self.remoteModelCounterFactory = remoteModelCounterFactory
         self.mcpServiceFactory = mcpServiceFactory
         self.persist = persist ?? { try $0.save() }
         self.diskLoader = diskLoader ?? { try? ServerConfig.load().get() }
@@ -103,7 +109,8 @@ public actor LLMServer {
         mcpService newMCPService: (any MCPService)?,
         modelService newModelService: (any ModelService)? = nil,
         remoteModelLister newRemoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
-        remoteProviderLister newRemoteProviderLister: (@Sendable (String) async -> [ModelInfo])? = nil
+        remoteProviderLister newRemoteProviderLister: (@Sendable (String) async -> [ModelInfo])? = nil,
+        remoteModelCounter newRemoteModelCounter: (@Sendable () async -> Int)? = nil
     ) async {
         let preservedPort = channel?.localAddress?.port ?? config.port
         let preservedHost = config.listenHost
@@ -118,6 +125,9 @@ public actor LLMServer {
         }
         if let lister = newRemoteProviderLister {
             remoteProviderLister = lister
+        }
+        if let counter = newRemoteModelCounter {
+            remoteModelCounter = counter
         }
 
         if let previousMCPService, !Self.isSameMCPService(previousMCPService, newMCPService) {
@@ -141,7 +151,8 @@ public actor LLMServer {
             localModelLister: (@Sendable () async -> [ModelInfo])?,
             diagnosticModelLister: (@Sendable () async -> [ModelInfo])?,
             remoteModelLister: (@Sendable () async -> [ModelInfo])?,
-            remoteProviderLister: (@Sendable (String) async -> [ModelInfo])?
+            remoteProviderLister: (@Sendable (String) async -> [ModelInfo])?,
+            remoteModelCounter: (@Sendable () async -> Int)?
         )
     {
         (
@@ -153,7 +164,8 @@ public actor LLMServer {
             localModelLister,
             diagnosticModelLister,
             remoteModelLister,
-            remoteProviderLister
+            remoteProviderLister,
+            remoteModelCounter
         )
     }
 
@@ -195,6 +207,9 @@ public actor LLMServer {
         }
         if let listerFactory = remoteProviderListerFactory {
             remoteProviderLister = await listerFactory(config)
+        }
+        if let counterFactory = remoteModelCounterFactory {
+            remoteModelCounter = await counterFactory(config)
         }
         return config
     }
@@ -241,6 +256,7 @@ public actor LLMServer {
                                     diagnosticModelLister: deps.diagnosticModelLister,
                                     remoteModelLister: deps.remoteModelLister,
                                     remoteProviderLister: deps.remoteProviderLister,
+                                    remoteModelCounter: deps.remoteModelCounter,
                                     configProvider: configProvider,
                                     diskLoader: self.diskLoader
                                 )

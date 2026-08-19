@@ -81,6 +81,25 @@ struct ModelServiceRouterTests {
         #expect(await remote.listCallCount == 1)
     }
 
+    @Test("aggregatedModelCount uses cached provider counts without refetch")
+    func aggregatedModelCountUsesCacheWithoutRefetch() async {
+        let remote = CountingProviderService(models: [ModelInfo(
+            id: "openai/gpt-4o",
+            name: "gpt-4o",
+            path: "",
+            sizeBytes: 0
+        )])
+        let cache = RemoteModelListCache(ttl: 300)
+
+        _ = await cache.models(providerName: "openai", provider: remote)
+        let firstCount = await cache.aggregatedModelCount(providers: ["openai": remote])
+        let secondCount = await cache.aggregatedModelCount(providers: ["openai": remote])
+
+        #expect(firstCount == 1)
+        #expect(secondCount == 1)
+        #expect(await remote.listCallCount == 1)
+    }
+
     @Test("completeChat routes provider models and strips prefix")
     func completeChatRoutesProvider() async throws {
         let local = TestModelService(models: [])

@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import LLMServerModels
+import ModelListing
 import os.log
 
 @MainActor
@@ -210,7 +211,16 @@ public final class MenuBarViewModel: ObservableObject {
             discoveredLocalModels = serverLocal
             return
         }
-        discoveredLocalModels = await Task.detached { Self.discoverModels(in: directory) }.value
+        discoveredLocalModels = await Task.detached {
+            LocalModelListing().listingEntries(at: directory).map { entry in
+                LocalModelInfo(
+                    id: entry.id,
+                    name: entry.name,
+                    path: entry.path,
+                    sizeBytes: entry.sizeBytes
+                )
+            }
+        }.value
     }
 
     private func fetchRemoteModelsProgressively(snapshot: ServerConfig) async {
@@ -595,74 +605,6 @@ public final class MenuBarViewModel: ObservableObject {
         } catch {
             return nil
         }
-    }
-
-    private nonisolated static func discoverModels(in directory: String) -> [LocalModelInfo] {
-        let fm = FileManager.default
-        let rootURL = URL(fileURLWithPath: directory)
-        guard
-            let entries = try? fm.contentsOfDirectory(
-                at: rootURL,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            ) else { return [] }
-
-        var result: [LocalModelInfo] = []
-        for entry in entries {
-            if fm.fileExists(atPath: entry.appendingPathComponent("config.json").path) {
-                let size = directorySize(at: entry.path, fm: fm)
-                result.append(LocalModelInfo(
-                    id: entry.lastPathComponent,
-                    name: entry.lastPathComponent,
-                    path: entry.path,
-                    sizeBytes: size
-                ))
-            } else {
-                guard
-                    let repoDirs = try? fm.contentsOfDirectory(
-                        at: entry,
-                        includingPropertiesForKeys: [.isDirectoryKey],
-                        options: [.skipsHiddenFiles]
-                    ) else { continue }
-
-                for repoDir in repoDirs
-                    where fm.fileExists(atPath: repoDir.appendingPathComponent("config.json").path)
-                {
-                    let orgName = entry.lastPathComponent
-                    let repoName = repoDir.lastPathComponent
-                    let id = "\(orgName)/\(repoName)"
-                    let size = directorySize(at: repoDir.path, fm: fm)
-                    result.append(LocalModelInfo(
-                        id: id,
-                        name: id,
-                        path: repoDir.path,
-                        sizeBytes: size
-                    ))
-                }
-            }
-        }
-        return result.sorted { $0.id < $1.id }
-    }
-
-    private nonisolated static func directorySize(at path: String, fm: FileManager) -> Int64 {
-        guard
-            let contents = try? fm.contentsOfDirectory(
-                at: URL(fileURLWithPath: path),
-                includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
-                options: [.skipsHiddenFiles]
-            ) else { return 0 }
-
-        var total: Int64 = 0
-        for fileURL in contents where fileURL.pathExtension == "safetensors" {
-            let resolvedURL = fileURL.resolvingSymlinksInPath()
-            if
-                let values = try? resolvedURL.resourceValues(forKeys: [.fileSizeKey]),
-                let fileSize = values.fileSize
-            {
-                total += Int64(fileSize)
-            }
-        }
-        return total
     }
 
     public nonisolated static func loadRuntimeDiagnostics(

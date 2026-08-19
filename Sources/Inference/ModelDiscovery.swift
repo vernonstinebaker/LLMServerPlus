@@ -4,6 +4,7 @@ import MLXEmbedders
 import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
+import ModelListing
 
 public enum ModelScanDetail: Sendable {
     case listing
@@ -22,95 +23,59 @@ public struct ModelDiscovery {
     }
 
     public func scanModels(at rootURL: URL, detail: ModelScanDetail = .listing) -> [ModelInfo] {
-        guard fm.fileExists(atPath: rootURL.path) else { return [] }
+        let listing = LocalModelListing(fileManager: fm)
+        let entries = listing.listingEntries(at: rootURL)
 
         var models: [ModelInfo] = []
+        for entry in entries {
+            let repoDir = URL(fileURLWithPath: entry.path)
+            let id = entry.id
+            let repoName = entry.name
+            let size = entry.sizeBytes
+            let config = jsonObject(at: repoDir.appendingPathComponent("config.json"))
+            let quantBits = quantizationBits(from: config)
+            let modDate = modificationDate(at: repoDir)
 
-        guard
-            let orgDirs = try? fm.contentsOfDirectory(
-                at: rootURL,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            ) else { return [] }
-
-        for orgDir in orgDirs {
-            guard
-                let repoDirs = try? fm.contentsOfDirectory(
-                    at: orgDir,
-                    includingPropertiesForKeys: [.isDirectoryKey],
-                    options: [.skipsHiddenFiles]
-                ) else { continue }
-
-            for repoDir in repoDirs {
-                guard isValidModel(at: repoDir) else { continue }
-                let orgName = orgDir.lastPathComponent
-                let repoName = repoDir.lastPathComponent
-                let id = "\(orgName)/\(repoName)"
-                let size = directorySize(at: repoDir)
-                let config = jsonObject(at: repoDir.appendingPathComponent("config.json"))
-                let quantBits = quantizationBits(from: config)
-                let modDate = modificationDate(at: repoDir)
-
-                var caps = capabilities(
-                    at: repoDir,
-                    modelID: id,
-                    config: config,
-                    includeTemplateHints: detail == .full
-                )
-                if detail == .full, caps.unsupportedReason == nil {
-                    caps.unsupportedReason = validationReason(at: repoDir, config: config)
-                }
-
-                let memoryFit = MemoryFitEstimate.estimate(
-                    modelWeightsBytes: size,
-                    quantizationBits: quantBits,
-                    availableMemoryBytes: Int64(ProcessInfo.processInfo.physicalMemory),
-                    wiredLimitBytes: nil
-                )
-
-                models.append(ModelInfo(
-                    id: id,
-                    name: repoName,
-                    path: repoDir.path,
-                    sizeBytes: size,
-                    format: .safetensors,
-                    contextLength: contextLength(from: config),
-                    capabilities: caps,
-                    quantizationBits: quantBits,
-                    modificationDate: modDate,
-                    memoryFit: memoryFit
-                ))
+            var caps = capabilities(
+                at: repoDir,
+                modelID: id,
+                config: config,
+                includeTemplateHints: detail == .full
+            )
+            if detail == .full, caps.unsupportedReason == nil {
+                caps.unsupportedReason = validationReason(at: repoDir, config: config)
             }
+
+            let memoryFit = MemoryFitEstimate.estimate(
+                modelWeightsBytes: size,
+                quantizationBits: quantBits,
+                availableMemoryBytes: Int64(ProcessInfo.processInfo.physicalMemory),
+                wiredLimitBytes: nil
+            )
+
+            models.append(ModelInfo(
+                id: id,
+                name: repoName,
+                path: repoDir.path,
+                sizeBytes: size,
+                format: .safetensors,
+                contextLength: contextLength(from: config),
+                capabilities: caps,
+                quantizationBits: quantBits,
+                modificationDate: modDate,
+                memoryFit: memoryFit
+            ))
         }
 
         return models.sorted { $0.id < $1.id }
     }
 
     public func isValidModel(at path: String) -> Bool {
-        isValidModel(at: URL(filePath: path))
+        LocalModelListing(fileManager: fm).isValidModel(at: path)
     }
 
     public func isValidModel(at url: URL) -> Bool {
-        guard fm.fileExists(atPath: url.appendingPathComponent("config.json").path) else {
-            return false
-        }
-
-        let tokenizerNames = ["tokenizer.json", "tokenizer.model", "spiece.model"]
-        let hasTokenizer = tokenizerNames.contains { name in
-            fm.fileExists(atPath: url.appendingPathComponent(name).path)
-        }
-        if !hasTokenizer, !isDFlashDrafter(at: url) {
-            return false
-        }
-
-        guard
-            let contents = try? fm.contentsOfDirectory(
-                at: url,
-                includingPropertiesForKeys: nil,
-                options: [.skipsHiddenFiles]
-            ) else { return false }
-
-        return contents.contains { $0.pathExtension == "safetensors" }
+        LocalModelListing(fileManager: fm).isValidModel(at: url)
     }
 
     public func isDFlashDrafter(at url: URL) -> Bool {
@@ -219,33 +184,11 @@ public struct ModelDiscovery {
     }
 
     public func countModels(at rootPath: String) -> Int {
-        countModels(at: URL(filePath: rootPath, directoryHint: .isDirectory))
+        LocalModelListing(fileManager: fm).countModels(at: rootPath)
     }
 
     public func countModels(at rootURL: URL) -> Int {
-        guard fm.fileExists(atPath: rootURL.path) else { return 0 }
-
-        guard
-            let orgDirs = try? fm.contentsOfDirectory(
-                at: rootURL,
-                includingPropertiesForKeys: [.isDirectoryKey],
-                options: [.skipsHiddenFiles]
-            ) else { return 0 }
-
-        var count = 0
-        for orgDir in orgDirs {
-            guard
-                let repoDirs = try? fm.contentsOfDirectory(
-                    at: orgDir,
-                    includingPropertiesForKeys: [.isDirectoryKey],
-                    options: [.skipsHiddenFiles]
-                ) else { continue }
-
-            for repoDir in repoDirs where isValidModel(at: repoDir) {
-                count += 1
-            }
-        }
-        return count
+        LocalModelListing(fileManager: fm).countModels(at: rootURL)
     }
 
     // MARK: - Validation

@@ -93,7 +93,7 @@ xcodebuild \
     ARCHS=arm64 \
     archive
 
-APP_PATH="$ARCHIVE_PATH/Products/Application/LLMServerPlusUI.app"
+APP_PATH="$ARCHIVE_PATH/Products/Applications/LLMServerPlusUI.app"
 if [[ ! -d "$APP_PATH" ]]; then
     printf 'Archive did not produce LLMServerPlusUI.app at %s\n' "$ARCHIVE_PATH" >&2
     exit 1

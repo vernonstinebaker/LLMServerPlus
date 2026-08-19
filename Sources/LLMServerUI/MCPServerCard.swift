@@ -10,7 +10,13 @@ struct MCPServerCard: View {
 
     private var healthState: ServiceIndicatorState? {
         guard let d = diagnostic else { return nil }
-        return d.connected ? .healthy : .unhealthy
+        if d.connected {
+            return .healthy
+        }
+        if d.lastError != nil {
+            return .unhealthy
+        }
+        return .unknown
     }
 
     private var tools: [MCPToolDescriptor] {

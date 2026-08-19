@@ -37,7 +37,7 @@ public final class MenuBarViewModel: ObservableObject {
     private let stopServerAction: (() -> Void)?
     private let quitMenuBarAction: (() -> Void)?
     private let quitAllAction: (() -> Void)?
-    private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
+    private let mcpDiagnosticsFetcher: @Sendable (ServerConfig, Bool) async -> [MCPServerDiagnostic]
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private let launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)?
     private let serverModelsFetcher: @Sendable (ServerConfig) async -> [LocalModelInfo]?
@@ -52,20 +52,25 @@ public final class MenuBarViewModel: ObservableObject {
         stopServerAction: (() -> Void)? = nil,
         quitMenuBarAction: (() -> Void)? = nil,
         quitAllAction: (() -> Void)? = nil,
-        diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
+        diagnosticsProvider _: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics = { _ in
+            RuntimeDiagnostics()
+        },
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
         launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)? = nil,
         serverModelsFetcher: (@Sendable (ServerConfig) async -> [LocalModelInfo]?)? = nil,
-        providerModelsFetcher: (@Sendable (ServerConfig, String) async -> [LocalModelInfo])? = nil
+        providerModelsFetcher: (@Sendable (ServerConfig, String) async -> [LocalModelInfo])? = nil,
+        mcpDiagnosticsFetcher: (@Sendable (ServerConfig, Bool) async -> [MCPServerDiagnostic])? = nil
     ) {
         self.store = store
         self.quitAction = quitAction
         self.stopServerAction = stopServerAction
         self.quitMenuBarAction = quitMenuBarAction
         self.quitAllAction = quitAllAction
-        self.diagnosticsProvider = diagnosticsProvider
         self.configMutator = configMutator
         self.launchAtLoginToggle = launchAtLoginToggle
+        self.mcpDiagnosticsFetcher = mcpDiagnosticsFetcher ?? { config, connect in
+            await MenuBarViewModel.loadMCPDiagnostics(config: config, connect: connect)
+        }
         self.serverModelsFetcher = serverModelsFetcher ?? { config in
             await MenuBarViewModel.fetchModelsFromServer(
                 config: config,
@@ -122,9 +127,7 @@ public final class MenuBarViewModel: ObservableObject {
         let modelCounts = await modelCountsTask
         endpointReachable = diagnostics.endpointReachable
         providerState = diagnostics.providerState
-        mcpState = diagnostics.mcpState
         providerDiagnostics = diagnostics.providerDetails
-        mcpDiagnostics = diagnostics.mcpDetails
         cacheStats = diagnostics.cacheStats
         localRuntimeDiagnostics = diagnostics.localRuntime
         memoryDiagnostics = diagnostics.memory
@@ -166,14 +169,13 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func refreshMCPDiagnostics() async {
         reloadPersistedConfig()
-        let diagnostics = await diagnosticsProvider(config)
-        if !diagnostics.mcpDetails.isEmpty || config.mcpServers.isEmpty {
-            mcpState = diagnostics.mcpState
-            mcpDiagnostics = diagnostics.mcpDetails
+        guard !config.mcpServers.isEmpty else {
+            mcpState = .unavailable
+            mcpDiagnostics = []
             lastDiagnosticsRefreshDate = Date()
             return
         }
-        let md = await Self.loadMCPDiagnostics(config: config, connect: true)
+        let md = await mcpDiagnosticsFetcher(config, true)
         mcpState = MCPDiagnosticsAggregation.aggregateState(md)
         mcpDiagnostics = md
         lastDiagnosticsRefreshDate = Date()
@@ -534,6 +536,7 @@ public final class MenuBarViewModel: ObservableObject {
         pollingTask?.cancel()
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            await refreshMCPDiagnostics()
             while !Task.isCancelled {
                 await refreshProviderDiagnostics()
                 await refreshMCPDiagnostics()

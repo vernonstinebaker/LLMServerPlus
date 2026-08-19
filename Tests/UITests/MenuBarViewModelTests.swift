@@ -338,8 +338,8 @@ struct MenuBarViewModelTests {
         #expect(viewModel.config.mcpServers.map(\.name) == ["lightpanda-mcp"])
     }
 
-    @Test("refreshMCPDiagnostics uses injected MCP details when available")
-    func refreshMCPDiagnosticsUsesInjectedMCPDetails() async {
+    @Test("refreshMCPDiagnostics uses injected MCP fetcher")
+    func refreshMCPDiagnosticsUsesInjectedMCPFetcher() async {
         let config = ServerConfig(
             port: ServerConfig.defaultPort,
             modelsDirectory: "/models",
@@ -356,25 +356,23 @@ struct MenuBarViewModelTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in
-                RuntimeDiagnostics(
-                    endpointReachable: false,
-                    mcpState: .healthy,
-                    mcpDetails: [MCPServerDiagnostic(
-                        name: "lightpanda-mcp",
-                        connected: true,
-                        toolCount: 2,
-                        tools: [
-                            MCPToolDescriptor(
-                                name: "lightpanda_mcp_navigate",
-                                title: "Navigate",
-                                description: "Navigate to a page",
-                                inputSchema: .object([:]),
-                                annotations: .init(readOnlyHint: true)
-                            )
-                        ]
-                    )]
-                )
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            mcpDiagnosticsFetcher: { _, connect in
+                #expect(connect)
+                return [MCPServerDiagnostic(
+                    name: "lightpanda-mcp",
+                    connected: true,
+                    toolCount: 2,
+                    tools: [
+                        MCPToolDescriptor(
+                            name: "lightpanda_mcp_navigate",
+                            title: "Navigate",
+                            description: "Navigate to a page",
+                            inputSchema: .object([:]),
+                            annotations: .init(readOnlyHint: true)
+                        )
+                    ]
+                )]
             }
         )
 

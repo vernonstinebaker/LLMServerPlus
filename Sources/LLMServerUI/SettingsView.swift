@@ -90,7 +90,12 @@ public struct SettingsView: View {
             viewModel.configureDiagnostics(for: selectedTab)
             switch selectedTab {
             case .dashboard, .providers, .insights:
-                Task { await viewModel.refreshDiagnostics(includeModels: false) }
+                Task {
+                    await viewModel.refreshDiagnostics(includeModels: false)
+                    if !viewModel.config.mcpServers.isEmpty {
+                        await viewModel.refreshMCPDiagnostics()
+                    }
+                }
             case .models:
                 Task {
                     viewModel.scanModels()

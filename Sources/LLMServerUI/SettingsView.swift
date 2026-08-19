@@ -80,7 +80,7 @@ public struct SettingsView: View {
             viewModel.lastError = nil
             viewModel.configureDiagnostics(for: newTab)
             if newTab == .mcp {
-                Task { await viewModel.refreshMCPDiagnostics() }
+                Task { await viewModel.refreshMCPDiagnostics(forceConnect: true) }
             } else if newTab == .models {
                 viewModel.scanModels()
                 Task { await viewModel.refreshModelsDiagnostics() }
@@ -92,7 +92,7 @@ public struct SettingsView: View {
             case .dashboard, .providers, .insights:
                 Task {
                     await viewModel.refreshDiagnostics(includeModels: false)
-                    if !viewModel.config.mcpServers.isEmpty {
+                    if viewModel.config.mcpServers.contains(where: \.enabled) {
                         await viewModel.refreshMCPDiagnostics()
                     }
                 }
@@ -102,12 +102,12 @@ public struct SettingsView: View {
                     await viewModel.refreshModelsDiagnostics()
                 }
             case .mcp:
-                Task { await viewModel.refreshMCPDiagnostics() }
+                Task { await viewModel.refreshMCPDiagnostics(forceConnect: true) }
             default:
                 break
             }
         }
-        .onDisappear { viewModel.stopDiagnosticsPolling() }
+        .onDisappear { viewModel.setSettingsPolling(false) }
         .sheet(isPresented: $viewModel.showingAbout) {
             AboutView(viewModel: viewModel)
         }
@@ -293,7 +293,9 @@ public struct SettingsView: View {
         }
         .refreshable {
             await viewModel.refreshDiagnostics()
-            viewModel.scanModels()
+            if viewModel.config.mcpServers.contains(where: \.enabled) {
+                await viewModel.refreshMCPDiagnostics()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -336,7 +338,7 @@ public struct SettingsView: View {
         .refreshable {
             switch selectedTab {
             case .mcp:
-                await viewModel.refreshMCPDiagnostics()
+                await viewModel.refreshMCPDiagnostics(forceConnect: true)
             default:
                 break
             }

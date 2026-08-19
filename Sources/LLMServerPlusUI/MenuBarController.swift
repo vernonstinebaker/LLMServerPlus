@@ -68,6 +68,9 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             guard let self else { return }
             await viewModel.refreshEndpointReachability()
             await viewModel.refreshDiagnostics()
+            if viewModel.endpointReachable {
+                await viewModel.refreshMCPDiagnostics()
+            }
 
             var tickCount = 0
             while !Task.isCancelled {
@@ -145,6 +148,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                 })
                 await viewModel.refreshDiagnostics()
                 if viewModel.endpointReachable {
+                    await viewModel.refreshMCPDiagnostics()
                     try? await viewModel.saveSettings()
                 }
                 startTask = nil

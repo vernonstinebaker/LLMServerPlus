@@ -34,10 +34,10 @@ public struct StatusPanelView: View {
         .frame(width: 320)
         .background(.ultraThinMaterial)
         .onAppear {
-            viewModel.startDiagnosticsPolling()
+            viewModel.setStatusPanelPolling(true)
             Task { await viewModel.refreshMCPDiagnostics() }
         }
-        .onDisappear { viewModel.stopDiagnosticsPolling() }
+        .onDisappear { viewModel.setStatusPanelPolling(false) }
     }
 
     private var serviceHealthSection: some View {

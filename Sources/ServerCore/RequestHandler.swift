@@ -38,6 +38,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteProviderLister: (@Sendable (String) async -> [ModelInfo])? = nil,
+        remoteModelCounter: (@Sendable () async -> Int)? = nil,
         configProvider: (@Sendable () -> ServerConfig)? = nil,
         diskLoader: (@Sendable () -> ServerConfig?)? = nil
     ) {
@@ -69,12 +70,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         let diagnosticLister: @Sendable () async -> [ModelInfo] = diagnosticModelLister ?? localLister
         let remoteLister: @Sendable () async -> [ModelInfo] = remoteModelLister ?? { [] }
         let remoteProviderListerClosure: @Sendable (String) async -> [ModelInfo] = remoteProviderLister ?? { _ in [] }
+        let remoteCounter: @Sendable () async -> Int = remoteModelCounter ?? { await remoteLister().count }
         modelsHandler = ModelsHandler(
             localLister: localLister,
             remoteLister: remoteLister,
             modelsDirectory: config.modelsDirectory,
             remoteProviderLister: remoteProviderListerClosure,
             modelCounter: { ModelDiscovery().countModels(at: config.modelsDirectory) },
+            remoteModelCounter: remoteCounter,
             unloadCachedModels: { try await modelService.unloadCachedModels() }
         )
 

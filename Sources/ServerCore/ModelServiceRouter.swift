@@ -132,6 +132,28 @@ public actor RemoteModelListCache {
         return models
     }
 
+    public func modelCount(providerName: String, provider: any ProviderService) async -> Int {
+        if let entry = cache[providerName] {
+            return entry.models.count
+        }
+        return await (models(providerName: providerName, provider: provider)).count
+    }
+
+    public func aggregatedModelCount(providers: [String: any ProviderService]) async -> Int {
+        await withTaskGroup(of: Int.self) { group in
+            for (name, provider) in providers {
+                group.addTask {
+                    await self.modelCount(providerName: name, provider: provider)
+                }
+            }
+            var total = 0
+            for await count in group {
+                total += count
+            }
+            return total
+        }
+    }
+
     private func resolvedModels(from task: Task<[ModelInfo], Error>, providerName: String) async -> [ModelInfo] {
         do {
             let models = try await task.value

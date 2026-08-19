@@ -1714,7 +1714,8 @@ Goal: stop auto-connecting all MCP servers on every `status()` / `listTools()`
 
 ### Phase 23: Cheap Health Counts And Unified Offline Discovery
 
-Status: **Done** (2026-08-19). UI unified offline discovery **deferred** — see note.
+Status: **Done** (2026-08-19). Remote health cache and UI offline discovery completed
+in follow-up commit via `ModelListing` module.
 
 Goal: health endpoints return counts without full model metadata scans; UI offline
 fallback uses `ModelDiscovery`.
@@ -1730,13 +1731,10 @@ fallback uses `ModelDiscovery`.
 - [x] `ModelDiscovery.countModels(at:)` — walk org/repo dirs, count valid models
       (config + tokenizer + safetensors) without capabilities/size.
 - [x] `ModelsHandler.handleLocalHealth` uses `countModels` or cached count.
-- [ ] `handleRemoteHealth` uses `RemoteModelListCache` cached count if fresh,
-      else provider count without full metadata mapping (deferred — still uses
-      remote lister; low traffic endpoint).
-- [ ] `MenuBarViewModel.discoverModels` → delegate to
-      `ModelDiscovery.scanModels(detail: .listing)` — **deferred**: `LLMServerUI`
-      must not import `Inference` (MLX dependency chain). Offline fallback keeps
-      lightweight inline filesystem walk.
+- [x] `handleRemoteHealth` uses `RemoteModelListCache` cached count when populated
+      (no provider refetch on health poll after first list).
+- [x] `MenuBarViewModel.discoverModels` → `LocalModelListing` in new `ModelListing`
+      module (Foundation-only; safe for `LLMServerUI`).
 - [x] Tests: `countModelsMatchesListing` in `ModelDiscoveryValidationTests`;
       `ModelsHealthHandlerTests` unchanged (still uses lister injection).
 
@@ -1773,14 +1771,9 @@ Goal: polish remaining low-priority JIT items.
 
 ## Handoff Checklist
 
-**Session 2026-08-19 (JIT Phases 18–24):** All phases implemented and tested.
-Uncommitted work spans `PLAN.md`, discovery/inference/server/CLI/UI/docs/tests.
-
-- **Next action if resuming:** run `swift test`, `swiftlint --strict`,
-  `swiftformat --lint .`; commit when user requests.
-- **Deferred follow-ups:** Phase 23 remote health cached count; UI offline
-  `ModelDiscovery` via thin shared module (no MLX); MCP `listTools` still
-  connects per-server on aggregate listing.
+**Session 2026-08-19 (JIT follow-up):** Deferred Phase 23 items complete —
+`ModelListing` module shared by Inference and LLMServerUI; remote health uses
+cached `RemoteModelListCache` counts.
 - **Architecture constraint:** `LLMServerUI` must not `import Inference`.
 
 Before ending a session, ensure the active phase note includes:

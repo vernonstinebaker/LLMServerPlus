@@ -8,6 +8,7 @@ struct ModelsHandler {
     private let remoteProviderLister: @Sendable (String) async -> [ModelInfo]
     private let modelsDirectory: String
     private let modelCounter: @Sendable () async -> Int
+    private let remoteModelCounter: @Sendable () async -> Int
     private let unloadCachedModels: @Sendable () async throws -> [String]
 
     init(
@@ -16,6 +17,7 @@ struct ModelsHandler {
         modelsDirectory: String,
         remoteProviderLister: @escaping @Sendable (String) async -> [ModelInfo] = { _ in [] },
         modelCounter: (@Sendable () async -> Int)? = nil,
+        remoteModelCounter: (@Sendable () async -> Int)? = nil,
         unloadCachedModels: @escaping @Sendable () async throws -> [String] = { [] }
     ) {
         self.localLister = localLister
@@ -23,6 +25,7 @@ struct ModelsHandler {
         self.remoteProviderLister = remoteProviderLister
         self.modelsDirectory = modelsDirectory
         self.modelCounter = modelCounter ?? { await localLister().count }
+        self.remoteModelCounter = remoteModelCounter ?? { await remoteLister().count }
         self.unloadCachedModels = unloadCachedModels
     }
 
@@ -84,9 +87,9 @@ struct ModelsHandler {
     }
 
     func handleRemoteHealth() async -> (HTTPResponseStatus, String) {
-        let models = await remoteLister()
+        let modelCount = await remoteModelCounter()
         let response = RemoteModelsHealthResponse(
-            modelCount: models.count
+            modelCount: modelCount
         )
         guard let json = try? JSONCoding.encodeString(response) else {
             return (.internalServerError, #"{"error":"encoding failed"}"#)

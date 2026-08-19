@@ -138,12 +138,35 @@ struct ModelsHandlerTests {
             ModelInfo(id: "openai/gpt-3.5", name: "gpt-3.5", path: "", sizeBytes: 0, format: .safetensors),
             ModelInfo(id: "anthropic/claude", name: "claude", path: "", sizeBytes: 0, format: .safetensors)
         ]
-        let handler = makeHandler(remoteModels: remote)
+        let handler = ModelsHandler(
+            localLister: { [] },
+            remoteLister: { remote },
+            modelsDirectory: "/tmp",
+            remoteModelCounter: { 3 }
+        )
         let (status, body) = await handler.handleRemoteHealth()
         #expect(status.code == 200)
         let data = try #require(body.data(using: .utf8))
         let obj = try #require(try? JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(obj["modelCount"] as? Int == 3)
+    }
+
+    @Test("handleRemoteHealth uses remoteModelCounter without remote lister fetch")
+    func remoteHealthUsesCounterInjection() async throws {
+        let handler = ModelsHandler(
+            localLister: { [] },
+            remoteLister: {
+                Issue.record("remote lister should not be called for health")
+                return []
+            },
+            modelsDirectory: "/tmp",
+            remoteModelCounter: { 5 }
+        )
+        let (status, body) = await handler.handleRemoteHealth()
+        #expect(status.code == 200)
+        let data = try #require(body.data(using: .utf8))
+        let obj = try #require(try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+        #expect(obj["modelCount"] as? Int == 5)
     }
 
     @Test("handleGetRemoteProvider returns models for one provider")

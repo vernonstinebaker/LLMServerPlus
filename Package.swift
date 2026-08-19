@@ -10,6 +10,7 @@ let package = Package(
         .library(name: "LLMServerUI", targets: ["LLMServerUI"]),
         .library(name: "LLMServerCLI", targets: ["LLMServerCLI"]),
         .library(name: "LLMServerModels", targets: ["LLMServerModels"]),
+        .library(name: "ModelListing", targets: ["ModelListing"]),
         .library(name: "Inference", targets: ["Inference"]),
         .library(name: "Providers", targets: ["Providers"]),
         .library(name: "ServerCore", targets: ["ServerCore"])
@@ -40,9 +41,16 @@ let package = Package(
             plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
         ),
         .target(
+            name: "ModelListing",
+            dependencies: [],
+            path: "Sources/ModelListing",
+            plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
+        ),
+        .target(
             name: "Inference",
             dependencies: [
                 "LLMServerModels",
+                "ModelListing",
                 .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "MLXLLM", package: "vmlx-swift-lm"),
@@ -75,7 +83,8 @@ let package = Package(
             name: "LLMServerUI",
             dependencies: [
                 "LLMServerCLI",
-                "LLMServerModels"
+                "LLMServerModels",
+                "ModelListing"
             ],
             path: "Sources/LLMServerUI",
             plugins: [.plugin(name: "SwiftLintBuildToolPlugin", package: "SwiftLintPlugins")]
@@ -118,7 +127,7 @@ let package = Package(
         ),
         .testTarget(
             name: "ModelTests",
-            dependencies: ["LLMServerModels"],
+            dependencies: ["LLMServerModels", "ModelListing"],
             path: "Tests/ModelTests"
         ),
         .testTarget(

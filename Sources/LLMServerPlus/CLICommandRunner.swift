@@ -154,7 +154,8 @@ enum CLICommandRunner {
                     config: newConfig,
                     mcpService: mcpService,
                     modelService: service,
-                    remoteModelLister: buildRemoteLister(from: providers)
+                    remoteModelLister: buildRemoteLister(from: providers),
+                    remoteModelCounter: buildRemoteModelCounter(from: providers)
                 )
                 print("Config reloaded.")
             }
@@ -321,6 +322,12 @@ enum CLICommandRunner {
                 return buildRemoteProviderLister(from: newProviders, cache: remoteModelCache)
             }
 
+        let remoteModelCounterFactory: @Sendable (ServerConfig) async
+            -> (@Sendable () async -> Int) = { newConfig in
+                let newProviders = buildProviders(from: newConfig)
+                return buildRemoteModelCounter(from: newProviders, cache: remoteModelCache)
+            }
+
         let server = LLMServer(
             config: config,
             modelService: service,
@@ -329,11 +336,13 @@ enum CLICommandRunner {
             diagnosticModelLister: { await localService.listModels(detail: .full) },
             remoteModelLister: buildRemoteLister(from: providers, cache: remoteModelCache),
             remoteProviderLister: buildRemoteProviderLister(from: providers, cache: remoteModelCache),
+            remoteModelCounter: buildRemoteModelCounter(from: providers, cache: remoteModelCache),
             modelServiceFactory: modelServiceFactory,
             localModelListerFactory: localModelListerFactory,
             diagnosticModelListerFactory: diagnosticModelListerFactory,
             remoteModelListerFactory: remoteModelListerFactory,
             remoteProviderListerFactory: remoteProviderListerFactory,
+            remoteModelCounterFactory: remoteModelCounterFactory,
             mcpServiceFactory: { config in
                 buildMCPService(from: config)
             },
@@ -364,6 +373,15 @@ enum CLICommandRunner {
                 }
                 return all.sorted { $0.id < $1.id }
             }
+        }
+    }
+
+    static func buildRemoteModelCounter(
+        from providers: [String: any ProviderService],
+        cache: RemoteModelListCache = RemoteModelListCache()
+    ) -> @Sendable () async -> Int {
+        {
+            await cache.aggregatedModelCount(providers: providers)
         }
     }
 

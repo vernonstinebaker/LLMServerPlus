@@ -36,7 +36,7 @@ public final class MenuBarViewModel: ObservableObject {
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private let launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)?
-    private let serverModelsFetcher: @Sendable (String, Int) async -> (
+    private let serverModelsFetcher: @Sendable (ServerConfig) async -> (
         local: [LocalModelInfo]?,
         remote: [LocalModelInfo]?
     )
@@ -53,7 +53,10 @@ public final class MenuBarViewModel: ObservableObject {
         diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
         launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)? = nil,
-        serverModelsFetcher: (@Sendable (String, Int) async -> (local: [LocalModelInfo]?, remote: [LocalModelInfo]?))? =
+        serverModelsFetcher: (@Sendable (ServerConfig) async -> (
+            local: [LocalModelInfo]?,
+            remote: [LocalModelInfo]?
+        ))? =
             nil
     ) {
         self.store = store
@@ -64,16 +67,16 @@ public final class MenuBarViewModel: ObservableObject {
         self.diagnosticsProvider = diagnosticsProvider
         self.configMutator = configMutator
         self.launchAtLoginToggle = launchAtLoginToggle
-        self.serverModelsFetcher = serverModelsFetcher ?? { host, port in
+        self.serverModelsFetcher = serverModelsFetcher ?? { config in
             async let local = MenuBarViewModel.fetchModelsFromServer(
-                host: host,
-                port: port,
-                path: "/models/local"
+                config: config,
+                path: "/v1/models/local",
+                timeout: 30
             )
             async let remote = MenuBarViewModel.fetchModelsFromServer(
-                host: host,
-                port: port,
-                path: "/models/remote"
+                config: config,
+                path: "/v1/models/remote",
+                timeout: 15
             )
             return await (local: local, remote: remote)
         }
@@ -183,23 +186,22 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func scanModels() {
-        let directory = config.modelsDirectory
-        let localHost = config.localHost
-        let port = config.port
+        let snapshot = config
+        let directory = snapshot.modelsDirectory
         let fetcher = serverModelsFetcher
         scanTask?.cancel()
         scanTask = Task { [weak self] in
             guard let self else { return }
-            let (serverLocal, serverRemote) = await fetcher(localHost, port)
+            let (serverLocal, serverRemote) = await fetcher(snapshot)
             guard !Task.isCancelled else { return }
-            if let local = serverLocal, let remote = serverRemote {
-                discoveredLocalModels = local
-                discoveredRemoteModels = remote
-                return
+            if let serverLocal {
+                discoveredLocalModels = serverLocal
+            } else {
+                discoveredLocalModels = await Task.detached { Self.discoverModels(in: directory) }.value
             }
-            let local = await Task.detached { Self.discoverModels(in: directory) }.value
-            guard !Task.isCancelled else { return }
-            discoveredLocalModels = local
+            if let serverRemote {
+                discoveredRemoteModels = serverRemote
+            }
         }
     }
 
@@ -527,13 +529,13 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     private nonisolated static func fetchModelsFromServer(
-        host: String,
-        port: Int,
-        path: String
+        config: ServerConfig,
+        path: String,
+        timeout: TimeInterval
     ) async -> [LocalModelInfo]? {
-        guard let url = URL(string: "http://\(host):\(port)\(path)") else { return nil }
+        guard let url = config.localURL(path: path) else { return nil }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 3
+        request.timeoutInterval = timeout
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }

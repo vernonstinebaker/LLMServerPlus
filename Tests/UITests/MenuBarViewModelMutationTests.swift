@@ -361,7 +361,7 @@ struct MenuBarViewModelMutationTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: false) },
-            serverModelsFetcher: { _, _ in (nil, nil) }
+            serverModelsFetcher: { _ in (nil, nil) }
         )
 
         viewModel.scanModels()
@@ -369,6 +369,53 @@ struct MenuBarViewModelMutationTests {
 
         #expect(viewModel.discoveredLocalModels.map(\.name) == ["local-model"])
         #expect(viewModel.discoveredRemoteModels.isEmpty)
+    }
+
+    @Test("scanModels keeps remote models when local server fetch fails")
+    func scanModelsKeepsRemoteWhenLocalFetchFails() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 5801, modelsDirectory: "/models"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let remote = LocalModelInfo(
+            id: "DeepSeek/deepseek-v4-pro",
+            name: "DeepSeek/deepseek-v4-pro",
+            path: "",
+            sizeBytes: 0
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            serverModelsFetcher: { _ in (nil, [remote]) }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(viewModel.discoveredRemoteModels == [remote])
+    }
+
+    @Test("scanModels applies local and remote independently")
+    func scanModelsAppliesLocalAndRemoteIndependently() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 5801, modelsDirectory: "/models"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let local = LocalModelInfo(id: "org/local", name: "org/local", path: "/models/org/local", sizeBytes: 1)
+        let remote = LocalModelInfo(id: "Openrouter/gpt-4", name: "Openrouter/gpt-4", path: "", sizeBytes: 0)
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            serverModelsFetcher: { _ in ([local], [remote]) }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(50))
+
+        #expect(viewModel.discoveredLocalModels == [local])
+        #expect(viewModel.discoveredRemoteModels == [remote])
     }
 }
 

@@ -89,6 +89,35 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(viewModel.endpointReachable)
     }
 
+    @Test("scanModels fetches remote models from server")
+    @MainActor
+    func scanModelsFetchesRemoteModelsFromServer() async throws {
+        let remoteModel = ModelInfo(id: "Openrouter/gpt-4", name: "gpt-4", path: "", sizeBytes: 0)
+        let server = LLMServer(
+            config: ServerConfig(port: 0, modelsDirectory: "/models"),
+            modelService: MinimalModelService(),
+            remoteModelLister: { [remoteModel] }
+        )
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let store = InMemoryUITestAppStateStore(
+            config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(500))
+
+        #expect(viewModel.discoveredRemoteModels.contains { $0.name == "Openrouter/gpt-4" })
+    }
+
+    @Test("scanModels fetches from server")
     @MainActor
     func scanModelsFetchesFromServer() async throws {
         let service = MinimalModelService(models: [

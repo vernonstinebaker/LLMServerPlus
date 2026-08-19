@@ -125,7 +125,8 @@ llmserverplus serve                          # Start the server (default port 58
 llmserverplus serve --port 5802              # Start on a custom port
 llmserverplus serve --models-dir /my/models  # Override models directory
 llmserverplus serve --expose                 # Allow LAN connections (bind 0.0.0.0)
-llmserverplus list                           # List available local models
+llmserverplus list                           # List available local models (fast listing scan)
+llmserverplus list --validate                # Full validation scan (shards, tokenizer, unsupported reasons)
 llmserverplus status                         # Check server status
 llmserverplus stop                           # Stop the running server
 llmserverplus reload                         # Reload config without restart

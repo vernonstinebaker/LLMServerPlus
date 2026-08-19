@@ -35,6 +35,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
         shutdownHandler: (@Sendable () async -> Void)? = nil,
         localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+        diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteProviderLister: (@Sendable (String) async -> [ModelInfo])? = nil,
         configProvider: (@Sendable () -> ServerConfig)? = nil,
@@ -55,7 +56,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
         let getConfig: @Sendable () -> ServerConfig = configProvider ?? { config }
 
-        openAIHandler = OpenAIHandler(modelService: modelService)
+        openAIHandler = OpenAIHandler(modelService: modelService, localModelLister: localModelLister)
         anthropicHandler = AnthropicHandler(modelService: modelService)
         geminiHandler = GeminiHandler(modelService: modelService)
         mcpHandler = MCPHandler(mcpService: mcpService ?? NullMCPService())
@@ -65,6 +66,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         providersHandler = ProvidersHandler(currentConfig: getConfig, mutate: throwingMutator)
 
         let localLister: @Sendable () async -> [ModelInfo] = localModelLister ?? { await modelService.listModels() }
+        let diagnosticLister: @Sendable () async -> [ModelInfo] = diagnosticModelLister ?? localLister
         let remoteLister: @Sendable () async -> [ModelInfo] = remoteModelLister ?? { [] }
         let remoteProviderListerClosure: @Sendable (String) async -> [ModelInfo] = remoteProviderLister ?? { _ in [] }
         modelsHandler = ModelsHandler(
@@ -72,6 +74,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             remoteLister: remoteLister,
             modelsDirectory: config.modelsDirectory,
             remoteProviderLister: remoteProviderListerClosure,
+            modelCounter: { ModelDiscovery().countModels(at: config.modelsDirectory) },
             unloadCachedModels: { try await modelService.unloadCachedModels() }
         )
 
@@ -81,7 +84,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             runtimeProvider: { await modelService.localRuntimeDiagnostics() },
             distributedProvider: { await modelService.distributedInferenceDiagnostics() },
             modelsProvider: {
-                async let models = modelService.listModels()
+                async let models = diagnosticLister()
                 async let runtime = modelService.localRuntimeDiagnostics()
                 return await ModelsDiagnostics(models: models, activeModelID: runtime.activeModelID)
             },

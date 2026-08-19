@@ -44,17 +44,22 @@ enum CLICommandRunner {
                 print("Server error: \(error)")
             }
 
-        case let .list(modelsDir):
+        case let .list(modelsDir, validate):
             let config = loadConfig(port: nil, modelsDir: modelsDir)
             let discovery = ModelDiscovery()
-            let models = discovery.scanModels(at: config.modelsDirectory)
+            let detail: ModelScanDetail = validate ? .full : .listing
+            let models = discovery.scanModels(at: config.modelsDirectory, detail: detail)
             if models.isEmpty {
                 print("No models found in \(config.modelsDirectory)")
             } else {
                 print("Available models (\(models.count)):")
                 for model in models {
                     let sizeMB = Double(model.sizeBytes) / (1024 * 1024)
-                    print("  \(model.id) (\(String(format: "%.0f", sizeMB)) MB)")
+                    var line = "  \(model.id) (\(String(format: "%.0f", sizeMB)) MB)"
+                    if let reason = model.capabilities.unsupportedReason {
+                        line += " [unsupported: \(reason)]"
+                    }
+                    print(line)
                 }
             }
 
@@ -265,33 +270,43 @@ enum CLICommandRunner {
                 : ModelServiceRouter(localService: newLocalService, providers: newProviders)
         }
 
+        let makeLocalService: @Sendable (ServerConfig) -> MLXService = { newConfig in
+            MLXService(
+                modelsDirectory: newConfig.modelsDirectory,
+                maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
+                maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
+                idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
+                maxCachedModels: newConfig.maxCachedModels,
+                kvCachePolicy: newConfig.kvCachePolicy,
+                localTopP: newConfig.localTopP,
+                localKVBits: newConfig.localKVBits,
+                localKVGroupSize: newConfig.localKVGroupSize,
+                localQuantizedKVStart: newConfig.localQuantizedKVStart,
+                localMaxKVSize: newConfig.localMaxKVSize,
+                localPrefillStepSize: newConfig.localPrefillStepSize,
+                localStreamMode: newConfig.localStreamMode,
+                runtimeProfile: newConfig.runtimeProfile,
+                speculativeDecodingProfile: newConfig.speculativeDecodingProfile,
+                draftModelPaths: newConfig.draftModelPaths,
+                prefixCachePolicy: PrefixCachePolicy(config: newConfig),
+                appliedWiredLimitMB: WiredMemoryIntegration
+                    .limitBytes(forMegabytes: newConfig.localWiredLimitMB) == nil
+                    ? nil
+                    : newConfig.localWiredLimitMB,
+                distributedInference: newConfig.distributedInference
+            )
+        }
+
         let localModelListerFactory: @Sendable (ServerConfig) async
             -> (@Sendable () async -> [ModelInfo]) = { newConfig in
-                let newLocalService = MLXService(
-                    modelsDirectory: newConfig.modelsDirectory,
-                    maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
-                    maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
-                    idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
-                    maxCachedModels: newConfig.maxCachedModels,
-                    kvCachePolicy: newConfig.kvCachePolicy,
-                    localTopP: newConfig.localTopP,
-                    localKVBits: newConfig.localKVBits,
-                    localKVGroupSize: newConfig.localKVGroupSize,
-                    localQuantizedKVStart: newConfig.localQuantizedKVStart,
-                    localMaxKVSize: newConfig.localMaxKVSize,
-                    localPrefillStepSize: newConfig.localPrefillStepSize,
-                    localStreamMode: newConfig.localStreamMode,
-                    runtimeProfile: newConfig.runtimeProfile,
-                    speculativeDecodingProfile: newConfig.speculativeDecodingProfile,
-                    draftModelPaths: newConfig.draftModelPaths,
-                    prefixCachePolicy: PrefixCachePolicy(config: newConfig),
-                    appliedWiredLimitMB: WiredMemoryIntegration
-                        .limitBytes(forMegabytes: newConfig.localWiredLimitMB) == nil
-                        ? nil
-                        : newConfig.localWiredLimitMB,
-                    distributedInference: newConfig.distributedInference
-                )
-                return { await newLocalService.listModels() }
+                let newLocalService = makeLocalService(newConfig)
+                return { await newLocalService.listModels(detail: .listing) }
+            }
+
+        let diagnosticModelListerFactory: @Sendable (ServerConfig) async
+            -> (@Sendable () async -> [ModelInfo]) = { newConfig in
+                let newLocalService = makeLocalService(newConfig)
+                return { await newLocalService.listModels(detail: .full) }
             }
 
         let remoteModelListerFactory: @Sendable (ServerConfig) async
@@ -310,11 +325,13 @@ enum CLICommandRunner {
             config: config,
             modelService: service,
             mcpService: mcpService,
-            localModelLister: { await localService.listModels() },
+            localModelLister: { await localService.listModels(detail: .listing) },
+            diagnosticModelLister: { await localService.listModels(detail: .full) },
             remoteModelLister: buildRemoteLister(from: providers, cache: remoteModelCache),
             remoteProviderLister: buildRemoteProviderLister(from: providers, cache: remoteModelCache),
             modelServiceFactory: modelServiceFactory,
             localModelListerFactory: localModelListerFactory,
+            diagnosticModelListerFactory: diagnosticModelListerFactory,
             remoteModelListerFactory: remoteModelListerFactory,
             remoteProviderListerFactory: remoteProviderListerFactory,
             mcpServiceFactory: { config in

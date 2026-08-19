@@ -748,7 +748,11 @@ public actor MLXGenerationBackend: GenerationBackend {
         let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
         let toolNames = tools.map(\.function.name)
         let prefixTokens: [Int]
-        if prefixCachePolicy.maxPrefixKeyTokens > 0, !isVisionModel(at: URL(fileURLWithPath: modelPath)) {
+        if
+            prefixCachePolicy.maxPrefixKeyTokens > 0,
+            container.cacheCoordinator != nil,
+            !isVisionModel(at: URL(fileURLWithPath: modelPath))
+        {
             let mlxMessages = mapOpenAIChatToMLX(messages)
             prefixTokens = await (try? Self.tokenizeMessages(
                 container: container,

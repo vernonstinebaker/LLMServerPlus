@@ -186,7 +186,7 @@ must approve the login item in macOS System Settings the first time.
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/v1/models` | All models (local + remote), OpenAI format |
+| `GET` | `/v1/models` | Local MLX models only, OpenAI format |
 | `GET` | `/models/local` | Local MLX models only |
 | `GET` | `/models/remote` | Remote provider models only |
 | `GET` | `/models/health` | Health of local model source |
@@ -552,7 +552,7 @@ These fields affect local MLX inference only. They do not affect remote provider
 | `GET` | `/mcp/servers` | List configured MCP servers |
 | `POST` | `/mcp/servers` | Add or replace an MCP server (matched by `name`) |
 | `DELETE` | `/mcp/servers/<name>` | Remove an MCP server |
-| `GET` | `/mcp/servers/<name>/health` | Connection status + tool list for one server |
+| `GET` | `/mcp/servers/<name>/health` | Cached connection status and tool count (no tool schemas) |
 
 **Response** `GET /mcp/health`:
 ```json
@@ -732,7 +732,23 @@ The current scorer is lexical and metadata-based. It boosts exact tool-name matc
 
 **Response** `GET /mcp/servers/<name>/health`:
 
-Returns an `MCPServerSummary` including the full `tools` array for the server.
+Returns an `MCPServerSummary` from cached in-memory state. Does **not** connect to the server or refresh tool schemas; use `GET /mcp/tools` or `POST /mcp/messages` (`tools/list`) for full tool discovery.
+
+```json
+{
+  "id": "550e8400-...",
+  "name": "playwright",
+  "connected": true,
+  "toolCount": 12,
+  "lastError": null
+}
+```
+
+`lastError` is set when the last connection attempt or tool refresh failed (e.g. missing env vars, binary not found, upstream `tools/list` failure, or connection timeout).
+
+`toolCount` reflects the current live registry for that server when connected. If a server is disabled, removed from config, or reconnects with a smaller tool set, stale tools are removed from aggregate listings.
+
+**Full tool schemas** (admin/diagnostic):
 
 ```json
 {
@@ -753,9 +769,7 @@ Returns an `MCPServerSummary` including the full `tools` array for the server.
 }
 ```
 
-`lastError` is set when the last connection attempt or tool refresh failed (e.g. missing env vars, binary not found, upstream `tools/list` failure, or connection timeout).
-
-`toolCount` and `tools` reflect the current live registry for that server. If a server is disabled, removed from config, or reconnects with a smaller tool set, stale tools are removed from aggregate listings and per-server health responses.
+Use `GET /mcp/tools` (aggregate) or per-server tool listing endpoints for responses that include the `tools` array.
 
 **Request** `POST /mcp/call`:
 ```json

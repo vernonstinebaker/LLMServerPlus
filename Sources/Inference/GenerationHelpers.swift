@@ -36,12 +36,14 @@ private struct ModelConfigHints: Decodable {
 public func computeWeightsSizeBytes(at url: URL) -> Int64 {
     let fileManager = FileManager.default
     guard
-        let enumerator = fileManager.enumerator(
+        let contents = try? fileManager.contentsOfDirectory(
             at: url,
-            includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey]
+            includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+            options: [.skipsHiddenFiles]
         ) else { return 0 }
+
     var total: Int64 = 0
-    for case let fileURL as URL in enumerator where fileURL.pathExtension.lowercased() == "safetensors" {
+    for fileURL in contents where fileURL.pathExtension.lowercased() == "safetensors" {
         let resolved = (try? fileURL.resolvingSymlinksInPath()) ?? fileURL
         if
             let attributes = try? fileManager.attributesOfItem(atPath: resolved.path),

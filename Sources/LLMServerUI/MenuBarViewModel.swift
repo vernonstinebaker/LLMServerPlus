@@ -112,9 +112,9 @@ public final class MenuBarViewModel: ObservableObject {
         "\(config.localHost):\(config.port)"
     }
 
-    public func refreshDiagnostics() async {
+    public func refreshDiagnostics(includeModels: Bool = false) async {
         reloadPersistedConfig()
-        let diagnostics = await diagnosticsProvider(config)
+        let diagnostics = await Self.loadRuntimeDiagnostics(config: config, includeModels: includeModels)
         endpointReachable = diagnostics.endpointReachable
         providerState = diagnostics.providerState
         mcpState = diagnostics.mcpState
@@ -125,6 +125,12 @@ public final class MenuBarViewModel: ObservableObject {
         memoryDiagnostics = diagnostics.memory
         modelDiagnostics = diagnostics.models
         benchmarkDiagnostics = diagnostics.benchmarks
+        lastDiagnosticsRefreshDate = Date()
+    }
+
+    public func refreshModelsDiagnostics() async {
+        reloadPersistedConfig()
+        modelDiagnostics = await Self.loadModelsDiagnostics(config: config)
         lastDiagnosticsRefreshDate = Date()
     }
 
@@ -659,7 +665,10 @@ public final class MenuBarViewModel: ObservableObject {
         return total
     }
 
-    public nonisolated static func loadRuntimeDiagnostics(config: ServerConfig) async -> RuntimeDiagnostics {
+    public nonisolated static func loadRuntimeDiagnostics(
+        config: ServerConfig,
+        includeModels: Bool = false
+    ) async -> RuntimeDiagnostics {
         guard let healthURL = config.localURL(path: "/health") else {
             return RuntimeDiagnostics(
                 endpointReachable: false,
@@ -687,7 +696,9 @@ public final class MenuBarViewModel: ObservableObject {
         async let cacheResult = loadCacheStats(config: config)
         async let localRuntimeResult = loadLocalRuntimeDiagnostics(config: config)
         async let memoryResult = loadMemoryDiagnostics(config: config)
-        async let modelsResult = loadModelsDiagnostics(config: config)
+        async let modelsResult: ModelsDiagnostics? = includeModels
+            ? loadModelsDiagnostics(config: config)
+            : nil
         async let benchmarksResult = loadBenchmarkDiagnostics(config: config)
         let (pd, md, cs, runtime, memory, models, benchmarks) = await (
             providerResult,

@@ -81,9 +81,8 @@ struct MCPServiceTests {
         )
         let manager = MCPServiceManager(configuredServers: [server])
 
-        let statusResponse = try await manager.status()
+        let summary = try await manager.listToolsForServer("missing")
 
-        let summary = try #require(statusResponse.servers.first)
         #expect(!summary.connected)
         #expect(summary.lastError != nil)
     }
@@ -209,9 +208,8 @@ struct MCPServiceTests {
             connectTimeout: .milliseconds(200)
         )
 
-        let statusResponse = try await manager.status()
+        let summary = try await manager.listToolsForServer("sleep-cmd")
 
-        let summary = try #require(statusResponse.servers.first)
         #expect(!summary.connected)
         #expect(summary.lastError != nil)
         #expect(summary.lastError?.contains("sleep-cmd") == true)
@@ -241,7 +239,7 @@ struct MCPServiceTests {
             connectTimeout: .milliseconds(200)
         )
 
-        _ = try await manager.status()
+        _ = try await manager.listToolsForServer("timeout-cleanup")
 
         try await Task.sleep(for: .milliseconds(100))
         let processIDs = try runningProcessIDs(matching: marker)
@@ -346,14 +344,12 @@ struct MCPServiceTests {
             connectTimeout: .milliseconds(500)
         )
 
-        _ = try await manager.status()
+        _ = try await manager.listToolsForServer("fail-list-tools")
         try await Task.sleep(for: .milliseconds(100))
-        let firstSnapshot = try await manager.status()
+        let firstSummary = try await manager.listToolsForServer("fail-list-tools")
         try await Task.sleep(for: .milliseconds(100))
-        let secondSnapshot = try await manager.status()
+        let secondSummary = try await manager.listToolsForServer("fail-list-tools")
 
-        let firstSummary = try #require(firstSnapshot.servers.first)
-        let secondSummary = try #require(secondSnapshot.servers.first)
         #expect(!firstSummary.connected)
         #expect(!secondSummary.connected)
         #expect(firstSummary.lastError != nil)

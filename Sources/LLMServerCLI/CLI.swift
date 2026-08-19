@@ -11,7 +11,7 @@ public enum CLI {
             maxQueueDepth: Int?,
             wiredLimitMB: Int?
         )
-        case list(modelsDir: String?)
+        case list(modelsDir: String?, validate: Bool)
         case stress(modelsDir: String?, models: [String], cooldownSeconds: Double)
         case providers
         case providerAdd(name: String, url: String, key: String)
@@ -76,10 +76,21 @@ public enum CLI {
 
         case "list":
             var modelsDir: String?
-            if let idx = arguments.firstIndex(of: "--models-dir"), idx + 1 < arguments.count {
-                modelsDir = arguments[idx + 1]
+            var validate = false
+            var index = 2
+            while index < arguments.count {
+                switch arguments[index] {
+                case "--models-dir" where index + 1 < arguments.count:
+                    modelsDir = arguments[index + 1]
+                    index += 2
+                case "--validate":
+                    validate = true
+                    index += 1
+                default:
+                    index += 1
+                }
             }
-            return .list(modelsDir: modelsDir)
+            return .list(modelsDir: modelsDir, validate: validate)
 
         case "stress":
             var modelsDir: String?

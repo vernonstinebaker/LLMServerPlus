@@ -179,8 +179,8 @@ struct MCPServersHandlerTests {
         #expect(body.contains("webdav"))
     }
 
-    @Test("GET mcp/servers/webdav/health response includes tools array")
-    func serverHealthIncludesTools() async throws {
+    @Test("GET mcp/servers/webdav/health response omits tool schemas")
+    func serverHealthOmitsToolSchemas() async throws {
         let server = MCPServerConfig(name: "webdav", transport: .streamableHTTP, url: "http://localhost:9000")
         let config = ServerConfig(mcpServers: [server])
         let stub: any MCPService = StubMCPService()
@@ -193,9 +193,8 @@ struct MCPServersHandlerTests {
         #expect(status.code == 200)
         let data = try #require(body.data(using: .utf8))
         let summary = try JSONCoding.decode(MCPServerSummary.self, from: data)
-        #expect(summary.tools != nil)
-        #expect(summary.tools?.count == 1)
-        #expect(summary.tools?.first?.name == "webdav_list_files")
+        #expect(summary.toolCount == 1)
+        #expect(summary.tools == nil)
     }
 }
 
@@ -222,6 +221,10 @@ private actor StubMCPService: MCPService {
         MCPStatusResponse(servers: [
             MCPServerSummary(id: UUID(), name: "webdav", connected: true, toolCount: 1)
         ])
+    }
+
+    func serverStatus(name: String) async -> MCPServerSummary? {
+        MCPServerSummary(id: UUID(), name: name, connected: true, toolCount: 1)
     }
 
     func listTools() async throws -> MCPToolsResponse {

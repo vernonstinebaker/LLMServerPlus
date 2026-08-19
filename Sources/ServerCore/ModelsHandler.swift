@@ -5,6 +5,7 @@ import NIOHTTP1
 struct ModelsHandler {
     private let localLister: @Sendable () async -> [ModelInfo]
     private let remoteLister: @Sendable () async -> [ModelInfo]
+    private let remoteProviderLister: @Sendable (String) async -> [ModelInfo]
     private let modelsDirectory: String
     private let unloadCachedModels: @Sendable () async throws -> [String]
 
@@ -12,10 +13,12 @@ struct ModelsHandler {
         localLister: @escaping @Sendable () async -> [ModelInfo],
         remoteLister: @escaping @Sendable () async -> [ModelInfo],
         modelsDirectory: String,
+        remoteProviderLister: @escaping @Sendable (String) async -> [ModelInfo] = { _ in [] },
         unloadCachedModels: @escaping @Sendable () async throws -> [String] = { [] }
     ) {
         self.localLister = localLister
         self.remoteLister = remoteLister
+        self.remoteProviderLister = remoteProviderLister
         self.modelsDirectory = modelsDirectory
         self.unloadCachedModels = unloadCachedModels
     }
@@ -84,6 +87,22 @@ struct ModelsHandler {
         let response = RemoteModelsHealthResponse(
             modelCount: models.count
         )
+        guard let json = try? JSONCoding.encodeString(response) else {
+            return (.internalServerError, #"{"error":"encoding failed"}"#)
+        }
+        return (.ok, json)
+    }
+
+    func handleGetRemoteProvider(name: String) async -> (HTTPResponseStatus, String) {
+        let models = await remoteProviderLister(name)
+        let entries = models.map { model in
+            OpenAIModels.ModelEntry(
+                id: model.id,
+                contextLength: model.contextLength,
+                capabilities: model.capabilities
+            )
+        }
+        let response = OpenAIModels.ModelsResponse(data: entries)
         guard let json = try? JSONCoding.encodeString(response) else {
             return (.internalServerError, #"{"error":"encoding failed"}"#)
         }

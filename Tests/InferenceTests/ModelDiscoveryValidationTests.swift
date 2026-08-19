@@ -139,6 +139,27 @@ struct ModelDiscoveryValidationTests {
 
     // MARK: - Symlink-aware size
 
+    @Test("directorySize ignores nested non-weight files")
+    func directorySizeIgnoresNestedFiles() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        let modelDir = "\(tempDir)/org/fast-model"
+        try FileManager.default.createDirectory(atPath: modelDir, withIntermediateDirectories: true)
+        try #"{"model_type":"llama"}"#.write(toFile: "\(modelDir)/config.json", atomically: true, encoding: .utf8)
+        try "{}".write(toFile: "\(modelDir)/tokenizer.json", atomically: true, encoding: .utf8)
+        try Data(repeating: 0xAB, count: 1024).write(to: URL(fileURLWithPath: "\(modelDir)/model.safetensors"))
+
+        let nestedDir = "\(modelDir)/cache"
+        try FileManager.default.createDirectory(atPath: nestedDir, withIntermediateDirectories: true)
+        try Data(repeating: 0xCD, count: 8_192_000).write(to: URL(fileURLWithPath: "\(nestedDir)/huge.bin"))
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir)
+        #expect(models.count == 1)
+        #expect(models[0].sizeBytes == 1024)
+    }
+
     @Test("directorySize resolves symlinks to target file size")
     func symlinkAwareSize() throws {
         let tempDir = try createTempDir()

@@ -361,7 +361,7 @@ struct MenuBarViewModelMutationTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: false) },
-            serverModelsFetcher: { _ in (nil, nil) }
+            serverModelsFetcher: { _ in nil }
         )
 
         viewModel.scanModels()
@@ -374,7 +374,11 @@ struct MenuBarViewModelMutationTests {
     @Test("scanModels keeps remote models when local server fetch fails")
     func scanModelsKeepsRemoteWhenLocalFetchFails() async throws {
         let store = InMemoryAppStateStore(
-            config: ServerConfig(port: 5801, modelsDirectory: "/models"),
+            config: ServerConfig(
+                port: 5801,
+                modelsDirectory: "/models",
+                providers: [.custom(name: "DeepSeek", baseURL: "https://api.deepseek.com")]
+            ),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let remote = LocalModelInfo(
@@ -387,11 +391,12 @@ struct MenuBarViewModelMutationTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
-            serverModelsFetcher: { _ in (nil, [remote]) }
+            serverModelsFetcher: { _ in nil },
+            providerModelsFetcher: { _, _ in [remote] }
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(100))
 
         #expect(viewModel.discoveredRemoteModels == [remote])
     }
@@ -399,7 +404,11 @@ struct MenuBarViewModelMutationTests {
     @Test("scanModels applies local and remote independently")
     func scanModelsAppliesLocalAndRemoteIndependently() async throws {
         let store = InMemoryAppStateStore(
-            config: ServerConfig(port: 5801, modelsDirectory: "/models"),
+            config: ServerConfig(
+                port: 5801,
+                modelsDirectory: "/models",
+                providers: [.custom(name: "Openrouter", baseURL: "https://openrouter.ai/api/v1")]
+            ),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let local = LocalModelInfo(id: "org/local", name: "org/local", path: "/models/org/local", sizeBytes: 1)
@@ -408,14 +417,54 @@ struct MenuBarViewModelMutationTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
-            serverModelsFetcher: { _ in ([local], [remote]) }
+            serverModelsFetcher: { _ in [local] },
+            providerModelsFetcher: { _, _ in [remote] }
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(50))
+        try await Task.sleep(for: .milliseconds(100))
 
         #expect(viewModel.discoveredLocalModels == [local])
         #expect(viewModel.discoveredRemoteModels == [remote])
+    }
+
+    @Test("scanModels loads remote providers progressively")
+    func scanModelsLoadsRemoteProvidersProgressively() async throws {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(
+                port: 5801,
+                modelsDirectory: "/models",
+                providers: [
+                    .custom(name: "Fast", baseURL: "https://fast.example/v1"),
+                    .custom(name: "Slow", baseURL: "https://slow.example/v1")
+                ]
+            ),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let fast = LocalModelInfo(id: "Fast/model-a", name: "Fast/model-a", path: "", sizeBytes: 0)
+        let slow = LocalModelInfo(id: "Slow/model-b", name: "Slow/model-b", path: "", sizeBytes: 0)
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            serverModelsFetcher: { _ in [] },
+            providerModelsFetcher: { _, providerName in
+                if providerName == "Slow" {
+                    try? await Task.sleep(for: .milliseconds(100))
+                    return [slow]
+                }
+                return [fast]
+            }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(viewModel.discoveredRemoteModels.contains(fast))
+        #expect(!viewModel.discoveredRemoteModels.contains(slow))
+
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(viewModel.discoveredRemoteModels.contains(fast))
+        #expect(viewModel.discoveredRemoteModels.contains(slow))
     }
 }
 

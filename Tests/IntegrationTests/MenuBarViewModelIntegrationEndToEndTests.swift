@@ -92,29 +92,39 @@ struct MenuBarViewModelIntegrationEndToEndTests {
     @Test("scanModels fetches remote models from server")
     @MainActor
     func scanModelsFetchesRemoteModelsFromServer() async throws {
-        let remoteModel = ModelInfo(id: "Openrouter/gpt-4", name: "gpt-4", path: "", sizeBytes: 0)
-        let server = LLMServer(
-            config: ServerConfig(port: 0, modelsDirectory: "/models"),
-            modelService: MinimalModelService(),
-            remoteModelLister: { [remoteModel] }
-        )
+        let service = MinimalModelService(models: [
+            ModelInfo(
+                id: "mlx-community/llama-3.2-1b",
+                name: "llama-3.2-1b",
+                path: "/models/llama-3.2-1b",
+                sizeBytes: 2_000_000_000
+            )
+        ])
+        let server = makeServer(modelService: service)
         let port = try await server.start()
         defer { _ = makeServerStopTask(server) }
 
+        let remote = LocalModelInfo(id: "Openrouter/gpt-4", name: "Openrouter/gpt-4", path: "", sizeBytes: 0)
         let store = InMemoryUITestAppStateStore(
-            config: ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1"),
+            config: ServerConfig(
+                port: port,
+                modelsDirectory: "/models",
+                listenHost: "127.0.0.1",
+                providers: [.custom(name: "Openrouter", baseURL: "https://openrouter.ai/api/v1")]
+            ),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) }
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            providerModelsFetcher: { _, _ in [remote] }
         )
 
         viewModel.scanModels()
-        try await Task.sleep(for: .milliseconds(500))
+        try await Task.sleep(for: .milliseconds(200))
 
-        #expect(viewModel.discoveredRemoteModels.contains { $0.name == "Openrouter/gpt-4" })
+        #expect(viewModel.discoveredRemoteModels.contains(remote))
     }
 
     @Test("scanModels fetches from server")

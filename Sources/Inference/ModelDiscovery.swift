@@ -401,15 +401,21 @@ public struct ModelDiscovery {
     }
 
     private func directorySize(at url: URL) -> Int64 {
-        guard let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        guard
+            let contents = try? fm.contentsOfDirectory(
+                at: url,
+                includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) else { return 0 }
+
         var size: Int64 = 0
-        while let fileURL = enumerator.nextObject() as? URL {
-            let resolvedURL = (try? fileURL.resolvingSymlinksInPath()) ?? fileURL
+        for fileURL in contents where fileURL.pathExtension == "safetensors" {
+            let resolvedURL = fileURL.resolvingSymlinksInPath()
             if
-                let attrs = try? fm.attributesOfItem(atPath: resolvedURL.path),
-                let fileSize = attrs[.size] as? NSNumber
+                let values = try? resolvedURL.resourceValues(forKeys: [.fileSizeKey]),
+                let fileSize = values.fileSize
             {
-                size += fileSize.int64Value
+                size += Int64(fileSize)
             }
         }
         return size

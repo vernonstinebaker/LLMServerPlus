@@ -400,6 +400,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 | `DELETE` | `/providers/<name>` | Remove a provider |
 | `GET` | `/providers/health` | Health check all providers |
 | `GET` | `/providers/<name>/health` | Health check a specific provider |
+| `GET` | `/providers/<name>/models` | List models for a specific provider |
 
 **Provider object:**
 ```json

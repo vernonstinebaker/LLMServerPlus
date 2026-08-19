@@ -32,6 +32,7 @@ public enum Router {
         case v1ProvidersDelete(name: String)
         case v1ProvidersHealth
         case v1ProviderHealth(name: String)
+        case v1ProviderModelsGet(name: String)
         case v1ModelsHealth
         case v1ModelsLocalGet
         case v1ModelsLocalHealth
@@ -177,6 +178,9 @@ public enum Router {
                 }
             }
             if method == .GET {
+                if let name = extractSegment(path, under: "/providers/", suffix: "/models") {
+                    return .v1ProviderModelsGet(name: name)
+                }
                 if let name = extractSegment(path, under: "/providers/", suffix: "/health") {
                     return .v1ProviderHealth(name: name)
                 }

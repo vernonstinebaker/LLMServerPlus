@@ -1009,7 +1009,11 @@ public struct SettingsView: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.system(size: 13))
 
-            if viewModel.discoveredLocalModels.isEmpty, viewModel.discoveredRemoteModels.isEmpty {
+            if
+                viewModel.discoveredLocalModels.isEmpty,
+                viewModel.discoveredRemoteModels.isEmpty,
+                viewModel.loadingRemoteProviders.isEmpty
+            {
                 SettingsEmptyState(
                     title: "No models found",
                     subtitle: "Place MLX model directories (containing config.json) in your models directory.",
@@ -1051,10 +1055,14 @@ public struct SettingsView: View {
                     }
                 }
 
-                if !remoteGroups.isEmpty {
+                if !remoteGroups.isEmpty || !viewModel.loadingRemoteProviders.isEmpty {
                     if !viewModel.discoveredLocalModels.isEmpty {
                         SettingsDivider()
                     }
+                    let loadedProviderNames = Set(sortedRemoteGroups.map(\.provider))
+                    let pendingProviders = viewModel.loadingRemoteProviders
+                        .subtracting(loadedProviderNames)
+                        .sorted()
                     modelsSubsection(
                         label: "Remote (\(viewModel.discoveredRemoteModels.count))",
                         isCollapsed: $remoteModelsCollapsed
@@ -1069,6 +1077,16 @@ public struct SettingsView: View {
                                         collapsed: $collapsedRemoteProviders
                                     )
                                 )
+                            }
+                            ForEach(pendingProviders, id: \.self) { provider in
+                                HStack(spacing: 8) {
+                                    Text(provider)
+                                        .font(.system(size: 13, weight: .medium))
+                                    Spacer()
+                                    ProgressView()
+                                        .controlSize(.small)
+                                }
+                                .padding(.vertical, 8)
                             }
                         }
                     }

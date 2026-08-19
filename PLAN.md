@@ -22,8 +22,7 @@ The product remains a focused macOS local-model server and management app:
 
 Last audited: 2026-08-19.
 
-Current branch: `main` (synced with `orangepi/main` through Phase 16,
-`c235635`).
+Current branch: `main` (synced with `orangepi/main`, `7fe6e8bc`).
 
 Current runtime pair:
 

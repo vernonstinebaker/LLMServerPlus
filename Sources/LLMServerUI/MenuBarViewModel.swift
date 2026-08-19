@@ -23,6 +23,8 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var benchmarkDiagnostics: BenchmarkDiagnostics = .noResult
     @Published public private(set) var discoveredLocalModels: [LocalModelInfo] = []
     @Published public private(set) var discoveredRemoteModels: [LocalModelInfo] = []
+    @Published public private(set) var localModelCount = 0
+    @Published public private(set) var remoteModelCount = 0
     @Published public private(set) var loadingRemoteProviders: Set<String> = []
     @Published public private(set) var requestLog: [RequestLogEntry] = []
     @Published public private(set) var inferenceLog: [RequestLogEntry] = []
@@ -115,7 +117,9 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func refreshDiagnostics(includeModels: Bool = false) async {
         reloadPersistedConfig()
+        async let modelCountsTask = Self.loadModelCounts(config: config)
         let diagnostics = await Self.loadRuntimeDiagnostics(config: config, includeModels: includeModels)
+        let modelCounts = await modelCountsTask
         endpointReachable = diagnostics.endpointReachable
         providerState = diagnostics.providerState
         mcpState = diagnostics.mcpState
@@ -126,7 +130,16 @@ public final class MenuBarViewModel: ObservableObject {
         memoryDiagnostics = diagnostics.memory
         modelDiagnostics = diagnostics.models
         benchmarkDiagnostics = diagnostics.benchmarks
+        localModelCount = modelCounts.local
+        remoteModelCount = modelCounts.remote
         lastDiagnosticsRefreshDate = Date()
+    }
+
+    public func refreshModelCounts() async {
+        reloadPersistedConfig()
+        let counts = await Self.loadModelCounts(config: config)
+        localModelCount = counts.local
+        remoteModelCount = counts.remote
     }
 
     public func refreshModelsDiagnostics() async {
@@ -209,6 +222,7 @@ public final class MenuBarViewModel: ObservableObject {
     ) async {
         if let serverLocal = await fetcher(snapshot) {
             discoveredLocalModels = serverLocal
+            localModelCount = serverLocal.count
             return
         }
         discoveredLocalModels = await Task.detached {
@@ -221,6 +235,7 @@ public final class MenuBarViewModel: ObservableObject {
                 )
             }
         }.value
+        localModelCount = discoveredLocalModels.count
     }
 
     private func fetchRemoteModelsProgressively(snapshot: ServerConfig) async {
@@ -250,6 +265,7 @@ public final class MenuBarViewModel: ObservableObject {
             }
         }
         loadingRemoteProviders = []
+        remoteModelCount = discoveredRemoteModels.count
     }
 
     public func fetchLog() async {
@@ -521,6 +537,7 @@ public final class MenuBarViewModel: ObservableObject {
             while !Task.isCancelled {
                 await refreshProviderDiagnostics()
                 await refreshMCPDiagnostics()
+                await refreshModelCounts()
                 try? await Task.sleep(for: interval)
             }
         }
@@ -692,6 +709,44 @@ public final class MenuBarViewModel: ObservableObject {
         } catch {
             return config.providers.map { ProviderDiagnostic(name: $0.name, state: .unhealthy) }
         }
+    }
+
+    public nonisolated static func loadModelCounts(config: ServerConfig) async -> ModelCounts {
+        async let local = loadLocalModelCount(config: config)
+        async let remote = loadRemoteModelCount(config: config)
+        return ModelCounts(local: await local, remote: await remote)
+    }
+
+    private nonisolated static func loadLocalModelCount(config: ServerConfig) async -> Int {
+        if let url = config.localURL(path: "/models/local/health") {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 5
+            if
+                let (data, response) = try? await URLSession.shared.data(for: request),
+                (response as? HTTPURLResponse)?.statusCode == 200,
+                let health = try? JSONCoding.decode(LocalModelsHealthResponse.self, from: data)
+            {
+                return health.modelCount
+            }
+        }
+        return await Task.detached {
+            LocalModelListing().countModels(at: config.modelsDirectory)
+        }.value
+    }
+
+    private nonisolated static func loadRemoteModelCount(config: ServerConfig) async -> Int {
+        guard config.providers.contains(where: \.enabled) else { return 0 }
+        guard let url = config.localURL(path: "/models/remote/health") else { return 0 }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        guard
+            let (data, response) = try? await URLSession.shared.data(for: request),
+            (response as? HTTPURLResponse)?.statusCode == 200,
+            let health = try? JSONCoding.decode(RemoteModelsHealthResponse.self, from: data) else
+        {
+            return 0
+        }
+        return health.modelCount
     }
 
     nonisolated static func loadMCPDiagnostics(

@@ -22,6 +22,7 @@ public final class MenuBarViewModel: ObservableObject {
     @Published public private(set) var benchmarkDiagnostics: BenchmarkDiagnostics = .noResult
     @Published public private(set) var discoveredLocalModels: [LocalModelInfo] = []
     @Published public private(set) var discoveredRemoteModels: [LocalModelInfo] = []
+    @Published public private(set) var loadingRemoteProviders: Set<String> = []
     @Published public private(set) var requestLog: [RequestLogEntry] = []
     @Published public private(set) var inferenceLog: [RequestLogEntry] = []
     @Published public private(set) var lastDiagnosticsRefreshDate: Date?
@@ -36,10 +37,8 @@ public final class MenuBarViewModel: ObservableObject {
     private let diagnosticsProvider: @Sendable (ServerConfig) async -> RuntimeDiagnostics
     private let configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)?
     private let launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)?
-    private let serverModelsFetcher: @Sendable (ServerConfig) async -> (
-        local: [LocalModelInfo]?,
-        remote: [LocalModelInfo]?
-    )
+    private let serverModelsFetcher: @Sendable (ServerConfig) async -> [LocalModelInfo]?
+    private let providerModelsFetcher: @Sendable (ServerConfig, String) async -> [LocalModelInfo]
     private var diagnosticsTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
@@ -53,11 +52,8 @@ public final class MenuBarViewModel: ObservableObject {
         diagnosticsProvider: @escaping @Sendable (ServerConfig) async -> RuntimeDiagnostics,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
         launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)? = nil,
-        serverModelsFetcher: (@Sendable (ServerConfig) async -> (
-            local: [LocalModelInfo]?,
-            remote: [LocalModelInfo]?
-        ))? =
-            nil
+        serverModelsFetcher: (@Sendable (ServerConfig) async -> [LocalModelInfo]?)? = nil,
+        providerModelsFetcher: (@Sendable (ServerConfig, String) async -> [LocalModelInfo])? = nil
     ) {
         self.store = store
         self.quitAction = quitAction
@@ -68,17 +64,14 @@ public final class MenuBarViewModel: ObservableObject {
         self.configMutator = configMutator
         self.launchAtLoginToggle = launchAtLoginToggle
         self.serverModelsFetcher = serverModelsFetcher ?? { config in
-            async let local = MenuBarViewModel.fetchModelsFromServer(
+            await MenuBarViewModel.fetchModelsFromServer(
                 config: config,
                 path: "/v1/models/local",
                 timeout: 30
             )
-            async let remote = MenuBarViewModel.fetchModelsFromServer(
-                config: config,
-                path: "/v1/models/remote",
-                timeout: 15
-            )
-            return await (local: local, remote: remote)
+        }
+        self.providerModelsFetcher = providerModelsFetcher ?? { config, providerName in
+            await Self.fetchProviderModelsFromServer(config: config, providerName: providerName) ?? []
         }
 
         let initialConfig = (try? store.loadConfig()) ?? ServerConfig()
@@ -188,21 +181,59 @@ public final class MenuBarViewModel: ObservableObject {
     public func scanModels() {
         let snapshot = config
         let directory = snapshot.modelsDirectory
-        let fetcher = serverModelsFetcher
+        let localFetcher = serverModelsFetcher
         scanTask?.cancel()
         scanTask = Task { [weak self] in
             guard let self else { return }
-            let (serverLocal, serverRemote) = await fetcher(snapshot)
-            guard !Task.isCancelled else { return }
-            if let serverLocal {
-                discoveredLocalModels = serverLocal
-            } else {
-                discoveredLocalModels = await Task.detached { Self.discoverModels(in: directory) }.value
+            async let localTask: Void = fetchLocalModels(
+                snapshot: snapshot,
+                directory: directory,
+                fetcher: localFetcher
+            )
+            async let remoteTask: Void = fetchRemoteModelsProgressively(snapshot: snapshot)
+            _ = await (localTask, remoteTask)
+        }
+    }
+
+    private func fetchLocalModels(
+        snapshot: ServerConfig,
+        directory: String,
+        fetcher: @Sendable (ServerConfig) async -> [LocalModelInfo]?
+    ) async {
+        if let serverLocal = await fetcher(snapshot) {
+            discoveredLocalModels = serverLocal
+            return
+        }
+        discoveredLocalModels = await Task.detached { Self.discoverModels(in: directory) }.value
+    }
+
+    private func fetchRemoteModelsProgressively(snapshot: ServerConfig) async {
+        let providers = snapshot.providers.filter(\.enabled)
+        discoveredRemoteModels = []
+        loadingRemoteProviders = Set(providers.map(\.name))
+        guard !providers.isEmpty else {
+            loadingRemoteProviders = []
+            return
+        }
+
+        let providerFetcher = providerModelsFetcher
+        await withTaskGroup(of: (String, [LocalModelInfo]).self) { group in
+            for provider in providers {
+                let name = provider.name
+                group.addTask {
+                    let models = await providerFetcher(snapshot, name)
+                    return (name, models)
+                }
             }
-            if let serverRemote {
-                discoveredRemoteModels = serverRemote
+
+            for await (providerName, models) in group {
+                guard !Task.isCancelled else { return }
+                loadingRemoteProviders.remove(providerName)
+                discoveredRemoteModels.append(contentsOf: models)
+                discoveredRemoteModels.sort { $0.id < $1.id }
             }
         }
+        loadingRemoteProviders = []
     }
 
     public func fetchLog() async {
@@ -528,6 +559,18 @@ public final class MenuBarViewModel: ObservableObject {
         scanTask?.cancel()
     }
 
+    private nonisolated static func fetchProviderModelsFromServer(
+        config: ServerConfig,
+        providerName: String
+    ) async -> [LocalModelInfo]? {
+        let encodedName = providerName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? providerName
+        return await fetchModelsFromServer(
+            config: config,
+            path: "/v1/providers/\(encodedName)/models",
+            timeout: 30
+        )
+    }
+
     private nonisolated static func fetchModelsFromServer(
         config: ServerConfig,
         path: String,
@@ -596,14 +639,22 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     private nonisolated static func directorySize(at path: String, fm: FileManager) -> Int64 {
-        guard let enumerator = fm.enumerator(atPath: path) else { return 0 }
+        guard
+            let contents = try? fm.contentsOfDirectory(
+                at: URL(fileURLWithPath: path),
+                includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
+                options: [.skipsHiddenFiles]
+            ) else { return 0 }
+
         var total: Int64 = 0
-        for case let file as String in enumerator {
-            let filePath = (path as NSString).appendingPathComponent(file)
-            let resolvedPath = (try? URL(fileURLWithPath: filePath).resolvingSymlinksInPath())?
-                .path ?? filePath
-            let attrs = try? fm.attributesOfItem(atPath: resolvedPath)
-            total += (attrs?[.size] as? Int64) ?? 0
+        for fileURL in contents where fileURL.pathExtension == "safetensors" {
+            let resolvedURL = fileURL.resolvingSymlinksInPath()
+            if
+                let values = try? resolvedURL.resourceValues(forKeys: [.fileSizeKey]),
+                let fileSize = values.fileSize
+            {
+                total += Int64(fileSize)
+            }
         }
         return total
     }

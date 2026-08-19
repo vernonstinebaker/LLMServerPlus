@@ -220,6 +220,7 @@ enum CLICommandRunner {
             distributedInference: config.distributedInference
         )
         let providers = buildProviders(from: config)
+        let remoteModelCache = RemoteModelListCache()
         let service: any ModelService = providers.isEmpty
             ? localService
             : ModelServiceRouter(localService: localService, providers: providers)
@@ -296,7 +297,13 @@ enum CLICommandRunner {
         let remoteModelListerFactory: @Sendable (ServerConfig) async
             -> (@Sendable () async -> [ModelInfo]) = { newConfig in
                 let newProviders = buildProviders(from: newConfig)
-                return buildRemoteLister(from: newProviders)
+                return buildRemoteLister(from: newProviders, cache: remoteModelCache)
+            }
+
+        let remoteProviderListerFactory: @Sendable (ServerConfig) async
+            -> (@Sendable (String) async -> [ModelInfo]) = { newConfig in
+                let newProviders = buildProviders(from: newConfig)
+                return buildRemoteProviderLister(from: newProviders, cache: remoteModelCache)
             }
 
         let server = LLMServer(
@@ -304,10 +311,12 @@ enum CLICommandRunner {
             modelService: service,
             mcpService: mcpService,
             localModelLister: { await localService.listModels() },
-            remoteModelLister: buildRemoteLister(from: providers),
+            remoteModelLister: buildRemoteLister(from: providers, cache: remoteModelCache),
+            remoteProviderLister: buildRemoteProviderLister(from: providers, cache: remoteModelCache),
             modelServiceFactory: modelServiceFactory,
             localModelListerFactory: localModelListerFactory,
             remoteModelListerFactory: remoteModelListerFactory,
+            remoteProviderListerFactory: remoteProviderListerFactory,
             mcpServiceFactory: { config in
                 buildMCPService(from: config)
             },
@@ -323,9 +332,11 @@ enum CLICommandRunner {
         )
     }
 
-    static func buildRemoteLister(from providers: [String: any ProviderService]) -> @Sendable () async -> [ModelInfo] {
-        let cache = RemoteModelListCache()
-        return {
+    static func buildRemoteLister(
+        from providers: [String: any ProviderService],
+        cache: RemoteModelListCache = RemoteModelListCache()
+    ) -> @Sendable () async -> [ModelInfo] {
+        {
             await withTaskGroup(of: [ModelInfo].self) { group in
                 for (name, provider) in providers {
                     group.addTask { await cache.models(providerName: name, provider: provider) }
@@ -336,6 +347,16 @@ enum CLICommandRunner {
                 }
                 return all.sorted { $0.id < $1.id }
             }
+        }
+    }
+
+    static func buildRemoteProviderLister(
+        from providers: [String: any ProviderService],
+        cache: RemoteModelListCache
+    ) -> @Sendable (String) async -> [ModelInfo] {
+        { name in
+            guard let provider = providers[name] else { return [] }
+            return await cache.models(providerName: name, provider: provider)
         }
     }
 

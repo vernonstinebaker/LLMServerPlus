@@ -36,6 +36,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         shutdownHandler: (@Sendable () async -> Void)? = nil,
         localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+        remoteProviderLister: (@Sendable (String) async -> [ModelInfo])? = nil,
         configProvider: (@Sendable () -> ServerConfig)? = nil,
         diskLoader: (@Sendable () -> ServerConfig?)? = nil
     ) {
@@ -65,10 +66,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
         let localLister: @Sendable () async -> [ModelInfo] = localModelLister ?? { await modelService.listModels() }
         let remoteLister: @Sendable () async -> [ModelInfo] = remoteModelLister ?? { [] }
+        let remoteProviderListerClosure: @Sendable (String) async -> [ModelInfo] = remoteProviderLister ?? { _ in [] }
         modelsHandler = ModelsHandler(
             localLister: localLister,
             remoteLister: remoteLister,
             modelsDirectory: config.modelsDirectory,
+            remoteProviderLister: remoteProviderListerClosure,
             unloadCachedModels: { try await modelService.unloadCachedModels() }
         )
 
@@ -742,6 +745,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case let .v1ProviderHealth(name):
             log.shouldLog = false
             let (status, body) = await providersHandler.handleHealth(name: name)
+            log.status = status
+            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            return true
+        case let .v1ProviderModelsGet(name):
+            log.shouldLog = false
+            let (status, body) = await modelsHandler.handleGetRemoteProvider(name: name)
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true

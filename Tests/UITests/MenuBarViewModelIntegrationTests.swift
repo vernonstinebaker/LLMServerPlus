@@ -31,7 +31,7 @@ struct ModelScanIntegrationTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() },
-            serverModelsFetcher: { _ in (nil, nil) }
+            serverModelsFetcher: { _ in nil }
         )
 
         viewModel.scanModels()
@@ -115,7 +115,7 @@ struct ModelScanIntegrationTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() },
-            serverModelsFetcher: { _ in (nil, nil) }
+            serverModelsFetcher: { _ in nil }
         )
 
         viewModel.scanModels()
@@ -146,7 +146,7 @@ struct ModelScanIntegrationTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics() },
-            serverModelsFetcher: { _ in (nil, nil) }
+            serverModelsFetcher: { _ in nil }
         )
 
         viewModel.scanModels()

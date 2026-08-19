@@ -7,12 +7,14 @@ struct ModelsHandlerTests {
     private func makeHandler(
         localModels: [ModelInfo] = [],
         remoteModels: [ModelInfo] = [],
+        remoteProviderModels: @escaping @Sendable (String) async -> [ModelInfo] = { _ in [] },
         directory: String = "/tmp/models"
     ) -> ModelsHandler {
         ModelsHandler(
             localLister: { localModels },
             remoteLister: { remoteModels },
-            modelsDirectory: directory
+            modelsDirectory: directory,
+            remoteProviderLister: remoteProviderModels
         )
     }
 
@@ -142,6 +144,23 @@ struct ModelsHandlerTests {
         let data = try #require(body.data(using: .utf8))
         let obj = try #require(try? JSONSerialization.jsonObject(with: data) as? [String: Any])
         #expect(obj["modelCount"] as? Int == 3)
+    }
+
+    @Test("handleGetRemoteProvider returns models for one provider")
+    func getRemoteProviderModels() async throws {
+        let remote = [
+            ModelInfo(id: "Openrouter/gpt-4", name: "gpt-4", path: "", sizeBytes: 0, format: .safetensors)
+        ]
+        let handler = makeHandler(remoteProviderModels: { name in
+            name == "Openrouter" ? remote : []
+        })
+        let (status, body) = await handler.handleGetRemoteProvider(name: "Openrouter")
+        #expect(status.code == 200)
+        let data = try #require(body.data(using: .utf8))
+        let obj = try #require(try? JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let items = try #require(obj["data"] as? [[String: Any]])
+        #expect(items.count == 1)
+        #expect(items[0]["id"] as? String == "Openrouter/gpt-4")
     }
 
     // MARK: - handleUnload

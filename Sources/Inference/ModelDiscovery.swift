@@ -5,6 +5,11 @@ import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
 
+public enum ModelScanDetail: Sendable {
+    case listing
+    case full
+}
+
 public struct ModelDiscovery {
     private let fm: FileManager
 
@@ -12,11 +17,11 @@ public struct ModelDiscovery {
         fm = fileManager
     }
 
-    public func scanModels(at rootPath: String) -> [ModelInfo] {
-        scanModels(at: URL(filePath: rootPath, directoryHint: .isDirectory))
+    public func scanModels(at rootPath: String, detail: ModelScanDetail = .listing) -> [ModelInfo] {
+        scanModels(at: URL(filePath: rootPath, directoryHint: .isDirectory), detail: detail)
     }
 
-    public func scanModels(at rootURL: URL) -> [ModelInfo] {
+    public func scanModels(at rootURL: URL, detail: ModelScanDetail = .listing) -> [ModelInfo] {
         guard fm.fileExists(atPath: rootURL.path) else { return [] }
 
         var models: [ModelInfo] = []
@@ -46,8 +51,13 @@ public struct ModelDiscovery {
                 let quantBits = quantizationBits(from: config)
                 let modDate = modificationDate(at: repoDir)
 
-                var caps = capabilities(at: repoDir, modelID: id)
-                if caps.unsupportedReason == nil {
+                var caps = capabilities(
+                    at: repoDir,
+                    modelID: id,
+                    config: config,
+                    includeTemplateHints: detail == .full
+                )
+                if detail == .full, caps.unsupportedReason == nil {
                     caps.unsupportedReason = validationReason(at: repoDir, config: config)
                 }
 
@@ -64,7 +74,7 @@ public struct ModelDiscovery {
                     path: repoDir.path,
                     sizeBytes: size,
                     format: .safetensors,
-                    contextLength: contextLength(at: repoDir),
+                    contextLength: contextLength(from: config),
                     capabilities: caps,
                     quantizationBits: quantBits,
                     modificationDate: modDate,
@@ -115,8 +125,13 @@ public struct ModelDiscovery {
         capabilities(at: URL(filePath: path), modelID: modelID)
     }
 
-    public func capabilities(at url: URL, modelID: String? = nil) -> ModelCapabilities {
-        let config = jsonObject(at: url.appendingPathComponent("config.json"))
+    public func capabilities(
+        at url: URL,
+        modelID: String? = nil,
+        config: [String: Any]? = nil,
+        includeTemplateHints: Bool = true
+    ) -> ModelCapabilities {
+        let config = config ?? jsonObject(at: url.appendingPathComponent("config.json"))
         let modelType = (config["model_type"] as? String)?.lowercased() ?? ""
         let architectures = (config["architectures"] as? [String] ?? []).map { $0.lowercased() }
         let id = (modelID ?? url.lastPathComponent).lowercased()
@@ -137,14 +152,21 @@ public struct ModelDiscovery {
         let embeddings = isEmbeddingModel(modelType: modelType, architectures: architectures, id: id)
         let textGeneration = !embeddings
         let visionInput = textGeneration && isVisionModel(at: url)
-        let chatTemplate = templateText(at: url).lowercased()
-        let toolCalling = chatTemplate.contains("tool_call")
-            || chatTemplate.contains("tools")
-            || chatTemplate.contains("<function")
-        let thinking = chatTemplate.contains("reasoning_content")
-            || chatTemplate.contains("enable_thinking")
-            || chatTemplate.contains("<think")
-            || modelType.contains("qwen3")
+        let toolCalling: Bool
+        let thinking: Bool
+        if includeTemplateHints {
+            let chatTemplate = templateText(at: url).lowercased()
+            toolCalling = chatTemplate.contains("tool_call")
+                || chatTemplate.contains("tools")
+                || chatTemplate.contains("<function")
+            thinking = chatTemplate.contains("reasoning_content")
+                || chatTemplate.contains("enable_thinking")
+                || chatTemplate.contains("<think")
+                || modelType.contains("qwen3")
+        } else {
+            toolCalling = false
+            thinking = modelType.contains("qwen3") || modelType.contains("reason")
+        }
         return ModelCapabilities(
             textGeneration: textGeneration,
             visionInput: visionInput,
@@ -338,8 +360,7 @@ public struct ModelDiscovery {
 
     // MARK: - Private helpers
 
-    private func contextLength(at url: URL) -> Int64? {
-        let config = jsonObject(at: url.appendingPathComponent("config.json"))
+    private func contextLength(from config: [String: Any]) -> Int64? {
         let keys = ["max_position_embeddings", "sliding_window", "model_max_length", "max_sequence_length"]
         for key in keys {
             if let int = config[key] as? Int {
@@ -350,6 +371,10 @@ public struct ModelDiscovery {
             }
         }
         return nil
+    }
+
+    private func contextLength(at url: URL) -> Int64? {
+        contextLength(from: jsonObject(at: url.appendingPathComponent("config.json")))
     }
 
     private func isEmbeddingModel(modelType: String, architectures: [String], id: String) -> Bool {

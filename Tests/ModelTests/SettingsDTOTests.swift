@@ -76,6 +76,20 @@ struct SettingsDTOTests {
         #expect(patched.draftModelPaths == paths)
     }
 
+    @Test("Settings DTO and patch persist speculativeBlockSize")
+    func speculativeBlockSizeSettingsRoundTrip() throws {
+        let config = ServerConfig(speculativeBlockSize: 8)
+        let data = try JSONCoding.encode(SettingsDTO(from: config))
+        let decoded = try JSONCoding.decode(SettingsDTO.self, from: data)
+        #expect(decoded.speculativeBlockSize == 8)
+        #expect(decoded.apply(to: ServerConfig()).speculativeBlockSize == 8)
+
+        var patch = SettingsPatchDTO()
+        patch.speculativeBlockSize = 2
+        let patched = patch.apply(to: ServerConfig())
+        #expect(patched.speculativeBlockSize == 2)
+    }
+
     @Test("SettingsDTO decode without localWiredLimitMB defaults to nil")
     func dtoDecodeWithoutWiredLimit() throws {
         let json = Data(

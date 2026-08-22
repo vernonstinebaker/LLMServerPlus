@@ -202,12 +202,14 @@ struct MenuBarActionProtocolTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
         viewModel.editableConfig.speculativeDecodingProfile = .dflash
+        viewModel.editableConfig.speculativeBlockSize = 8
         viewModel.editableConfig.draftModelPaths = ["org/target": "org/drafter"]
 
         try await viewModel.saveSettings()
 
         let persisted = try store.loadConfig()
         #expect(persisted.speculativeDecodingProfile == .dflash)
+        #expect(persisted.speculativeBlockSize == 8)
         #expect(persisted.draftModelPaths == ["org/target": "org/drafter"])
     }
 }

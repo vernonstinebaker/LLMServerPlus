@@ -36,14 +36,17 @@ public struct SpeculativeDecodingResolver {
         modelsDirectory: String,
         profile: SpeculativeDecodingProfile,
         draftModelPaths: [String: String],
-        cachedListing: [ModelInfo]? = nil
+        cachedListing: [ModelInfo]? = nil,
+        defaultBlockSize: Int = SpeculativeDecodingLimits.defaultBlockSize
     ) -> SpeculativeDecodingResolution {
+        let blockSize = SpeculativeDecodingLimits.clampBlockSize(request.blockSize ?? defaultBlockSize)
         let requestOverrides = request.draftStrategy != nil || request.drafterPath != nil || request.draftModel != nil
         if requestOverrides {
             return resolveRequestOverrides(
                 request: request,
                 modelsDirectory: modelsDirectory,
-                profile: profile
+                profile: profile,
+                defaultBlockSize: blockSize
             )
         }
 
@@ -54,17 +57,18 @@ public struct SpeculativeDecodingResolver {
         if profile == .auto || profile == .mtp {
             let mtp = resolveMTP(
                 targetModelID: request.model,
-                blockSize: 4,
+                blockSize: blockSize,
                 modelsDirectory: modelsDirectory,
                 profile: profile,
-                cachedListing: cachedListing
+                cachedListing: cachedListing,
+                configuredDrafter: draftModelPaths[request.model]
             )
             if mtp.isActive || profile == .mtp {
                 return mtp
             }
         }
 
-        guard let strategy = strategy(for: profile) else {
+        guard let strategy = strategy(for: profile, blockSize: blockSize) else {
             return fallback(profile: profile, reason: "speculative decoding profile has no strategy")
         }
         if let configuredPath = draftModelPaths[request.model] {
@@ -99,13 +103,14 @@ public struct SpeculativeDecodingResolver {
     private func resolveRequestOverrides(
         request: OpenAIModels.ChatCompletionRequest,
         modelsDirectory: String,
-        profile: SpeculativeDecodingProfile
+        profile: SpeculativeDecodingProfile,
+        defaultBlockSize: Int
     ) -> SpeculativeDecodingResolution {
         if request.draftStrategy?.lowercased() == "mtp" {
             if let draftModel = request.draftModel {
                 return resolveMTP(
                     targetModelID: request.model,
-                    blockSize: request.blockSize ?? 4,
+                    blockSize: defaultBlockSize,
                     modelsDirectory: modelsDirectory,
                     profile: profile,
                     adapterModelID: draftModel
@@ -113,7 +118,7 @@ public struct SpeculativeDecodingResolver {
             }
             return resolveMTP(
                 targetModelID: request.model,
-                blockSize: request.blockSize ?? 4,
+                blockSize: defaultBlockSize,
                 modelsDirectory: modelsDirectory,
                 profile: profile
             )
@@ -127,7 +132,7 @@ public struct SpeculativeDecodingResolver {
             }
             return .init(profile: profile, drafterPath: drafterURL.path)
         }
-        guard let strategy = strategy(for: request) else {
+        guard let strategy = strategy(for: request, blockSize: defaultBlockSize) else {
             return fallback(profile: profile, reason: "request draft strategy is missing or unsupported")
         }
         guard let candidate = request.drafterPath ?? request.draftModel else {
@@ -149,7 +154,8 @@ public struct SpeculativeDecodingResolver {
         modelsDirectory: String,
         profile: SpeculativeDecodingProfile,
         adapterModelID: String? = nil,
-        cachedListing: [ModelInfo]? = nil
+        cachedListing: [ModelInfo]? = nil,
+        configuredDrafter: String? = nil
     ) -> SpeculativeDecodingResolution {
         guard
             let targetURL = modelURL(for: targetModelID, in: modelsDirectory),
@@ -176,6 +182,16 @@ public struct SpeculativeDecodingResolver {
                 profile: profile,
                 strategy: .mtp(blockSize: blockSize),
                 drafterPath: adapterURL.path
+            )
+        }
+        if
+            let configuredDrafter,
+            let configuredURL = mtpURL(for: configuredDrafter, in: modelsDirectory)
+        {
+            return .init(
+                profile: profile,
+                strategy: .mtp(blockSize: blockSize),
+                drafterPath: configuredURL.path
             )
         }
         if
@@ -235,22 +251,35 @@ public struct SpeculativeDecodingResolver {
         return .init(profile: profile, strategy: strategy, drafterPath: drafterURL.path)
     }
 
-    private func strategy(for request: OpenAIModels.ChatCompletionRequest) -> DraftStrategy? {
+    private func strategy(for request: OpenAIModels.ChatCompletionRequest, blockSize: Int) -> DraftStrategy? {
         switch request.draftStrategy?.lowercased() {
-        case "dflash": .dflash(blockSize: request.blockSize ?? 4)
-        case "ddtree": .ddtree(branchingBudget: request.branchingBudget ?? 16, blockSize: request.blockSize ?? 4)
-        case "mtp": .mtp(blockSize: request.blockSize ?? 4)
+        case "dflash": .dflash(blockSize: blockSize)
+        case "ddtree": .ddtree(branchingBudget: request.branchingBudget ?? 16, blockSize: blockSize)
+        case "mtp": .mtp(blockSize: blockSize)
         default: nil
         }
     }
 
-    private func strategy(for profile: SpeculativeDecodingProfile) -> DraftStrategy? {
+    private func strategy(for profile: SpeculativeDecodingProfile, blockSize: Int) -> DraftStrategy? {
         switch profile {
-        case .auto, .dflash: .dflash(blockSize: 4)
-        case .ddtree: .ddtree(branchingBudget: 16, blockSize: 4)
-        case .mtp: .mtp(blockSize: 4)
+        case .auto, .dflash: .dflash(blockSize: blockSize)
+        case .ddtree: .ddtree(branchingBudget: 16, blockSize: blockSize)
+        case .mtp: .mtp(blockSize: blockSize)
         case .off: nil
         }
+    }
+
+    private func mtpURL(for drafter: String, in modelsDirectory: String) -> URL? {
+        let candidates = [
+            drafterURL(drafter, isModelID: false, in: modelsDirectory),
+            modelURL(for: drafter, in: modelsDirectory)
+        ]
+        for url in candidates.compactMap(\.self) {
+            if discovery.isValidModel(at: url), discovery.isMTPDrafter(at: url) {
+                return url
+            }
+        }
+        return nil
     }
 
     private func modelURL(for modelID: String, in modelsDirectory: String) -> URL? {

@@ -176,6 +176,53 @@ struct DiagnosticsHandlerTests {
         #expect(decoded == diagnostics)
         #expect(decoded.speculativeActive)
         #expect(decoded.activeDraftStrategy == "ddtree")
+        #expect(decoded.lastGenerationStats == nil)
+        #expect(decoded.speculativeBlockSize == 4)
+    }
+
+    @Test("handleRuntimeDiagnostics encodes last generation stats")
+    func handleRuntimeDiagnosticsEncodesLastGenerationStats() async throws {
+        let stats = GenerationRuntimeStats(
+            decodeTokensPerSecond: 33,
+            acceptedDraftTokens: 9,
+            acceptanceRate: 0.5,
+            blockSize: 4
+        )
+        let diagnostics = LocalRuntimeDiagnostics(
+            backendIdentifier: "mlx",
+            streamMode: .scopedNewStream,
+            appliedWiredLimitMB: nil,
+            lastGenerationStats: stats,
+            speculativeBlockSize: 8
+        )
+        let handler = DiagnosticsHandler(
+            statsProvider: { PrefixCacheStats() },
+            runtimeProvider: { diagnostics },
+            distributedProvider: {
+                DistributedInferenceDiagnostics(
+                    configuredMode: .off,
+                    effectiveMode: "local-only",
+                    discoveryEnabled: false,
+                    staticPeerCount: 0,
+                    trustMode: .tofu,
+                    jacclAvailable: false,
+                    anyDistributedBackendAvailable: false,
+                    executionReady: false,
+                    recommendedAction: "disabled",
+                    notes: []
+                )
+            },
+            modelsProvider: { ModelsDiagnostics(models: [], activeModelID: nil) },
+            memoryProvider: {
+                MemoryDiagnostics(physicalMemoryBytes: 1, mlxMemoryCacheLimitBytes: nil, appliedWiredLimitMB: nil)
+            },
+            benchmarksProvider: { .noResult }
+        )
+        let (_, body) = await handler.handleRuntimeDiagnostics()
+        let data = try #require(body.data(using: .utf8))
+        let decoded = try JSONDecoder().decode(LocalRuntimeDiagnostics.self, from: data)
+        #expect(decoded.lastGenerationStats == stats)
+        #expect(decoded.speculativeBlockSize == 8)
     }
 
     @Test("new diagnostics handlers encode injected values")

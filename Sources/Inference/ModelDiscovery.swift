@@ -180,6 +180,14 @@ public struct ModelDiscovery {
             .filter { model in
                 model.id.hasPrefix(parts[0] + "/") && candidateNames.contains(model.name.lowercased())
             }
+            .sorted { lhs, rhs in
+                let left = draftCandidateRank(name: lhs.name, targetName: targetName)
+                let right = draftCandidateRank(name: rhs.name, targetName: targetName)
+                if left != right {
+                    return left < right
+                }
+                return lhs.id < rhs.id
+            }
             .map(\.id)
     }
 
@@ -374,6 +382,8 @@ public struct ModelDiscovery {
             }
     }
 
+    private static let knownQuants = ["4bit", "8bit", "bf16", "mxfp8", "nvfp4", "mxfp4"]
+
     private func knownDraftNames(for targetName: String) -> Set<String> {
         var names: Set<String> = []
         for suffix in ["draft", "drafter", "dflash"] {
@@ -383,13 +393,39 @@ public struct ModelDiscovery {
                 names.insert(mlxReplaced)
             }
         }
-        for quant in ["4bit", "8bit", "bf16", "mxfp8", "nvfp4", "mxfp4"] {
-            let suffix = "-\(quant)"
-            guard targetName.hasSuffix(suffix) else { continue }
-            let stem = String(targetName.dropLast(suffix.count))
-            names.insert("\(stem)-mtp-\(quant)")
+        if let stem = mtpStem(for: targetName) {
+            for quant in Self.knownQuants {
+                names.insert("\(stem)-mtp-\(quant)")
+            }
         }
         return names
+    }
+
+    private func mtpStem(for targetName: String) -> String? {
+        for quant in Self.knownQuants {
+            let suffix = "-\(quant)"
+            guard targetName.hasSuffix(suffix) else { continue }
+            return String(targetName.dropLast(suffix.count))
+        }
+        return nil
+    }
+
+    private func draftCandidateRank(name: String, targetName: String) -> Int {
+        let lower = name.lowercased()
+        if lower.hasSuffix("-mtp-bf16") {
+            return 0
+        }
+        if let stem = mtpStem(for: targetName) {
+            for quant in Self.knownQuants where targetName.hasSuffix("-\(quant)") {
+                if lower == "\(stem)-mtp-\(quant)" {
+                    return 1
+                }
+            }
+            if lower.contains("-mtp-") {
+                return 2
+            }
+        }
+        return 3
     }
 
     private func isVisionModelType(modelType: String, architectures: [String], config: [String: Any]) -> Bool {

@@ -1,0 +1,8 @@
+Write a one-paragraph explanation of how a KV cache speeds up transformer decoding.
+List three differences between speculative decoding and ordinary autoregressive decoding.
+Give a short Swift example that clamps an integer into the range 1...8.
+Explain why BF16 MTP heads can beat 4-bit MTP heads at 27B scale.
+Summarize prefix caching in two sentences for a local MLX server.
+What is time-to-first-token, and what work does it usually include?
+Describe greedy decoding versus temperature sampling in one paragraph.
+Name two reasons an MTP sidecar might be rejected and the request fall back to serial decode.

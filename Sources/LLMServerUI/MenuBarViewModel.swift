@@ -801,7 +801,7 @@ public final class MenuBarViewModel: ObservableObject {
     public nonisolated static func loadModelCounts(config: ServerConfig) async -> ModelCounts {
         async let local = loadLocalModelCount(config: config)
         async let remote = loadRemoteModelCount(config: config)
-        return ModelCounts(local: await local, remote: await remote)
+        return await ModelCounts(local: local, remote: remote)
     }
 
     private nonisolated static func loadLocalModelCount(config: ServerConfig) async -> Int {
@@ -989,5 +989,4 @@ public final class MenuBarViewModel: ObservableObject {
     private nonisolated static func configData(_ config: ServerConfig) -> Data? {
         try? JSONCoding.encode(config)
     }
-
 }

@@ -18,6 +18,7 @@ private struct ModelQuantizationConfig: Decodable {
 public final class MLXService: ModelService, @unchecked Sendable {
     private actor SpeculativeDiagnostics {
         private var resolution: SpeculativeDecodingResolution
+        private var lastGenerationStats: GenerationRuntimeStats?
 
         init(profile: SpeculativeDecodingProfile) {
             resolution = .init(profile: profile, fallbackReason: "no speculative decoding request has run")
@@ -29,6 +30,14 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
         func current() -> SpeculativeDecodingResolution {
             resolution
+        }
+
+        func recordGenerationStats(_ stats: GenerationRuntimeStats) {
+            lastGenerationStats = stats.withBlockSize(resolution.strategy?.blockSize)
+        }
+
+        func lastGenerationStatsSnapshot() -> GenerationRuntimeStats? {
+            lastGenerationStats
         }
     }
 
@@ -128,6 +137,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     private let streamMode: MLXStreamMode
     private let appliedWiredLimitMB: Int?
     private let speculativeDecodingProfile: SpeculativeDecodingProfile
+    private let speculativeBlockSize: Int
     private let runtimeProfile: RuntimeProfile
     private let draftModelPaths: [String: String]
     private let prefixCachePolicy: PrefixCachePolicy
@@ -156,6 +166,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         localStreamMode: MLXStreamMode = .scopedNewStream,
         runtimeProfile: RuntimeProfile = .balanced,
         speculativeDecodingProfile: SpeculativeDecodingProfile = .off,
+        speculativeBlockSize: Int = SpeculativeDecodingLimits.defaultBlockSize,
         draftModelPaths: [String: String] = [:],
         prefixCachePolicy: PrefixCachePolicy = .init(),
         appliedWiredLimitMB: Int? = nil,
@@ -165,6 +176,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         streamMode = localStreamMode
         self.appliedWiredLimitMB = appliedWiredLimitMB
         self.speculativeDecodingProfile = speculativeDecodingProfile
+        self.speculativeBlockSize = SpeculativeDecodingLimits.clampBlockSize(speculativeBlockSize)
         self.runtimeProfile = runtimeProfile
         self.draftModelPaths = draftModelPaths
         self.prefixCachePolicy = prefixCachePolicy
@@ -270,6 +282,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 tools: request.tools ?? [],
                 toolChoice: request.toolChoice?.runtimeChoice
             )
+            if let stats = result.generationStats {
+                await speculativeDiagnostics.recordGenerationStats(stats)
+            }
 
             let choiceLogprobs: OpenAIModels.ChoiceLogprobs? = result.logprobs.isEmpty ? nil :
                 OpenAIModels.ChoiceLogprobs(content: result.logprobs.map { data in
@@ -431,6 +446,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     public func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
         let backendIdentifier = await runtime.backendIdentifier()
         let speculative = await speculativeDiagnostics.current()
+        let lastGenerationStats = await speculativeDiagnostics.lastGenerationStatsSnapshot()
         let activeModelID = await activeModelDiagnostics.current()
         let queueStatus = await runtime.queueStatusSnapshot()
         let cacheStats = await runtime.prefixCacheStats()
@@ -449,7 +465,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
             queueStatus: queueStatus,
             cacheStats: cacheStats,
             mlxMemoryCacheLimitBytes: Memory.cacheLimit,
-            rollingLatency: rollingLatency
+            rollingLatency: rollingLatency,
+            lastGenerationStats: lastGenerationStats,
+            speculativeBlockSize: speculativeBlockSize
         )
     }
 
@@ -552,7 +570,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             modelsDirectory: modelsDirectory,
             profile: speculativeDecodingProfile,
             draftModelPaths: draftModelPaths,
-            cachedListing: cachedModelsListing()
+            cachedListing: cachedModelsListing(),
+            defaultBlockSize: speculativeBlockSize
         )
         let parameters = GenerationParameters(
             temperature: Float(request.temperature ?? 0.7),
@@ -653,6 +672,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
         do {
             for try await event in eventStream {
                 try Task.checkCancellation()
+                if case let .generationStats(stats) = event {
+                    await speculativeDiagnostics.recordGenerationStats(stats)
+                }
                 guard
                     handleChatEvent(
                         event,
@@ -755,6 +777,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         case let .tokenLogprobs(data):
             pendingLogprobs.append(data)
             return true
+        case .generationStats:
+            return true
         }
     }
 
@@ -854,6 +878,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
         do {
             for try await event in eventStream {
                 try Task.checkCancellation()
+                if case let .generationStats(stats) = event {
+                    await speculativeDiagnostics.recordGenerationStats(stats)
+                }
                 guard
                     propagateNormalizedRuntimeEvent(
                         event,

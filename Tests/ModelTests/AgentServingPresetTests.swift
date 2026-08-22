@@ -26,6 +26,7 @@ struct AgentServingPresetTests {
         #expect(config.maxPrefixCachesPerModel == 2)
         #expect(config.maxPrefixKeyTokens == 512)
         #expect(config.enableDiskCache == false)
+        #expect(config.speculativeBlockSize == 4)
         #expect(config.draftModelPaths["mlx-community/Qwen3.8-27B-4bit"]
             == "mlx-community/Qwen3.8-27B-MTP-4bit")
     }

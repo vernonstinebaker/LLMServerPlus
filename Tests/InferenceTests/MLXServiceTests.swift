@@ -281,6 +281,28 @@ struct MLXServiceTests {
         #expect(generation?.draftModelPath != nil)
     }
 
+    @Test("profile mtp uses speculativeBlockSize when request has no block_size")
+    func profileMTPUsesSpeculativeBlockSize() async throws {
+        let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3_5","mtp_num_hidden_layers":1}"#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(
+            modelsDirectory: root,
+            runtime: runtime,
+            speculativeDecodingProfile: .mtp,
+            speculativeBlockSize: 8
+        )
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.draftStrategy == .mtp(blockSize: 8))
+    }
+
     @Test("MLXService accepts maxConcurrentInferenceSlots parameter")
     func acceptsConcurrencyParameter() async {
         let service = MLXService(modelsDirectory: "/tmp", maxConcurrentInferenceSlots: 4)
@@ -1400,6 +1422,50 @@ struct MLXServiceTests {
         #expect(response.choices.first?.logprobs?.content?.first?.topLogprobs.count == 2)
     }
 
+    @Test("completeChat records last generation stats on runtime diagnostics")
+    func completeChatRecordsLastGenerationStats() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+        let stats = GenerationRuntimeStats(
+            decodeTokensPerSecond: 41.5,
+            promptTokensPerSecond: 800,
+            generateTimeSeconds: 1.2,
+            promptTimeSeconds: 0.1,
+            proposedDraftTokens: 16,
+            acceptedDraftTokens: 12,
+            acceptanceRate: 0.75,
+            meanAcceptedPerRound: 3,
+            roundCount: 4,
+            blockSize: 4
+        )
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("ok"))
+                continuation.yield(.generationStats(stats))
+                continuation.yield(.usage(promptTokens: 8, completionTokens: 2))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(
+            modelsDirectory: root,
+            runtime: runtime,
+            speculativeBlockSize: 8
+        )
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        let diagnostics = await service.localRuntimeDiagnostics()
+        #expect(diagnostics.speculativeBlockSize == 8)
+        let recorded = try #require(diagnostics.lastGenerationStats)
+        #expect(recorded.decodeTokensPerSecond == 41.5)
+        #expect(recorded.acceptedDraftTokens == 12)
+        #expect(recorded.acceptanceRate == 0.75)
+        #expect(recorded.blockSize == 4)
+    }
+
     @Test("streamChat populates ChunkChoice.logprobs from tokenLogprobs events")
     func streamChatPopulatesChunkChoiceLogprobs() async throws {
         let root = try makeModelRoot()
@@ -1561,22 +1627,19 @@ private actor StubRuntime: GenerationSessionManaging {
             var loopDetected = false
             var logprobs: [TokenLogprobData] = []
             var toolInvocations: [ServiceToolInvocation] = []
+            var generationStats: GenerationRuntimeStats?
             for try await event in factory() {
-                switch event {
-                case .scheduling, .reasoning:
-                    break
-                case let .tokens(t):
-                    text += t
-                case let .usage(p, c, cached, loop):
-                    promptTokens = p
-                    completionTokens = c
-                    cachedTokens = cached
-                    loopDetected = loop
-                case let .toolInvocation(name, argsJSON):
-                    toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
-                case let .tokenLogprobs(data):
-                    logprobs.append(data)
-                }
+                applyStubRuntimeEvent(
+                    event,
+                    text: &text,
+                    promptTokens: &promptTokens,
+                    completionTokens: &completionTokens,
+                    cachedTokens: &cachedTokens,
+                    loopDetected: &loopDetected,
+                    logprobs: &logprobs,
+                    toolInvocations: &toolInvocations,
+                    generationStats: &generationStats
+                )
             }
             if let firstInvocation = toolInvocations.first {
                 throw ServiceToolInvocation(
@@ -1592,7 +1655,8 @@ private actor StubRuntime: GenerationSessionManaging {
                 completionTokens: completionTokens,
                 cachedTokens: cachedTokens,
                 loopDetected: loopDetected,
-                logprobs: logprobs
+                logprobs: logprobs,
+                generationStats: generationStats
             )
         }
         switch response {
@@ -1660,6 +1724,36 @@ private actor StubRuntime: GenerationSessionManaging {
     ) async throws -> AsyncThrowingStream<String, Error> {
         lastGeneration = generation
         return streamFactory()
+    }
+}
+
+private func applyStubRuntimeEvent(
+    _ event: ModelRuntimeEvent,
+    text: inout String,
+    promptTokens: inout Int,
+    completionTokens: inout Int,
+    cachedTokens: inout Int,
+    loopDetected: inout Bool,
+    logprobs: inout [TokenLogprobData],
+    toolInvocations: inout [ServiceToolInvocation],
+    generationStats: inout GenerationRuntimeStats?
+) {
+    switch event {
+    case .scheduling, .reasoning:
+        break
+    case let .tokens(t):
+        text += t
+    case let .usage(p, c, cached, loop):
+        promptTokens = p
+        completionTokens = c
+        cachedTokens = cached
+        loopDetected = loop
+    case let .toolInvocation(name, argsJSON):
+        toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
+    case let .tokenLogprobs(data):
+        logprobs.append(data)
+    case let .generationStats(stats):
+        generationStats = stats
     }
 }
 

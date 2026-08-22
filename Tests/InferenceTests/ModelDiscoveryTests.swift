@@ -337,4 +337,45 @@ struct ModelDiscoveryTests {
         #expect(model.capabilities.speculativeDecoding == true)
         #expect(ModelDiscovery(fileManager: fm).isMTPDrafter(at: URL(filePath: model.path)))
     }
+
+    @Test("draftModelCandidates ranks BF16 MTP above same-quant, then other MTP quants")
+    func ranksCrossQuantMTPSidecars() {
+        let listing = [
+            ModelInfo(
+                id: "mlx-community/Qwen3.8-27B-MTP-8bit",
+                name: "Qwen3.8-27B-MTP-8bit",
+                path: "/models/mlx-community/Qwen3.8-27B-MTP-8bit",
+                sizeBytes: 1
+            ),
+            ModelInfo(
+                id: "mlx-community/Qwen3.8-27B-4bit-dflash",
+                name: "Qwen3.8-27B-4bit-dflash",
+                path: "/models/mlx-community/Qwen3.8-27B-4bit-dflash",
+                sizeBytes: 1
+            ),
+            ModelInfo(
+                id: "mlx-community/Qwen3.8-27B-MTP-4bit",
+                name: "Qwen3.8-27B-MTP-4bit",
+                path: "/models/mlx-community/Qwen3.8-27B-MTP-4bit",
+                sizeBytes: 1
+            ),
+            ModelInfo(
+                id: "mlx-community/Qwen3.8-27B-MTP-bf16",
+                name: "Qwen3.8-27B-MTP-bf16",
+                path: "/models/mlx-community/Qwen3.8-27B-MTP-bf16",
+                sizeBytes: 1
+            )
+        ]
+        let candidates = ModelDiscovery().draftModelCandidates(
+            for: "mlx-community/Qwen3.8-27B-4bit",
+            at: "/models",
+            listing: listing
+        )
+        #expect(candidates == [
+            "mlx-community/Qwen3.8-27B-MTP-bf16",
+            "mlx-community/Qwen3.8-27B-MTP-4bit",
+            "mlx-community/Qwen3.8-27B-MTP-8bit",
+            "mlx-community/Qwen3.8-27B-4bit-dflash"
+        ])
+    }
 }

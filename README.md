@@ -387,7 +387,8 @@ Scripts/benchmark/run_bench.sh
 BENCHMARK_PRESET=agent LLMSP_BASE=http://127.0.0.1:5802 Scripts/benchmark/run_bench.sh
 
 # Compare Qwen3.6 DFlash against autoregressive decoding (keep the server profile off).
-# Official z-lab DFlash exists for Qwen3.6-27B; there is no official Qwen3.8 DFlash.
+# Official z-lab DFlash exists for Qwen3.6-27B. Qwen 3.8 DFlash 2 exists
+# upstream but is not a supported local runtime path yet.
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit \
   --draft-strategy dflash --draft-model z-lab/Qwen3.6-27B-DFlash
@@ -396,7 +397,11 @@ Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit \
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit \
   --draft-strategy ddtree --draft-model z-lab/Qwen3.6-27B-DFlash
 
-# Qwen 3.8-27B drafting uses the official split MTP sidecar, not DFlash.
+# Decode-only tok/s (serial vs MTP). First token is TTFT; remaining tokens
+# over (total - TTFT) are decode tok/s. Defaults to port 5802.
+LLMSP_BASE=http://127.0.0.1:5802 Scripts/benchmark/run_decode_bench.sh
+DRAFT_STRATEGY=mtp DRAFT_MODEL=mlx-community/Qwen3.8-27B-MTP-4bit BLOCK_SIZE=4 \
+  LLMSP_BASE=http://127.0.0.1:5802 Scripts/benchmark/run_decode_bench.sh
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.8-27B-4bit
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.8-27B-4bit \
   --draft-strategy mtp --draft-model mlx-community/Qwen3.8-27B-MTP-4bit

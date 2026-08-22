@@ -40,6 +40,7 @@ public struct ServerConfig: Codable, Sendable {
     public var localStreamMode: MLXStreamMode
     public var runtimeProfile: RuntimeProfile
     public var speculativeDecodingProfile: SpeculativeDecodingProfile
+    public var speculativeBlockSize: Int
     public var draftModelPaths: [String: String]
     public var distributedInference: DistributedInferenceConfig
 
@@ -77,6 +78,7 @@ public struct ServerConfig: Codable, Sendable {
         case localStreamMode
         case runtimeProfile
         case speculativeDecodingProfile
+        case speculativeBlockSize
         case draftModelPaths
         case distributedInference = "distributed_inference"
     }
@@ -142,6 +144,7 @@ public struct ServerConfig: Codable, Sendable {
         localStreamMode: MLXStreamMode = .scopedNewStream,
         runtimeProfile: RuntimeProfile = .balanced,
         speculativeDecodingProfile: SpeculativeDecodingProfile = .off,
+        speculativeBlockSize: Int = SpeculativeDecodingLimits.defaultBlockSize,
         draftModelPaths: [String: String] = [:],
         distributedInference: DistributedInferenceConfig = .init()
     ) {
@@ -176,6 +179,7 @@ public struct ServerConfig: Codable, Sendable {
         self.localStreamMode = localStreamMode
         self.runtimeProfile = runtimeProfile
         self.speculativeDecodingProfile = speculativeDecodingProfile
+        self.speculativeBlockSize = SpeculativeDecodingLimits.clampBlockSize(speculativeBlockSize)
         self.draftModelPaths = draftModelPaths
         self.distributedInference = distributedInference
     }
@@ -212,6 +216,7 @@ public struct ServerConfig: Codable, Sendable {
         localStreamMode: MLXStreamMode? = nil,
         runtimeProfile: RuntimeProfile? = nil,
         speculativeDecodingProfile: SpeculativeDecodingProfile? = nil,
+        speculativeBlockSize: Int? = nil,
         draftModelPaths: [String: String]? = nil,
         distributedInference: DistributedInferenceConfig? = nil
     ) -> ServerConfig {
@@ -247,6 +252,7 @@ public struct ServerConfig: Codable, Sendable {
             localStreamMode: localStreamMode ?? self.localStreamMode,
             runtimeProfile: runtimeProfile ?? self.runtimeProfile,
             speculativeDecodingProfile: speculativeDecodingProfile ?? self.speculativeDecodingProfile,
+            speculativeBlockSize: speculativeBlockSize ?? self.speculativeBlockSize,
             draftModelPaths: draftModelPaths ?? self.draftModelPaths,
             distributedInference: distributedInference ?? self.distributedInference
         )
@@ -301,6 +307,10 @@ public struct ServerConfig: Codable, Sendable {
             .decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile) ?? .balanced
         speculativeDecodingProfile = try container
             .decodeIfPresent(SpeculativeDecodingProfile.self, forKey: .speculativeDecodingProfile) ?? .off
+        speculativeBlockSize = try SpeculativeDecodingLimits.clampBlockSize(
+            container.decodeIfPresent(Int.self, forKey: .speculativeBlockSize)
+                ?? SpeculativeDecodingLimits.defaultBlockSize
+        )
         draftModelPaths = try container.decodeIfPresent([String: String].self, forKey: .draftModelPaths) ?? [:]
         distributedInference = try container.decodeIfPresent(
             DistributedInferenceConfig.self,

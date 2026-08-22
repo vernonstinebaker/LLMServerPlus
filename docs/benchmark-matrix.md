@@ -27,12 +27,16 @@ targets.
 The DFlash drafter is not an independently runnable benchmark target. DFlash
 and DDTree are validated by the dedicated live speculative-decoding integration
 test and targeted benchmarks using `mlx-community/Qwen3.6-27B-4bit` and
-`z-lab/Qwen3.6-27B-DFlash`. That official DFlash pair is now on disk. There is
-no official Qwen3.8 DFlash. Local 4-bit Qwen3.6 MLX conversions drop `mtp.*`
+`z-lab/Qwen3.6-27B-DFlash`. That official DFlash pair is now on disk. Qwen 3.8
+DFlash 2 exists on Hugging Face but is not a supported local runtime path yet.
+Local 4-bit Qwen3.6 MLX conversions drop `mtp.*`
 tensors; full-precision `Qwen/Qwen3.6-27B` still includes them. Qwen 3.8-27B
 drafting uses the official split MLX pair: keep
 `mlx-community/Qwen3.8-27B-4bit` as the target and use
-`mlx-community/Qwen3.8-27B-MTP-4bit` as the MTP sidecar. The sidecar is not a
+`mlx-community/Qwen3.8-27B-MTP-4bit` as the MTP sidecar. If
+`mlx-community/Qwen3.8-27B-MTP-bf16` (or another `{stem}-MTP-bf16` sibling) is
+on disk and `draftModelPaths` does not pin the 4-bit sidecar, discovery prefers
+the BF16 head. The sidecar is not a
 standalone matrix target.
 
 ## Remote Models
@@ -75,6 +79,33 @@ percentiles without rerunning inference.
 | P95 TTFT | 95th-percentile TTFT across successful turns |
 | Mean Total | Arithmetic mean end-to-end completion latency |
 | P50/P95 Total | Median and 95th-percentile total latency |
+
+## Latest Run: 2026-08-22-decode
+
+Isolated Xcode-built **Release** server on port **5802**
+(`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-mlxfast-5802`,
+`appliedWiredLimitMB: 32768`, `speculativeDecodingProfile: off`,
+`slotCapacity: 1`). Production 5801 was left running. Host: Apple M4 Pro,
+64 GB. Harness: `Scripts/benchmark/run_decode_bench.sh` against
+`mlx-community/Qwen3.8-27B-4bit`, 8 independent greedy prompts,
+`max_tokens=512`, `temperature=0`. Decode tok/s is
+`(completion_tokens - 1) / (total_ms - ttft_ms)`.
+
+`mlx-community/Qwen3.8-27B-MTP-bf16` was **not on disk**; BF16 sidecar
+preference was skipped. Block-size sweep was skipped (8-prompt block-4
+comparison was enough). 5802 was shut down with `POST /v1/shutdown`.
+
+| Mode | Median decode tok/s | P50 TTFT | Mean total | Artifact prefix |
+| --- | ---: | ---: | ---: | --- |
+| Serial (no draft) | 13.8 | 556 ms | 23,476 ms | `2026-08-22-decode-serial-c1` |
+| MTP 4-bit sidecar, `block_size=4` | 21.5 | 403 ms | 14,428 ms | `2026-08-22-decode-mtp-4bit-b4-c1` |
+
+MTP beat serial on this machine: **+56% median decode tok/s** (13.8 → 21.5)
+and lower P50 TTFT after the model was warm. Last
+`GET /v1/diagnostics/runtime` `lastGenerationStats` after the MTP run:
+decode **21.17 tok/s**, proposed 296 / accepted 214 (acceptance **0.72**),
+`blockSize` 4. These numbers are **not** comparable to mlx.fast’s 91.9 tok/s
+on an M5 Max with a custom MTP head and Metal/verify-path edits.
 
 ## Latest Run: 2026-08-18-disk-cache-restart
 
@@ -330,6 +361,8 @@ instrumentation limitation.
    configuration and model directory.
 2. Confirm all selected model IDs are present in `GET /v1/models`.
 3. Run `Scripts/benchmark/run_bench.sh` once per suite with explicit `MODELS`.
+   For decode-only tok/s (serial vs MTP), use
+   `Scripts/benchmark/run_decode_bench.sh` against an isolated 5802 server.
 4. Record unavailable models as skipped with the provider error; do not silently
    substitute a different model.
 5. Shut down the isolated server with `POST /v1/shutdown` when complete.

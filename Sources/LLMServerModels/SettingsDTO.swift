@@ -29,6 +29,7 @@ public struct SettingsDTO: Codable {
     public var localStreamMode: MLXStreamMode
     public var runtimeProfile: RuntimeProfile
     public var speculativeDecodingProfile: SpeculativeDecodingProfile
+    public var speculativeBlockSize: Int
     public var draftModelPaths: [String: String]
     public var distributedInference: DistributedInferenceConfig
 
@@ -39,7 +40,8 @@ public struct SettingsDTO: Codable {
              maxPrefixCachesPerModel, maxPrefixKeyTokens, enableDiskCache, diskCacheDirectory, diskCacheMaxGB,
              kvCachePolicy,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
-             localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, draftModelPaths,
+             localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, speculativeBlockSize,
+             draftModelPaths,
              distributedInference
     }
 
@@ -72,6 +74,7 @@ public struct SettingsDTO: Codable {
         localStreamMode = config.localStreamMode
         runtimeProfile = config.runtimeProfile
         speculativeDecodingProfile = config.speculativeDecodingProfile
+        speculativeBlockSize = config.speculativeBlockSize
         draftModelPaths = config.draftModelPaths
         distributedInference = config.distributedInference
     }
@@ -117,6 +120,9 @@ public struct SettingsDTO: Codable {
             SpeculativeDecodingProfile.self,
             forKey: .speculativeDecodingProfile
         ) ?? defaults.speculativeDecodingProfile
+        speculativeBlockSize = try SpeculativeDecodingLimits.clampBlockSize(
+            c.decodeIfPresent(Int.self, forKey: .speculativeBlockSize) ?? defaults.speculativeBlockSize
+        )
         draftModelPaths = try c.decodeIfPresent([String: String].self, forKey: .draftModelPaths) ?? defaults
             .draftModelPaths
         distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
@@ -153,6 +159,7 @@ public struct SettingsDTO: Codable {
             localStreamMode: localStreamMode,
             runtimeProfile: runtimeProfile,
             speculativeDecodingProfile: speculativeDecodingProfile,
+            speculativeBlockSize: speculativeBlockSize,
             draftModelPaths: draftModelPaths,
             distributedInference: distributedInference
         )

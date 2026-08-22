@@ -641,6 +641,18 @@ public struct SettingsView: View {
                         .labelsHidden()
                     }
                     SettingsField(
+                        label: "Speculative block size",
+                        hint: "Tokens drafted per verify round (1–8). Request block_size overrides this. mlx.fast Qwen 3.8 wins used up to 8."
+                    ) {
+                        Stepper(
+                            value: $viewModel.editableConfig.speculativeBlockSize,
+                            in: SpeculativeDecodingLimits.minBlockSize ... SpeculativeDecodingLimits.maxBlockSize
+                        ) {
+                            Text("\(viewModel.editableConfig.speculativeBlockSize)")
+                                .monospacedDigit()
+                        }
+                    }
+                    SettingsField(
                         label: "Draft model paths",
                         hint: "One target-model = drafter-path mapping per line. Paths must remain inside the models directory."
                     ) {

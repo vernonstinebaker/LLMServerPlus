@@ -19,7 +19,7 @@ struct MenuBarViewModelModelCountsTests {
         try Data([0]).write(to: modelDir.appendingPathComponent("weights.safetensors"))
 
         let config = ServerConfig(
-            port: 59_999,
+            port: 59999,
             modelsDirectory: root.path,
             providers: []
         )

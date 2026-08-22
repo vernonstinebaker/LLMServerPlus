@@ -87,7 +87,7 @@ struct MenuBarViewModelMCPDiagnosticsTests {
     }
 
     @Test("status panel release does not stop settings polling")
-    func statusPanelReleaseKeepsSettingsPolling() async {
+    func statusPanelReleaseKeepsSettingsPolling() {
         let config = makeConfig(servers: [
             MCPServerConfig(name: "owned", transport: .stdio, command: "/bin/true")
         ])
@@ -156,7 +156,7 @@ struct MenuBarViewModelMCPDiagnosticsTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in
-                RuntimeDiagnostics(endpointReachable: await reachable.value())
+                await RuntimeDiagnostics(endpointReachable: reachable.value())
             },
             mcpDiagnosticsFetcher: { _, connect in
                 await connectFlags.append(connect)

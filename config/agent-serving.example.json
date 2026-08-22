@@ -4,6 +4,7 @@
   "localWiredLimitMB": 32768,
   "runtimeProfile": "agent",
   "speculativeDecodingProfile": "mtp",
+  "speculativeBlockSize": 4,
   "maxConcurrentInferenceSlots": 1,
   "maxInferenceQueueDepth": 10,
   "maxCachedModels": 1,

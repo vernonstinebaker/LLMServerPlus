@@ -356,6 +356,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                         cachedTokens: 0,
                         loopDetected: false
                     ))
+                    continuation.yield(.generationStats(GenerationRuntimeStats(info: info)))
                 }
             }
             continuation.finish()

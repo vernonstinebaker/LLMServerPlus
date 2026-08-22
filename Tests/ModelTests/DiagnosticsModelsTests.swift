@@ -65,5 +65,7 @@ struct DiagnosticsModelsTests {
         #expect(diagnostics.queueStatus.queueCapacity == 0)
         #expect(diagnostics.cacheStats.availability == .limited)
         #expect(diagnostics.rollingLatency == nil)
+        #expect(diagnostics.lastGenerationStats == nil)
+        #expect(diagnostics.speculativeBlockSize == 4)
     }
 }

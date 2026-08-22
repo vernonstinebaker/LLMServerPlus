@@ -94,6 +94,7 @@ public actor GenerationSessionManager {
         var logprobs: [TokenLogprobData] = []
         var toolInvocations: [ServiceToolInvocation] = []
         var queueWaitMs: Double?
+        var generationStats: GenerationRuntimeStats?
         let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
@@ -121,6 +122,8 @@ public actor GenerationSessionManager {
                 toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
             case let .tokenLogprobs(data):
                 logprobs.append(data)
+            case let .generationStats(stats):
+                generationStats = stats
             }
         }
 
@@ -141,7 +144,8 @@ public actor GenerationSessionManager {
             cachedTokens: cachedTokens,
             loopDetected: loopDetected,
             logprobs: logprobs,
-            queueWaitMs: queueWaitMs
+            queueWaitMs: queueWaitMs,
+            generationStats: generationStats
         )
     }
 
@@ -197,7 +201,7 @@ public actor GenerationSessionManager {
                         case let .toolInvocation(name, argsJSON):
                             let invocation = ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
                             toolInvocations.append(invocation)
-                        case .scheduling, .reasoning, .usage, .tokenLogprobs:
+                        case .scheduling, .reasoning, .usage, .tokenLogprobs, .generationStats:
                             break
                         }
                     }

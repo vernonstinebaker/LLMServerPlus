@@ -15,6 +15,8 @@ public struct LocalRuntimeDiagnostics: Codable, Sendable, Equatable {
     public let cacheStats: PrefixCacheStats
     public let mlxMemoryCacheLimitBytes: Int?
     public let rollingLatency: RollingLatencyDiagnostics?
+    public let lastGenerationStats: GenerationRuntimeStats?
+    public let speculativeBlockSize: Int
 
     public init(
         backendIdentifier: String,
@@ -30,7 +32,9 @@ public struct LocalRuntimeDiagnostics: Codable, Sendable, Equatable {
         queueStatus: QueueStatusSnapshot = .init(queueDepth: 0, activeSlots: 0, queueCapacity: 0, slotCapacity: 0),
         cacheStats: PrefixCacheStats = .init(),
         mlxMemoryCacheLimitBytes: Int? = nil,
-        rollingLatency: RollingLatencyDiagnostics? = nil
+        rollingLatency: RollingLatencyDiagnostics? = nil,
+        lastGenerationStats: GenerationRuntimeStats? = nil,
+        speculativeBlockSize: Int = SpeculativeDecodingLimits.defaultBlockSize
     ) {
         self.backendIdentifier = backendIdentifier
         self.streamMode = streamMode
@@ -46,12 +50,15 @@ public struct LocalRuntimeDiagnostics: Codable, Sendable, Equatable {
         self.cacheStats = cacheStats
         self.mlxMemoryCacheLimitBytes = mlxMemoryCacheLimitBytes
         self.rollingLatency = rollingLatency
+        self.lastGenerationStats = lastGenerationStats
+        self.speculativeBlockSize = SpeculativeDecodingLimits.clampBlockSize(speculativeBlockSize)
     }
 
     private enum CodingKeys: String, CodingKey {
         case backendIdentifier, streamMode, appliedWiredLimitMB, speculativeProfile, speculativeActive
         case activeDraftStrategy, activeDrafterPath, speculativeFallbackReason, activeModelID
         case runtimeProfile, queueStatus, cacheStats, mlxMemoryCacheLimitBytes, rollingLatency
+        case lastGenerationStats, speculativeBlockSize
     }
 
     public init(from decoder: any Decoder) throws {
@@ -72,7 +79,10 @@ public struct LocalRuntimeDiagnostics: Codable, Sendable, Equatable {
                 ?? .init(queueDepth: 0, activeSlots: 0, queueCapacity: 0, slotCapacity: 0),
             cacheStats: container.decodeIfPresent(PrefixCacheStats.self, forKey: .cacheStats) ?? .init(),
             mlxMemoryCacheLimitBytes: container.decodeIfPresent(Int.self, forKey: .mlxMemoryCacheLimitBytes),
-            rollingLatency: container.decodeIfPresent(RollingLatencyDiagnostics.self, forKey: .rollingLatency)
+            rollingLatency: container.decodeIfPresent(RollingLatencyDiagnostics.self, forKey: .rollingLatency),
+            lastGenerationStats: container.decodeIfPresent(GenerationRuntimeStats.self, forKey: .lastGenerationStats),
+            speculativeBlockSize: container.decodeIfPresent(Int.self, forKey: .speculativeBlockSize)
+                ?? SpeculativeDecodingLimits.defaultBlockSize
         )
     }
 }

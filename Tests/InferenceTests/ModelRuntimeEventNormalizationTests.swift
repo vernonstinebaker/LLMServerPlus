@@ -51,4 +51,12 @@ struct ModelRuntimeEventNormalizationTests {
         let event = ModelRuntimeEvent.usage(promptTokens: 10, completionTokens: 5, cachedTokens: 4)
         #expect(event.normalized == .usage(promptTokens: 10, completionTokens: 5, cachedTokens: 4))
     }
+
+    @Test("generationStats case normalized returns nil")
+    func generationStatsNormalizesToNil() {
+        let event = ModelRuntimeEvent.generationStats(
+            GenerationRuntimeStats(decodeTokensPerSecond: 12, acceptedDraftTokens: 3)
+        )
+        #expect(event.normalized == nil)
+    }
 }

@@ -92,6 +92,17 @@ public enum DraftStrategy: Sendable, Equatable {
         case .mtp: "mtp"
         }
     }
+
+    public var blockSize: Int? {
+        switch self {
+        case let .dflash(blockSize), let .mtp(blockSize):
+            blockSize
+        case let .ddtree(_, blockSize):
+            blockSize
+        case .autoregressive:
+            nil
+        }
+    }
 }
 
 public struct GenerationParameters: Sendable {
@@ -227,6 +238,7 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
     case toolInvocation(name: String, argsJSON: String)
     case usage(promptTokens: Int, completionTokens: Int, cachedTokens: Int = 0, loopDetected: Bool = false)
     case tokenLogprobs(TokenLogprobData)
+    case generationStats(GenerationRuntimeStats)
 
     public var normalized: NormalizedStreamEvent? {
         switch self {
@@ -240,7 +252,7 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
             .toolInvocation(name: name, argsJSON: argsJSON)
         case let .usage(p, c, cached, loopDetected):
             .usage(promptTokens: p, completionTokens: c, cachedTokens: cached, loopDetected: loopDetected)
-        case .tokenLogprobs:
+        case .tokenLogprobs, .generationStats:
             nil
         }
     }
@@ -255,6 +267,7 @@ public struct UsageResult: Sendable {
     public let loopDetected: Bool
     public let logprobs: [TokenLogprobData]
     public let queueWaitMs: Double?
+    public let generationStats: GenerationRuntimeStats?
 
     public init(
         text: String,
@@ -264,7 +277,8 @@ public struct UsageResult: Sendable {
         cachedTokens: Int = 0,
         loopDetected: Bool = false,
         logprobs: [TokenLogprobData] = [],
-        queueWaitMs: Double? = nil
+        queueWaitMs: Double? = nil,
+        generationStats: GenerationRuntimeStats? = nil
     ) {
         self.text = text
         self.reasoningText = reasoningText
@@ -274,6 +288,7 @@ public struct UsageResult: Sendable {
         self.loopDetected = loopDetected
         self.logprobs = logprobs
         self.queueWaitMs = queueWaitMs
+        self.generationStats = generationStats
     }
 }
 

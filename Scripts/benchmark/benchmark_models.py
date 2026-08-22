@@ -38,6 +38,8 @@ import uuid
 from dataclasses import asdict, dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from decode_metrics import decode_tokens_per_second, median_decode_tokens_per_second
+
 try:
     import httpx  # type: ignore
 except Exception:
@@ -108,6 +110,8 @@ class ServerSpec:
     draft_strategy: Optional[str] = None
     drafter_path: Optional[str] = None
     draft_model: Optional[str] = None
+    block_size: Optional[int] = None
+    temperature: Optional[float] = None
 
     def endpoint(self) -> str:
         base = self.base_url.rstrip("/")
@@ -136,6 +140,7 @@ class TurnResult:
     completion_tokens: Optional[int]
     include_reasoning: bool
     error: Optional[str]
+    decode_toks_per_s: Optional[float] = None
 
 
 @dataclass
@@ -157,6 +162,8 @@ class RunMetadata:
     draft_strategy: Optional[str]
     drafter_path: Optional[str]
     draft_model: Optional[str]
+    block_size: Optional[int]
+    decode_only: bool
     settings: Optional[Dict[str, Any]]
     hardware: Dict[str, Any]
 
@@ -175,6 +182,7 @@ class ConcurrentSummary:
     p95_ttft_ms: Optional[float]
     p50_total_ms: Optional[float]
     p95_total_ms: Optional[float]
+    median_decode_toks_per_s: Optional[float] = None
 
 
 def timestamp() -> str:
@@ -283,6 +291,16 @@ async def fetch_settings(
     return None
 
 
+def with_decode_rate(result: TurnResult) -> TurnResult:
+    if result.success:
+        result.decode_toks_per_s = decode_tokens_per_second(
+            result.completion_tokens,
+            result.total_ms,
+            result.ttft_ms,
+        )
+    return result
+
+
 def extract_error_message(payload: Any) -> Optional[str]:
     if isinstance(payload, dict):
         error_value = payload.get("error")
@@ -300,6 +318,7 @@ def load_prompt_profile(
     profile_name: str,
     prompts_file: Optional[str],
     system_prompt_file: Optional[str],
+    require_three_prompts: bool = True,
 ) -> Tuple[str, str, Optional[str], List[str]]:
     if profile_name not in PROMPT_PROFILES:
         raise ValueError(f"unknown prompt profile: {profile_name}")
@@ -309,7 +328,7 @@ def load_prompt_profile(
     system_prompt = profile["system_prompt"]
 
     if prompts_file:
-        prompts = load_prompts(prompts_file)
+        prompts = load_prompts(prompts_file, require_three=require_three_prompts)
 
     if system_prompt_file:
         with open(system_prompt_file, "r", encoding="utf-8") as handle:
@@ -401,6 +420,10 @@ async def run_turn(
         payload["drafter_path"] = server.drafter_path
     if server.draft_model:
         payload["draft_model"] = server.draft_model
+    if server.block_size is not None:
+        payload["block_size"] = server.block_size
+    if server.temperature is not None:
+        payload["temperature"] = server.temperature
     headers = {
         "Content-Type": "application/json",
         "Accept": "text/event-stream",
@@ -550,25 +573,27 @@ async def run_turn(
         if error is None and not success:
             error = "stream produced no output tokens"
         return (
-            TurnResult(
-                model=server.model,
-                turn=turn,
-                session_id=session_id,
-                concurrency_slot=concurrency_slot,
-                success=success,
-                status_code=status_code,
-                ttft_ms=ttft_ms,
-                content_ttft_ms=content_ttft_ms,
-                reasoning_ttft_ms=reasoning_ttft_ms,
-                total_ms=total_ms,
-                output_chars=content_chars + reasoning_chars,
-                content_chars=content_chars,
-                reasoning_chars=reasoning_chars,
-                output_bytes=len(output.encode("utf-8", errors="ignore")),
-                prompt_tokens=prompt_tokens,
-                completion_tokens=completion_tokens,
-                include_reasoning=include_reasoning,
-                error=error,
+            with_decode_rate(
+                TurnResult(
+                    model=server.model,
+                    turn=turn,
+                    session_id=session_id,
+                    concurrency_slot=concurrency_slot,
+                    success=success,
+                    status_code=status_code,
+                    ttft_ms=ttft_ms,
+                    content_ttft_ms=content_ttft_ms,
+                    reasoning_ttft_ms=reasoning_ttft_ms,
+                    total_ms=total_ms,
+                    output_chars=content_chars + reasoning_chars,
+                    content_chars=content_chars,
+                    reasoning_chars=reasoning_chars,
+                    output_bytes=len(output.encode("utf-8", errors="ignore")),
+                    prompt_tokens=prompt_tokens,
+                    completion_tokens=completion_tokens,
+                    include_reasoning=include_reasoning,
+                    error=error,
+                )
             ),
             output,
         )
@@ -613,6 +638,9 @@ async def benchmark_model_session(
     draft_strategy: Optional[str] = None,
     drafter_path: Optional[str] = None,
     draft_model: Optional[str] = None,
+    block_size: Optional[int] = None,
+    temperature: Optional[float] = None,
+    decode_only: bool = False,
 ) -> List[TurnResult]:
     session_id = f"bench-{uuid.uuid4()}"
     server = ServerSpec(
@@ -621,31 +649,42 @@ async def benchmark_model_session(
         draft_strategy=draft_strategy,
         drafter_path=drafter_path,
         draft_model=draft_model,
+        block_size=block_size,
+        temperature=temperature,
     )
     messages: List[Dict[str, str]] = []
-    if system_prompt:
+    if system_prompt and not decode_only:
         messages.append({"role": "system", "content": system_prompt})
     results: List[TurnResult] = []
-    effective_prompts = prompts[:2] if stateless else prompts
+    effective_prompts = prompts[:2] if stateless and not decode_only else prompts
 
     async with httpx.AsyncClient(http2=False) as client:
         for turn, prompt in enumerate(effective_prompts, start=1):
             slot_label = f"slot={concurrency_slot}" if concurrency_slot > 0 else ""
+            turn_session = f"bench-{uuid.uuid4()}" if decode_only else session_id
+            turn_messages: List[Dict[str, str]]
+            if decode_only:
+                turn_messages = []
+                if system_prompt:
+                    turn_messages.append({"role": "system", "content": system_prompt})
+                turn_messages.append({"role": "user", "content": prompt})
+            else:
+                messages.append({"role": "user", "content": prompt})
+                turn_messages = messages
             print(
-                f"[{timestamp()}] starting {model} turn {turn}/{len(effective_prompts)} {slot_label} session={session_id}",
+                f"[{timestamp()}] starting {model} turn {turn}/{len(effective_prompts)} {slot_label} session={turn_session}",
                 flush=True,
             )
-            messages.append({"role": "user", "content": prompt})
             result, output = await run_turn(
                 client,
                 server,
-                messages,
-                session_id,
+                turn_messages,
+                turn_session,
                 turn,
                 concurrency_slot,
                 max_tokens,
                 timeout_seconds,
-                stateless=stateless,
+                stateless=stateless or decode_only,
                 include_reasoning=include_reasoning,
             )
             results.append(result)
@@ -657,15 +696,20 @@ async def benchmark_model_session(
             )
             ttft = f"{result.ttft_ms:.1f}ms" if result.ttft_ms is not None else "n/a"
             total = f"{result.total_ms:.1f}ms" if result.total_ms is not None else "n/a"
+            decode = (
+                f"{result.decode_toks_per_s:.1f} tok/s"
+                if result.decode_toks_per_s is not None
+                else "n/a"
+            )
             print(
-                f"[{timestamp()}] finished {model} turn {turn}/{len(effective_prompts)} {slot_label} {status} ttft={ttft} total={total} chars={result.output_chars}",
+                f"[{timestamp()}] finished {model} turn {turn}/{len(effective_prompts)} {slot_label} {status} ttft={ttft} total={total} decode={decode} chars={result.output_chars}",
                 flush=True,
             )
 
             if not result.success:
                 break
 
-            if not stateless:
+            if not decode_only and not stateless:
                 messages.append({"role": "assistant", "content": output})
             if turn < len(effective_prompts):
                 await asyncio.sleep(pause_seconds)
@@ -687,6 +731,9 @@ async def benchmark_model(
     draft_strategy: Optional[str] = None,
     drafter_path: Optional[str] = None,
     draft_model: Optional[str] = None,
+    block_size: Optional[int] = None,
+    temperature: Optional[float] = None,
+    decode_only: bool = False,
 ) -> tuple[List[TurnResult], ConcurrentSummary]:
     wall_t0 = time.perf_counter()
 
@@ -705,6 +752,9 @@ async def benchmark_model(
             draft_strategy=draft_strategy,
             drafter_path=drafter_path,
             draft_model=draft_model,
+            block_size=block_size,
+            temperature=temperature,
+            decode_only=decode_only,
         )
     else:
         print(
@@ -727,6 +777,9 @@ async def benchmark_model(
                     draft_strategy=draft_strategy,
                     drafter_path=drafter_path,
                     draft_model=draft_model,
+                    block_size=block_size,
+                    temperature=temperature,
+                    decode_only=decode_only,
                 )
                 for i in range(concurrency)
             ]
@@ -777,6 +830,9 @@ async def benchmark_model(
         p95_ttft_ms=p95_ttft,
         p50_total_ms=p50,
         p95_total_ms=p95,
+        median_decode_toks_per_s=median_decode_tokens_per_second(
+            t.decode_toks_per_s for t in all_turns if t.success
+        ),
     )
 
     return all_turns, summary
@@ -829,11 +885,11 @@ def export_csv(path_prefix: str, results: List[TurnResult]) -> None:
 
 
 def print_summary_table(summaries: List[ConcurrentSummary]) -> None:
-    print("\n" + "=" * 82)
+    print("\n" + "=" * 96)
     print(
-        f"{'MODEL':<42} {'C':>2}  {'OK/N':>5}  {'WALL':>8}  {'MEAN_TTFT':>10}  {'P50_TTFT':>10}  {'MEAN_TOTAL':>11}"
+        f"{'MODEL':<42} {'C':>2}  {'OK/N':>5}  {'WALL':>8}  {'MEAN_TTFT':>10}  {'P50_TTFT':>10}  {'MEAN_TOTAL':>11}  {'P50_DEC':>8}"
     )
-    print("-" * 82)
+    print("-" * 96)
     for s in summaries:
         name = s.model[-42:] if len(s.model) > 42 else s.model
         ok_n = f"{s.sessions_succeeded}/{s.sessions_total}"
@@ -841,10 +897,15 @@ def print_summary_table(summaries: List[ConcurrentSummary]) -> None:
         ttft = f"{s.mean_ttft_ms:.0f}ms" if s.mean_ttft_ms is not None else "n/a"
         p50_ttft = f"{s.p50_ttft_ms:.0f}ms" if s.p50_ttft_ms is not None else "n/a"
         total = f"{s.mean_total_ms:.0f}ms" if s.mean_total_ms is not None else "n/a"
-        print(
-            f"{name:<42} {s.concurrency:>2}  {ok_n:>5}  {wall:>8}  {ttft:>10}  {p50_ttft:>10}  {total:>11}"
+        decode = (
+            f"{s.median_decode_toks_per_s:.1f}"
+            if s.median_decode_toks_per_s is not None
+            else "n/a"
         )
-    print("=" * 82 + "\n")
+        print(
+            f"{name:<42} {s.concurrency:>2}  {ok_n:>5}  {wall:>8}  {ttft:>10}  {p50_ttft:>10}  {total:>11}  {decode:>8}"
+        )
+    print("=" * 96 + "\n")
 
 
 def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
@@ -918,8 +979,20 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     parser.add_argument(
         "--include-reasoning",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=None,
         help="Request reasoning-aware streaming and count reasoning tokens in TTFT/output metrics.",
+    )
+    parser.add_argument(
+        "--decode-only",
+        action="store_true",
+        default=False,
+        help="One independent greedy turn per prompt; report median decode tok/s.",
+    )
+    parser.add_argument(
+        "--block-size",
+        type=int,
+        default=None,
+        help="Forward request block_size for speculative decoding.",
     )
     parser.add_argument(
         "--draft-strategy",
@@ -940,7 +1013,7 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def load_prompts(path: Optional[str]) -> List[str]:
+def load_prompts(path: Optional[str], require_three: bool = True) -> List[str]:
     if not path:
         return list(DEFAULT_PROMPTS)
 
@@ -951,7 +1024,9 @@ def load_prompts(path: Optional[str]) -> List[str]:
             if line:
                 prompts.append(line)
 
-    if len(prompts) != 3:
+    if not prompts:
+        raise ValueError("prompts file must contain at least one non-empty line")
+    if require_three and len(prompts) != 3:
         raise ValueError("prompts file must contain exactly three non-empty lines")
     return prompts
 
@@ -965,14 +1040,19 @@ async def main_async(args: argparse.Namespace) -> int:
         args.prompt_profile,
         args.prompts_file,
         args.system_prompt_file,
+        require_three_prompts=not args.decode_only,
     )
+    include_reasoning = (
+        args.include_reasoning if args.include_reasoning is not None else (not args.decode_only)
+    )
+    temperature = 0.0 if args.decode_only else None
     models = args.model or scan_local_models(args.models_dir)
     all_results: List[TurnResult] = []
     all_summaries: List[ConcurrentSummary] = []
 
     concurrency = max(1, args.concurrency)
     passes = max(1, args.passes)
-    mode = "stateless" if args.stateless else "session-reuse"
+    mode = "decode-only" if args.decode_only else ("stateless" if args.stateless else "session-reuse")
     out_prefix = f"{args.output_prefix}-c{concurrency}"
     settings = await fetch_settings(args.base_url)
     metadata = RunMetadata(
@@ -985,7 +1065,7 @@ async def main_async(args: argparse.Namespace) -> int:
         mode=mode,
         prompt_profile=prompt_profile,
         prompt_description=prompt_description,
-        include_reasoning=args.include_reasoning,
+        include_reasoning=include_reasoning,
         max_tokens=args.max_tokens,
         pause_seconds=args.pause_seconds,
         timeout_seconds=args.timeout,
@@ -993,6 +1073,8 @@ async def main_async(args: argparse.Namespace) -> int:
         draft_strategy=args.draft_strategy,
         drafter_path=args.drafter_path,
         draft_model=args.draft_model,
+        block_size=args.block_size,
+        decode_only=args.decode_only,
         settings=settings,
         hardware=hardware_summary(),
     )
@@ -1000,8 +1082,8 @@ async def main_async(args: argparse.Namespace) -> int:
     print(
         f"[{timestamp()}] benchmarking {len(models)} model(s) | "
         f"concurrency={concurrency} | passes={passes} | mode={mode} | "
-        f"prompt_profile={prompt_profile} | include_reasoning={args.include_reasoning} | "
-        f"draft_strategy={args.draft_strategy or 'off'}",
+        f"prompt_profile={prompt_profile} | include_reasoning={include_reasoning} | "
+        f"draft_strategy={args.draft_strategy or 'off'} | block_size={args.block_size}",
         flush=True,
     )
 
@@ -1023,10 +1105,13 @@ async def main_async(args: argparse.Namespace) -> int:
                 timeout_seconds=args.timeout,
                 concurrency=concurrency,
                 stateless=args.stateless,
-                include_reasoning=args.include_reasoning,
+                include_reasoning=include_reasoning,
                 draft_strategy=args.draft_strategy,
                 drafter_path=args.drafter_path,
                 draft_model=args.draft_model,
+                block_size=args.block_size,
+                temperature=temperature,
+                decode_only=args.decode_only,
             )
             all_results.extend(turns)
             all_summaries.append(summary)

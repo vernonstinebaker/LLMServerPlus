@@ -20,9 +20,9 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-08-19.
+Last audited: 2026-08-22.
 
-Current branch: `main` (synced with `orangepi/main`, `7fe6e8bc`).
+Current branch: `main`.
 
 Current runtime pair:
 
@@ -40,9 +40,16 @@ Recent validation:
 - Osaurus `vmlx-swift-lm` is frozen (last push 2026-05-18); active Osaurus work
   moved to the `vmlx-swift` monorepo. LLMServerPlus stays on the Vernon
   reconciliation fork — do not switch to stale osaurus `main`.
+- 2026-08-22 mlx.fast / Yukon Qwen 3.8 native-MTP audit: the server already
+  serves Qwen 3.8 MTP. Phases 25–28 are complete: persisted draft depth,
+  BF16 sidecar preference, vMLX telemetry on `/v1/diagnostics/runtime`, and
+  a decode-only bench (`2026-08-22-decode`: serial 13.8 vs MTP 21.5 tok/s
+  median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
-**Active workstream:** JIT optimization track (Phases 18–24). **All JIT phases complete**
-(2026-08-19). Phase 17 (upstream-gated) remains on watch. Phases 12–16 are complete.
+**Active workstream:** mlx.fast Qwen 3.8 speculative track Phases 25–28 are
+complete (2026-08-22). JIT Phases 18–24 are complete (2026-08-19). Phase 17
+(upstream-gated) remains on watch. Phase 29 is watch-only (DFlash 2 /
+adaptive draft / custom MTP ABI — vMLX-gated).
 
 **JIT track context (2026-08-19):** `ModelScanDetail` (`.listing` vs `.full`)
 landed in commit `56f51ab` — default listing skips shard validation and
@@ -51,6 +58,14 @@ identified additional eager work in API handlers, diagnostics, UI `onAppear`,
 vision detection, speculative drafter discovery, MCP health polling, and health
 endpoints. Phases 18–24 implement just-in-time inspection following the same
 pattern: **list cheaply, inspect deeply on demand.**
+
+**mlx.fast track context (2026-08-22):** Kydo / Yukon reported Qwen 3.8 27B
+median decode 26 → 91.9 tok/s on an M5 Max (custom MTP head, adaptive 0–8
+drafts, Metal/verify-path edits). LLMServerPlus already runs native MTP via
+`qwen3_5` / `qwen3_5_mtp`. The last local MTP HTTP bench (`2026-08-17-mtp`)
+only cut end-to-end total latency ~4.5% because it is not decode-only tok/s
+and uses a stock 4-bit sidecar at `blockSize: 4`. Portable server work is
+Phases 25–28. Kernel, adaptive-policy, and DFlash 2 work stays in Phase 29.
 
 ## Why This Plan Exists
 
@@ -85,9 +100,18 @@ ADR-002: Tailscale is the trust boundary, bearer auth remains optional).
 5. Priority-aware queue and latency percentiles (Phase 16).
 6. Revisit compiled batch decode after MLX 0.32.x (Phase 17 — upstream-gated).
 
-These phases adopt the **serving** lessons from [oMLX](https://github.com/jundot/omlx)
-(persistent prefix retention, observability, agent-oriented defaults). They do
-**not** adopt oMLX's Python stack. Unsloth MLX is training-only and out of scope.
+**mlx.fast Qwen 3.8 track — execute after the agent serving track, in order:**
+
+1. Persist speculative block size (Phase 25).
+2. Prefer BF16 / cross-quant MTP sidecars in discovery (Phase 26).
+3. Surface vMLX decode tok/s and acceptance telemetry (Phase 27).
+4. Decode-only benchmark harness and live Qwen 3.8 comparison (Phase 28).
+5. Watch DFlash 2 / adaptive draft / custom MTP ABI (Phase 29 — vMLX-gated).
+
+These phases adopt the **serving** lessons from mlx.fast / Yukon (draft depth,
+BF16 MTP heads, serial-paired decode measurement, acceptance telemetry). They
+do **not** adopt the challenge sandbox, Metal kernel forks, or head-training
+pipelines.
 
 **Deferred candidates — product-decision-gated, best-fit first:**
 
@@ -117,6 +141,16 @@ Do not replan these as missing:
   scripts are implemented. **Prefix cache policy is wired to vMLX**
   (Phase 12). **Cache counters are authoritative** via LLMServerPlus instrumentation
   (Phase 13). **Disk tier cache is opt-in** via `enableDiskCache` (Phase 14).
+- Qwen 3.8 native MTP is wired: in-checkpoint `mtp.*` heads, split
+  `qwen3_5_mtp` sidecars via `StandaloneMTPDrafterLoader`, `auto`/`mtp`
+  profiles, request `draft_strategy` / `block_size` / `draft_model`. Official
+  pair documented as `mlx-community/Qwen3.8-27B-4bit` +
+  `mlx-community/Qwen3.8-27B-MTP-4bit`. Persisted `speculativeBlockSize`
+  (1–8, default 4) is wired (Phase 25). Discovery prefers `{stem}-MTP-bf16`
+  over same-quant MTP when unmapped (Phase 26). `GET /v1/diagnostics/runtime`
+  exposes `lastGenerationStats` and `speculativeBlockSize` (Phase 27).
+  Decode-only HTTP harness is `Scripts/benchmark/run_decode_bench.sh`
+  (Phase 28).
 - `ModelDiscovery` already reads local `config.json` context limits, detects
   standard tokenizer files, model capabilities, and safetensor presence.
 - MCP supports stdio and streamable HTTP, per-server enablement, connection
@@ -207,6 +241,11 @@ product decision before starting.
 | **22** | **Complete** | **JIT** | MCP on-demand connect and ping health | Phase 18 |
 | **23** | **Complete** | **JIT** | Cheap health counts (UI offline discovery deferred) | Phase 18 |
 | **24** | **Complete** | **JIT** | Prefix-token JIT, weight sizing, CLI `--validate` | Phase 20 |
+| **25** | **Complete** | **mlx.fast** | Persist speculative block size (1–8, default 4) | Phase 15 |
+| **26** | **Complete** | **mlx.fast** | Prefer BF16 / cross-quant MTP sidecars | Phase 25 |
+| **27** | **Complete** | **mlx.fast** | Surface vMLX decode and acceptance telemetry | Phase 25 |
+| **28** | **Complete** | **mlx.fast** | Decode-only bench + live Qwen 3.8 comparison | Phase 25, 26, 27 |
+| **29** | **Watch** | **mlx.fast** | DFlash 2 / adaptive draft / custom MTP ABI | vMLX + DFlash 2 loader |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -1024,6 +1063,356 @@ Scripts/xcode-mlx.sh test
 
 ---
 
+## mlx.fast Qwen 3.8 Speculative Track (Phases 25–29)
+
+Source: Kydo / Yukon mlx.fast recap (2026-08-21) and
+`Layr-Labs/qwen-3.8-mtp-challenge`. Full audit notes live in the session
+that added this track. Resume from the first unchecked `[ ]` in the
+lowest-numbered In Progress phase.
+
+| mlx.fast lesson | Phase | First action for a resuming agent |
+| --- | --- | --- |
+| Draft depth 0–8, not a hardcoded 4 | 25 | Add failing `ServerConfig` round-trip for `speculativeBlockSize` |
+| BF16 MTP head beats 4-bit dequant at this size | 26 | Add failing discovery test: 4-bit target prefers `*-MTP-bf16` |
+| Acceptance / decode tok/s must be visible | 27 | Add failing diagnostics decode of `GenerationRuntimeStats` |
+| Score decode-only vs serial, not HTTP total | 28 | Add failing Python test for decode tok/s from TTFT/total |
+| DFlash 2, adaptive policy, island ABI | 29 | Do not start; watch vMLX / incoai DFlash 2 |
+
+**Out of scope for this repo (do not implement in 25–28):**
+
+- Training or fine-tuning MTP heads.
+- Vendoring Metal kernels (SDPA, GEMM, RoPE, RMSNorm).
+- morgan’s QKV precision-island MTP ABI.
+- Yukon sandbox, scoring, thermal gates, CUDA track.
+- Adaptive per-round draft counts (needs a vMLX `draftPolicy` API).
+
+**Resume protocol after a crash:**
+
+1. Read this section and the Phase Tracker. Exactly one phase may be
+   `In Progress`.
+2. Open that phase. Run its “Resume here” command. If the command is
+   green, mark the matching checklist items done and continue at the
+   next unchecked item.
+3. Do not start Phase 28 live inference until 25–27 package tests pass
+   and production on 5801 is left running. Use port **5802** with
+   `LLMSERVERPLUS_CONFIG_DIR` isolated. Shut down with
+   `curl -X POST http://127.0.0.1:5802/v1/shutdown`.
+4. After each phase: `swift test`, `swiftlint --strict`,
+   `swiftformat --lint .` (or `swiftformat .` then re-lint).
+
+---
+
+## Phase 25: Persist Speculative Block Size
+
+Status: **Complete** (2026-08-22).
+
+Goal: stop hardcoding `blockSize: 4` in
+`SpeculativeDecodingResolver.strategy(for:)` and the auto/mtp profile
+path. Persist `speculativeBlockSize` (1–8, default 4) on `ServerConfig`,
+honor request `block_size` as an override, and expose a Settings stepper.
+
+Depends on: Phase 15 (agent preset already uses MTP).
+
+**Resume here:**
+
+```bash
+swift test --filter speculativeBlockSize
+```
+
+If that filter finds no tests, the phase has not started — write the
+failing unit tests listed below before any production code.
+
+### TDD tasks
+
+- [x] `SpeculativeDecodingLimits` (`minBlockSize=1`, `maxBlockSize=8`,
+      `defaultBlockSize=4`, `clampBlockSize`). File:
+      `Sources/LLMServerModels/SpeculativeDecodingLimits.swift`. Tests in
+      `Tests/ModelTests/SpeculativeDecodingLimitsTests.swift`.
+- [x] `ServerConfig.speculativeBlockSize` default 4; JSON round-trip;
+      missing key → 4; `0`/`9`/`-1` clamp to 1–8; `with(speculativeBlockSize:)`.
+      Tests in `Tests/ModelTests/ServerConfigTests.swift`.
+- [x] `SettingsDTO` / `SettingsPatchDTO` persist and patch the field.
+      Tests in `Tests/ModelTests/SettingsDTOTests.swift`.
+- [x] Resolver uses config default when request has no `block_size`;
+      request `block_size` still wins and is clamped. Tests in
+      `Tests/InferenceTests/SpeculativeDecodingResolverTests.swift` and
+      `Tests/InferenceTests/MLXServiceTests.swift` (`profile mtp` +
+      `speculativeBlockSize: 8` → `.mtp(blockSize: 8)`).
+- [x] `MLXService` takes `speculativeBlockSize` and passes it into
+      `resolve(...)`. Wire all `CLICommandRunner` `MLXService(` sites.
+- [x] Settings UI stepper 1–8 next to speculative decoding. Test in
+      `Tests/UITests/SettingsViewTests.swift`.
+- [x] `API.md` documents `speculativeBlockSize`. Update
+      `config/agent-serving.example.json` to `"speculativeBlockSize": 4`
+      (or 8 after Phase 28 measurement — leave 4 until then).
+- [x] `AgentServingPresetTests` still decodes the example config.
+
+### Acceptance
+
+- Existing configs without the key keep `blockSize` 4.
+- Request `block_size` overrides the persisted default.
+- No Metal, no sidecar ranking, no telemetry in this phase.
+
+### Verification
+
+```bash
+swift test --filter SpeculativeDecodingLimits
+swift test --filter ServerConfigTests
+swift test --filter SettingsDTOTests
+swift test --filter SpeculativeDecodingResolver
+swift test --filter draftStrategy
+swift test --filter SettingsViewTests
+swiftlint --strict
+swiftformat --lint .
+```
+
+**Handoff:** when all boxes are checked, set this phase Complete and
+Phase 26 In Progress.
+
+---
+
+## Phase 26: Prefer BF16 / Cross-Quant MTP Sidecars
+
+Status: **Complete** (2026-08-22).
+
+Goal: a 4-bit Qwen 3.8 target should auto-discover
+`{stem}-MTP-bf16` as well as `{stem}-MTP-4bit`, and prefer BF16 when
+both exist. mlx.fast and MTPLX keep the MTP head in BF16 because dequant
+overhead dominates at this size. Configured `draftModelPaths` still win.
+
+Depends on: Phase 25 (resolver still picks `candidates.first`).
+
+**Resume here:**
+
+```bash
+swift test --filter prefersBF16MTPSidecar
+```
+
+### TDD tasks
+
+- [x] `ModelDiscovery.knownDraftNames`: for a target ending in a known
+      quant (`4bit`, `8bit`, `bf16`, `mxfp8`, `nvfp4`, `mxfp4`), also
+      emit `{stem}-mtp-bf16` and `{stem}-mtp-<each quant>`.
+- [x] `draftModelCandidates` sorts: BF16 MTP first, then same-quant MTP,
+      then other MTP quants, then `draft`/`drafter`/`dflash`. Case
+      insensitive (`Qwen3.8-27B-MTP-bf16` matches).
+- [x] Tests in `Tests/InferenceTests/ModelDiscoveryTests.swift` and
+      `Tests/InferenceTests/SpeculativeDecodingResolverTests.swift`
+      using injected listings (no disk scan).
+- [x] Docs: `API.md` auto-profile sentence, `docs/agent-serving.md`,
+      `docs/benchmark-matrix.md`, `AGENTS.md` (note that official Qwen
+      3.8 DFlash 2 now exists but is Phase 29). Keep the example
+      `draftModelPaths` 4-bit mapping as the on-disk default; document
+      that an on-disk `*-MTP-bf16` sidecar is preferred when unmapped.
+- [x] Do not download Hugging Face heads in this phase.
+
+### Acceptance
+
+- `mlx-community/Qwen3.8-27B-4bit` with both `...-MTP-4bit` and
+  `...-MTP-bf16` in the listing resolves MTP to the bf16 id under
+  `profile: .auto` / `.mtp` when `draftModelPaths` is empty.
+- Explicit `draftModelPaths` still wins.
+
+### Verification
+
+```bash
+swift test --filter ModelDiscoveryTests
+swift test --filter SpeculativeDecodingResolver
+swiftlint --strict
+swiftformat --lint .
+```
+
+**Handoff:** Complete → Phase 27 In Progress.
+
+---
+
+## Phase 27: Surface vMLX Decode And Acceptance Telemetry
+
+Status: **Complete** (2026-08-22).
+
+Goal: stop dropping `GenerateCompletionInfo` fields. vMLX already emits
+`tokensPerSecond`, `promptTokensPerSecond`, `generateTime`,
+`proposedDraftTokens`, `acceptedDraftTokens`, and
+`SpeculativeDecodingTelemetry` on `.info`. Expose the last local
+request on `GET /v1/diagnostics/runtime`.
+
+Depends on: Phase 25 (block size is part of the snapshot).
+
+**Resume here:**
+
+```bash
+swift test --filter GenerationRuntimeStats
+```
+
+### TDD tasks
+
+- [x] `GenerationRuntimeStats` in `Sources/LLMServerModels/` (Codable,
+      Sendable): `decodeTokensPerSecond`, `promptTokensPerSecond`,
+      `generateTimeSeconds`, `promptTimeSeconds`, `proposedDraftTokens`,
+      `acceptedDraftTokens`, `acceptanceRate`, `meanAcceptedPerRound`,
+      `roundCount`, `blockSize`. Missing keys decode as nil. Tests in
+      `Tests/ModelTests/GenerationRuntimeStatsTests.swift`.
+- [x] `LocalRuntimeDiagnostics.lastGenerationStats` optional. Backward
+      compatible JSON. Tests in `DiagnosticsHandlerTests` and
+      `Tests/ModelTests/` diagnostics round-trip.
+- [x] `ModelRuntimeEvent.generationStats(GenerationRuntimeStats)`.
+      `normalized` returns nil. Update exhaustive switches
+      (`GenerationSessionManager`, `MLXService.handleChatEvent`,
+      `StubRuntime`) — ignore except where recorded.
+- [x] `MLXGenerationBackend.streamRuntimeEvents`: map `.info` into usage
+      **and** `generationStats` (from `tokensPerSecond`,
+      `speculativeDecodingTelemetry` / `acceptedDraftTokens` /
+      `proposedDraftTokens`).
+- [x] `UsageResult.generationStats` optional; `respondWithToolsAndUsage`
+      copies it. `MLXService.completeChat` and stream handlers write it
+      into `SpeculativeDiagnostics`.
+- [x] `localRuntimeDiagnostics()` includes last stats + configured
+      block size. Test in `MLXServiceTests` with a stub event stream.
+- [x] `API.md` runtime diagnostics example updated.
+
+Do not add a new HTTP write endpoint. Last-request snapshot only.
+
+### Acceptance
+
+- After a mocked MTP completion, diagnostics show non-nil decode tok/s
+  and acceptance fields.
+- Old diagnostics JSON without `lastGenerationStats` still decodes.
+
+### Verification
+
+```bash
+swift test --filter GenerationRuntimeStats
+swift test --filter DiagnosticsHandlerTests
+swift test --filter ModelRuntimeEvent
+swift test --filter MLXServiceTests
+swiftlint --strict
+swiftformat --lint .
+```
+
+**Handoff:** Complete → Phase 28 In Progress.
+
+---
+
+## Phase 28: Decode-Only Benchmark Harness And Live Qwen 3.8 Comparison
+
+Status: **Complete** (2026-08-22).
+
+Goal: measure greedy decode tok/s the way mlx.fast does (serial vs MTP,
+median over several prompts), using the OpenAI HTTP API on an isolated
+5802 server. Do not claim parity with 91.9 tok/s (different machine,
+head, kernels). Record numbers in `docs/benchmark-matrix.md`.
+
+Depends on: Phases 25–27 (block size, sidecar ranking, diagnostics).
+
+**Resume here:**
+
+```bash
+python3 Scripts/benchmark/test_decode_metrics.py
+```
+
+If that file does not exist, write it first (pure function tests, no
+server).
+
+### TDD / harness tasks (no GPU)
+
+- [x] Pure function `decode_tokens_per_second(completion_tokens, total_ms, ttft_ms)`
+      in `Scripts/benchmark/benchmark_models.py` (or a tiny helper module
+      imported by it). Tests in `Scripts/benchmark/test_decode_metrics.py`:
+      first token belongs to TTFT; zero/negative decode time → `None`.
+- [x] `--decode-only` mode: one turn per prompt, `temperature=0`,
+      omit `include_reasoning` by default, compute per-prompt decode
+      tok/s, report median. `--block-size` forwarded as `block_size`.
+- [x] `Scripts/benchmark/run_decode_bench.sh` wrapping env:
+      `LLMSP_BASE`, `MODELS`, `DRAFT_STRATEGY`, `DRAFT_MODEL`,
+      `BLOCK_SIZE`, `MAXTOK` (default 512), `OUT_PREFIX`.
+- [x] Prompt file `Scripts/benchmark/fixtures/decode_prompts.txt`
+      (8 short prompts; not mlx.fast copyrighted fixtures).
+- [x] `docs/benchmark-matrix.md` + `API.md` / README mention the
+      decode-only entrypoint.
+
+### Live validation (GPU — isolated 5802)
+
+Do this only after package tests for 25–27 pass. **Do not stop
+production 5801.**
+
+1. Confirm 5801 is not the test target:
+   `curl -s http://127.0.0.1:5801/v1/models | head -c 80`
+2. Isolated config:
+   `export LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-mlxfast-5802`
+3. Copy or write a minimal config: `port` 5802, `modelsDirectory`
+   `/Volumes/EnvoyUltra/models`, `speculativeDecodingProfile` `mtp`,
+   `speculativeBlockSize` 4, `localWiredLimitMB` 32768,
+   `maxConcurrentInferenceSlots` 1,
+   `draftModelPaths` mapping Qwen 3.8 4-bit → MTP-4bit (or omit mapping
+   if Phase 26 finds a BF16 sidecar).
+4. Start: `Scripts/xcode-mlx.sh run --release serve --port 5802 --models-dir /Volumes/EnvoyUltra/models --wired-limit 32768`
+   Wait until `/v1/models` lists `mlx-community/Qwen3.8-27B-4bit`.
+5. Serial baseline:
+   `LLMSP_BASE=http://127.0.0.1:5802 MODELS=mlx-community/Qwen3.8-27B-4bit Scripts/benchmark/run_decode_bench.sh`
+6. MTP (stock 4-bit sidecar, block 4):
+   `DRAFT_STRATEGY=mtp DRAFT_MODEL=mlx-community/Qwen3.8-27B-MTP-4bit BLOCK_SIZE=4 ...`
+7. If a BF16 MTP dir exists under the models root, repeat with that
+   `DRAFT_MODEL`. If not, record “bf16 sidecar not on disk” and skip.
+8. Optional block-size sweep 2, 4, 8 on the winning sidecar (one prompt
+   is enough if time-constrained; note that in the matrix).
+9. `curl -s http://127.0.0.1:5802/v1/diagnostics/runtime` — record
+   `lastGenerationStats`.
+10. **Always** `curl -X POST http://127.0.0.1:5802/v1/shutdown`.
+11. Append a `Latest Run: YYYY-MM-DD-decode` section to
+    `docs/benchmark-matrix.md` with median decode tok/s, TTFT, and
+    whether MTP beat serial.
+
+Primary model: `mlx-community/Qwen3.8-27B-4bit`. Other matrix models are
+optional follow-up, not required to close the phase.
+
+### Acceptance
+
+- Harness unit tests pass without a server.
+- One dated artifact under `results/` for serial and one for MTP.
+- Matrix row exists. Test server on 5802 is stopped.
+
+### Verification
+
+```bash
+python3 Scripts/benchmark/test_decode_metrics.py
+swift test
+swiftlint --strict
+swiftformat --lint .
+# live: run_decode_bench.sh against 5802, then POST /v1/shutdown
+```
+
+**Handoff:** Complete. Artifacts:
+`results/2026-08-22-decode-serial-c1` and
+`results/2026-08-22-decode-mtp-4bit-b4-c1`. 5802 shut down (confirmed
+`/v1/models` unreachable). 5801 left running. BF16 sidecar was not on
+disk. Median decode 13.8 serial vs 21.5 MTP (+56%). Phase 29 stays Watch.
+
+---
+
+## Phase 29: DFlash 2 / Adaptive Draft / Custom MTP ABI (Watch)
+
+Status: Watch — blocked on vMLX.
+
+Do not start implementation until all of the following are true:
+
+1. vMLX loads `incoai/Qwen3.8-27B-DFlash2` (or `z-lab/Qwen3.8-27B-DFlash2`)
+   through the existing DFlash path, or documents a new model type.
+2. vMLX exposes an adaptive MTP draft policy (0–8 per round), not only
+   a fixed `blockSize`.
+3. Optional: mlx-swift / vMLX absorb mlx.fast Metal/verify-path wins
+   (already tracked in Phase 11 / `docs/mlx-upstream-migration-plan.md`).
+
+Pre-work while blocked:
+
+- Keep `AGENTS.md` honest: official Qwen 3.8 DFlash 2 exists; we do not
+  load it yet.
+- MLX quantized DFlash 2 wants `block_size <= 5`.
+- Skip precision-island MTP heads unless vMLX grows that ABI.
+
+When unblocked, add a new numbered phase rather than expanding 25–28.
+
+---
+
 ## Deferred Candidate Phases
 
 The phases below are **not** part of the core track. Each requires an explicit
@@ -1771,10 +2160,8 @@ Goal: polish remaining low-priority JIT items.
 
 ## Handoff Checklist
 
-**Session 2026-08-19 (JIT follow-up):** Deferred Phase 23 items complete —
-`ModelListing` module shared by Inference and LLMServerUI; remote health uses
-cached `RemoteModelListCache` counts.
-- **Architecture constraint:** `LLMServerUI` must not `import Inference`.
+**Session 2026-08-22 (mlx.fast track):** Phases 25–29 added. Active phase is
+**25**. JIT follow-up from 2026-08-19 remains complete.
 
 Before ending a session, ensure the active phase note includes:
 

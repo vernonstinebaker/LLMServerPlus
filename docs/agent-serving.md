@@ -22,7 +22,7 @@ cp config/agent-serving.example.json ~/.llmserverplus/config.json
 3. For Qwen 3.8-27B, ensure both models are on disk:
 
 - Target: `mlx-community/Qwen3.8-27B-4bit`
-- MTP sidecar: `mlx-community/Qwen3.8-27B-MTP-4bit`
+- MTP sidecar: `mlx-community/Qwen3.8-27B-MTP-4bit` (or `{stem}-MTP-bf16` when that directory is present; auto-discovery prefers BF16)
 
 4. Start the server (Xcode release build recommended for live MLX):
 
@@ -51,7 +51,10 @@ The example config (`config/agent-serving.example.json`) sets:
 | `enableDiskCache` | `false` | Off by default; see disk cache section |
 
 `draftModelPaths` maps the Qwen 3.8 target to its MTP sidecar under the models
-directory.
+directory. Leave the map empty to let discovery choose a sidecar: a
+`{stem}-MTP-bf16` directory is preferred over `{stem}-MTP-4bit` because the
+smaller BF16 head avoids 4-bit dequant overhead. An explicit mapping always
+wins.
 
 ## Qwen 3.8 MTP Sidecar
 

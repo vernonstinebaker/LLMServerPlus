@@ -316,6 +316,26 @@ struct ServerConfigTests {
         #expect(decoded.draftModelPaths == ["org/target": "org/drafter"])
     }
 
+    @Test("speculativeBlockSize defaults to 4, round-trips, and clamps")
+    func speculativeBlockSizeRoundTrip() throws {
+        #expect(ServerConfig().speculativeBlockSize == 4)
+        let config = ServerConfig(speculativeBlockSize: 8)
+        let data = try JSONCoding.encode(config)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.speculativeBlockSize == 8)
+
+        let missing = try JSONCoding.decode(ServerConfig.self, from: Data(#"{"port":5801}"#.utf8))
+        #expect(missing.speculativeBlockSize == 4)
+
+        #expect(ServerConfig(speculativeBlockSize: 0).speculativeBlockSize == 1)
+        #expect(ServerConfig(speculativeBlockSize: 9).speculativeBlockSize == 8)
+        let clamped = try JSONCoding.decode(ServerConfig.self, from: Data(#"{"speculativeBlockSize":64}"#.utf8))
+        #expect(clamped.speculativeBlockSize == 8)
+        let modified = ServerConfig().with(speculativeBlockSize: 2)
+        #expect(modified.speculativeBlockSize == 2)
+        #expect(ServerConfig().speculativeBlockSize == 4)
+    }
+
     @Test("decoding config without runtimeProfile falls back to balanced")
     func runtimeProfileBackwardCompat() throws {
         let json = Data(#"{"port":5801}"#.utf8)

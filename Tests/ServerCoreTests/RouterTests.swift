@@ -151,6 +151,9 @@ struct RouterTests {
         #expect(Router
             .extractSegment("/providers/Some%20Provider/health", under: "/providers/", suffix: "/health") ==
             "Some Provider")
+        #expect(Router
+            .extractSegment("/providers/Command%20Code/models", under: "/providers/", suffix: "/models") ==
+            "Command Code")
     }
 
     @Test("extractSegment still works with plain (non-encoded) names")

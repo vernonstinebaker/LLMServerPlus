@@ -127,6 +127,48 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(viewModel.discoveredRemoteModels.contains(remote))
     }
 
+    @Test("scanModels fetches remote models for provider names that contain spaces")
+    @MainActor
+    func scanModelsFetchesSpacedProviderNamesFromServer() async throws {
+        let remoteModel = ModelInfo(
+            id: "Command Code/claude-sonnet-5",
+            name: "claude-sonnet-5",
+            path: "",
+            sizeBytes: 0
+        )
+        let server = LLMServer(
+            config: ServerConfig(port: 0),
+            modelService: MinimalModelService(),
+            remoteProviderLister: { name in
+                name == "Command Code" ? [remoteModel] : []
+            },
+            persist: { _ in }
+        )
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let store = InMemoryUITestAppStateStore(
+            config: ServerConfig(
+                port: port,
+                modelsDirectory: "/models",
+                listenHost: "127.0.0.1",
+                providers: [.custom(name: "Command Code", baseURL: "https://api.commandcode.ai/provider/v1")]
+            ),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) }
+        )
+
+        viewModel.scanModels()
+        try await Task.sleep(for: .milliseconds(500))
+
+        #expect(viewModel.discoveredRemoteModels.contains { $0.id == "Command Code/claude-sonnet-5" })
+        #expect(viewModel.discoveredRemoteModels.contains { $0.provider == "Command Code" })
+    }
+
     @Test("scanModels fetches from server")
     @MainActor
     func scanModelsFetchesFromServer() async throws {

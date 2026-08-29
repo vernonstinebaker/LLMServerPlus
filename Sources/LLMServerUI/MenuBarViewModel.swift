@@ -680,10 +680,9 @@ public final class MenuBarViewModel: ObservableObject {
         config: ServerConfig,
         providerName: String
     ) async -> [LocalModelInfo]? {
-        let encodedName = providerName.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? providerName
-        return await fetchModelsFromServer(
+        await fetchModelsFromServer(
             config: config,
-            path: "/v1/providers/\(encodedName)/models",
+            path: "/v1/providers/\(providerName)/models",
             timeout: 30
         )
     }

@@ -1038,7 +1038,8 @@ public struct SettingsView: View {
             if
                 viewModel.discoveredLocalModels.isEmpty,
                 viewModel.discoveredRemoteModels.isEmpty,
-                viewModel.loadingRemoteProviders.isEmpty
+                viewModel.loadingRemoteProviders.isEmpty,
+                !viewModel.config.providers.contains(where: \.enabled)
             {
                 SettingsEmptyState(
                     title: "No models found",
@@ -1048,11 +1049,12 @@ public struct SettingsView: View {
             } else {
                 let localGroups = providerGroups(from: filteredLocalModels)
                 let remoteGroups = providerGroups(from: filteredRemoteModels)
-                let providerOrder = viewModel.config.providers.map(\.name)
-                let sortedRemoteGroups = remoteGroups.sorted { a, b in
-                    (providerOrder.firstIndex(of: a.provider) ?? Int.max)
-                        < (providerOrder.firstIndex(of: b.provider) ?? Int.max)
-                }
+                let enabledProviderNames = viewModel.config.providers.filter(\.enabled).map(\.name)
+                let groupsByProvider = Dictionary(uniqueKeysWithValues: remoteGroups.map { ($0.provider, $0.models) })
+                let leftoverRemoteGroups = remoteGroups.filter { !enabledProviderNames.contains($0.provider) }
+                let showRemote = !enabledProviderNames.isEmpty
+                    || !remoteGroups.isEmpty
+                    || !viewModel.loadingRemoteProviders.isEmpty
 
                 if !viewModel.discoveredLocalModels.isEmpty {
                     modelsSubsection(
@@ -1081,20 +1083,38 @@ public struct SettingsView: View {
                     }
                 }
 
-                if !remoteGroups.isEmpty || !viewModel.loadingRemoteProviders.isEmpty {
+                if showRemote {
                     if !viewModel.discoveredLocalModels.isEmpty {
                         SettingsDivider()
                     }
-                    let loadedProviderNames = Set(sortedRemoteGroups.map(\.provider))
-                    let pendingProviders = viewModel.loadingRemoteProviders
-                        .subtracting(loadedProviderNames)
-                        .sorted()
                     modelsSubsection(
                         label: "Remote (\(viewModel.discoveredRemoteModels.count))",
                         isCollapsed: $remoteModelsCollapsed
                     ) {
                         VStack(spacing: 0) {
-                            ForEach(sortedRemoteGroups, id: \.provider) { group in
+                            ForEach(enabledProviderNames, id: \.self) { provider in
+                                let models = groupsByProvider[provider] ?? []
+                                if viewModel.loadingRemoteProviders.contains(provider), models.isEmpty {
+                                    HStack(spacing: 8) {
+                                        Text(provider)
+                                            .font(.system(size: 13, weight: .medium))
+                                        Spacer()
+                                        ProgressView()
+                                            .controlSize(.small)
+                                    }
+                                    .padding(.vertical, 8)
+                                } else if modelSearchText.isEmpty || !models.isEmpty {
+                                    ProviderGroupSection(
+                                        provider: provider,
+                                        models: models,
+                                        isExpanded: expandedBinding(
+                                            provider: provider,
+                                            collapsed: $collapsedRemoteProviders
+                                        )
+                                    )
+                                }
+                            }
+                            ForEach(leftoverRemoteGroups, id: \.provider) { group in
                                 ProviderGroupSection(
                                     provider: group.provider,
                                     models: group.models,
@@ -1103,16 +1123,6 @@ public struct SettingsView: View {
                                         collapsed: $collapsedRemoteProviders
                                     )
                                 )
-                            }
-                            ForEach(pendingProviders, id: \.self) { provider in
-                                HStack(spacing: 8) {
-                                    Text(provider)
-                                        .font(.system(size: 13, weight: .medium))
-                                    Spacer()
-                                    ProgressView()
-                                        .controlSize(.small)
-                                }
-                                .padding(.vertical, 8)
                             }
                         }
                     }

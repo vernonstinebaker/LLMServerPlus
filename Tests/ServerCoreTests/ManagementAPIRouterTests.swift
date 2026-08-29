@@ -117,6 +117,20 @@ struct ManagementAPIRouterTests {
         #expect(Router.route(method: .POST, path: path) == .v1ModelsUnload)
     }
 
+    @Test("GET /providers/{name}/models routes percent-encoded names")
+    func providerModelsPercentEncodedRoute() {
+        #expect(
+            Router.route(method: .GET, path: "/providers/Command%20Code/models")
+                == .v1ProviderModelsGet(name: "Command Code")
+        )
+        #expect(
+            Router.route(
+                method: .GET,
+                path: Router.normalize("/v1/providers/Command%20Code/models")
+            ) == .v1ProviderModelsGet(name: "Command Code")
+        )
+    }
+
     @Test("GET /providers/{name}/models routes to v1ProviderModelsGet")
     func providerModelsRoute() {
         #expect(Router

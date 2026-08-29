@@ -403,4 +403,18 @@ struct ServerConfigTests {
         #expect(modified.distributedInference == distributed)
         #expect(config.distributedInference == .init())
     }
+
+    @Test("localURL percent-encodes spaces in path once")
+    func localURLEncodesSpacesOnce() {
+        let config = ServerConfig(port: 5801, modelsDirectory: "/tmp", listenHost: "127.0.0.1")
+        let url = config.localURL(path: "/v1/providers/Command Code/models")
+        #expect(url?.absoluteString == "http://127.0.0.1:5801/v1/providers/Command%20Code/models")
+    }
+
+    @Test("localURL percent-encodes a pre-encoded path a second time")
+    func localURLDoubleEncodesAlreadyEncodedSpaces() {
+        let config = ServerConfig(port: 5801, modelsDirectory: "/tmp", listenHost: "127.0.0.1")
+        let url = config.localURL(path: "/v1/providers/Command%20Code/models")
+        #expect(url?.absoluteString == "http://127.0.0.1:5801/v1/providers/Command%2520Code/models")
+    }
 }

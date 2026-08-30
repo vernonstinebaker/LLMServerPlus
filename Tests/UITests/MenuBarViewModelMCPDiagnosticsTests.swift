@@ -57,6 +57,50 @@ struct MenuBarViewModelMCPDiagnosticsTests {
         #expect(viewModel.mcpDiagnostics.first?.toolCount == 3)
     }
 
+    @Test("cache poll after a connected fetch keeps tool names for disclosure")
+    func cachePollPreservesConnectedToolNames() async {
+        let config = makeConfig(servers: [
+            MCPServerConfig(name: "webdav", transport: .stdio, command: "/bin/true")
+        ])
+        let store = InMemoryAppStateStore(config: config, launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            mcpDiagnosticsFetcher: { _, connect in
+                if connect {
+                    return [MCPServerDiagnostic(
+                        name: "webdav",
+                        connected: true,
+                        toolCount: 2,
+                        tools: [
+                            MCPToolDescriptor(
+                                name: "webdav_list",
+                                description: "List files",
+                                inputSchema: .object([:])
+                            ),
+                            MCPToolDescriptor(
+                                name: "webdav_read",
+                                description: "Read a file",
+                                inputSchema: .object([:])
+                            )
+                        ]
+                    )]
+                }
+                return [MCPServerDiagnostic(name: "webdav", connected: true, toolCount: 2)]
+            }
+        )
+
+        await viewModel.refreshMCPDiagnostics(forceConnect: true)
+        await viewModel.refreshMCPDiagnostics(forceConnect: false)
+
+        #expect(viewModel.mcpDiagnostics.first?.toolCount == 2)
+        #expect(viewModel.mcpDiagnostics.first?.tools.map(\.name) == [
+            "webdav_list",
+            "webdav_read"
+        ])
+    }
+
     @Test("polling warms MCP once then uses cache-only refreshes")
     func pollingUsesCacheAfterWarm() async {
         let config = makeConfig(servers: [

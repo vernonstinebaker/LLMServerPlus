@@ -754,6 +754,8 @@ Returns an `MCPServerSummary` from cached in-memory state. Does **not** connect 
 
 `toolCount` reflects the current live registry for that server when connected. If a server is disabled, removed from config, or reconnects with a smaller tool set, stale tools are removed from aggregate listings.
 
+The menu bar MCP Settings chevron uses `GET /mcp/tools` for names and descriptions. Later `GET /mcp/servers/<name>/health` polls must not replace that catalog with a count-only snapshot; the UI keeps the previous tool list while `toolCount` is unchanged.
+
 **Full tool schemas** (admin/diagnostic):
 
 ```json

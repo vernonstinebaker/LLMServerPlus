@@ -1,3 +1,4 @@
+import LLMServerModels
 import LLMServerUI
 import Testing
 
@@ -41,5 +42,62 @@ struct RuntimeDiagnosticsTests {
     @Test("aggregate MCP state treats empty diagnostics as unavailable")
     func aggregateEmptyAsUnavailable() {
         #expect(MCPDiagnosticsAggregation.aggregateState([]) == .unavailable)
+    }
+
+    @Test("cache snapshots keep previously fetched tool names")
+    func mergePreservesToolsFromConnectedSnapshot() {
+        let navigate = MCPToolDescriptor(
+            name: "webdav_list",
+            description: "List files",
+            inputSchema: .object([:])
+        )
+        let previous = [
+            MCPServerDiagnostic(
+                name: "webdav",
+                connected: true,
+                toolCount: 1,
+                tools: [navigate]
+            )
+        ]
+        let incoming = [
+            MCPServerDiagnostic(name: "webdav", connected: true, toolCount: 1)
+        ]
+
+        let merged = MCPDiagnosticsAggregation.mergePreservingTools(
+            previous: previous,
+            incoming: incoming
+        )
+
+        #expect(merged.first?.tools.map(\.name) == ["webdav_list"])
+        #expect(merged.first?.tools.first?.description == "List files")
+    }
+
+    @Test("cache snapshots drop tools when the catalog size changes")
+    func mergeDropsToolsWhenToolCountChanges() {
+        let previous = [
+            MCPServerDiagnostic(
+                name: "webdav",
+                connected: true,
+                toolCount: 1,
+                tools: [
+                    MCPToolDescriptor(
+                        name: "webdav_list",
+                        description: nil,
+                        inputSchema: .object([:])
+                    )
+                ]
+            )
+        ]
+        let incoming = [
+            MCPServerDiagnostic(name: "webdav", connected: true, toolCount: 2)
+        ]
+
+        let merged = MCPDiagnosticsAggregation.mergePreservingTools(
+            previous: previous,
+            incoming: incoming
+        )
+
+        #expect(merged.first?.tools.isEmpty == true)
+        #expect(merged.first?.toolCount == 2)
     }
 }

@@ -87,6 +87,33 @@ public enum MCPDiagnosticsAggregation {
         }
         return .unknown
     }
+
+    public static func mergePreservingTools(
+        previous: [MCPServerDiagnostic],
+        incoming: [MCPServerDiagnostic]
+    ) -> [MCPServerDiagnostic] {
+        let previousByName = Dictionary(uniqueKeysWithValues: previous.map { ($0.name, $0) })
+        return incoming.map { next in
+            if !next.tools.isEmpty {
+                return next
+            }
+            guard
+                next.toolCount > 0,
+                let prior = previousByName[next.name],
+                !prior.tools.isEmpty,
+                next.toolCount == prior.toolCount || next.toolCount == prior.tools.count else
+            {
+                return next
+            }
+            return MCPServerDiagnostic(
+                name: next.name,
+                connected: next.connected,
+                toolCount: next.toolCount,
+                tools: prior.tools,
+                lastError: next.lastError
+            )
+        }
+    }
 }
 
 public struct RuntimeDiagnostics: Equatable, Sendable {

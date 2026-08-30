@@ -949,7 +949,7 @@ public struct SettingsView: View {
                             systemImage: "wrench.and.screwdriver"
                         )
                     } else {
-                        ForEach(viewModel.config.mcpServers) { server in
+                        ForEach(viewModel.config.mcpServers, id: \.name) { server in
                             MCPServerCard(
                                 server: server,
                                 diagnostic: viewModel.mcpDiagnostics.first(where: { $0.name == server.name }),

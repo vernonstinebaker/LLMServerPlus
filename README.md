@@ -155,7 +155,7 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 
 ### Menu Bar App
 
-The `LLMServerPlusUI.app` menu bar app automatically starts the bundled `llmserverplus` binary and provides quick access to status, settings, and logs. When you quit the app while the server is running, you are prompted to either keep the server running or stop it first. The MCP Settings tab shows each configured server's tool count and a chevron disclosure of the tool list.
+The `LLMServerPlusUI.app` menu bar app automatically starts the bundled `llmserverplus` binary and provides quick access to status, settings, and logs. When you quit the app while the server is running, you are prompted to either keep the server running or stop it first. The MCP Settings tab shows each configured server's tool count and a chevron disclosure of the tool list. Health polls update connection status and counts without dropping those names.
 
 **Port conflict detection**: Before launching, the app checks whether the configured port is available. If it's already in use, an error is shown and the launch is blocked.
 

@@ -210,8 +210,12 @@ public final class MenuBarViewModel: ObservableObject {
         }
         guard generation == mcpRefreshGeneration else { return }
 
-        mcpState = MCPDiagnosticsAggregation.aggregateState(md)
-        mcpDiagnostics = md
+        let merged = MCPDiagnosticsAggregation.mergePreservingTools(
+            previous: mcpDiagnostics,
+            incoming: md
+        )
+        mcpState = MCPDiagnosticsAggregation.aggregateState(merged)
+        mcpDiagnostics = merged
         lastDiagnosticsRefreshDate = Date()
     }
 

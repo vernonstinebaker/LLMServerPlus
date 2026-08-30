@@ -86,7 +86,7 @@ struct MCPProxyIntegrationTests {
 
     // MARK: - Tests
 
-    @Test("POST /mcp/messages initialize returns 200 with MCP result")
+    @Test("POST /mcp initialize returns 200 with MCP result")
     func proxyInitializeReturns200() async throws {
         let svc = StubProxyMCPService()
         try await svc.startProxyServer()
@@ -98,22 +98,22 @@ struct MCPProxyIntegrationTests {
             "id": "1",
             "method": "initialize",
             "params": [
-                "protocolVersion": "2024-11-05",
+                "protocolVersion": "2025-11-25",
                 "capabilities": [:] as [String: Any],
                 "clientInfo": ["name": "test", "version": "1.0"]
             ] as [String: Any]
         ]
-        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        let (data, response) = try await mcpPost(port: port, path: "/mcp", body: body)
         #expect(response.statusCode == 200)
 
         let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let result = parsed?["result"] as? [String: Any]
         let serverInfo = result?["serverInfo"] as? [String: Any]
         #expect(serverInfo?["name"] as? String == "LLMServerPlus MCP Proxy")
-        #expect(result?["protocolVersion"] as? String == "2024-11-05")
+        #expect(result?["protocolVersion"] as? String == "2025-11-25")
     }
 
-    @Test("POST /mcp/messages tools/list returns registered tools")
+    @Test("POST /mcp tools/list returns registered tools")
     func proxyToolsListReturnsTools() async throws {
         let svc = try await StubProxyMCPService.withEchoTool()
         try await svc.startProxyServer()
@@ -131,7 +131,7 @@ struct MCPProxyIntegrationTests {
                 "clientInfo": ["name": "test", "version": "1.0"]
             ] as [String: Any]
         ]
-        let (_, initResponse) = try await mcpPost(port: port, path: "/mcp/messages", body: initBody)
+        let (_, initResponse) = try await mcpPost(port: port, path: "/mcp", body: initBody)
         #expect(initResponse.statusCode == 200)
 
         // Step 2: tools/list (stateless: no session ID or initialized notification needed)
@@ -141,7 +141,7 @@ struct MCPProxyIntegrationTests {
             "method": "tools/list",
             "params": [:] as [String: Any]
         ]
-        let (listData, listResponse) = try await mcpPost(port: port, path: "/mcp/messages", body: listBody)
+        let (listData, listResponse) = try await mcpPost(port: port, path: "/mcp", body: listBody)
         #expect(listResponse.statusCode == 200)
 
         let parsed = try JSONSerialization.jsonObject(with: listData) as? [String: Any]
@@ -150,7 +150,7 @@ struct MCPProxyIntegrationTests {
         #expect(tools?.contains { $0["name"] as? String == "echo_stub" } == true)
     }
 
-    @Test("POST /mcp/messages tools/call returns proxied tool result")
+    @Test("POST /mcp tools/call returns proxied tool result")
     func proxyToolsCallReturnsToolResult() async throws {
         let svc = try await StubProxyMCPService.withEchoTool()
         try await svc.startProxyServer()
@@ -167,7 +167,7 @@ struct MCPProxyIntegrationTests {
             ] as [String: Any]
         ]
 
-        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        let (data, response) = try await mcpPost(port: port, path: "/mcp", body: body)
         #expect(response.statusCode == 200)
 
         let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -178,7 +178,7 @@ struct MCPProxyIntegrationTests {
         #expect(result?["isError"] == nil)
     }
 
-    @Test("POST /mcp/messages tools/call preserves structured content and meta")
+    @Test("POST /mcp tools/call preserves structured content and meta")
     func proxyToolsCallPreservesStructuredContentAndMeta() async throws {
         let svc = try await StubProxyMCPService.withRichTool()
         try await svc.startProxyServer()
@@ -195,7 +195,7 @@ struct MCPProxyIntegrationTests {
             ] as [String: Any]
         ]
 
-        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        let (data, response) = try await mcpPost(port: port, path: "/mcp", body: body)
         #expect(response.statusCode == 200)
 
         let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -212,7 +212,7 @@ struct MCPProxyIntegrationTests {
         #expect(meta?["source"] as? String == "proxy-fixture")
     }
 
-    @Test("POST /mcp/messages tools/call against stdio-backed server preserves rich payloads")
+    @Test("POST /mcp tools/call against stdio-backed server preserves rich payloads")
     func proxyToolsCallAgainstSTDIOBackedServerPreservesRichPayloads() async throws {
         let scriptURL = try makeRichSTDIOProxyScript()
         defer { try? FileManager.default.removeItem(at: scriptURL) }
@@ -241,7 +241,7 @@ struct MCPProxyIntegrationTests {
             ] as [String: Any]
         ]
 
-        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        let (data, response) = try await mcpPost(port: port, path: "/mcp", body: body)
         #expect(response.statusCode == 200)
 
         let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -262,7 +262,7 @@ struct MCPProxyIntegrationTests {
         #expect(meta["executionTimeMs"] as? Double == 42)
     }
 
-    @Test("POST /mcp/messages unknown tool returns isError result")
+    @Test("POST /mcp unknown tool returns isError result")
     func proxyUnknownToolReturnsErrorResult() async throws {
         let scriptURL = try makeRichSTDIOProxyScript()
         defer { try? FileManager.default.removeItem(at: scriptURL) }
@@ -291,7 +291,7 @@ struct MCPProxyIntegrationTests {
             ] as [String: Any]
         ]
 
-        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        let (data, response) = try await mcpPost(port: port, path: "/mcp", body: body)
         #expect(response.statusCode == 200)
 
         let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -320,7 +320,7 @@ struct MCPProxyIntegrationTests {
             _ = makeProxyStopTask(manager)
         }
 
-        async let first = mcpPost(port: port, path: "/mcp/messages", body: [
+        async let first = mcpPost(port: port, path: "/mcp", body: [
             "jsonrpc": "2.0",
             "id": "12",
             "method": "tools/call",
@@ -329,7 +329,7 @@ struct MCPProxyIntegrationTests {
                 "arguments": ["text": "hello"] as [String: Any]
             ] as [String: Any]
         ])
-        async let second = mcpPost(port: port, path: "/mcp/messages", body: [
+        async let second = mcpPost(port: port, path: "/mcp", body: [
             "jsonrpc": "2.0",
             "id": "13",
             "method": "tools/call",
@@ -355,7 +355,7 @@ struct MCPProxyIntegrationTests {
         #expect(secondText == "HELLO")
     }
 
-    @Test("POST /mcp/messages tool call timeout returns error result")
+    @Test("POST /mcp tool call timeout returns error result")
     func proxyToolCallTimeoutReturnsErrorResult() async throws {
         let scriptURL = try makeSlowSTDIOProxyScript(sleepSeconds: 0.3)
         defer { try? FileManager.default.removeItem(at: scriptURL) }
@@ -385,7 +385,7 @@ struct MCPProxyIntegrationTests {
             ] as [String: Any]
         ]
 
-        let (data, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        let (data, response) = try await mcpPost(port: port, path: "/mcp", body: body)
         #expect(response.statusCode == 200)
 
         let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -395,14 +395,14 @@ struct MCPProxyIntegrationTests {
         #expect(content?.first?["text"] as? String == "MCP tool call timed out: wait")
     }
 
-    @Test("GET /mcp/sse returns 405 for stateless MCP hub transport")
-    func proxySSEIsExplicitlyUnsupported() async throws {
+    @Test("GET /mcp returns 405 when the hub does not offer an SSE stream")
+    func proxyMessagesGETIsExplicitlyUnsupported() async throws {
         let svc = StubProxyMCPService()
         try await svc.startProxyServer()
         let (server, port) = try await makeServer(mcpService: svc)
         defer { _ = makeServerStopTask(server) }
 
-        let (data, response) = try await mcpGet(port: port, path: "/mcp/sse")
+        let (data, response) = try await mcpGet(port: port, path: "/mcp")
         #expect(response.statusCode == 405)
         #expect(response.value(forHTTPHeaderField: "Allow") == "POST")
 
@@ -411,20 +411,26 @@ struct MCPProxyIntegrationTests {
         #expect(error?["message"] as? String == "Invalid Request: Method Not Allowed")
     }
 
-    @Test("GET /mcp/messages returns 405 so Streamable HTTP clients skip SSE")
-    func proxyMessagesGETIsExplicitlyUnsupported() async throws {
+    @Test("POST /mcp/messages is unavailable")
+    func proxyLegacyMessagesPathIsUnavailable() async throws {
         let svc = StubProxyMCPService()
         try await svc.startProxyServer()
         let (server, port) = try await makeServer(mcpService: svc)
         defer { _ = makeServerStopTask(server) }
 
-        let (data, response) = try await mcpGet(port: port, path: "/mcp/messages")
-        #expect(response.statusCode == 405)
-        #expect(response.value(forHTTPHeaderField: "Allow") == "POST")
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "1",
+            "method": "initialize",
+            "params": [
+                "protocolVersion": "2025-11-25",
+                "capabilities": [:] as [String: Any],
+                "clientInfo": ["name": "test", "version": "1.0"]
+            ] as [String: Any]
+        ]
 
-        let parsed = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let error = parsed?["error"] as? [String: Any]
-        #expect(error?["message"] as? String == "Invalid Request: Method Not Allowed")
+        let (_, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        #expect(response.statusCode == 404)
     }
 
     @Test("MCP proxy endpoints require bearer auth when configured")
@@ -449,23 +455,23 @@ struct MCPProxyIntegrationTests {
             ] as [String: Any]
         ]
 
-        let (_, unauthorizedPost) = try await mcpPost(port: port, path: "/mcp/messages", body: initBody)
+        let (_, unauthorizedPost) = try await mcpPost(port: port, path: "/mcp", body: initBody)
         #expect(unauthorizedPost.statusCode == 401)
 
         let (_, authorizedPost) = try await mcpPost(
             port: port,
-            path: "/mcp/messages",
+            path: "/mcp",
             body: initBody,
             authorization: "Bearer secret"
         )
         #expect(authorizedPost.statusCode == 200)
 
-        let (_, unauthorizedGet) = try await mcpGet(port: port, path: "/mcp/sse")
+        let (_, unauthorizedGet) = try await mcpGet(port: port, path: "/mcp")
         #expect(unauthorizedGet.statusCode == 401)
 
         let (_, authorizedGet) = try await mcpGet(
             port: port,
-            path: "/mcp/sse",
+            path: "/mcp",
             authorization: "Bearer secret"
         )
         #expect(authorizedGet.statusCode == 405)
@@ -492,7 +498,7 @@ struct MCPProxyIntegrationTests {
                 "clientInfo": ["name": "test", "version": "1.0"]
             ] as [String: Any]
         ]
-        let (_, response) = try await mcpPost(port: port, path: "/mcp/messages", body: body)
+        let (_, response) = try await mcpPost(port: port, path: "/mcp", body: body)
         #expect(response.statusCode == 404)
     }
 
@@ -519,7 +525,7 @@ struct MCPProxyIntegrationTests {
                 "clientInfo": ["name": "test", "version": "1.0"]
             ] as [String: Any]
         ]
-        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/mcp/messages")))
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/mcp")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -544,7 +550,7 @@ struct MCPProxyIntegrationTests {
 
         try await server.stop()
 
-        let result = await svc.handleProxyRequest(method: "POST", path: "/mcp/messages", headers: [:], body: nil)
+        let result = await svc.handleProxyRequest(method: "POST", path: "/mcp", headers: [:], body: nil)
         #expect(result == nil)
     }
 }

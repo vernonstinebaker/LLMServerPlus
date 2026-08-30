@@ -126,6 +126,10 @@ public final class MenuBarViewModel: ObservableObject {
         "\(config.localHost):\(config.port)"
     }
 
+    public var mcpConnectionEndpoint: String {
+        "http://\(endpointText)/mcp"
+    }
+
     public func refreshDiagnostics(includeModels: Bool = false) async {
         reloadPersistedConfig()
         async let modelCountsTask = Self.loadModelCounts(config: config)

@@ -904,6 +904,42 @@ public struct SettingsView: View {
 
     private var mcpContent: some View {
         VStack(alignment: .leading, spacing: 20) {
+            SettingsSection(
+                title: "Connect Clients",
+                icon: "link",
+                description: "Configure Streamable HTTP clients with this endpoint."
+            ) {
+                HStack(spacing: 10) {
+                    Image(systemName: "network")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                    Text(mcpConnectionEndpoint)
+                        .font(.system(size: 12, design: .monospaced))
+                        .textSelection(.enabled)
+                        .accessibilityIdentifier("mcp.connection.endpoint")
+                    Spacer(minLength: 0)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(mcpConnectionEndpoint, forType: .string)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                            .font(.system(size: 12))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Copy MCP endpoint")
+                    .accessibilityIdentifier("mcp.connection.copy")
+                    .help("Copy MCP endpoint")
+                }
+                .padding(12)
+                .background { InputSurface(cornerRadius: 12) }
+
+                Text(
+                    "For a client on another device, replace 127.0.0.1 with the server's reachable hostname or IP address."
+                )
+                .font(.system(size: 11))
+                .foregroundStyle(.tertiary)
+            }
+
             SettingsSubsection(label: "Configured") {
                 VStack(alignment: .leading, spacing: 0) {
                     if viewModel.config.mcpServers.isEmpty {
@@ -957,6 +993,10 @@ public struct SettingsView: View {
                 )
             }
         }
+    }
+
+    private var mcpConnectionEndpoint: String {
+        viewModel.mcpConnectionEndpoint
     }
 
     private var filteredLocalModels: [LocalModelInfo] {

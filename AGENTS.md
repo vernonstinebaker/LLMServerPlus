@@ -121,7 +121,8 @@ swift run llmserverplus status             # Check server status
 # Xcode build (required for live MLX inference)
 Scripts/xcode-mlx.sh build
 Scripts/xcode-mlx.sh test                  # MLX-backed package tests
-Scripts/xcode-mlx.sh test-ui               # macOS UI tests
+Scripts/xcode-mlx.sh test-ui               # noninteractive macOS settings/view tests
+Scripts/xcode-mlx.sh test-ui-interactive   # native macOS UI automation (takes desktop focus)
 Scripts/xcode-mlx.sh run serve --port 5801 --models-dir /Volumes/EnvoyUltra/models --expose
 Scripts/xcode-mlx.sh run serve --port 5802 --models-dir /Volumes/EnvoyUltra/models  # test instance
 

@@ -3,15 +3,18 @@ import SwiftUI
 
 @MainActor
 public final class WindowManager {
-    public init() {}
+    private let activatesApp: Bool
+
+    public init(activatesApp: Bool = true) {
+        self.activatesApp = activatesApp
+    }
 
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
 
     public func showSettings(viewModel: MenuBarViewModel) {
         if let window = settingsWindow {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            present(window)
             return
         }
 
@@ -30,16 +33,14 @@ public final class WindowManager {
         window.contentViewController = hosting
         window.center()
         window.isReleasedWhenClosed = false
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        present(window)
 
         settingsWindow = window
     }
 
     public func showOnboarding(viewModel: MenuBarViewModel) {
         if let window = onboardingWindow {
-            window.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
+            present(window)
             return
         }
 
@@ -58,9 +59,15 @@ public final class WindowManager {
         window.contentViewController = hosting
         window.center()
         window.isReleasedWhenClosed = false
-        window.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        present(window)
 
         onboardingWindow = window
+    }
+
+    private func present(_ window: NSWindow) {
+        window.makeKeyAndOrderFront(nil)
+        if activatesApp {
+            NSApp.activate(ignoringOtherApps: true)
+        }
     }
 }

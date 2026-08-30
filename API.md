@@ -494,7 +494,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 
 `listenHost`: `"127.0.0.1"` (loopback only) or `"0.0.0.0"` (all interfaces). Setting `--expose` at startup sets this to `"0.0.0.0"`.
 
-`mcp_allowed_hosts` (config file only, not in the settings object): optional array of `Host` header patterns accepted by the MCP Streamable-HTTP proxy (`POST /mcp/messages`), used for DNS-rebinding protection. When unset, the effective list is derived from `listenHost` (loopback-bound → `localhost`-only; `0.0.0.0` → any Host). See [Host header validation](#host-header-validation-dns-rebinding-protection) below.
+`mcp_allowed_hosts` (config file only, not in the settings object): optional array of `Host` header patterns accepted by the MCP Streamable-HTTP proxy (`POST /mcp`), used for DNS-rebinding protection. When unset, the effective list is derived from `listenHost` (loopback-bound → `localhost`-only; `0.0.0.0` → any Host). See [Host header validation](#host-header-validation-dns-rebinding-protection) below.
 
 `modelIdleTimeoutSeconds`: Seconds of inactivity before an unused cached MLX model is unloaded from memory (default `600`). Set to `0` to disable idle eviction. Idle eviction runs per model after the last completed request; active generations prevent eviction. Use `POST /models/unload` to force immediate unload of all cached models when the server is idle.
 
@@ -549,10 +549,9 @@ These fields affect local MLX inference only. They do not affect remote provider
 | `GET` | `/mcp/tools` | All tools across all connected MCP servers |
 | `GET` | `/mcp/tools/search` | Ranked MCP tool discovery query |
 | `POST` | `/mcp/call` | Call an MCP tool |
-| `POST` | `/mcp/messages` | Supported MCP hub transport for remote clients |
-| `GET` | `/mcp/messages` | Optional Streamable HTTP SSE stream; returns `405 Method Not Allowed` (JSON-only hub) |
-| `DELETE` | `/mcp/messages` | Optional Streamable HTTP session termination; returns `405 Method Not Allowed` |
-| `GET` | `/mcp/sse` | Reserved MCP SSE path; returns `405 Method Not Allowed` in MVP |
+| `POST` | `/mcp` | Supported MCP hub transport for remote clients |
+| `GET` | `/mcp` | Optional Streamable HTTP SSE stream; returns `405 Method Not Allowed` (JSON-only hub) |
+| `DELETE` | `/mcp` | Optional Streamable HTTP session termination; returns `405 Method Not Allowed` |
 | `GET` | `/mcp/servers` | List configured MCP servers |
 | `POST` | `/mcp/servers` | Add or replace an MCP server (matched by `name`) |
 | `DELETE` | `/mcp/servers/<name>` | Remove an MCP server |
@@ -567,11 +566,11 @@ These fields affect local MLX inference only. They do not affect remote provider
 
 `llmserverplus` exposes a small MCP hub surface for remote clients over plain HTTP.
 
-- Supported public transport: `POST /mcp/messages`
+- Supported public transport: `POST /mcp`
 - Supported JSON-RPC methods through the hub: `initialize`, `tools/list`, `tools/call`
 - Current transport mode is stateless request/response JSON
 - `MCP-Session-Id` is not required and is not used for hub state in MVP
-- `GET /mcp/messages`, `DELETE /mcp/messages`, and `GET /mcp/sse` are not supported in MVP and return `405 Method Not Allowed` with `Allow: POST`. Streamable HTTP clients (Cursor, Claude Code, and the MCP TypeScript SDK) treat `405` as “SSE/session teardown not offered” and continue with POST; a `404` is treated as a dead session and breaks tool discovery.
+- `GET /mcp` and `DELETE /mcp` are not supported in MVP and return `405 Method Not Allowed` with `Allow: POST`. Streamable HTTP clients treat `405` as “SSE/session teardown not offered” and continue with POST; a `404` is treated as a dead endpoint and breaks tool discovery.
 - `/mcp/tools` and `/mcp/call` remain useful admin and diagnostic shortcuts, but they are not the MCP transport contract for remote clients
 - `tools/call` now preserves rich MCP results, including `structuredContent`, top-level `_meta`, and mixed content payloads such as text, image, audio, and embedded resources
 - Both stdio-backed and streamable HTTP MCP servers can be reached through the hub surface
@@ -582,7 +581,7 @@ These endpoints use the same server-wide bearer-token auth as the rest of the HT
 Authorization: Bearer <token>
 ```
 
-For `POST /mcp/messages`, send:
+For `POST /mcp`, send:
 
 ```http
 Content-Type: application/json
@@ -599,21 +598,21 @@ The MCP Streamable-HTTP transport validates the request `Host` header to prevent
 
 A request whose `Host` header does not match is rejected with `421 Misdirected Request` and a JSON-RPC error body (`"Misdirected Request: Host header not allowed"`).
 
-**Request** `POST /mcp/messages` initialize:
+**Request** `POST /mcp` initialize:
 ```json
 {
   "jsonrpc": "2.0",
   "id": "1",
   "method": "initialize",
   "params": {
-    "protocolVersion": "2024-11-05",
+    "protocolVersion": "2025-11-25",
     "capabilities": {},
     "clientInfo": {"name": "remote-client", "version": "1.0"}
   }
 }
 ```
 
-**Request** `POST /mcp/messages` tools/list:
+**Request** `POST /mcp` tools/list:
 ```json
 {
   "jsonrpc": "2.0",
@@ -623,7 +622,7 @@ A request whose `Host` header does not match is rejected with `421 Misdirected R
 }
 ```
 
-**Request** `POST /mcp/messages` tools/call:
+**Request** `POST /mcp` tools/call:
 ```json
 {
   "jsonrpc": "2.0",
@@ -736,7 +735,7 @@ The current scorer is lexical and metadata-based. It boosts exact tool-name matc
 
 **Response** `GET /mcp/servers/<name>/health`:
 
-Returns an `MCPServerSummary` from cached in-memory state. Does **not** connect to the server or refresh tool schemas; use `GET /mcp/tools` or `POST /mcp/messages` (`tools/list`) for full tool discovery.
+Returns an `MCPServerSummary` from cached in-memory state. Does **not** connect to the server or refresh tool schemas; use `GET /mcp/tools` or `POST /mcp` (`tools/list`) for full tool discovery.
 
 ```json
 {
@@ -790,7 +789,7 @@ Use `GET /mcp/tools` (aggregate) or per-server tool listing endpoints for respon
 }
 ```
 
-The MCP hub transport at `POST /mcp/messages` preserves the same rich tool result fields. For example, a successful `tools/call` result may include:
+The MCP hub transport at `POST /mcp` preserves the same rich tool result fields. For example, a successful `tools/call` result may include:
 
 ```json
 {

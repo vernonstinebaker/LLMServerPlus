@@ -72,7 +72,7 @@ struct LiveDaemonMCPE2ETests {
             ]
         ])
 
-        let (data, response) = try await postJSON(port: port, path: "/mcp/messages", body: body)
+        let (data, response) = try await postJSON(port: port, path: "/mcp", body: body)
         #expect(response.statusCode == 200)
 
         let payload = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])

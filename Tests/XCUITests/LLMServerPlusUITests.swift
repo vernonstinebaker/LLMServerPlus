@@ -177,6 +177,21 @@ final class LLMServerPlusUITests: XCTestCase {
     }
 
     @MainActor
+    func testMCPShowsConnectionEndpoint() {
+        launchedApp.launch()
+        XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))
+
+        launchedApp.buttons["MCP"].click()
+
+        XCTAssertTrue(launchedApp.staticTexts["mcp.connection.endpoint"].waitForExistence(timeout: 3))
+        XCTAssertEqual(
+            launchedApp.staticTexts["mcp.connection.endpoint"].label,
+            "http://127.0.0.1:5801/mcp"
+        )
+        XCTAssertTrue(launchedApp.buttons["mcp.connection.copy"].waitForExistence(timeout: 3))
+    }
+
+    @MainActor
     func testMCPDisclosureShowsTools() {
         launchedApp.launch()
         XCTAssertTrue(launchedApp.windows.firstMatch.waitForExistence(timeout: 5))

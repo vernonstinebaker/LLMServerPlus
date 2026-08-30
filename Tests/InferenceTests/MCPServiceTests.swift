@@ -694,7 +694,7 @@ struct MCPServiceTests {
         let manager = MCPServiceManager(configuredServers: [], mcpAllowedHosts: ["*"])
         let response = await manager.handleProxyRequest(
             method: "GET",
-            path: "/mcp/messages",
+            path: "/mcp",
             headers: [
                 "Host": "127.0.0.1:5801",
                 "Accept": "text/event-stream"
@@ -724,7 +724,7 @@ struct MCPServiceTests {
     }
 
     /// Builds and POSTs an MCP `initialize` request through `handleProxyRequest`
-    /// with the given `Host` header. This mirrors the real `/mcp/messages` flow
+    /// with the given `Host` header. This mirrors the real `/mcp` flow
     /// exercised by remote MCP clients (e.g. the 15t nullclaw over Tailscale).
     private func postInitialize(
         via manager: MCPServiceManager,
@@ -744,7 +744,7 @@ struct MCPServiceTests {
 
         return await manager.handleProxyRequest(
             method: "POST",
-            path: "/mcp/messages",
+            path: "/mcp",
             headers: [
                 "Host": host,
                 "Content-Type": "application/json",

@@ -3,7 +3,7 @@ import LLMServerModels
 
 public enum MCPBridgeCommand {
     public static func run(config: ServerConfig) async throws {
-        let endpoint = config.localURL(path: "/mcp/messages")!
+        let endpoint = config.localURL(path: "/mcp")!
         let session = URLSession(configuration: .ephemeral)
 
         while let line = readLine(strippingNewline: true) {

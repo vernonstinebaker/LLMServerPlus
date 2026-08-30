@@ -38,7 +38,7 @@ struct LLMServerPlusApp: App {
                     } else {
                         []
                     }
-                    let wm = WindowManager()
+                    let wm = WindowManager(activatesApp: !Self.isUITesting)
                     let vm = MenuBarViewModel(
                         quitAction: { NSApplication.shared.terminate(nil) },
                         diagnosticsProvider: { _ in RuntimeDiagnostics(mcpDetails: mcpDetails) },

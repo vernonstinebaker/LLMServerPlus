@@ -84,6 +84,21 @@ struct StatusPanelTests {
         #expect(viewModel.endpointText == "127.0.0.1:5801")
     }
 
+    @Test("ViewModel formats the MCP connection endpoint")
+    func mcpConnectionEndpointFormat() {
+        let store = InMemoryAppStateStore(
+            config: ServerConfig(port: 5801, modelsDirectory: "/models"),
+            launchState: .init(hasCompletedOnboarding: true)
+        )
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        #expect(viewModel.mcpConnectionEndpoint == "http://127.0.0.1:5801/mcp")
+    }
+
     @Test("ViewModel reports stopped when no server process and no endpoint")
     func stoppedStatusWhenNoServer() async {
         let store = InMemoryAppStateStore(

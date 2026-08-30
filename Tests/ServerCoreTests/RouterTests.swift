@@ -122,17 +122,13 @@ struct RouterTests {
         #expect(Router.route(method: .POST, path: "/diagnostics/benchmarks") == .notFound)
     }
 
-    @Test("GET /mcp/sse routes to v1MCPSse")
-    func routeMCPSse() {
-        #expect(Router.route(method: .GET, path: "/mcp/sse") == .v1MCPSse)
-        #expect(Router.route(method: .POST, path: "/mcp/sse") == .notFound)
-    }
-
-    @Test("POST GET and DELETE /mcp/messages route to v1MCPMessage")
+    @Test("POST GET and DELETE /mcp route to v1MCPMessage")
     func routeMCPMessage() {
-        #expect(Router.route(method: .POST, path: "/mcp/messages") == .v1MCPMessage)
-        #expect(Router.route(method: .GET, path: "/mcp/messages") == .v1MCPMessage)
-        #expect(Router.route(method: .DELETE, path: "/mcp/messages") == .v1MCPMessage)
+        #expect(Router.route(method: .POST, path: "/mcp") == .v1MCPMessage)
+        #expect(Router.route(method: .GET, path: "/mcp") == .v1MCPMessage)
+        #expect(Router.route(method: .DELETE, path: "/mcp") == .v1MCPMessage)
+        #expect(Router.route(method: .POST, path: "/mcp/messages") == .notFound)
+        #expect(Router.route(method: .GET, path: "/mcp/sse") == .notFound)
     }
 
     @Test("GET /mcp/tools/search routes to v1MCPToolsSearch")

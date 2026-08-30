@@ -136,6 +136,7 @@ Usage:
   Scripts/xcode-mlx.sh run [--release] <llmserverplus args...>
   Scripts/xcode-mlx.sh test [--release] [swift test args...]
   Scripts/xcode-mlx.sh test-ui [--release]
+  Scripts/xcode-mlx.sh test-ui-interactive [--release]
 
 The test command uses lmstudio-community/Phi-4-mini-reasoning-MLX-4bit under
 LLM_MODELS_DIR (default: /Volumes/EnvoyUltra/models). Override the exact model
@@ -180,6 +181,13 @@ case "${1:-}" in
     fi
     ;;
   test-ui)
+    ui_test_args=(--filter SettingsViewTests)
+    if [[ "$SWIFTPM_CONFIGURATION" == "release" ]]; then
+      ui_test_args=(-c release "${ui_test_args[@]}")
+    fi
+    swift_test_safe "${ui_test_args[@]}"
+    ;;
+  test-ui-interactive)
     build_for_testing
     xcodebuild -xctestrun "$(xctestrun_path)" -destination "$DESTINATION" test-without-building
     ;;

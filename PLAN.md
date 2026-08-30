@@ -30,6 +30,8 @@ Current runtime pair:
   resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` (vendored
   MLX core `0.31.1`). MLX core `v0.32.1` is upstream; no mlx-swift release yet.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
+  `1a0d059e1693d3062180e060d239941520275c35` on
+  `fix/batchengine-packed-stateful-decode` (packing trial). Rollback:
   `9e80b75d51707b4db0b532d5116bab88306dfa7c` on
   `llmserverplus/2026-08-17-upstream-sync`.
 
@@ -46,26 +48,13 @@ Recent validation:
   a decode-only bench (`2026-08-22-decode`: serial 13.8 vs MTP 21.5 tok/s
   median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
-**Active workstream:** mlx.fast Qwen 3.8 speculative track Phases 25–28 are
-complete (2026-08-22). JIT Phases 18–24 are complete (2026-08-19). Phase 17
-(upstream-gated) remains on watch. Phase 29 is watch-only (DFlash 2 /
-adaptive draft / custom MTP ABI — vMLX-gated).
+**Active workstream:** `mlx-serve` Parity Track (Phases 30–34). Phase 30 is In Progress **only as a retarget**: do not implement the original `BatchedInferenceState` / direct-SDPA checklist. Previous tracks: mlx.fast Qwen 3.8 speculative track Phases 25–28 complete (2026-08-22), JIT track Phases 18–24 complete (2026-08-19).
 
-**JIT track context (2026-08-19):** `ModelScanDetail` (`.listing` vs `.full`)
-landed in commit `56f51ab` — default listing skips shard validation and
-tokenizer reads. Remote models already use provider metadata only. The audit
-identified additional eager work in API handlers, diagnostics, UI `onAppear`,
-vision detection, speculative drafter discovery, MCP health polling, and health
-endpoints. Phases 18–24 implement just-in-time inspection following the same
-pattern: **list cheaply, inspect deeply on demand.**
+**mlx-serve Parity context (2026-08-30):** A Zig `mlx-serve` vs Swift `llmserverplus` comparison on `Qwen3.8-27B-4bit` reported ~45–55% lower warm TTFT (212 ms vs 478 ms) and ~3.2× aggregate throughput under 4 streams (32.1 vs 10.1 tok/s). Keep those numbers as an external benchmark, not as a license to reimplement serving primitives that already exist. Codebase audit the same day: vMLX `BatchEngine`, prefix `CacheCoordinator`, native MTP, pooled `JSONCoding` SSE, and Phase 27 draft telemetry are already wired. Phases 32–33 as written duplicate 12–14 and 25–28. Phase 34 is an MLX-core/NAX packaging change, not a Phase 30 child. See **mlx-serve Parity Track** before Phase 30.
 
-**mlx.fast track context (2026-08-22):** Kydo / Yukon reported Qwen 3.8 27B
-median decode 26 → 91.9 tok/s on an M5 Max (custom MTP head, adaptive 0–8
-drafts, Metal/verify-path edits). LLMServerPlus already runs native MTP via
-`qwen3_5` / `qwen3_5_mtp`. The last local MTP HTTP bench (`2026-08-17-mtp`)
-only cut end-to-end total latency ~4.5% because it is not decode-only tok/s
-and uses a stock 4-bit sidecar at `blockSize: 4`. Portable server work is
-Phases 25–28. Kernel, adaptive-policy, and DFlash 2 work stays in Phase 29.
+**JIT track context (2026-08-19):** `ModelScanDetail` (`.listing` vs `.full`) landed in commit `56f51ab` — default listing skips shard validation and tokenizer reads. Remote models already use provider metadata only.
+
+**mlx.fast track context (2026-08-22):** Kydo / Yukon reported Qwen 3.8 27B median decode 26 → 91.9 tok/s on an M5 Max. Portable server work is Phases 25–28. Kernel, adaptive-policy, and DFlash 2 work stays in Phase 29.
 
 ## Why This Plan Exists
 
@@ -108,10 +97,18 @@ ADR-002: Tailscale is the trust boundary, bearer auth remains optional).
 4. Decode-only benchmark harness and live Qwen 3.8 comparison (Phase 28).
 5. Watch DFlash 2 / adaptive draft / custom MTP ABI (Phase 29 — vMLX-gated).
 
-These phases adopt the **serving** lessons from mlx.fast / Yukon (draft depth,
+These mlx.fast phases adopt the **serving** lessons from mlx.fast / Yukon (draft depth,
 BF16 MTP heads, serial-paired decode measurement, acceptance telemetry). They
 do **not** adopt the challenge sandbox, Metal kernel forks, or head-training
 pipelines.
+
+**mlx-serve parity track — execute after mlx.fast 25–28, without duplicating them:**
+
+1. Multi-stream decode via existing vMLX `BatchEngine` + slot config (Phase 30; retarget).
+2. Optional prompt-tokenization LRU only if a measured tokenizer cost remains (Phase 31). Do **not** add a second SSE encoder.
+3. Do **not** add a second prefix KV store (Phase 32 — retarget remaining misses on 12–14).
+4. Native MTP is already shipped (Phase 33 — superseded by 25–28).
+5. NAX / macOS 26.2 metallib (Phase 34 — Watch; mlx-swift/MLX core, M5).
 
 **MCP transport maintenance (2026-08-30):** the hub's sole public MCP
 endpoint is `/mcp`; the app-specific `/mcp/messages` and `/mcp/sse` routes
@@ -207,6 +204,15 @@ Known gaps confirmed during the audit:
   `GenerationSessionManager` schedules FIFO, not priority.
 - `enableCompiledBatchDecode` is disabled for multi-slot `BatchEngine` instances
   for Metal safety; revisit only after MLX-Swift PR #450 lands.
+- Default `maxConcurrentInferenceSlots` is **1** (agent-preset example
+  included). This host’s production 5801 is **3**, with
+  `speculativeDecodingProfile=off`. A 4-stream bench against slots=1
+  serializes; against slots=3 it runs three BatchEngine streams and queues
+  the fourth. Do not explain mlx-serve’s 10.1 tok/s figure as “slots=1”
+  until that run’s config is recorded in `docs/benchmark-matrix.md`.
+- MTP and thinking-budget requests skip `BatchEngine` and use
+  `MLXGenerationBackend.generateDirect` (`MLXLMCommon.generate` + MTP drafter).
+  Continuous-batching work must not assume Qwen 3.8 MTP is on the batch path.
 
 ## Operating Rules
 
@@ -265,6 +271,11 @@ product decision before starting.
 | **27** | **Complete** | **mlx.fast** | Surface vMLX decode and acceptance telemetry | Phase 25 |
 | **28** | **Complete** | **mlx.fast** | Decode-only bench + live Qwen 3.8 comparison | Phase 25, 26, 27 |
 | **29** | **Watch** | **mlx.fast** | DFlash 2 / adaptive draft / custom MTP ABI | vMLX + DFlash 2 loader |
+| **30** | **In Progress** | **mlx-serve Parity** | Multi-stream decode via existing `BatchEngine` (retarget) | Phase 2 |
+| **31** | **Not Started** | **mlx-serve Parity** | Tokenizer LRU only if measured; SSE encoder already pooled | None |
+| **32** | **Not Started** | **mlx-serve Parity** | Remaining prefix-cache misses (do not add a second store) | Phase 12 |
+| **33** | **Superseded** | **mlx-serve Parity** | Native MTP already shipped in 25–28 | Phase 25–28 |
+| **34** | **Watch** | **mlx-serve Parity** | macOS 26.2 NAX metallib (M5; mlx-swift/MLX core) | Phase 11 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -1435,6 +1446,10 @@ Pre-work while blocked:
 
 When unblocked, add a new numbered phase rather than expanding 25–28.
 
+The mlx-serve Parity Track (Phases 30–34) is written after the JIT track at
+the end of this file. Read that section and its audit notes before starting
+Phase 30.
+
 ---
 
 ## Deferred Candidate Phases
@@ -1922,13 +1937,16 @@ Then:
 2. For Agent track (Phases 12–17): read the **Agent Serving & Cache Track**
    preamble and inspect vMLX `CacheCoordinatorConfig` in the pinned checkout
    before assuming field names.
-3. Read `AGENTS.md`, `API.md`, and the listed existing-code files before
+3. For mlx-serve Parity (Phases 30–34): read the track preamble immediately
+   before Phase 30. Do not implement the original homegrown batcher / MTP
+   engine / prefix store / FastSSE checklists.
+4. Read `AGENTS.md`, `API.md`, and the listed existing-code files before
    proposing implementation work.
-4. Search the codebase for the intended capability and tests. A Nativ or oMLX
+5. Search the codebase for the intended capability and tests. A Nativ or oMLX
    feature is not evidence that LLMServerPlus lacks it — verify wiring.
-5. Record the phase as `In Progress` and add a dated note before editing.
-6. Add failing tests, implement minimally, then run the phase gate.
-7. Update the active phase note immediately after a decision, test result,
+6. Record the phase as `In Progress` and add a dated note before editing.
+7. Add failing tests, implement minimally, then run the phase gate.
+8. Update the active phase note immediately after a decision, test result,
    benchmark, migration, release, or blocker; do not defer notes to session end.
 
 ## Active Phase Note Template
@@ -2215,10 +2233,400 @@ Goal: polish remaining low-priority JIT items.
 
 ---
 
+## mlx-serve Parity Track (Phases 30–34)
+
+Source: Zig `mlx-serve` vs `llmserverplus` comparison (2026-08-30) plus
+codebase audit the same day. Resume from the first unchecked item in the
+lowest-numbered In Progress phase **after** reading the audit notes.
+
+**What the comparison actually teaches (keep):**
+
+1. **4-stream aggregate tok/s (32.1 vs 10.1)** is the only result that
+   might still be a serving gap. mlx-serve almost certainly fuses decode
+   steps across streams. We already hand AR work to vMLX `BatchEngine`;
+   we have **not** measured whether those concurrent `generate` calls
+   pack into one Metal forward or just run side by side. Phase 30 is:
+   match mlx-serve’s **config** (model, slots, MTP on/off, prompt),
+   measure on 5802, then decide. If packing is missing, that is a
+   **vMLX** change, not a local SDPA loop.
+2. **Warm TTFT (212 vs 478 ms)** is a hypothesis, not a tokenizer bug
+   report. Our M4 Pro decode bench already sits at **403–556 ms** P50
+   (`docs/benchmark-matrix.md` 2026-08-22). The 212 ms figure is
+   unattributed (machine, NAX, prompt length, prefix cache, MTP). Phase
+   31 is profile-then-maybe-cache, not “build FastSSE.”
+3. **Config replica before code:** this host’s production is slots **3**
+   and `speculativeDecodingProfile=off`. If mlx-serve ran with
+   speculation or more slots, we lose by configuration. Record that run
+   in `docs/benchmark-matrix.md` (Phase 30 first checkbox). Turning MTP
+   **on** for a matched 4-stream AR vs MTP pair uses Phases 25–28, not 33.
+
+**What it does not teach (do not chase here):**
+
+- Rewriting the server in Zig, or vendoring mlx-serve’s kernels.
+- A second prefix KV store, MTP verifier, or SSE encoder (already
+  shipped; 32/33 original checklists are invalid).
+- NAX / macOS 26.2 as the explanation for 4-stream tok/s on this M4 Pro
+  (Phase 34 Watch, M5 + newer MLX core).
+- Copying 30 tok/s or 210 ms as acceptance tests.
+
+| mlx-serve lesson | Phase | First action | Codebase fact |
+| --- | --- | --- | --- |
+| 4-stream aggregate tok/s | 30 | Match mlx-serve config; measure slots=1/3/4 on 5802 via `BatchEngine` | `makeBatchEngine(maxBatchSize:)` exists; defaults/agent=1, this host 5801=3 AR |
+| Warm TTFT ~210 ms | 31 | Profile tokenizer vs prefill before adding a cache | `JSONCoding` is thread-local; `SSEStream` already writes `data: …\n\n` |
+| Multi-turn prefill | 32 | Only if a matched multi-turn still full-prefills | Phases 12–14; `/v1/diagnostics/cache` |
+| 1.6–2.4 tokens/step | 33 | Do not start; optional MTP-on replica is 25–28 | Native MTP + telemetry shipped |
+| M5 NAX kernels | 34 | Watch mlx-swift/MLX core | Needs 26.2 **inside Cmlx**, M5 hardware |
+
+**Out of scope (do not implement in 30–34):**
+
+- A second batcher (`BatchedInferenceState`, `BatchedGenerationLoop`) that
+  calls `MLXFast.scaledDotProductAttention` from this repo.
+- A second prefix KV store (`PrefixKVCacheStore`) beside `CacheCoordinator`.
+- A second MTP engine (`MTPDraftEngine`) beside `StandaloneMTPDrafterLoader`
+  / `MLXLMCommon.generate(mtpDrafter:)`.
+- A second SSE writer (`FastSSEStreamWriter`) beside `SSEStream` +
+  `JSONCoding`.
+- Vendoring Metal kernels (already forbidden in the mlx.fast track).
+- Personal scratch scripts under `~/.gemini/antigravity-cli/`. In-repo
+  harnesses only: `Scripts/benchmark/run_decode_bench.sh`,
+  `Scripts/benchmark/run_bench.sh`, isolated port **5802**.
+- Treating Phase 17 (compiled multi-slot decode, blocked on PR #450) as a
+  prerequisite for continuous batching.
+
+**Experiment protocol (2026-08-30):** run in order on isolated **5802**.
+Do **not** start a vMLX packing patch or an upstream PR until E1 fails.
+Primary metric is **aggregate decode tok/s** =
+`sum(completion_tokens) / wall_seconds`, not per-stream median (that
+stays ~serial even when packing works). mlx-serve 32.1 vs 10.1 is an
+aggregate number.
+
+| ID | What | Skip unless |
+| --- | --- | --- |
+| E1 | slots=1 C=1; slots=1 C=4; slots=4 C=4; slots=3 C=4. AR only, compiled decode off, no thinking budget. Same prompt, `max_tokens=256`. | — (do this first) |
+| E1b | Confirm path is `BatchEngine.generate`, then vMLX `BENCH_BATCH_B4` on Qwen 3.8 | E1 C/A ≈ 1× |
+| E2 | Repeat E1 C with native MTP on | E1 packing works **and** we still need a mlx-serve config replica |
+| E3 | Warm AR TTFT split: tokenizer/prepare vs prefill vs first decode | Independent of E1; Phase 31 |
+| E4 | Two-turn prefix-cache hit check | After Phase 30; do not start while 30 is active |
+
+**E1 decision:** C/A ≥ 2× aggregate → packing already works; do not
+write a vMLX packing PR. C/A ≈ 1× → E1b. A “strong” vMLX PR bar is that
+same ≥2× on Qwen 3.8-27B-4bit, Metal-stable, `MetalStreamOwnershipTests`
+green. Open that PR on `osaurus-ai/vmlx-swift-lm`, not
+`ml-explore/mlx-swift-lm` (#263 is a different stack, closed unmerged
+2026-08-29). vMLX PR #8 is the MLX bump, not packing.
+
+**E1 result (2026-08-30, baseline pin `9e80b75`):** C/A = **1.02×**
+(12.4 vs 12.2). Slots admit 4 streams; aggregate stays serial. Cause:
+`mlx-community/Qwen3.8-27B-4bit` is a VLM (`language_model_only:
+false`), so M-RoPE `LMOutput.State` forced sequential `decodeStateful`.
+See `docs/benchmark-matrix.md` 2026-08-30-packing.
+
+**Upstream recheck (2026-08-30, after E1):** no packing PR to adopt.
+osaurus-ai/vmlx-swift-lm open PRs remain #8 (MLX bump), #6 Float16, #4
+reasoning warning, #2 SSM cache, #1 gemma template. `decodeStateful`
+does not exist on osaurus main. `ml-explore/mlx-swift-lm` #263
+(continuous batching + Gemma 4) is still closed unmerged (2026-08-29)
+and is a different `BatchGenerator` stack.
+
+**E1 packing-fix re-run (2026-08-30, pin `1a0d059`):** C/A = **1.75×**
+(19.7 vs 11.3 aggregate tok/s; wall 28.9 s vs 13.9 s). Packed
+stateful decode is live and Metal-stable on this VLM; it is **below**
+the ≥2× osaurus PR bar. Do **not** open an osaurus PR. Keep the vernon
+trial pin. Do not start E2. Do not write a local SDPA batcher. See
+`docs/benchmark-matrix.md` 2026-08-30-packing-fix.
+
+Harness: `Scripts/benchmark/run_decode_bench.sh` with `CONCURRENCY`.
+Isolated `LLMSERVERPLUS_CONFIG_DIR`, `--max-concurrent-slots`,
+`speculativeDecodingProfile=off`. Stop production **5801** (and the
+menu-bar app, which auto-starts) for the GPU window; restore after
+`POST /v1/shutdown` on 5802.
+
+---
+
+## Phase 30: Dynamic Multi-Stream Continuous Batching
+
+Status: **In Progress** (2026-08-30) — packing trial pin `1a0d059`
+measured at C/A 1.75×; no osaurus PR (bar is ≥2×).
+
+Goal: raise multi-stream **decode** throughput by using the `BatchEngine`
+vMLX already exposes, with `maxConcurrentInferenceSlots` > 1, not by
+building a parallel attention loop in LLMServerPlus.
+
+**Audit notes (2026-08-30):**
+
+- `MLXGenerationBackend.getOrCreateBatchEngine` already calls
+  `container.makeBatchEngine(maxBatchSize: maxConcurrentInferenceSlots)`.
+  `MLXGenerationBackendTests` locks compiled decode **off** when slots > 1.
+  `MetalStreamOwnershipTests` runs two live slots. `VMLXBatchingTests` is
+  mostly `GenerationSessionManager` queue/slot behavior with mock backends —
+  it does **not** prove token tensors are pooled.
+- `GenerationSessionManager` is a slot/FIFO queue (`maxConcurrentSlots`),
+  not a token-merge loop. That is correct: vMLX owns the batch tensor.
+- Config defaults and `config/agent-serving.example.json` use slots **1**.
+  This host’s production 5801 is slots **3** and
+  `speculativeDecodingProfile=off` (AR / `BatchEngine` path). Record the
+  mlx-serve comparison’s slot count and MTP setting before treating 10.1
+  tok/s as evidence of a missing SDPA batcher.
+- MTP and thinking-budget requests **bypass** `BatchEngine` via
+  `generateDirect`. Qwen 3.8 MTP concurrency will not ride Phase 30 until
+  vMLX batches MTP (likely Phase 29 / upstream), not a local `MTPDraftEngine`.
+- Do **not** depend on Phase 17. Phase 17 is `enableCompiledBatchDecode` for
+  multi-slot Metal stream safety. Continuous batching can run with compiled
+  decode **off** (current multi-slot behavior).
+- Do not call `MLXFast.scaledDotProductAttention` from this package.
+
+**Problem today (revised):**
+
+- Slot count is a first-order variable. slots=1 serializes extra HTTP
+  streams; slots≥2 already admits concurrent AR work into `BatchEngine`.
+  That path is under-measured.
+- MTP/thinking traffic cannot join that engine today.
+- Production on this host is already slots=3 / AR; if the 10.1 tok/s
+  figure came from that config, the remaining gap is BatchEngine
+  utilization or measurement, not “we never batched.”
+
+**Implementation checklist (retargeted):**
+
+- [x] Record the mlx-serve 4-stream numbers in `docs/benchmark-matrix.md`
+      with machine, `maxConcurrentInferenceSlots`, MTP on/off, and isolated
+      5802 config. Do not keep the only repro on a personal antigravity path.
+      External row is unattributed (2026-08-30); live replica is E1 below.
+- [x] Add/extend an in-repo concurrency harness (or a documented invocation
+      of `Scripts/benchmark/benchmark_models.py`) that runs N parallel
+      streams with `maxConcurrentInferenceSlots` set in the isolated
+      config. Port **5802**, `POST /v1/shutdown` after.
+      `run_decode_bench.sh` now forwards `CONCURRENCY`.
+- [ ] Characterization test (not a red test for existing AR): when
+      `maxConcurrentInferenceSlots >= 2` and the request is **not**
+      MTP/thinking, generation uses `BatchEngine.generate`. Keep that
+      locked as slots change.
+- [x] Live check on 5802: 4 AR streams, slots=4, compiled batch decode
+      left **off**. Compare aggregate tok/s and per-stream TTFT to slots=1
+      **and** to slots=3 (this host’s production). Target is “better than
+      serialized,” not a hardcoded 30 tok/s copied from mlx-serve.
+      **Result:** baseline C/A 1.02×; after vernon packed-stateful
+      decode (`1a0d059`) C/A **1.75×**. Recorded in
+      `docs/benchmark-matrix.md` 2026-08-30-packing and
+      2026-08-30-packing-fix. Below the ≥2× osaurus PR bar.
+- [x] Document that MTP/thinking stays on `generateDirect` until vMLX
+      batches it. Do not invent `BatchedInferenceState`. E2 skipped after
+      E1 miss; MTP would leave this engine.
+
+**Files:** `Sources/Inference/MLXGenerationBackend.swift`,
+`Sources/Inference/GenerationSessionManager.swift`,
+`Tests/InferenceTests/VMLXBatchingTests.swift`,
+`docs/benchmark-matrix.md`. (Do **not** add
+`BatchedGenerationSessionTests.swift` for a homegrown batch tensor.)
+
+**Verification:**
+```bash
+swift test --filter VMLXBatching
+swift test --filter MLXGenerationBackend
+# Live: Scripts/xcode-mlx.sh test  (includes MetalStreamOwnershipTests)
+# Isolated 5802 concurrency bench; then POST /v1/shutdown
+```
+
+---
+
+## Phase 31: Tokenizer LRU Cache & Low-Overhead SSE Formatting
+
+Status: **Not Started**. Independent of Phase 30.
+
+Goal: only if profiling shows tokenizer/template work (not prefill) is a
+large share of the 478 ms vs 212 ms TTFT gap, cache **tokenization** of
+identical prompts. Do not replace the SSE stack.
+
+**Audit notes (2026-08-30):**
+
+- SSE already uses `SSEStream` / `BufferedWriter` and
+  `JSONCoding.encodeString` (thread-local `JSONEncoder`, not a new encoder
+  per token). `FastSSEStreamWriter` would duplicate this and skip Codable
+  chunk tests. **Drop the SSE half of this phase.**
+- Prompt tokenization for the prefix-cache key is
+  `MLXGenerationBackend.tokenizeMessages` inside
+  `resolveGenerationParameters`. The generate path also runs
+  `context.processor.prepare`. A SHA256 of the raw messages JSON is a weak
+  key (templates, tools, toolPrefix, model processor). Prefer hashing
+  whatever the processor already used, or skip this phase if TTFT is
+  dominated by Metal prefill.
+- Warm TTFT on this machine’s decode bench was **403–556 ms**
+  (`docs/benchmark-matrix.md` 2026-08-22), not 210 ms. Do not assert
+  `< 250 ms` from mlx-serve’s machine.
+
+**Implementation checklist (retargeted):**
+
+- [ ] Profile one warm AR request (isolated 5802): tokenizer/prepare vs
+      Metal prefill vs first decode. Write the split in
+      `docs/local-inference-performance.md`.
+      Coarse 2026-08-30: E1 A warm P50 TTFT **561 ms**; slots=4
+      `lastGenerationStats.promptTimeSeconds` **0.32**. Do not add a
+      tokenizer LRU on that split alone.
+- [ ] If tokenizer/prepare is **not** a large fraction, mark this phase
+      Done/no-op and stop.
+- [ ] If it is: `PromptTokenCache` actor keyed by model id + processor
+      input identity (not raw JSON), capacity small (16 is fine), tests in
+      `Tests/InferenceTests/PromptTokenCacheTests.swift`.
+- [ ] Do **not** add `FastSSEStreamWriter.swift`. If SSE encode shows up in
+      a profile, extend `SSEStream` / `JSONCoding` in place.
+
+**Files:** maybe `Sources/Inference/PromptTokenCache.swift`; not
+`Sources/ServerCore/FastSSEStreamWriter.swift`.
+
+**Verification:**
+```bash
+swift test --filter PromptTokenCache
+# No FastSSEStreamWriter filter
+```
+
+---
+
+## Phase 32: Prompt Prefix KV-Cache Store & Hit Reuse
+
+Status: **Not Started** — original store checklist is invalid; use the
+retargeted list below. Do not set this In Progress while Phase 30 is active.
+
+Goal: close remaining **misses** on the prefix cache that Phases 12–14
+already wired, if a measured multi-turn prefill still redoes the full
+prompt. Do not add `PrefixKVCacheStore`.
+
+**Audit notes (2026-08-30):**
+
+- Already shipped: `PrefixCachePolicy`, `PrefixCacheKeyBuilder`,
+  `PrefixCacheTracker`, `PrefixCacheCoordinatorConfig` → vMLX
+  `CacheCoordinator`, opt-in disk tier (Phase 14),
+  `prefixCacheHits` / `prefixCacheMisses` on `/v1/diagnostics/cache` and
+  nested under `/v1/diagnostics/runtime` `cacheStats`.
+- Known limitation (Verified Current State): counters can stay flat while
+  warm-pass TTFT still improves; disk tier is stubby (2026-08-18 restart
+  bench: turn-1 TTFT unchanged across restart).
+- `prefixCacheMemMB` is not a config field. Memory is
+  `maxPrefixCachesPerModel` + `maxPrefixKeyTokens` + wired limit, not a
+  new MB knob.
+- A 50× “8s → 150 ms” claim is not in `docs/benchmark-matrix.md`. Do not
+  write a test that asserts 200 ms turn-2 TTFT without a recorded baseline
+  on this machine.
+
+**Implementation checklist (retargeted):**
+
+- [ ] Reproduce a 2-turn chat on 5802 with current prefix policy. Record
+      TTFT, `prefixCacheHits`, `sessionCacheHits`, `availability`.
+- [ ] If turn 2 already skips most prefill, mark the original store work
+      **already implemented** and stop.
+- [ ] If it still full-prefills: debug `cacheHint` / `maxPrefixKeyTokens`
+      / session id, don’t add a parallel store.
+- [ ] Optional: `prefixCacheBytesWired` only if vMLX exposes a byte
+      size; don’t invent a counter.
+
+**Files:** existing `MLXGenerationBackend.swift`, `PrefixCache*.swift`,
+`docs/benchmark-matrix.md`. Do **not** add
+`Sources/Inference/PrefixKVCacheStore.swift`.
+
+**Verification:**
+```bash
+swift test --filter PrefixCache
+swift test --filter CacheDiagnostics
+```
+
+---
+
+## Phase 33: Native Multi-Token Prediction (MTP) & Draft Head Speculation
+
+Status: **Superseded** by Phases 25–28. **Do not start.**
+
+Goal (original): native MTP draft heads and 1.6–2.4 tokens per forward
+pass. That work is already in tree.
+
+**Audit notes (2026-08-30):**
+
+- In-checkpoint `mtp.*` and split `qwen3_5_mtp` sidecars:
+  `StandaloneMTPDrafterLoader`, `MTPDrafterModelFactory`,
+  `MLXLMCommon.generate(..., mtpDrafter:blockSize:)`.
+- Config: `speculativeDecodingProfile`, `speculativeBlockSize` (1–8),
+  `draft_strategy` / `block_size` / `draft_model`, BF16 sidecar preference
+  (Phase 26).
+- Telemetry already on `/v1/diagnostics/runtime` `lastGenerationStats`:
+  `proposedDraftTokens`, `acceptedDraftTokens`, `acceptanceRate`,
+  `meanAcceptedPerRound`, `blockSize` (Phase 27). There is no separate
+  `tokensPerStep` field; don’t add a duplicate.
+- Live decode bench 2026-08-22: serial 13.8 vs MTP 21.5 tok/s median
+  (`Scripts/benchmark/run_decode_bench.sh`). Asserting “> 20 tok/s”
+  again is Phase 28, not a new engine.
+- `MTPDraftEngine` + `verifyDraftTokens` would reimplement vMLX inside
+  this repo. Forbidden (mlx.fast out-of-scope: don’t vendor verify-path /
+  train heads).
+- DFlash 2 / adaptive draft remains **Phase 29 Watch**, not Phase 33.
+
+**Implementation checklist:** none. If a gap remains, it is “MTP on
+`BatchEngine`” under Phase 30’s documented limitation, or Phase 29.
+
+**Verification:** already green via Phase 25–28 tests and
+`VMLXSpeculativeDecodingTests`.
+
+---
+
+## Phase 34: macOS 26.2+ Target & Metal NAX Kernel Enablement
+
+Status: **Watch** — not blocked on Phase 30; blocked on MLX packaging.
+
+Goal: only if we need Apple NAX GEMM/attention kernels on **M5**, raise
+the **MLX Cmlx** deployment target so NAX kernels are compiled into
+`mlx.metallib`. This is an mlx-swift/MLX-core change, not a Swift source
+change in `GenerationSessionManager`.
+
+**Audit notes (2026-08-30):**
+
+- `Package.swift` is `platforms: [.macOS(.v26)]`. `project.yml` /
+  `Info.plist` use **26.0**. Bumping **this** package to 26.2 does **not**
+  by itself flip MLX’s NAX CMake gate (`MACOSX_DEPLOYMENT_TARGET` /
+  `MLX_METAL_VERSION >= 400` in mlx `kernels/CMakeLists.txt`, commit
+  `ae3db54` / mlx #3622).
+- Current pin: mlx-swift `0.31.6` with vendored MLX core **0.31.1**. NAX
+  26.2 gating and later NAX kernels landed on newer MLX. Follow Phase 11
+  / `docs/mlx-upstream-migration-plan.md` (PR #450) before retargeting
+  Cmlx.
+- mlx-swift typically builds Cmlx with `MLX_METAL_JIT=ON`. JIT NAX on
+  26.2+ SDKs is a different path from AOT-in-metallib, and has had M5
+  codegen bugs (mlx #3797). Do not promise `is_nax_available == true` in
+  our diagnostics until mlx-swift exposes that API and the live
+  `MetalStreamOwnershipTests` still pass.
+- This workstation’s recorded decode bench is **M4 Pro**. NAX will not
+  show up here. Don’t fail the phase on M4.
+- Raising our app deployment target to 26.2 drops macOS 26.0–26.1.
+  Product decision required; it is unrelated to 4-stream batching.
+
+**Implementation checklist (when unblocked):**
+
+- [ ] Confirm the mlx-swift revision actually compiles NAX (read its
+      Cmlx CMake / `update-mlx.sh`, not our `Package.swift` alone).
+- [ ] Isolated dependency bump per Phase 11; `swift test` +
+      `Scripts/xcode-mlx.sh test` including `MetalStreamOwnershipTests`.
+- [ ] Optional `Scripts/check-mlx-nax-symbols.sh` against the staged
+      metallib — informational on M4 (`is_nax_available` false is OK).
+- [ ] Do not add `is_nax_available` to `/v1/diagnostics/runtime` unless
+      mlx-swift exports it.
+
+**Files:** mlx-swift / Cmlx first; `Package.swift` / `project.yml` only if
+we deliberately require macOS 26.2 for the app.
+
+**Verification:**
+```bash
+swift test
+Scripts/xcode-mlx.sh test
+# Optional: Scripts/check-mlx-nax-symbols.sh (M5 only for a true positive)
+```
+
+---
+
 ## Handoff Checklist
 
-**Session 2026-08-22 (mlx.fast track):** Phases 25–29 added. Active phase is
-**25**. JIT follow-up from 2026-08-19 remains complete.
+**Session 2026-08-30 (mlx-serve Parity E1 packing fix):** Confirmed no
+upstream packing PR. Vernon `1a0d059` packed-stateful decode re-bench
+on isolated 5802: C/A **1.75×** (19.7 vs 11.3). Below ≥2× osaurus PR
+bar — do not open that PR. Trial pin kept in `Package.swift`. Production
+5801 restored. E2 skipped. E3/E4 unchanged. Uncommitted: `PLAN.md`,
+`docs/benchmark-matrix.md`, `Scripts/benchmark/run_decode_bench.sh`,
+`Scripts/benchmark/fixtures/packing_prompt.txt`, `Package.swift`,
+`AGENTS.md`. Not pushed.
 
 Before ending a session, ensure the active phase note includes:
 

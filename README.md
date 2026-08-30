@@ -101,6 +101,8 @@ sudo xcodebuild -runFirstLaunch
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
 declared from `0.31.4` (the lock file currently resolves `0.31.6`) with
 `vernonstinebaker/vmlx-swift-lm` revision
+`1a0d059e1693d3062180e060d239941520275c35` (packed-stateful BatchEngine
+decode; 1.75× multi-stream C/A on Qwen 3.8-27B-4bit). Rollback pin:
 `9e80b75d51707b4db0b532d5116bab88306dfa7c`. MLX-Swift PR #450 and vMLX PR
 #8 remain pending external upstream follow-up; neither blocks this pinned
 release. See `docs/mlx-upstream-migration-plan.md` for the rollback pair and

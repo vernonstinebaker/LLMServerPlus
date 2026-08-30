@@ -8,6 +8,7 @@ set -euo pipefail
 #   MODELS (default mlx-community/Qwen3.8-27B-4bit)
 #   MAXTOK (default 512)
 #   TIMEOUT (default 300)
+#   CONCURRENCY (default 1 — simultaneous decode-only sessions)
 #   OUT_PREFIX (default ./results/llmserverplus-decode)
 #   PROMPTS_FILE (default Scripts/benchmark/fixtures/decode_prompts.txt)
 #   DRAFT_STRATEGY (optional dflash, ddtree, or mtp)
@@ -28,6 +29,7 @@ fi
 LLMSP_BASE=${LLMSP_BASE:-"http://127.0.0.1:5802"}
 MAXTOK=${MAXTOK:-512}
 TIMEOUT=${TIMEOUT:-300}
+CONCURRENCY=${CONCURRENCY:-1}
 OUT_PREFIX=${OUT_PREFIX:-"${ROOT_DIR}/results/llmserverplus-decode"}
 MODELS=${MODELS:-"mlx-community/Qwen3.8-27B-4bit"}
 PROMPTS_FILE=${PROMPTS_FILE:-"${SCRIPT_DIR}/fixtures/decode_prompts.txt"}
@@ -41,6 +43,7 @@ ARGS=(
   --base-url "${LLMSP_BASE}"
   --max-tokens "${MAXTOK}"
   --timeout "${TIMEOUT}"
+  --concurrency "${CONCURRENCY}"
   --output-prefix "${OUT_PREFIX}"
   --prompts-file "${PROMPTS_FILE}"
 )

@@ -1,5 +1,5 @@
 {
-  "originHash" : "dd90c22e3e6cfcdde52041482fb661d01d09513f6fe7808a34bc262569c4385c",
+  "originHash" : "2acbc96f6a556bcf538b4f2cb706b4a9629c09574ef2fba3ae0f743d08801372",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -67,7 +67,7 @@
     {
       "identity" : "swift-huggingface",
       "kind" : "remoteSourceControl",
-      "location" : "https://github.com/huggingface/swift-huggingface",
+      "location" : "https://github.com/huggingface/swift-huggingface.git",
       "state" : {
         "revision" : "b721959445b617d0bf03910b2b4aced345fd93bf",
         "version" : "0.9.0"
@@ -168,7 +168,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
       "state" : {
-        "revision" : "9e80b75d51707b4db0b532d5116bab88306dfa7c"
+        "revision" : "1a0d059e1693d3062180e060d239941520275c35"
       }
     },
     {

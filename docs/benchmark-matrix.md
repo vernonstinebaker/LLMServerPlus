@@ -80,6 +80,73 @@ percentiles without rerunning inference.
 | Mean Total | Arithmetic mean end-to-end completion latency |
 | P50/P95 Total | Median and 95th-percentile total latency |
 
+## External comparison: mlx-serve (2026-08-30, unattributed)
+
+Zig `mlx-serve` vs this repo on `mlx-community/Qwen3.8-27B-4bit` reported
+warm TTFT **212 ms vs 478 ms** and 4-stream aggregate **32.1 vs 10.1 tok/s**.
+Machine, `maxConcurrentInferenceSlots`, MTP on/off, prompt, and whether
+compiled decode was on were **not recorded**. Do not treat 32.1 or 212 ms
+as acceptance tests. Reproduce on isolated 5802 (PLAN Phase 30 E1) before
+acting on the gap.
+
+## Latest Run: 2026-08-30-packing-fix
+
+Isolated Xcode-built **Release** server on port **5802**
+(`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-packing-5802`,
+`appliedWiredLimitMB: 32768`, `speculativeDecodingProfile: off`,
+compiled batch decode off, `slotCapacity: 4`). Production 5801 and
+the menu-bar app were stopped for the GPU window. Host: Apple M4 Pro,
+64 GB. vMLX pin: `vernonstinebaker/vmlx-swift-lm`
+`1a0d059e1693d3062180e060d239941520275c35`
+(`fix/batchengine-packed-stateful-decode`). Same harness, model, packing
+prompt, and `max_tokens=256` as 2026-08-30-packing.
+
+| Run | slots | C | Wall | Aggregate tok/s | Median per-stream | P50 TTFT | Artifact prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| A | 4 | 1 | 13.9 s | 11.3 | 11.6 | 488 ms | `2026-08-30-packing-fix-slots4-c1-c1` |
+| C | 4 | 4 | 28.9 s | 19.7 | 5.5 | 2,483 ms | `2026-08-30-packing-fix-slots4-c4-c4` |
+
+**Decision:** C/A = **1.75×** (was 1.02× on `9e80b75`). Four streams
+start together; per-stream decode is ~half of serial, not ~¼. Packed
+stateful decode is live and did not trap on this VLM. Still below the
+≥2× osaurus PR bar (ideal pack would be ~same wall as A). Remaining
+gap is GDN/VLM `[B,1]` cost plus sequential prefill (P50 TTFT 2.5 s),
+not the old per-slot `decodeStateful` fallback. Do **not** open an
+osaurus PR. Keep the vernon trial pin. 5802 was shut down with
+`POST /v1/shutdown`; production 5801 restored.
+
+## Previous Run: 2026-08-30-packing
+
+Isolated Xcode-built **Release** server on port **5802**
+(`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-packing-5802`,
+`appliedWiredLimitMB: 32768`, `speculativeDecodingProfile: off`,
+compiled batch decode off). Production 5801 and the menu-bar app were
+stopped for the GPU window. Host: Apple M4 Pro, 64 GB. Harness:
+`Scripts/benchmark/run_decode_bench.sh` with `CONCURRENCY` against
+`mlx-community/Qwen3.8-27B-4bit`, one greedy packing prompt,
+`max_tokens=256`, `temperature=0`. Aggregate tok/s is
+`sum(completion_tokens) / wall_seconds`. Per-stream decode tok/s is
+`(completion_tokens - 1) / (total_ms - ttft_ms)`.
+
+| Run | slots | C | Wall | Aggregate tok/s | Median per-stream | P50 TTFT | Artifact prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| A | 1 | 1 | 12.8 s | 12.2 | 12.7 | 561 ms | `2026-08-30-packing-slots1-c1-c1` |
+| B | 1 | 4 | 54.0 s | 11.6 | 12.1 | 27,630 ms | `2026-08-30-packing-slots1-c4-c4` |
+| C | 4 | 4 | 50.5 s | 12.4 | 3.2 | 2,129 ms | `2026-08-30-packing-slots4-c4-c4` |
+| D | 3 | 4 | 48.9 s | 12.9 | 4.4 | 1,659 ms | `2026-08-30-packing-slots3-c4-c4` |
+
+**Decision:** C/A = **1.02×**. Slots ≥ 2 admit concurrent AR work (B
+staircases TTFT; C/D start together; D queues the fourth stream, which
+then decodes at 13.3 tok/s solo). They do **not** raise aggregate
+throughput. Mid-run `GET /v1/queue/status` showed `active_slots=4` on
+the slots=4 server. This is BatchEngine occupancy without weight
+amortization — matches vMLX `BatchEngine.decode` falling through to
+per-slot `decodeStateful` when any slot has `state != nil`. Do **not**
+treat 32.1 tok/s as an app-layer bug. The packing fix is recorded in
+2026-08-30-packing-fix (C/A 1.75×). E2 (MTP-on replica) skipped:
+MTP still bypasses `BatchEngine`. 5802 was shut down with
+`POST /v1/shutdown`.
+
 ## Latest Run: 2026-08-22-decode
 
 Isolated Xcode-built **Release** server on port **5802**

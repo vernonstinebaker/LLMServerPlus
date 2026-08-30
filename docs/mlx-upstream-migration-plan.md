@@ -67,14 +67,14 @@ MLX-Swift revision.
 
 ## Audit Snapshot
 
-Last audited: 2026-08-17.
+Last audited: 2026-08-31.
 
 Current committed application dependencies:
 
 | Package | Committed source | Committed revision or version | Role |
 | --- | --- | --- | --- |
 | MLX-Swift | `ml-explore/mlx-swift` | `from: 0.31.4`; lock file resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | Official low-level binding |
-| vMLX | `vernonstinebaker/vmlx-swift-lm` | `9e80b75d51707b4db0b532d5116bab88306dfa7c` | Reconciled local inference engine; mlx-swift-lm main through 2026-08-14 plus BatchEngine, DFlash/DDTree, qwen3_5-family MTP, thinking budgets, rejected tool-call events, video UserInput, Muse Glimmer, and Nemotron Lightning |
+| vMLX | `vernonstinebaker/vmlx-swift-lm` | `1a0d059e1693d3062180e060d239941520275c35` | Packed-stateful BatchEngine decode on top of `9e80b75` / `llmserverplus/2026-08-17-upstream-sync`; mlx-swift-lm main through 2026-08-14 plus BatchEngine, DFlash/DDTree, qwen3_5-family MTP, thinking budgets, rejected tool-call events, video UserInput, Muse Glimmer, and Nemotron Lightning |
 | Transformers | `huggingface/swift-transformers` | `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820` (1.3.3) | Tokenizers |
 | Jinja | `huggingface/swift-jinja` | `7d0b8880ef8e567dd4e0089f8b99fb354129017c` (2.4.2) | Chat-template parsing |
 
@@ -82,8 +82,8 @@ Current known-good and rollback dependency pairs:
 
 | Pair | MLX-Swift | vMLX | Purpose |
 | --- | --- | --- |
-| Current known good | Official `ml-explore/mlx-swift` `from: 0.31.4`; resolved `0.31.6` / `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | `vernonstinebaker/vmlx-swift-lm` `9e80b75d51707b4db0b532d5116bab88306dfa7c` | Published reconciliation branch merged onto `ml-explore/mlx-swift-lm` main through 2026-08-14 |
-| Rollback | Official `ml-explore/mlx-swift` `from: 0.31.4`; resolved `0.31.6` / `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | `vernonstinebaker/vmlx-swift-lm` `dda0d2c49e62b4492ead9379e7ba4760495d150b` | Prior validated pin on mlx-swift-lm main through 2026-08-11 |
+| Current known good | Official `ml-explore/mlx-swift` `from: 0.31.4`; resolved `0.31.6` / `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | `vernonstinebaker/vmlx-swift-lm` `1a0d059e1693d3062180e060d239941520275c35` | Packed-stateful decode trial on `fix/batchengine-packed-stateful-decode`; 1.75× C/A vs serial `decodeStateful` on Qwen 3.8-27B-4bit |
+| Rollback | Official `ml-explore/mlx-swift` `from: 0.31.4`; resolved `0.31.6` / `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | `vernonstinebaker/vmlx-swift-lm` `9e80b75d51707b4db0b532d5116bab88306dfa7c` | Prior validated pin on `llmserverplus/2026-08-17-upstream-sync` |
 
 Important audit facts:
 
@@ -831,7 +831,7 @@ release and does not depend on either pending PR.
   `UserInput`.
 - BatchEngine now forwards `.rejectedToolCall` and handles throwing
   `LanguageModel.newCache()`.
-- LLMServerPlus pins `9e80b75d51707b4db0b532d5116bab88306dfa7c`. Application
+- LLMServerPlus pins `1a0d059e1693d3062180e060d239941520275c35` (packed-stateful BatchEngine decode). Rollback is `9e80b75d51707b4db0b532d5116bab88306dfa7c`. Application
   APIs expose `draft_strategy=mtp` / profile `.mtp` / auto-prefer MTP,
   `thinking_budget`, and `video_url` content parts.
 - MLX-Swift remains official `0.31.6`. PR #450 and vMLX PR #8 are still

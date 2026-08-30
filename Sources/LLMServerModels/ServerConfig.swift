@@ -9,7 +9,7 @@ public struct ServerConfig: Codable, Sendable {
     public var listenHost: String
     public var mcpEnabled: Bool
     /// Optional explicit allowlist for the `Host` header accepted by the MCP
-    /// Streamable-HTTP proxy (`POST /mcp/messages`). Each entry is a host pattern
+    /// Streamable-HTTP proxy (`POST /mcp`). Each entry is a host pattern
     /// using the swift-sdk's matching rules (`host:port`, or `host:*` for any port).
     /// When `nil`, the effective list is derived from ``listenHost``: a server bound
     /// to `0.0.0.0` (i.e. `--expose`) accepts any Host, otherwise only loopback Hosts

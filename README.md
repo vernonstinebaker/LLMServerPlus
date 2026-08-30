@@ -190,8 +190,8 @@ LLMServerPlus can connect to external MCP servers so their tools are surfaced th
 
 - Host role: connect to local stdio or remote streamable HTTP MCP servers, aggregate their tools, and expose them over HTTP
 - Remote client role: initialize against the host, list host tools, and invoke them through the hub
-- MVP transport: `POST /mcp/messages`
-- Current `/mcp/sse` behavior: reserved path, but not supported yet for the hub transport
+- MCP transport endpoint: `/mcp`
+- Current `GET /mcp` behavior: the hub does not offer an SSE stream and returns `405 Method Not Allowed`
 
 This setup assumes network transport security is handled externally by your VPN or Tailscale deployment. If `authToken` is configured, remote clients must also send `Authorization: Bearer <token>`.
 
@@ -225,7 +225,7 @@ Recommended remote-client settings example:
 
 Known MVP limitations:
 
-- Remote MCP transport is `POST /mcp/messages`. `GET`/`DELETE /mcp/messages` and `/mcp/sse` remain unsupported and return `405 Method Not Allowed` so Streamable HTTP clients skip SSE instead of treating the hub as gone.
+- Remote MCP transport is `POST /mcp`. `GET` and `DELETE /mcp` return `405 Method Not Allowed` because the stateless hub does not offer SSE or session termination.
 - Tool search is lexical ranking only.
 - The mobile client currently focuses on simple string-argument forms generated from the tool schema.
 - Network security is expected to come from VPN or Tailscale unless you add your own reverse proxy or TLS termination.
@@ -266,13 +266,13 @@ curl -X POST http://127.0.0.1:5801/mcp/call \
   -H 'Content-Type: application/json' \
   -d '{"name":"tool_name","arguments":{}}'
 
-curl -X POST http://127.0.0.1:5801/mcp/messages \
+curl -X POST http://127.0.0.1:5801/mcp \
   -H 'Content-Type: application/json' \
   -H 'Accept: application/json' \
   -d '{"jsonrpc":"2.0","id":"1","method":"tools/list","params":{}}'
 ```
 
-Use `/mcp/messages` for remote MCP clients. Keep `/mcp/tools` and `/mcp/call` for admin, diagnostics, and simple manual testing.
+Use `/mcp` for remote MCP clients. Keep `/mcp/tools` and `/mcp/call` for admin, diagnostics, and simple manual testing.
 
 ## Client Recipes
 

@@ -856,7 +856,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             let (status, body) = mcpHandler.handleHealth()
             sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
-        case .mcpStatus, .mcpTools, .v1MCPToolsSearch, .mcpCall, .v1MCPSse, .v1MCPMessage:
+        case .mcpStatus, .mcpTools, .v1MCPToolsSearch, .mcpCall, .v1MCPMessage:
             log.shouldLog = false
             await dispatchMCPRoute(
                 route,
@@ -895,7 +895,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
         let (code, json): (HTTPResponseStatus, String)
         switch route {
-        case .v1MCPSse, .v1MCPMessage:
+        case .v1MCPMessage:
             await MCPTransportAdapter.handleRequest(
                 method: head.method,
                 path: head.uri,

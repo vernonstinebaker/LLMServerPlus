@@ -20,7 +20,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-08-22.
+Last audited: 2026-08-30.
 
 Current branch: `main`.
 
@@ -113,6 +113,13 @@ BF16 MTP heads, serial-paired decode measurement, acceptance telemetry). They
 do **not** adopt the challenge sandbox, Metal kernel forks, or head-training
 pipelines.
 
+**MCP transport maintenance (2026-08-30):** the hub's sole public MCP
+endpoint is `/mcp`; the app-specific `/mcp/messages` and `/mcp/sse` routes
+were removed. The stateless request/response transport remains intentional:
+`POST /mcp` supports `initialize`, `tools/list`, and `tools/call`; `GET` and
+`DELETE /mcp` return `405`. The CLI bridge, endpoint tests, API reference,
+README, and MCP Settings tab use `/mcp`.
+
 **Deferred candidates — product-decision-gated, best-fit first:**
 
 6. One-click coding-agent and editor integration profiles (Phase 3).
@@ -154,7 +161,8 @@ Do not replan these as missing:
 - `ModelDiscovery` already reads local `config.json` context limits, detects
   standard tokenizer files, model capabilities, and safetensor presence.
 - MCP supports stdio and streamable HTTP, per-server enablement, connection
-  health, remote MCP HTTP endpoints, and host-header validation.
+  health, remote MCP HTTP endpoints, host-header validation, and a stateless
+  remote hub at `/mcp`.
 - v0.6.1 has an Xcode release bundle that embeds the native server binary and
   MLX Metal resource. The currently deployed application is ad-hoc signed;
   it is not a Developer ID notarized distribution.
@@ -210,7 +218,11 @@ Known gaps confirmed during the audit:
 - API or persisted-config changes require migration behavior, endpoint-level
   tests, and updates to `API.md`, `README.md`, and release notes.
 - UI changes require view-model tests plus `Scripts/xcode-mlx.sh test-ui` when
-  the affected flow is UI-testable.
+  the affected flow is UI-testable. Native macOS UI tests must not activate the
+  app under test; unlike LLMChat's iOS-simulator UI suite, macOS has no
+  isolated simulator desktop. `test-ui` runs the noninteractive settings/view
+  suite; use `test-ui-interactive` only when native accessibility automation
+  itself requires verification.
 - A test server must use an isolated `LLMSERVERPLUS_CONFIG_DIR`, an unused port,
   and be stopped with `POST /v1/shutdown` after testing.
 
@@ -1798,6 +1810,39 @@ There is no demonstrated Core AI path that serves the project's Hugging Face
 safetensors models better than MLX. Reopen only after direct SDK validation
 shows compatible model loading and benchmark evidence for latency, memory, and
 stability.
+
+### Settings Row Context Menu
+
+Status: Deferred; product decision recorded 2026-08-30.
+
+Applies to **every settings tab that uses this configured-item row
+pattern**, today **Providers** (`ProviderCard`) and **MCP**
+(`MCPServerCard`). Row style and behavior must stay the same on both
+tabs: do not give one tab a context menu, hover rules, or different
+Edit/Delete chrome while leaving the other unchanged.
+
+Keep the always-visible per-row Edit and Delete controls. A single
+**Add** button under each list is enough for creation; once rows
+exist, in-row Edit/Delete is the chosen primary path even if the
+trailing icons are a bit busy.
+
+Do **not** treat the following as improvements unless product
+direction changes:
+
+- Swipe-to-reveal Edit/Delete (iOS-first; poor fit for this mouse
+  settings list).
+- A **−** control next to **Add MCP Server** / **Add Provider**.
+- Hover-only trailing buttons as the sole discoverable path.
+
+Optional later work: add a row context menu (Edit, Delete, and any
+other existing row actions) as a **secondary** accelerator on **both
+Providers and MCP in the same change**. It must not replace the
+visible buttons, and it must not ship on only one tab. HIG treats a
+context menu as a shortcut, not the only way to reach the command.
+
+Files if resumed: `MCPServerCard.swift`, `ServiceHealthViews.swift`
+(`ProviderCard`), `SettingsView.swift`, matching UI tests for both
+tabs.
 
 ### MLX/vMLX Upstream Migration
 

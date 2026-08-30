@@ -28,7 +28,8 @@ LLMServerPlus ships as two independent binaries:
 - Gemini-compatible endpoint: `POST /v1beta/models/<model>:generateContent`
 - Model listing: `GET /v1/models`
 - Remote proxy to OpenAI, Gemini, Anthropic, or any OpenAI-compatible provider
-- MCP stdio server integration (connect external MCP servers to the API)
+- MCP stdio and Streamable HTTP servers, with tool counts and a chevron
+  disclosure of tools in the menu bar Settings MCP tab
 - Multiple concurrent server instances on different ports
 
 ## Model Compatibility
@@ -154,7 +155,7 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 
 ### Menu Bar App
 
-The `LLMServerPlusUI.app` menu bar app automatically starts the bundled `llmserverplus` binary and provides quick access to status, settings, and logs. When you quit the app while the server is running, you are prompted to either keep the server running or stop it first.
+The `LLMServerPlusUI.app` menu bar app automatically starts the bundled `llmserverplus` binary and provides quick access to status, settings, and logs. When you quit the app while the server is running, you are prompted to either keep the server running or stop it first. The MCP Settings tab shows each configured server's tool count and a chevron disclosure of the tool list.
 
 **Port conflict detection**: Before launching, the app checks whether the configured port is available. If it's already in use, an error is shown and the launch is blocked.
 

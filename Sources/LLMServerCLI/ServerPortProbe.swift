@@ -34,6 +34,16 @@ public enum ServerPortProbe {
             let info = candidate.pointee
             let descriptor = socket(info.ai_family, info.ai_socktype, info.ai_protocol)
             if descriptor >= 0 {
+                var reuse: Int32 = 1
+                _ = withUnsafePointer(to: &reuse) { pointer in
+                    setsockopt(
+                        descriptor,
+                        SOL_SOCKET,
+                        SO_REUSEADDR,
+                        pointer,
+                        socklen_t(MemoryLayout<Int32>.size)
+                    )
+                }
                 let bindResult = Darwin.bind(descriptor, info.ai_addr, info.ai_addrlen)
                 let bindError = errno
                 close(descriptor)

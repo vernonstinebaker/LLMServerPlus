@@ -128,8 +128,11 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 
 Before launching the server process, `LLMServerPlusUI.app` performs a
 Darwin bind preflight via `ServerPortProbe` on the configured host and
-port. If the port is already in use, the UI shows an error and does not
-attempt to launch. This is advisory — the actual bind in `LLMServer`
+port. The probe sets `SO_REUSEADDR` so a TIME_WAIT socket after
+`POST /v1/shutdown` is treated as available (the server bind uses the
+same option). A live listener still reports in-use; the UI then shows an
+error and does not launch. Auto-start retries up to five times if the
+endpoint stays down. This is advisory — the actual bind in `LLMServer`
 remains authoritative because the port may be claimed after preflight.
 
 #### `/health` (liveness)

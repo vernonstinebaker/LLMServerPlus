@@ -84,13 +84,29 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         }
 
         Task { @MainActor [weak self] in
-            guard let self else { return }
-            try? await Task.sleep(for: .seconds(1))
+            await self?.autoStartServerIfNeeded()
+        }
+    }
+
+    private func autoStartServerIfNeeded() async {
+        try? await Task.sleep(for: ServerAutoStart.initialDelay)
+        for attempt in 1 ... ServerAutoStart.maxAttempts {
             guard
-                !viewModel.endpointReachable,
-                !viewModel.isBusy,
-                !viewModel.needsOnboarding else { return }
+                ServerAutoStart.shouldAttempt(
+                    endpointReachable: viewModel.endpointReachable,
+                    isBusy: viewModel.isBusy,
+                    needsOnboarding: viewModel.needsOnboarding
+                ) else { return }
             startServerFromUI()
+            if let task = startTask {
+                await task.value
+            }
+            if viewModel.endpointReachable {
+                return
+            }
+            if attempt < ServerAutoStart.maxAttempts {
+                try? await Task.sleep(for: ServerAutoStart.retryDelay)
+            }
         }
     }
 

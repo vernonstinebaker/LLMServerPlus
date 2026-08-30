@@ -113,6 +113,7 @@ public enum DetachedServerController {
         guard let url = URL(string: "http://\(host):\(port)/health") else { return false }
         var request = URLRequest(url: url)
         request.timeoutInterval = 1
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200

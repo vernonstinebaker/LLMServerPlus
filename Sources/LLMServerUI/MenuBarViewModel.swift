@@ -222,6 +222,7 @@ public final class MenuBarViewModel: ObservableObject {
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 1.5
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
             applyEndpointReachability((response as? HTTPURLResponse)?.statusCode == 200)
@@ -726,6 +727,7 @@ public final class MenuBarViewModel: ObservableObject {
 
         var request = URLRequest(url: healthURL)
         request.timeoutInterval = 1.5
+        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         let endpointReachable: Bool
         do {
             let (_, response) = try await URLSession.shared.data(for: request)

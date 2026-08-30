@@ -163,6 +163,10 @@ Do not replan these as missing:
 - MCP supports stdio and streamable HTTP, per-server enablement, connection
   health, remote MCP HTTP endpoints, host-header validation, and a stateless
   remote hub at `/mcp`.
+- The MCP Settings tab shows each server's tool count and a chevron
+  disclosure of tool names, titles, and descriptions (`MCPServerCard`).
+  Tests: `MCPServerCardTests`, `MenuBarViewModelTests` diagnostics with
+  tools, and XCUI `testMCPDisclosureShowsTools`.
 - v0.6.1 has an Xcode release bundle that embeds the native server binary and
   MLX Metal resource. The currently deployed application is ad-hoc signed;
   it is not a Developer ID notarized distribution.
@@ -182,7 +186,8 @@ Known gaps confirmed during the audit:
 - No durable server-owned scheduler/routine implementation exists.
 - Request logs and live diagnostics exist, but there is no opt-in aggregate
   metrics store with bounded time buckets.
-- No Login Items preference, UI port preflight, or production updater exists.
+- No production updater exists. Login Items and UI port preflight shipped
+  in Phase 2.
 
 **Agent-serving gaps (oMLX comparison, confirmed 2026-08-18):**
 
@@ -364,7 +369,12 @@ Decisions: build on existing `DetachedServerController.configureLogging` server.
 ### 2026-08-13 — Phase 2 progress
 
 Completed:
-- Task 1 (port preflight): `ServerPortProbe` — 3 tests. Wired into `MenuBarController.startServerFromUI`.
+- Task 1 (port preflight): `ServerPortProbe` — wired into
+  `MenuBarController.startServerFromUI`. 2026-08-30: probe uses
+  `SO_REUSEADDR` so TIME_WAIT after `/v1/shutdown` is not treated as
+  in-use (matches NIO). `ServerAutoStart` retries up to 5 times. Health
+  checks ignore URL cache. Tests: `ServerPortProbeTests`,
+  `ServerAutoStartTests`.
 - Task 3 (log rotation): `ServerLogStore.rotateIfNeeded` at 5 MB, `recentLines` API — 7 tests. Wired into `configureLogging`.
 - Task 4 (exit status): `DetachedServerHandle.terminationStatus` via `OSAllocatedUnfairLock` — 4 tests. `MenuBarController` surfaces exit code in `lastError` with restart guidance.
 - Task 5 (Login Items): `AppLaunchState.launchAtLogin` persisted, `MenuBarViewModel.setLaunchAtLogin` with injected toggle — 4 tests. `MenuBarController` wires to `SMAppService.mainApp`.

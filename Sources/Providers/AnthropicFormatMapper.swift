@@ -105,11 +105,11 @@ public enum AnthropicFormatMapper {
 
         let openAIToolChoice = req.toolChoice.map { tc -> OpenAIModels.ToolChoice in
             switch tc {
-            case .auto: return .auto
-            case .any: return .required
-            case .none: return .none
+            case .auto: .auto
+            case .any: .required
+            case .none: .none
             case let .specific(s):
-                return .specific(OpenAIModels.ToolChoice.ToolChoiceSpecific(
+                .specific(OpenAIModels.ToolChoice.ToolChoiceSpecific(
                     function: OpenAIModels.ToolChoice.FunctionChoice(name: s.name)
                 ))
             }

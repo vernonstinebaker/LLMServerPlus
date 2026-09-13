@@ -269,9 +269,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
         }
 
-        FileHandle.standardError.write(
-            Data("[dflash2-probe] strategy=\(parameters.draftStrategy.map(\.kindName) ?? "nil")\n".utf8)
-        )
         if
             Self.routesToDirectGeneration(
                 draftStrategy: parameters.draftStrategy,
@@ -379,9 +376,6 @@ public actor MLXGenerationBackend: GenerationBackend {
                 // diffusion. The default (input:parameters:context:components:
                 // tools:) overload builds a plain TokenIterator and would
                 // silently ignore the draft strategy.
-                FileHandle.standardError.write(
-                    Data("[dflash2-probe] entering dispatching generate overload\n".utf8)
-                )
                 // DFlash 2 runs under the fresh-cache reprefill contract:
                 // usesFullReprefill requires no typed KV configuration AND no
                 // legacy overrides (maxKVSize is auto-derived from wired
@@ -391,7 +385,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 var specParams = capturedGenParams
                 specParams.kvCache = nil
                 specParams.maxKVSize = nil
-                let stream = try MLXLMCommon.generate(
+                return try MLXLMCommon.generate(
                     input: lmInput,
                     cache: nil,
                     state: nil,
@@ -400,10 +394,6 @@ public actor MLXGenerationBackend: GenerationBackend {
                     components: components,
                     tools: capturedToolsSpec
                 )
-                FileHandle.standardError.write(
-                    Data("[dflash2-probe] dispatching generate returned a stream\n".utf8)
-                )
-                return stream
             }
             return try MLXLMCommon.generate(
                 input: lmInput,

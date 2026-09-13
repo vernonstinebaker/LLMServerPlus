@@ -280,7 +280,7 @@ product decision before starting.
 | **26** | **Complete** | **mlx.fast** | Prefer BF16 / cross-quant MTP sidecars | Phase 25 |
 | **27** | **Complete** | **mlx.fast** | Surface vMLX decode and acceptance telemetry | Phase 25 |
 | **28** | **Complete** | **mlx.fast** | Decode-only bench + live Qwen 3.8 comparison | Phase 25, 26, 27 |
-| **29** | **In Progress** | **mlx.fast** | DFlash 2 / adaptive draft / custom MTP ABI | Foundation landed; rollback machinery next |
+| **29** | **Complete** | **mlx.fast** | DFlash 2 (eager, greedy, text-only) | 1.36-1.48x on 4-bit; 2026-09-13 |
 | **30** | **Complete** | **mlx-serve Parity** | Multi-stream decode via existing `BatchEngine` (retarget) | C/A 2.49× 2026-09-13 |
 | **31** | **Not Started** | **mlx-serve Parity** | Tokenizer LRU only if measured; SSE encoder already pooled | None |
 | **32** | **Not Started** | **mlx-serve Parity** | Remaining prefix-cache misses (do not add a second store) | Phase 12 |
@@ -1470,12 +1470,37 @@ disk. Median decode 13.8 serial vs 21.5 MTP (+56%). Phase 29 stays Watch.
 
 ## Phase 29: DFlash 2 / Adaptive Draft / Custom MTP ABI (Watch)
 
-Status: **In Progress** (2026-09-13) — foundation landed; rollback machinery
-is the critical path. Read `docs/dflash2-design-notes.md` FIRST — it is the
-authoritative port record (what landed, what is missing, measured targets,
-traps, validation ladder).
+Status: **Complete** (2026-09-13) — DFlash 2 shipped: eager `input_capture`
+rollback, greedy, text-only; requestable via `draft_strategy: "dflash2"` +
+`drafter_path` (+ `block_size`). Full port record:
+`docs/dflash2-design-notes.md`.
 
-Resume protocol for a fresh agent:
+Completion record (2026-09-13):
+
+- Foundation + machinery + runtime + wiring all landed on the fork branch
+  `llmserverplus/dflash2-foundation` (pinned by `main`, tip at the time of
+  closure: `3a2560f` lineage; final clean tip after probe removal supersedes
+  it). See `docs/dflash2-design-notes.md` for the full port record and the
+  recorded divergences from the monorepo iterator.
+- Validation: 311/311 unit tests (incl. `DFlash2DrafterSelectionTests`);
+  live lossless/tracking smoke passes on the local 4-bit pair
+  (`mlx-community/Qwen3.8-27B-4bit` +
+  `Qwen3.8-27B-DFlash2-4bit-b4`): 146-char shared head, then the documented
+  quantized near-tie flip, deterministic, both outputs fluent.
+- Measured (debug Xcode binary, isolated 5802, 192 max tokens, greedy):
+  b4 7.1-7.3s vs plain 10.8-11.4s for the same prompt (~1.36-1.48× wall);
+  b8 neutral-to-slower on this quant (matches upstream's "b8 is the wrong
+  default on quantized prose").
+- Server-path activation fixes shipped: resolver vision-gate exemption for
+  DFlash drafter targets; generateDirect calls the dispatching generate
+  overload (explicit `cache: nil, state: nil` labels — the default
+  overload builds a plain TokenIterator and silently ignores block
+  diffusion); thinking/budget requests fall back to plain (DFlash 2
+  refuses reasoning, matching the reference).
+
+Follow-ups (deliberately deferred): strict lossless validation on a bf16
+pair; compiled/staged verify (upstream segfault caveat); adaptive block
+size (crashes with compiled staged verify); verify prefetch pipelining.
 
 1. Foundation (done): vMLX `llmserverplus/dflash2-foundation` `5017bab`
    (pinned by `main`) carries the five DFlash2 sources from the osaurus

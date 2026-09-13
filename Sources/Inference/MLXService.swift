@@ -153,6 +153,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         discovery: ModelDiscovery = ModelDiscovery(),
         runtime: (any GenerationSessionManaging)? = nil,
         maxConcurrentInferenceSlots: Int = 1,
+        enableCompiledBatchDecodeMultiSlot: Bool = false,
         maxInferenceQueueDepth: Int = 10,
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
@@ -189,6 +190,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 idleTimeoutSeconds: idleTimeoutSeconds,
                 maxCachedModels: maxCachedModels,
                 maxConcurrentInferenceSlots: maxConcurrentInferenceSlots,
+                compiledDecodeMultiSlotEnabled: enableCompiledBatchDecodeMultiSlot,
                 kvCachePolicy: kvCachePolicy,
                 prefixCachePolicy: prefixCachePolicy,
                 runtimeOverrides: .init(

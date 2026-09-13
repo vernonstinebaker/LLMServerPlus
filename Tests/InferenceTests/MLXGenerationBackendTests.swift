@@ -129,13 +129,83 @@ struct MLXGenerationBackendTests {
         #expect(stored == 4)
     }
 
-    @Test("compiled batch decode stays disabled for multi-slot batch engines")
+    @Test("compiled batch decode stays disabled by default for multi-slot batch engines")
     func compiledBatchDecodeDisabledForMultiSlotBatchEngines() async {
         let singleSlotBackend = MLXGenerationBackend(maxConcurrentInferenceSlots: 1)
         #expect(await singleSlotBackend._testShouldEnableCompiledBatchDecode())
 
         let multiSlotBackend = MLXGenerationBackend(maxConcurrentInferenceSlots: 3)
         #expect(await multiSlotBackend._testShouldEnableCompiledBatchDecode() == false)
+    }
+
+    @Test("compiled batch decode opt-in enables multi-slot compiled decode")
+    func compiledBatchDecodeMultiSlotOptIn() async {
+        let optedInMultiSlot = MLXGenerationBackend(
+            maxConcurrentInferenceSlots: 3,
+            compiledDecodeMultiSlotEnabled: true
+        )
+        #expect(await optedInMultiSlot._testShouldEnableCompiledBatchDecode())
+
+        let optedInSingleSlot = MLXGenerationBackend(
+            maxConcurrentInferenceSlots: 1,
+            compiledDecodeMultiSlotEnabled: true
+        )
+        #expect(await optedInSingleSlot._testShouldEnableCompiledBatchDecode())
+
+        let defaultMultiSlot = MLXGenerationBackend(maxConcurrentInferenceSlots: 3)
+        #expect(await !defaultMultiSlot._testShouldEnableCompiledBatchDecode())
+    }
+
+    @Test("phase 30 characterization: plain AR and DFlash/DDTree ride BatchEngine; MTP and thinking budgets go direct")
+    func batchEngineRoutingCharacterization() {
+        // Plain AR — no strategy, no thinking budget — takes the BatchEngine
+        // path at any slot count (the engine is created with
+        // maxBatchSize = maxConcurrentInferenceSlots).
+        #expect(
+            !MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: nil,
+                thinkingBudgetTokens: nil
+            )
+        )
+        #expect(
+            !MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .autoregressive(numDraftTokens: 4),
+                thinkingBudgetTokens: nil
+            )
+        )
+        // Block-diffusion speculative strategies attach a draft strategy and
+        // stay on the BatchEngine path.
+        #expect(
+            !MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .dflash(blockSize: 4),
+                thinkingBudgetTokens: nil
+            )
+        )
+        #expect(
+            !MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .ddtree(branchingBudget: 8, blockSize: 4),
+                thinkingBudgetTokens: nil
+            )
+        )
+        // MTP and thinking budgets bypass the BatchEngine via generateDirect.
+        #expect(
+            MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .mtp(blockSize: 4),
+                thinkingBudgetTokens: nil
+            )
+        )
+        #expect(
+            MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: nil,
+                thinkingBudgetTokens: 512
+            )
+        )
+        #expect(
+            MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .mtp(blockSize: 4),
+                thinkingBudgetTokens: 512
+            )
+        )
     }
 
     @Test("no idle eviction task is created for a model when timeout is zero")

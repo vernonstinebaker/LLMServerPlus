@@ -128,6 +128,7 @@ enum CLICommandRunner {
                 let localService = MLXService(
                     modelsDirectory: newConfig.modelsDirectory,
                     maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
+                    enableCompiledBatchDecodeMultiSlot: newConfig.enableCompiledBatchDecodeMultiSlot,
                     maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                     idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                     maxCachedModels: newConfig.maxCachedModels,
@@ -208,6 +209,7 @@ enum CLICommandRunner {
         let localService = MLXService(
             modelsDirectory: config.modelsDirectory,
             maxConcurrentInferenceSlots: config.maxConcurrentInferenceSlots,
+            enableCompiledBatchDecodeMultiSlot: config.enableCompiledBatchDecodeMultiSlot,
             maxInferenceQueueDepth: config.maxInferenceQueueDepth,
             idleTimeoutSeconds: config.modelIdleTimeoutSeconds,
             maxCachedModels: config.maxCachedModels,
@@ -249,6 +251,7 @@ enum CLICommandRunner {
             let newLocalService = MLXService(
                 modelsDirectory: newConfig.modelsDirectory,
                 maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
+                enableCompiledBatchDecodeMultiSlot: newConfig.enableCompiledBatchDecodeMultiSlot,
                 maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                 idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                 maxCachedModels: newConfig.maxCachedModels,
@@ -278,6 +281,7 @@ enum CLICommandRunner {
             MLXService(
                 modelsDirectory: newConfig.modelsDirectory,
                 maxConcurrentInferenceSlots: newConfig.maxConcurrentInferenceSlots,
+                enableCompiledBatchDecodeMultiSlot: newConfig.enableCompiledBatchDecodeMultiSlot,
                 maxInferenceQueueDepth: newConfig.maxInferenceQueueDepth,
                 idleTimeoutSeconds: newConfig.modelIdleTimeoutSeconds,
                 maxCachedModels: newConfig.maxCachedModels,

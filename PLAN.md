@@ -28,7 +28,13 @@ Current runtime pair:
 
 - MLX-Swift: `ml-explore/mlx-swift` declared from `0.31.4`; the lock file
   resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` (vendored
-  MLX core `0.31.1`). MLX core `v0.32.1` is upstream; no mlx-swift release yet.
+  MLX core `0.31.1`). PR #450 (vendored MLX core `v0.32.2`) merged upstream
+  2026-09-01; no mlx-swift release contains it yet (latest remains `0.31.6`).
+- Staged advance (2026-09-12, branch `sync/2026-09-upstream`, validated but
+  unmerged): mlx-swift pinned to exact revision `ea8a17969` (official main:
+  #450 + #461 + #463 + #471) and vMLX `llmserverplus/2026-09-upstream-sync`
+  `8616f2e` (= the `1a0d059` packing line + mlx-swift-lm main through
+  2026-09-11 + PR #8's MLX advance re-pointed at official mlx-swift).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
   `1a0d059e1693d3062180e060d239941520275c35` on
   `fix/batchengine-packed-stateful-decode` (packing trial). Rollback:
@@ -203,7 +209,8 @@ Known gaps confirmed during the audit:
 - `RequestPriority` propagates to generation parameters but
   `GenerationSessionManager` schedules FIFO, not priority.
 - `enableCompiledBatchDecode` is disabled for multi-slot `BatchEngine` instances
-  for Metal safety; revisit only after MLX-Swift PR #450 lands.
+  for Metal safety; MLX-Swift PR #450 landed 2026-09-01, so the remaining gate
+  is the vMLX reconciliation (Phase 17).
 - Default `maxConcurrentInferenceSlots` is **1** (agent-preset example
   included). This host’s production 5801 is **3**, with
   `speculativeDecodingProfile=off`. A 4-stream bench against slots=1
@@ -258,7 +265,7 @@ product decision before starting.
 | **14** | **Complete** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
 | **15** | **Complete** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
 | **16** | **Complete** | **Agent** | Priority queue and latency percentiles | Phase 13 |
-| **17** | **Watch** | **Agent** | Multi-slot compiled batch decode | MLX-Swift PR #450 |
+| **17** | **Watch** | **Agent** | Multi-slot compiled batch decode | vMLX PR #8 reconciliation (PR #450 merged) |
 | **18** | **Complete** | **JIT** | Local-only `/v1/models` and diagnostics listers | `56f51ab` |
 | **19** | **Complete** | **JIT** | UI dedupe scans and lazy models diagnostics | Phase 18 |
 | **20** | **Complete** | **JIT** | Listing vision detection without preprocessor I/O | Phase 18 |
@@ -673,7 +680,7 @@ before editing and search the codebase — config fields may already exist in
 | SSD-tier persistent KV | **14** | Read `enableDiskCache` in `VMLXCacheTests.swift` |
 | Agent preset + benchmark | **15** | Compose `RuntimeProfile.agent` + MTP docs |
 | Priority + p50/p95 TTFT | **16** | Read `GenerationSessionManager` FIFO queue |
-| Compiled multi-slot decode | **17** | Check mlx-swift PR #450 status; do not code yet |
+| Compiled multi-slot decode | **17** | PR #450 merged; check vMLX PR #8 reconciliation; do not code yet |
 
 **Parallelism note:** Phases 15 and 16 can run in parallel **after** Phase 12
 (15) and Phase 13 (16) respectively. Phase 14 requires Phase 13. Do not start
@@ -1056,7 +1063,11 @@ Phase note (2026-08-18): package tests, lint, and format passed before commit
 
 ## Phase 17: Multi-Slot Compiled Batch Decode (Upstream-Gated)
 
-Status: Watch — blocked on MLX-Swift PR #450 and vMLX reconciliation.
+Status: Watch — MLX-Swift PR #450 merged 2026-09-01 and the vMLX side now
+re-points at official MLX-Swift: reconciliation branch
+`llmserverplus/2026-09-upstream-sync` (`8616f2e`) carries the advance and is
+validated on LLMServerPlus branch `sync/2026-09-upstream`. The remaining gate
+is osaurus PR #8 merging and the pin branch landing on `main`.
 
 Goal: re-enable `enableCompiledBatchDecode` for multi-slot `BatchEngine` after
 MLX 0.32.x and Metal stream safety are validated — potential decode throughput
@@ -1064,8 +1075,10 @@ win without oMLX's Python layer.
 
 **Do not start implementation until:**
 
-1. [mlx-swift PR #450](https://github.com/ml-explore/mlx-swift/pull/450) merges
-   and Vernon fork rebases (`docs/mlx-upstream-migration-plan.md`).
+1. [mlx-swift PR #450](https://github.com/ml-explore/mlx-swift/pull/450)
+   merges (done 2026-09-01, `ab924c82`) **and** the vMLX side re-points at
+   official MLX-Swift (`docs/mlx-upstream-migration-plan.md`; PR #8 still
+   pins the diverged fork revision).
 2. `MetalStreamOwnershipTests` passes with compiled decode on 2 slots.
 3. `MLXGenerationBackendTests.compiledBatchDecodeDisabledForMultiSlotBatchEngines`
    is updated only after live proof.
@@ -1075,6 +1088,16 @@ Pre-work (can run while blocked):
 1. Read `MLXGenerationBackend.shouldEnableCompiledBatchDecode()` and document why
    multi-slot disables it (`docs/local-inference-performance.md`).
 2. Add phase note when PR #450 status changes.
+
+Phase note (2026-09-12): PR #450 merged upstream 2026-09-01 (`ab924c82`, MLX
+v0.32.2; no release tag yet). vMLX PR #8 was re-pointed at official
+mlx-swift `ea8a17969` the same day (head `abfc442`). Reconciliation branch
+`llmserverplus/2026-09-upstream-sync` (`8616f2e`) = the `1a0d059` packing
+line + mlx-swift-lm main through 2026-09-11 + this MLX advance; it passes
+the full Xcode-staged suite on LLMServerPlus branch `sync/2026-09-upstream`
+(302/302 + 10/10 live, `MetalStreamOwnershipTests` included). Gate item 1 is
+satisfied on the branch; compiled multi-slot decode can be evaluated on top
+of it per the TDD tasks below.
 
 TDD tasks (when unblocked):
 
@@ -1873,10 +1896,13 @@ tabs.
 
 ### MLX/vMLX Upstream Migration
 
-Status: Watch Only; not a release blocker.
+Status: Staged (2026-09-12) — gate satisfied; validated advance on branch.
 
-Track MLX-Swift PR #450 and vMLX PR #8 in
-`docs/mlx-upstream-migration-plan.md`. Do not point dependencies at a floating
+Track MLX-Swift PR #450 (merged 2026-09-01, `ab924c82`) and vMLX PR #8
+(re-pointed at official mlx-swift `ea8a17969`, head `abfc442`, still open in
+osaurus-ai). The reconciliation branch `llmserverplus/2026-09-upstream-sync`
+(`8616f2e`) and LLMServerPlus branch `sync/2026-09-upstream` carry the
+validated pin advance. Do not point dependencies at a floating
 branch. When both a reviewed upstream replacement and an immutable revision are
 available:
 

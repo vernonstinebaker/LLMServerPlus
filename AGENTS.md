@@ -165,14 +165,45 @@ The current local inference dependencies are:
 
 Track the following upstream dependency changes as external follow-up, not as a blocker for the current pinned pair:
 
-1. MLX-Swift PR #450, or an equivalent upstream change, is merged:
+1. MLX-Swift PR #450 — merged 2026-09-01 (`ab924c82`, vendored MLX v0.32.2).
+   No tagged release contains it yet (latest remains `0.31.6`). Upstream
+   `main` also carries the wired-memory ticket-lifecycle fix (#471,
+   2026-09-11), a compiled-function deadlock/compiler-cache race fix (#461),
+   and a `StreamOrDevice.stream(_:)` argument fix (#463).
    https://github.com/ml-explore/mlx-swift/pull/450
-2. vMLX PR #8, or an equivalent upstream change, depends on that upstream
-   MLX-Swift revision:
-   https://github.com/osaurus-ai/vmlx-swift-lm/pull/8
+2. vMLX PR #8 — re-pointed at official `ml-explore/mlx-swift` `ea8a17969`
+   on 2026-09-12 (PR head `abfc442`); the prior fork pin's commits were
+   pre-merge versions of PR #450 and are superseded. The PR itself is still
+   open in osaurus-ai. https://github.com/osaurus-ai/vmlx-swift-lm/pull/8
 
 After both changes are available, evaluate an upstream vMLX migration with
 exact release or immutable revision pins. Do not point either dependency at a
 floating branch. Run `swift test` and `Scripts/xcode-mlx.sh test` before
 changing the current pair. The live `MetalStreamOwnershipTests` must complete
 two requests using the configured model path.
+
+Upstream recheck 2026-09-12: the migration gate is now satisfied and the
+advance is staged for review, not yet on `main`:
+
+- Reconciliation branch `vernonstinebaker/vmlx-swift-lm`
+  `llmserverplus/2026-09-upstream-sync` at `8616f2e86f8a`: the pinned
+  packing line (`1a0d059`) + `ml-explore/mlx-swift-lm` main through
+  2026-09-11 (RotatingKVCache wrap-aware trim #584, cooperative-worker
+  fix #611, compiled-decode compile state #589, Gemma 4 VLM softcapping
+  #615, LoRA metadata discovery #597) + vMLX PR #8's MLX advance
+  re-pointed at official mlx-swift. Distributed/shim targets stay dropped;
+  PR #8's batch-execution serialization (`a4dda99`/`1de8e9b`) is
+  intentionally not taken — our line's stream ownership is validated by
+  `MetalStreamOwnershipTests`.
+- LLMServerPlus branch `sync/2026-09-upstream` pins mlx-swift at exact
+  revision `ea8a17969` and vMLX at `8616f2e`; keep `traits: []` (the
+  reconciliation still declares `FoundationModelsIntegration`). Validated
+  with `swift build`, `swiftlint --strict`, `swiftformat --lint`, and
+  `Scripts/xcode-mlx.sh test` (302/302 + 10/10 live including
+  `MetalStreamOwnershipTests`). Merge to `main` after review; until the
+  merge, the dependency bullets above remain the `main` pair, with
+  rollback unchanged (`9e80b75d5` / mlx-swift `0.31.6`).
+- Non-MLX dependencies were refreshed the same day on `main` (swift-nio
+  2.102.0, swift-huggingface 0.10.1, swift-transformers 1.3.4, swift-jinja
+  2.5.0, SwiftLintPlugins 0.65.1, SwiftFormat 0.63.0); MCP swift-sdk stays
+  at 0.12.1.

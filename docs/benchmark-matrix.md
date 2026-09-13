@@ -89,7 +89,50 @@ compiled decode was on were **not recorded**. Do not treat 32.1 or 212 ms
 as acceptance tests. Reproduce on isolated 5802 (PLAN Phase 30 E1) before
 acting on the gap.
 
-## Latest Run: 2026-08-30-packing-fix
+## Latest Run: 2026-09-13-migration-packing (Phase 30 closure) + 2026-09-13-phase17-compiled-multi-slot
+
+Isolated Xcode-built **Release** server on port **5802**
+(`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-phase30-5802` /
+`-phase17off-5802` / `-phase17on-5802`, `localWiredLimitMB: 32768`,
+`speculativeDecodingProfile: off`, compiled batch decode per run). The
+menu-bar app and production 5801 were stopped for the GPU window and
+restored after. Host: Apple M4 Pro, 64 GB. Pair: official
+`ml-explore/mlx-swift` `ea8a17969` + vMLX
+`llmserverplus/2026-09-upstream-sync` `8616f2e` (mlx-swift-lm main through
+2026-09-11). Same harness, model, single ~28-token packing prompt, and
+`max_tokens=256` as 2026-08-30-packing-fix. Decode-only is greedy
+(`temperature=0`).
+
+Phase 30 closure — Qwen 3.8, slots 4, flag off:
+
+| Run | slots | C | Wall | Tokens | Aggregate tok/s | Median per-stream | P50 TTFT | Artifact prefix |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| A | 4 | 1 | 9.9 s | 127 | 12.9 | 13.4 | 490 ms | `2026-09-13-migration-packing-slots4-c1-c1` |
+| C | 4 | 4 | 17.7 s | 569 | 32.1 | 9.2 | 1,878 ms | `2026-09-13-migration-packing-slots4-c4-c4` |
+
+**Decision:** C/A = **2.49×** (was 1.75× on `1a0d059` + 0.31.6). The merged
+upstream (MLX v0.32.2 + mlx-swift-lm main through 2026-09-11) improved
+packed multi-stream decode well past the old ≥2× osaurus PR bar, and serial
+decode also got faster (12.9 vs 11.3 aggregate at ~28% fewer wall seconds).
+Phase 30 exit criteria are met; MTP/thinking still bypass BatchEngine
+(`generateDirect`) by design.
+
+Phase 17 — Phi-4-mini-reasoning, slots 2, `enableCompiledBatchDecodeMultiSlot`
+off vs on, C=2:
+
+| Run | compiled | C | Wall | Tokens | Aggregate tok/s | Median per-stream | P50 TTFT | Artifact prefix |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| OFF | false | 2 | 4.17 s | 512 | 122.9 | 64.9 | 241 ms | `2026-09-13-phase17-phi-mini-slots2-compiled-off-c2-c2` |
+| ON | true | 2 | 4.15 s | 512 | 123.5 | 64.9 | 219 ms | `2026-09-13-phase17-phi-mini-slots2-compiled-on-c2-c2` |
+
+**Decision:** no measurable throughput delta on Phi-mini at 2 slots
+(122.9 → 123.5 aggregate, within noise); TTFT ~22 ms better with compiled
+on. Compiled multi-slot decode is Metal-stable (both
+`MetalStreamOwnershipTests` live tests pass, including compiled-on) and
+ships as an opt-in config flag, default off. Keep it off until a model
+shows a real win; re-measure on Qwen 3.6 4-bit before enabling anywhere.
+
+## Previous Run: 2026-08-30-packing-fix
 
 Isolated Xcode-built **Release** server on port **5802**
 (`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-packing-5802`,

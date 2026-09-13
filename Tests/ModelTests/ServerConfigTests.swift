@@ -52,6 +52,25 @@ struct ServerConfigTests {
         #expect(config.mcpServers.count == 1)
     }
 
+    @Test("enableCompiledBatchDecodeMultiSlot defaults to false and round-trips")
+    func compiledBatchDecodeMultiSlotFlag() throws {
+        let config = ServerConfig(modelsDirectory: "/tmp/models")
+        #expect(!config.enableCompiledBatchDecodeMultiSlot)
+
+        let optedIn = config.with(enableCompiledBatchDecodeMultiSlot: true)
+        #expect(optedIn.enableCompiledBatchDecodeMultiSlot)
+        #expect(!config.enableCompiledBatchDecodeMultiSlot, "with() must not mutate the receiver")
+
+        let data = try JSONCoding.encode(optedIn)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.enableCompiledBatchDecodeMultiSlot)
+
+        let plain = ServerConfig(modelsDirectory: "/tmp/models")
+        let plainData = try JSONCoding.encode(plain)
+        let plainDecoded = try JSONCoding.decode(ServerConfig.self, from: plainData)
+        #expect(!plainDecoded.enableCompiledBatchDecodeMultiSlot, "absent key must decode to false")
+    }
+
     @Test("Config Codable round-trip")
     func codableRoundTrip() throws {
         let config = ServerConfig(

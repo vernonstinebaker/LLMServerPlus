@@ -268,7 +268,7 @@ product decision before starting.
 | **14** | **Complete** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
 | **15** | **Complete** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
 | **16** | **Complete** | **Agent** | Priority queue and latency percentiles | Phase 13 |
-| **17** | **Ready** | **Agent** | Multi-slot compiled batch decode | Upstream unblocked; base on `main` |
+| **17** | **Complete** | **Agent** | Multi-slot compiled batch decode | Opt-in flag; live-proofed 2026-09-13 |
 | **18** | **Complete** | **JIT** | Local-only `/v1/models` and diagnostics listers | `56f51ab` |
 | **19** | **Complete** | **JIT** | UI dedupe scans and lazy models diagnostics | Phase 18 |
 | **20** | **Complete** | **JIT** | Listing vision detection without preprocessor I/O | Phase 18 |
@@ -281,7 +281,7 @@ product decision before starting.
 | **27** | **Complete** | **mlx.fast** | Surface vMLX decode and acceptance telemetry | Phase 25 |
 | **28** | **Complete** | **mlx.fast** | Decode-only bench + live Qwen 3.8 comparison | Phase 25, 26, 27 |
 | **29** | **Watch** | **mlx.fast** | DFlash 2 / adaptive draft / custom MTP ABI | vMLX + DFlash 2 loader |
-| **30** | **In Progress** | **mlx-serve Parity** | Multi-stream decode via existing `BatchEngine` (retarget) | Phase 2 |
+| **30** | **Complete** | **mlx-serve Parity** | Multi-stream decode via existing `BatchEngine` (retarget) | C/A 2.49× 2026-09-13 |
 | **31** | **Not Started** | **mlx-serve Parity** | Tokenizer LRU only if measured; SSE encoder already pooled | None |
 | **32** | **Not Started** | **mlx-serve Parity** | Remaining prefix-cache misses (do not add a second store) | Phase 12 |
 | **33** | **Superseded** | **mlx-serve Parity** | Native MTP already shipped in 25–28 | Phase 25–28 |
@@ -1066,12 +1066,24 @@ Phase note (2026-08-18): package tests, lint, and format passed before commit
 
 ## Phase 17: Multi-Slot Compiled Batch Decode (Upstream-Gated)
 
-Status: Ready — upstream unblocked. PR #450 merged 2026-09-01; the merged
-pair (`ea8a17969` + `llmserverplus/2026-09-upstream-sync` `8616f2e`, on
-`main` since 2026-09-13) carries the MLX 0.32 line with live validation.
-vMLX PR #8 was closed unmerged and is no longer a gate. Reference: the
-osaurus `vmlx-swift` monorepo already implements compiled-decode promotion
-(`BatchEngine.maybePromoteToCompiledDecode`) — quarry, do not pin.
+Status: **Complete** (2026-09-13) — shipped as opt-in config flag
+`enableCompiledBatchDecodeMultiSlot` (default `false`).
+
+Evidence: unit tests `ServerConfigTests.compiledBatchDecodeMultiSlotFlag`
+(default false + round-trip + `with()`), `MLXGenerationBackendTests
+.compiledBatchDecodeMultiSlotOptIn` (flag on → compiled at 3 slots;
+default still off), and the renamed lock test
+`compiledBatchDecodeDisabledForMultiSlotBatchEngines` (now "disabled by
+default"). Live proof: `MetalStreamOwnershipTests
+.concurrentRequestsCompleteWithCompiledMultiSlotDecode` (two concurrent
+2-slot requests, compiled on) passes on the configured model. Bench
+(Phi-4-mini, slots 2, C=2): no measurable delta — 122.9 → 123.5 aggregate
+tok/s, P50 TTFT 241 → 219 ms (`docs/benchmark-matrix.md`
+2026-09-13-phase17-compiled-multi-slot). Keep the flag off until a model
+shows a real win; re-measure on Qwen 3.6 4-bit before enabling anywhere.
+Reference: osaurus `vmlx-swift` monorepo's `maybePromoteToCompiledDecode`
+(per-architecture gating) — quarry candidate if we ever want per-family
+auto-promotion.
 
 Goal: re-enable `enableCompiledBatchDecode` for multi-slot `BatchEngine` after
 MLX 0.32.x and Metal stream safety are validated — potential decode throughput
@@ -2384,8 +2396,12 @@ menu-bar app, which auto-starts) for the GPU window; restore after
 
 ## Phase 30: Dynamic Multi-Stream Continuous Batching
 
-Status: **In Progress** (2026-08-30) — packing trial pin `1a0d059`
-measured at C/A 1.75×; no osaurus PR (bar is ≥2×).
+Status: **Complete** (2026-09-13). Re-bench on the merged pair
+(`ea8a17969` + `8616f2e`): C/A = **2.49×** (32.1 vs 12.9 aggregate tok/s,
+slots 4), up from 1.75× — the migrated upstream improved packed multi-stream
+decode past the old ≥2× bar. Recorded in `docs/benchmark-matrix.md`
+2026-09-13-migration-packing. MTP/thinking stay on `generateDirect` by
+design (characterization test locks the routing).
 
 Goal: raise multi-stream **decode** throughput by using the `BatchEngine`
 vMLX already exposes, with `maxConcurrentInferenceSlots` > 1, not by
@@ -2435,10 +2451,13 @@ building a parallel attention loop in LLMServerPlus.
       streams with `maxConcurrentInferenceSlots` set in the isolated
       config. Port **5802**, `POST /v1/shutdown` after.
       `run_decode_bench.sh` now forwards `CONCURRENCY`.
-- [ ] Characterization test (not a red test for existing AR): when
+- [x] Characterization test (not a red test for existing AR): when
       `maxConcurrentInferenceSlots >= 2` and the request is **not**
       MTP/thinking, generation uses `BatchEngine.generate`. Keep that
-      locked as slots change.
+      locked as slots change. Done 2026-09-13:
+      `MLXGenerationBackendTests.batchEngineRoutingCharacterization` locks
+      `MLXGenerationBackend.routesToDirectGeneration` (plain AR and
+      DFlash/DDTree → BatchEngine; MTP and thinking budgets → direct).
 - [x] Live check on 5802: 4 AR streams, slots=4, compiled batch decode
       left **off**. Compare aggregate tok/s and per-stream TTFT to slots=1
       **and** to slots=3 (this host’s production). Target is “better than

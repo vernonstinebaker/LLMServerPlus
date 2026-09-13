@@ -34,6 +34,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let idleTimeoutSeconds: Int
     private let maxCachedModels: Int
     private let maxConcurrentInferenceSlots: Int
+    private let compiledDecodeMultiSlotEnabled: Bool
     private let kvCachePolicy: KVCachePolicy
     private let prefixCachePolicy: PrefixCachePolicy
     private let runtimeOverrides: RuntimeConfig.Overrides
@@ -42,6 +43,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         idleTimeoutSeconds: Int = 0,
         maxCachedModels: Int = 1,
         maxConcurrentInferenceSlots: Int = 1,
+        compiledDecodeMultiSlotEnabled: Bool = false,
         kvCachePolicy: KVCachePolicy = .auto,
         prefixCachePolicy: PrefixCachePolicy = .init(),
         runtimeOverrides: RuntimeConfig.Overrides = .init(),
@@ -50,6 +52,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
         self.maxConcurrentInferenceSlots = max(1, maxConcurrentInferenceSlots)
+        self.compiledDecodeMultiSlotEnabled = compiledDecodeMultiSlotEnabled
         self.kvCachePolicy = kvCachePolicy
         self.prefixCachePolicy = prefixCachePolicy
         let effectiveStreamMode = runtimeOverrides.streamMode ?? streamMode
@@ -148,7 +151,25 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     private func shouldEnableCompiledBatchDecode() -> Bool {
-        maxConcurrentInferenceSlots == 1
+        // Phase 17: multi-slot compiled decode stays opt-in until it proves
+        // Metal-stable under live two-slot traffic (MetalStreamOwnershipTests).
+        maxConcurrentInferenceSlots == 1 || compiledDecodeMultiSlotEnabled
+    }
+
+    /// Phase 30 characterization: MTP and thinking budgets bypass the
+    /// BatchEngine via `generateDirect`; plain AR and the block-diffusion
+    /// strategies (DFlash/DDTree) ride the BatchEngine at any slot count.
+    static func routesToDirectGeneration(
+        draftStrategy: DraftStrategy?,
+        thinkingBudgetTokens: Int?
+    ) -> Bool {
+        if thinkingBudgetTokens != nil {
+            return true
+        }
+        if case .mtp = draftStrategy {
+            return true
+        }
+        return false
     }
 
     private func generateWithBatchEngine(
@@ -223,7 +244,12 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
         }
 
-        if mtpBlockSize != nil || parameters.thinkingBudgetTokens != nil {
+        if
+            Self.routesToDirectGeneration(
+                draftStrategy: parameters.draftStrategy,
+                thinkingBudgetTokens: parameters.thinkingBudgetTokens
+            )
+        {
             return try await generateDirect(
                 modelPath: modelPath,
                 modelName: modelName,

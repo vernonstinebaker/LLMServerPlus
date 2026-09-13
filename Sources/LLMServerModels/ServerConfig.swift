@@ -38,6 +38,7 @@ public struct ServerConfig: Codable, Sendable {
     public var localPrefillStepSize: Int?
     public var localWiredLimitMB: Int?
     public var localStreamMode: MLXStreamMode
+    public var enableCompiledBatchDecodeMultiSlot: Bool
     public var runtimeProfile: RuntimeProfile
     public var speculativeDecodingProfile: SpeculativeDecodingProfile
     public var speculativeBlockSize: Int
@@ -76,6 +77,7 @@ public struct ServerConfig: Codable, Sendable {
         case localPrefillStepSize
         case localWiredLimitMB
         case localStreamMode
+        case enableCompiledBatchDecodeMultiSlot
         case runtimeProfile
         case speculativeDecodingProfile
         case speculativeBlockSize
@@ -142,6 +144,7 @@ public struct ServerConfig: Codable, Sendable {
         localPrefillStepSize: Int? = nil,
         localWiredLimitMB: Int? = nil,
         localStreamMode: MLXStreamMode = .scopedNewStream,
+        enableCompiledBatchDecodeMultiSlot: Bool = false,
         runtimeProfile: RuntimeProfile = .balanced,
         speculativeDecodingProfile: SpeculativeDecodingProfile = .off,
         speculativeBlockSize: Int = SpeculativeDecodingLimits.defaultBlockSize,
@@ -177,6 +180,7 @@ public struct ServerConfig: Codable, Sendable {
         self.localPrefillStepSize = localPrefillStepSize
         self.localWiredLimitMB = localWiredLimitMB
         self.localStreamMode = localStreamMode
+        self.enableCompiledBatchDecodeMultiSlot = enableCompiledBatchDecodeMultiSlot
         self.runtimeProfile = runtimeProfile
         self.speculativeDecodingProfile = speculativeDecodingProfile
         self.speculativeBlockSize = SpeculativeDecodingLimits.clampBlockSize(speculativeBlockSize)
@@ -214,6 +218,7 @@ public struct ServerConfig: Codable, Sendable {
         localPrefillStepSize: Int?? = nil,
         localWiredLimitMB: Int?? = nil,
         localStreamMode: MLXStreamMode? = nil,
+        enableCompiledBatchDecodeMultiSlot: Bool? = nil,
         runtimeProfile: RuntimeProfile? = nil,
         speculativeDecodingProfile: SpeculativeDecodingProfile? = nil,
         speculativeBlockSize: Int? = nil,
@@ -250,6 +255,8 @@ public struct ServerConfig: Codable, Sendable {
             localPrefillStepSize: localPrefillStepSize ?? self.localPrefillStepSize,
             localWiredLimitMB: localWiredLimitMB ?? self.localWiredLimitMB,
             localStreamMode: localStreamMode ?? self.localStreamMode,
+            enableCompiledBatchDecodeMultiSlot: enableCompiledBatchDecodeMultiSlot
+                ?? self.enableCompiledBatchDecodeMultiSlot,
             runtimeProfile: runtimeProfile ?? self.runtimeProfile,
             speculativeDecodingProfile: speculativeDecodingProfile ?? self.speculativeDecodingProfile,
             speculativeBlockSize: speculativeBlockSize ?? self.speculativeBlockSize,
@@ -303,6 +310,9 @@ public struct ServerConfig: Codable, Sendable {
         localWiredLimitMB = try container.decodeIfPresent(Int.self, forKey: .localWiredLimitMB)
         localStreamMode = try container
             .decodeIfPresent(MLXStreamMode.self, forKey: .localStreamMode) ?? .scopedNewStream
+        enableCompiledBatchDecodeMultiSlot = try container.decodeIfPresent(
+            Bool.self, forKey: .enableCompiledBatchDecodeMultiSlot
+        ) ?? false
         runtimeProfile = try container
             .decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile) ?? .balanced
         speculativeDecodingProfile = try container

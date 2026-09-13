@@ -67,7 +67,7 @@ MLX-Swift revision.
 
 ## Audit Snapshot
 
-Last audited: 2026-08-31.
+Last audited: 2026-09-12.
 
 Current committed application dependencies:
 
@@ -75,8 +75,8 @@ Current committed application dependencies:
 | --- | --- | --- | --- |
 | MLX-Swift | `ml-explore/mlx-swift` | `from: 0.31.4`; lock file resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` | Official low-level binding |
 | vMLX | `vernonstinebaker/vmlx-swift-lm` | `1a0d059e1693d3062180e060d239941520275c35` | Packed-stateful BatchEngine decode on top of `9e80b75` / `llmserverplus/2026-08-17-upstream-sync`; mlx-swift-lm main through 2026-08-14 plus BatchEngine, DFlash/DDTree, qwen3_5-family MTP, thinking budgets, rejected tool-call events, video UserInput, Muse Glimmer, and Nemotron Lightning |
-| Transformers | `huggingface/swift-transformers` | `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820` (1.3.3) | Tokenizers |
-| Jinja | `huggingface/swift-jinja` | `7d0b8880ef8e567dd4e0089f8b99fb354129017c` (2.4.2) | Chat-template parsing |
+| Transformers | `huggingface/swift-transformers` | `c21fdcde390313a6d98d8e33a346f2c3486c3ab0` (1.3.4, resolved 2026-09-12) | Tokenizers |
+| Jinja | `huggingface/swift-jinja` | `12ea4955e380dae6b0cd98299effe48c7fe584fc` (2.5.0, resolved 2026-09-12) | Chat-template parsing |
 
 Current known-good and rollback dependency pairs:
 
@@ -87,6 +87,25 @@ Current known-good and rollback dependency pairs:
 
 Important audit facts:
 
+- 2026-09-12 recheck: MLX-Swift PR #450 merged upstream 2026-09-01
+  (`ab924c82`, vendored MLX v0.32.2) but no tagged release contains it
+  (latest remains 0.31.6). vMLX PR #8 was re-pointed at official
+  `ml-explore/mlx-swift` `ea8a17969` the same day (head `abfc442`); its
+  prior fork pin's three unique commits were pre-merge versions of PR #450.
+  Reconciliation branch `vernonstinebaker/vmlx-swift-lm`
+  `llmserverplus/2026-09-upstream-sync` `8616f2e` = the `1a0d059` packing
+  line + mlx-swift-lm main through 2026-09-11 (`604fae7`) + PR #8's MLX
+  advance (cherry-picked `23a011a`, adapted: official pin, distributed and
+  shim targets stay dropped, PR #8's batch-execution serialization
+  intentionally not taken). LLMServerPlus branch `sync/2026-09-upstream`
+  pins `ea8a17969` + `8616f2e` (traits opt-out kept) and passes `swift
+  build`, `swiftlint --strict`, `swiftformat --lint`, and
+  `Scripts/xcode-mlx.sh test` (302/302 + 10/10 live including
+  `MetalStreamOwnershipTests`). `main` still carries the 0.31.6 + `1a0d059`
+  pair until that branch is reviewed and merged; the rollback pair below is
+  unchanged. Non-MLX ranged dependencies were also refreshed on `main`
+  (swift-nio 2.102.0, swift-huggingface 0.10.1, swift-transformers 1.3.4,
+  swift-jinja 2.5.0, SwiftLintPlugins 0.65.1, SwiftFormat 0.63.0).
 - MLX PR #3578, `new_thread_unsafe_stream`, is merged upstream. Do not submit
   another MLX core PR for that API.
 - The current application uses official MLX-Swift rather than the prior
@@ -731,12 +750,22 @@ make the dependency graph explainable, and retain a safe rollback path.
 
 ### Notes
 
-- MLX-Swift PR: https://github.com/ml-explore/mlx-swift/pull/450 remains a
-  pending external upstream follow-up. It is not a blocker for the current
-  official MLX-Swift release pin.
+- MLX-Swift PR: https://github.com/ml-explore/mlx-swift/pull/450 — merged
+  upstream 2026-09-01 (see the 2026-09-12 entry below). It was not a blocker
+  for the current official MLX-Swift release pin.
 - vMLX PR: https://github.com/osaurus-ai/vmlx-swift-lm/pull/8 remains a
   pending external upstream follow-up. It is not a blocker for the published
   reconciled vMLX revision.
+- 2026-09-12: the MLX-Swift PR above merged (`ab924c82`, 2026-09-01); the
+  vMLX PR was re-pointed at official mlx-swift `ea8a17969` (head `abfc442`)
+  the same day with the prior fork pin superseded. The consumer-side record:
+  reconciliation branch `llmserverplus/2026-09-upstream-sync` `8616f2e`
+  validated on LLMServerPlus branch `sync/2026-09-upstream` — full
+  Xcode-staged suite (302/302) and live integration suite (10/10) pass,
+  including `MetalStreamOwnershipTests`; vMLX's own plain-`swift test`
+  run blocks on the known Metal resource staging issue in this
+  environment and was not used as the gate. See the Audit Snapshot
+  recheck for the full revision record.
 - LLMServerPlus PR: not opened; the application worktree is pinned to the
   published vMLX branch `llmserverplus/2026-08-upstream-sync`.
 - Current known-good pair: official `ml-explore/mlx-swift` declared from

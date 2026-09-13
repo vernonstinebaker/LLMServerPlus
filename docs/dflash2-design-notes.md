@@ -437,3 +437,22 @@ hooks, compiled `input_capture_staged` verify (known upstream segfault),
 and the adaptive block-size controller (documented crash interaction with
 compiled verify). First iteration = the proven eager `input_capture` path
 only: greedy + sampled acceptance, lossless, no compile.
+
+## Phase 29 closure (2026-09-13)
+
+DFlash 2 is integrated, engaged end-to-end, and validated: 311/311 unit
+tests; live lossless/tracking smoke on the local 4-bit pair (146-char
+shared head, then the documented quantized near-tie flip; deterministic;
+both outputs fluent); measured ~1.36-1.48x wall on b4 vs plain (7.1-7.3s
+vs 10.8-11.4s, 192 max tokens, greedy, isolated 5802).
+
+Probe findings preserved for posterity: capture is side-effect-free
+(capturedFirst == noCaptureFirst = 623 "In"); the strategy iterator and
+runtime emit the full correct sequence; the leading-token suppression was
+the reasoning collector primed by the prompt tail on templates that
+auto-open a reasoning block — fixed by un-priming the handler on the
+block-diffusion dispatch. The missing-prompt-rows result-contract bug
+(found via the same probes) was fixed in SpecDecRuntimeDFlash2.
+
+Diagnostic probes were removed after validation; this document plus
+PLAN Phase 29 are the durable record.

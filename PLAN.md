@@ -280,7 +280,7 @@ product decision before starting.
 | **26** | **Complete** | **mlx.fast** | Prefer BF16 / cross-quant MTP sidecars | Phase 25 |
 | **27** | **Complete** | **mlx.fast** | Surface vMLX decode and acceptance telemetry | Phase 25 |
 | **28** | **Complete** | **mlx.fast** | Decode-only bench + live Qwen 3.8 comparison | Phase 25, 26, 27 |
-| **29** | **Watch** | **mlx.fast** | DFlash 2 / adaptive draft / custom MTP ABI | vMLX + DFlash 2 loader |
+| **29** | **In Progress** | **mlx.fast** | DFlash 2 / adaptive draft / custom MTP ABI | Foundation landed; rollback machinery next |
 | **30** | **Complete** | **mlx-serve Parity** | Multi-stream decode via existing `BatchEngine` (retarget) | C/A 2.49× 2026-09-13 |
 | **31** | **Not Started** | **mlx-serve Parity** | Tokenizer LRU only if measured; SSE encoder already pooled | None |
 | **32** | **Not Started** | **mlx-serve Parity** | Remaining prefix-cache misses (do not add a second store) | Phase 12 |
@@ -1470,25 +1470,40 @@ disk. Median decode 13.8 serial vs 21.5 MTP (+56%). Phase 29 stays Watch.
 
 ## Phase 29: DFlash 2 / Adaptive Draft / Custom MTP ABI (Watch)
 
-Status: Watch — blocked on vMLX.
+Status: **In Progress** (2026-09-13) — foundation landed; rollback machinery
+is the critical path. Read `docs/dflash2-design-notes.md` FIRST — it is the
+authoritative port record (what landed, what is missing, measured targets,
+traps, validation ladder).
 
-Do not start implementation until all of the following are true:
+Resume protocol for a fresh agent:
 
-1. vMLX loads `incoai/Qwen3.8-27B-DFlash2` (or `z-lab/Qwen3.8-27B-DFlash2`)
-   through the existing DFlash path, or documents a new model type.
-2. vMLX exposes an adaptive MTP draft policy (0–8 per round), not only
-   a fixed `blockSize`.
-3. Optional: mlx-swift / vMLX absorb mlx.fast Metal/verify-path wins
-   (already tracked in Phase 11 / `docs/mlx-upstream-migration-plan.md`).
-
-Pre-work while blocked:
-
-- Keep `AGENTS.md` honest: official Qwen 3.8 DFlash 2 exists; we do not
-  load it yet.
-- MLX quantized DFlash 2 wants `block_size <= 5`.
-- Skip precision-island MTP heads unless vMLX grows that ABI.
-
-When unblocked, add a new numbered phase rather than expanding 25–28.
+1. Foundation (done): vMLX `llmserverplus/dflash2-foundation` `172eeb1d`
+   (pinned by `main`) carries the five DFlash2 sources from the osaurus
+   `vmlx-swift` monorepo (inert — no dispatch), MLXRandom dep, and the
+   RotatingKVCache `temporallyOrderedKV()` shim. Tests:
+   `DFlash2DrafterSelectionTests` (5/5); full suite 305/305; live
+   MetalStreamOwnershipTests green on the pin.
+2. Port the target-side verify/rollback cycle: `.dflash2` case in
+   `Libraries/MLXLMCommon/DraftStrategy.swift` + a `SpecDecRuntimeDFlash2`
+   sibling of `SpecDecRuntimeLinear` driving `DFlash2DraftModel.propose` +
+   `DFlash2Sampling.acceptSampled` on a
+   `HiddenStateCaptureModel & TokenEmbedderModel` target, dispatched from
+   `Evaluate.swift` where `usesBlockDiffusion` is handled.
+3. Port the hybrid GDN rollback machinery (`MambaCache` `input_capture`
+   recording + `commitRecordedPrefix(length:)`) — ABSENT from our line;
+   without it Qwen3.8 measures 0.62-0.81x (reprefill on rejection).
+   Highest-risk item; follow the trap list in the design notes.
+4. LLMServerPlus: `GenerationTypes.DraftStrategy` `.dflash2` case +
+   `SpeculativeDecodingResolver` mapping using
+   `VMLXDFlash2DrafterInfo.read` as the discriminator.
+5. Validation ladder: lossless smoke (greedy string equality vs plain
+   iterator) → bench b4 on the local 4-bit drafter + target pair →
+   dispatch-reachability test. Models are local
+   (`mlx-community/Qwen3.8-27B-DFlash2-4bit`,
+   `mlx-community/Qwen3.8-27B-4bit`, `z-lab` full precision).
+6. Adaptive block size is opt-in upstream (`VMLX_DFLASH2_ADAPTIVE_BLOCK`)
+   and can crash with compiled staged verify — treat as a separate
+   follow-up phase, not part of the initial port.
 
 The mlx-serve Parity Track (Phases 30–34) is written after the JIT track at
 the end of this file. Read that section and its audit notes before starting

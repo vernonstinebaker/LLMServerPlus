@@ -228,10 +228,6 @@ public struct SpeculativeDecodingResolver {
         {
             return fallback(profile: profile, reason: "target model is unavailable for speculative decoding")
         }
-        let targetCapabilities = discovery.capabilities(at: targetURL, modelID: targetModelID)
-        guard targetCapabilities.speculativeDecoding else {
-            return fallback(profile: profile, reason: "target model does not support speculative decoding")
-        }
         guard let drafterURL = drafterURL(drafter, isModelID: drafterIsModelID, in: modelsDirectory) else {
             return fallback(profile: profile, reason: "drafter path is outside the models directory")
         }
@@ -244,9 +240,18 @@ public struct SpeculativeDecodingResolver {
         }
         let targetType = discovery.modelType(at: targetURL)
         let drafterType = discovery.modelType(at: drafterURL)
+        // DFlash block-diffusion targets may be vision models (z-lab DFlash 2
+        // drafter pairs are trained against Qwen3.8-class VLMs), so the
+        // text-only vision gate that guards MTP sidecars does not apply here.
         let dflashCompatible = strategy.usesBlockDiffusion && discovery.isDFlashDrafter(at: drafterURL)
-        guard dflashCompatible || (!targetType.isEmpty && targetType == drafterType) else {
-            return fallback(profile: profile, reason: "drafter model type does not match the target model")
+        if !dflashCompatible {
+            let targetCapabilities = discovery.capabilities(at: targetURL, modelID: targetModelID)
+            guard targetCapabilities.speculativeDecoding else {
+                return fallback(profile: profile, reason: "target model does not support speculative decoding")
+            }
+            guard !targetType.isEmpty, targetType == drafterType else {
+                return fallback(profile: profile, reason: "drafter model type does not match the target model")
+            }
         }
         return .init(profile: profile, strategy: strategy, drafterPath: drafterURL.path)
     }
@@ -255,6 +260,7 @@ public struct SpeculativeDecodingResolver {
         switch request.draftStrategy?.lowercased() {
         case "dflash": .dflash(blockSize: blockSize)
         case "ddtree": .ddtree(branchingBudget: request.branchingBudget ?? 16, blockSize: blockSize)
+        case "dflash2": .dflash2(drafterPath: request.drafterPath ?? "", blockSize: blockSize)
         case "mtp": .mtp(blockSize: blockSize)
         default: nil
         }

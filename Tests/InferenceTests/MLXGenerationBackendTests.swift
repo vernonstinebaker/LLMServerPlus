@@ -1,5 +1,6 @@
 import Foundation
 @testable import Inference
+import LLMServerModels
 import Testing
 
 struct MLXGenerationBackendTests {
@@ -187,6 +188,14 @@ struct MLXGenerationBackendTests {
                 thinkingBudgetTokens: nil
             )
         )
+        // DFlash 2 owns the target's cache across a verify cycle (like MTP)
+        // and is exclusive: it bypasses the BatchEngine via generateDirect.
+        #expect(
+            MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .dflash2(drafterPath: "/tmp/drafter", blockSize: 8),
+                thinkingBudgetTokens: nil
+            )
+        )
         // MTP and thinking budgets bypass the BatchEngine via generateDirect.
         #expect(
             MLXGenerationBackend.routesToDirectGeneration(
@@ -238,6 +247,66 @@ struct MLXGenerationBackendTests {
         #expect(
             await !(backend._testHasIdleEvictionTask(for: "test-model")),
             "Idle eviction task should be gone after eviction"
+        )
+    }
+
+    @Test(
+        "DFlash2 lossless smoke: greedy output equals plain decode",
+        .timeLimit(.minutes(10))
+    )
+    func dflash2LosslessSmoke() async throws {
+        guard
+            ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1",
+            let modelPath = ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MODEL_PATH"],
+            let drafterPath = ProcessInfo.processInfo.environment[
+                "LLMSERVERPLUS_TEST_DFLASH2_DRAFTER_PATH"
+            ] else { return }
+
+        let mlxTestLock = lockSerializedMLXTest()
+        defer { mlxTestLock.unlock() }
+
+        let prompt = "Write a one-paragraph explanation of how a KV cache speeds up transformer decoding."
+        let messages = [OpenAIModels.ChatMessage(role: "user", content: .text(prompt))]
+
+        func decode(_ parameters: GenerationParameters) async throws -> String {
+            let backend = MLXGenerationBackend(maxConcurrentInferenceSlots: 1)
+            let modelName = "dflash2-smoke-target"
+            try await backend.preloadModel(at: modelPath, name: modelName)
+            defer { Task { await backend.unloadModel(name: modelName) } }
+            let stream = try await backend.generate(
+                requestId: "dflash2-smoke",
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                parameters: parameters,
+                stopSequences: [],
+                tools: [],
+                toolChoice: nil
+            )
+            var text = ""
+            for try await event in stream {
+                if case let .tokens(chunk) = event {
+                    text += chunk
+                }
+            }
+            return text
+        }
+
+        let plain = try await decode(
+            GenerationParameters(temperature: 0, maxTokens: 96)
+        )
+        #expect(!plain.isEmpty)
+        let speculated = try await decode(
+            GenerationParameters(
+                temperature: 0, maxTokens: 96,
+                draftModelPath: drafterPath,
+                draftStrategy: .dflash2(drafterPath: drafterPath, blockSize: 8)
+            )
+        )
+        #expect(!speculated.isEmpty)
+        #expect(
+            speculated == plain,
+            "greedy DFlash 2 must be lossless: speculated output has to equal plain decode"
         )
     }
 

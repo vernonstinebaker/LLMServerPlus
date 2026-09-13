@@ -68,11 +68,12 @@ public enum DraftStrategy: Sendable, Equatable {
     case autoregressive(numDraftTokens: Int)
     case dflash(blockSize: Int)
     case ddtree(branchingBudget: Int, blockSize: Int)
+    case dflash2(drafterPath: String, blockSize: Int)
     case mtp(blockSize: Int)
 
     public var usesBlockDiffusion: Bool {
         switch self {
-        case .dflash, .ddtree: true
+        case .dflash, .ddtree, .dflash2: true
         case .autoregressive, .mtp: false
         }
     }
@@ -80,7 +81,7 @@ public enum DraftStrategy: Sendable, Equatable {
     public var usesMTP: Bool {
         switch self {
         case .mtp: true
-        case .autoregressive, .dflash, .ddtree: false
+        case .autoregressive, .dflash, .ddtree, .dflash2: false
         }
     }
 
@@ -89,6 +90,7 @@ public enum DraftStrategy: Sendable, Equatable {
         case .autoregressive: "autoregressive"
         case .dflash: "dflash"
         case .ddtree: "ddtree"
+        case .dflash2: "dflash2"
         case .mtp: "mtp"
         }
     }
@@ -98,6 +100,8 @@ public enum DraftStrategy: Sendable, Equatable {
         case let .dflash(blockSize), let .mtp(blockSize):
             blockSize
         case let .ddtree(_, blockSize):
+            blockSize
+        case let .dflash2(_, blockSize):
             blockSize
         case .autoregressive:
             nil

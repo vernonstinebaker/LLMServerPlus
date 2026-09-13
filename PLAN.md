@@ -1509,17 +1509,29 @@ Resume protocol for a fresh agent:
    text-only DFlash2 prefill/verify through it (add a protocol requirement
    or prefer it via `as?`), re-run the lossless smoke (must be string-equal)
    + timing, then clean the diagnostics probes from the fork branch.
-4. LLMServerPlus: `GenerationTypes.DraftStrategy` `.dflash2` case +
-   `SpeculativeDecodingResolver` mapping using
-   `VMLXDFlash2DrafterInfo.read` as the discriminator.
-5. Validation ladder: lossless smoke (greedy string equality vs plain
-   iterator) → bench b4 on the local 4-bit drafter + target pair →
-   dispatch-reachability test. Models are local
+4. LLMServerPlus wiring: DONE — `.dflash2` case in
+   `GenerationTypes.DraftStrategy`, backend mapping + thinking/budget
+   fallback to plain, resolver request mapping (`draft_strategy: "dflash2"`
+   + `drafter_path`), and the two server-path fixes (resolver vision-gate
+   exemption for DFlash drafters; generateDirect must call the dispatching
+   generate overload with explicit `cache: nil, state: nil` labels).
+5. Validation ladder: NEXT = fix the VLM text-only capture first-token bug
+   (root cause above; route text-only DFlash2 calls through the VLM's
+   `textOnlyForwardCapturing`), then lossless smoke (greedy string
+   equality vs plain decode — THE gate), then bench b4/b8 on the local
+   4-bit pair (measured b4 ≈ 1.36× decode rate even with the head bug),
+   then dispatch-reachability test. Models are local
    (`mlx-community/Qwen3.8-27B-DFlash2-4bit`,
    `mlx-community/Qwen3.8-27B-4bit`, `z-lab` full precision).
 6. Adaptive block size is opt-in upstream (`VMLX_DFLASH2_ADAPTIVE_BLOCK`)
    and can crash with compiled staged verify — treat as a separate
    follow-up phase, not part of the initial port.
+7. Watch: (a) ml-explore/mlx-swift tagging a release containing PR #450 →
+   bump our revision pin to the tag; (b) ml-explore/mlx-swift-lm shipping
+   an engine (batching/block speculation) → re-evaluate fork elimination;
+   (c) the resolver vision-gate exemption + dispatch-overload fix ACTIVATE
+   DFlash v1 and DDTree through the HTTP server for the first time — their
+   lossless behavior needs the same smoke validation as DFlash 2.
 
 The mlx-serve Parity Track (Phases 30–34) is written after the JIT track at
 the end of this file. Read that section and its audit notes before starting

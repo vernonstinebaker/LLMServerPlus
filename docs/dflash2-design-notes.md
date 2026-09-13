@@ -423,3 +423,17 @@ record every divergence here. Clean exits, in order of preference:
    official mlx-swift → pin that as upstream (worth raising upstream);
 3. neither: our fork persists as a thin, documented patch set over
    official pins — each upstream-shaped port keeps exit 2 cheap.
+
+## Shaping decision (2026-09-13, per Vernon: favor upstream/non-osaurus)
+
+Official ml-explore repos are static since 2026-09-11 and mlx-swift-lm has
+no speculation layer at all, so the remaining DFlash2 work is implemented
+in OUR official-derived SpecDec runtime architecture
+(`SpecDecRuntimeDFlash2`, sibling of Linear/DDTree) rather than adapting
+the monorepo's 1,361-line coordinator-coupled iterator. The monorepo
+iterator is the algorithmic reference only. Deferred as osaurus-infra-
+specific (recorded, not ported): CacheCoordinator interplay, disk-restore
+hooks, compiled `input_capture_staged` verify (known upstream segfault),
+and the adaptive block-size controller (documented crash interaction with
+compiled verify). First iteration = the proven eager `input_capture` path
+only: greedy + sampled acceptance, lossless, no compile.

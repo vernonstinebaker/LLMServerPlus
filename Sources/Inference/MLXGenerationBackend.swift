@@ -159,6 +159,19 @@ public actor MLXGenerationBackend: GenerationBackend {
     /// Phase 30 characterization: MTP and thinking budgets bypass the
     /// BatchEngine via `generateDirect`; plain AR and the block-diffusion
     /// strategies (DFlash/DDTree) ride the BatchEngine at any slot count.
+    /// DFlash 2 refuses reasoning budgets and thinking (the reference falls
+    /// back to ordinary decoding): nil routes the request down the plain
+    /// path, which handles both losslessly.
+    private static func dflash2StrategyOrPlain(
+        _ strategy: DraftStrategy,
+        drafterPath: String,
+        blockSize: Int,
+        parameters: GenerationParameters
+    ) -> MLXLMCommon.DraftStrategy? {
+        guard parameters.enableThinking != true, parameters.thinkingBudgetTokens == nil else { return nil }
+        return .dflash2(drafterPath: URL(fileURLWithPath: drafterPath), blockSize: blockSize)
+    }
+
     static func routesToDirectGeneration(
         draftStrategy: DraftStrategy?,
         thinkingBudgetTokens: Int?
@@ -166,10 +179,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         if thinkingBudgetTokens != nil {
             return true
         }
-        if case .mtp = draftStrategy {
-            return true
+        switch draftStrategy {
+        case .mtp, .dflash2: return true
+        default: return false
         }
-        return false
     }
 
     private func generateWithBatchEngine(
@@ -234,6 +247,18 @@ public actor MLXGenerationBackend: GenerationBackend {
                         lastAppliedDraftStrategy = strategy
                     #endif
                 }
+            case let .dflash2(drafterPath, blockSize):
+                genParams.draftStrategy = Self.dflash2StrategyOrPlain(
+                    strategy,
+                    drafterPath: drafterPath,
+                    blockSize: blockSize,
+                    parameters: parameters
+                )
+                #if DEBUG || ENABLE_TESTING
+                    // Records the REQUESTED strategy; nil (refused for
+                    // thinking) means it was not applied.
+                    lastAppliedDraftStrategy = strategy
+                #endif
             case let .mtp(blockSize):
                 mtpBlockSize = blockSize
                 #if DEBUG || ENABLE_TESTING
@@ -244,6 +269,9 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
         }
 
+        FileHandle.standardError.write(
+            Data("[dflash2-probe] strategy=\(parameters.draftStrategy.map(\.kindName) ?? "nil")\n".utf8)
+        )
         if
             Self.routesToDirectGeneration(
                 draftStrategy: parameters.draftStrategy,
@@ -344,6 +372,38 @@ public actor MLXGenerationBackend: GenerationBackend {
                     blockSize: blockSize,
                     components: components
                 )
+            }
+            if capturedGenParams.draftStrategy?.usesBlockDiffusion == true {
+                // Route through the dispatching generate overload — the one
+                // that constructs SpecDecStrategyTokenIterator for block
+                // diffusion. The default (input:parameters:context:components:
+                // tools:) overload builds a plain TokenIterator and would
+                // silently ignore the draft strategy.
+                FileHandle.standardError.write(
+                    Data("[dflash2-probe] entering dispatching generate overload\n".utf8)
+                )
+                // DFlash 2 runs under the fresh-cache reprefill contract:
+                // usesFullReprefill requires no typed KV configuration AND no
+                // legacy overrides (maxKVSize is auto-derived from wired
+                // headroom and would otherwise silently downgrade the turn to
+                // plain decode). Context-length capping is forfeited for the
+                // turn; maxTokens still bounds it.
+                var specParams = capturedGenParams
+                specParams.kvCache = nil
+                specParams.maxKVSize = nil
+                let stream = try MLXLMCommon.generate(
+                    input: lmInput,
+                    cache: nil,
+                    state: nil,
+                    parameters: specParams,
+                    context: context,
+                    components: components,
+                    tools: capturedToolsSpec
+                )
+                FileHandle.standardError.write(
+                    Data("[dflash2-probe] dispatching generate returned a stream\n".utf8)
+                )
+                return stream
             }
             return try MLXLMCommon.generate(
                 input: lmInput,

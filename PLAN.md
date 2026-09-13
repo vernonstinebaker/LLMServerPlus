@@ -268,7 +268,7 @@ product decision before starting.
 | **14** | **Complete** | **Agent** | Opt-in tiered SSD KV cache | Phase 13 |
 | **15** | **Complete** | **Agent** | Agent serving preset, docs, benchmark | Phase 12 |
 | **16** | **Complete** | **Agent** | Priority queue and latency percentiles | Phase 13 |
-| **17** | **Watch** | **Agent** | Multi-slot compiled batch decode | vMLX PR #8 reconciliation (PR #450 merged) |
+| **17** | **Ready** | **Agent** | Multi-slot compiled batch decode | Upstream unblocked; base on `main` |
 | **18** | **Complete** | **JIT** | Local-only `/v1/models` and diagnostics listers | `56f51ab` |
 | **19** | **Complete** | **JIT** | UI dedupe scans and lazy models diagnostics | Phase 18 |
 | **20** | **Complete** | **JIT** | Listing vision detection without preprocessor I/O | Phase 18 |
@@ -292,7 +292,7 @@ product decision before starting.
 | 7 | Deferred | Candidate | Server-owned routines | Phase 2 |
 | 9 | Deferred | Watch | Foundation Models backend evaluation | Regional availability and API validation |
 | 10 | Deferred | Watch | Core AI backend evaluation | Demonstrated model-format value |
-| 11 | Watch Only | Watch | Upstream MLX/vMLX migration | External upstream releases |
+| 11 | **Done** | Watch | Upstream MLX/vMLX migration | Merged 2026-09-13 (`19702c4`) |
 
 ## Phase 0: Evidence Capture And Plan Replacement
 

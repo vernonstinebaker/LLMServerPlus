@@ -99,18 +99,16 @@ sudo xcodebuild -runFirstLaunch
 `swift build` and `swift test` are still the correct tools for normal development and CI.
 
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
-declared from `0.31.4` (the lock file currently resolves `0.31.6`) with
+pinned at revision `ea8a179690170ca891a97bc0473198ab1ecda5f4` (vendored MLX
+v0.32.2 plus the wired-memory, deadlock, and stream fixes) with
 `vernonstinebaker/vmlx-swift-lm` revision
-`1a0d059e1693d3062180e060d239941520275c35` (packed-stateful BatchEngine
-decode; 1.75× multi-stream C/A on Qwen 3.8-27B-4bit). Rollback pin:
-`9e80b75d51707b4db0b532d5116bab88306dfa7c`. MLX-Swift PR #450 merged
-upstream (2026-09-01) and vMLX PR #8 was re-pointed at official MLX-Swift
-(2026-09-12); a fully validated advance (official `mlx-swift` `ea8a17969` +
-vMLX `llmserverplus/2026-09-upstream-sync` `8616f2e`, which keeps the
-packed-stateful decode and adds mlx-swift-lm main through 2026-09-11) is
-staged on the `sync/2026-09-upstream` branch pending review. See
-`docs/mlx-upstream-migration-plan.md` for the rollback pair and
-validation record.
+`8616f2e86f8a2b3f525eaed0df617f0c71d075eb` (packed-stateful BatchEngine
+decode; 1.75× multi-stream C/A on Qwen 3.8-27B-4bit, plus mlx-swift-lm main
+through 2026-09-11). Rollback pin: `9e80b75d51707b4db0b532d5116bab88306dfa7c`
+with mlx-swift `0.31.6`. The osaurus-ai/vmlx-swift-lm upstream went inactive;
+vMLX PR #8 was closed unmerged 2026-09-13 with its content already
+integrated. See `docs/mlx-upstream-migration-plan.md` for the rollback pair
+and validation record.
 
 Use this split:
 

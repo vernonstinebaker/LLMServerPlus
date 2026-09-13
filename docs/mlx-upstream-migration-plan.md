@@ -97,13 +97,17 @@ Important audit facts:
   line + mlx-swift-lm main through 2026-09-11 (`604fae7`) + PR #8's MLX
   advance (cherry-picked `23a011a`, adapted: official pin, distributed and
   shim targets stay dropped, PR #8's batch-execution serialization
-  intentionally not taken). LLMServerPlus branch `sync/2026-09-upstream`
-  pins `ea8a17969` + `8616f2e` (traits opt-out kept) and passes `swift
-  build`, `swiftlint --strict`, `swiftformat --lint`, and
+  intentionally not taken). LLMServerPlus `main` merged the pair on
+  2026-09-13 (`19702c4`): mlx-swift `ea8a17969` + vMLX `8616f2e` (traits
+  opt-out kept), passing `swift build`, `swift test` (302/302),
+  `swiftlint --strict`, `swiftformat --lint`, and
   `Scripts/xcode-mlx.sh test` (302/302 + 10/10 live including
-  `MetalStreamOwnershipTests`). `main` still carries the 0.31.6 + `1a0d059`
-  pair until that branch is reviewed and merged; the rollback pair below is
-  unchanged. Non-MLX ranged dependencies were also refreshed on `main`
+  `MetalStreamOwnershipTests`) on the merged tree. The remote fork branch
+  `llmserverplus/2026-09-upstream-sync` is load-bearing (pinned by
+  `main`) and must never be deleted or force-pushed. vMLX PR #8 was closed
+  unmerged 2026-09-13 — the `osaurus-ai/vmlx-swift-lm` repo is inactive
+  and no longer tracked; its content is fully integrated. Non-MLX ranged
+  dependencies were also refreshed on `main`
   (swift-nio 2.102.0, swift-huggingface 0.10.1, swift-transformers 1.3.4,
   swift-jinja 2.5.0, SwiftLintPlugins 0.65.1, SwiftFormat 0.63.0).
 - MLX PR #3578, `new_thread_unsafe_stream`, is merged upstream. Do not submit
@@ -766,6 +770,13 @@ make the dependency graph explainable, and retain a safe rollback path.
   run blocks on the known Metal resource staging issue in this
   environment and was not used as the gate. See the Audit Snapshot
   recheck for the full revision record.
+- 2026-09-13: migration closed. The validated pair merged to LLMServerPlus
+  `main` (`19702c4`) and passes the live gate there (302/302 + 10/10 live,
+  `MetalStreamOwnershipTests` green). vMLX PR #8 was closed unmerged with a
+  provenance comment — the upstream repo is inactive (frozen 2026-05-18)
+  and tracking it has no value; its content is fully integrated and this
+  document is the authoritative record. The known-good and rollback
+  records above stand, with the current pair now `ea8a17969` + `8616f2e`.
 - LLMServerPlus PR: not opened; the application worktree is pinned to the
   published vMLX branch `llmserverplus/2026-08-upstream-sync`.
 - Current known-good pair: official `ml-explore/mlx-swift` declared from

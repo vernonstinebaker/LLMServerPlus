@@ -26,20 +26,18 @@ Current branch: `main`.
 
 Current runtime pair:
 
-- MLX-Swift: `ml-explore/mlx-swift` declared from `0.31.4`; the lock file
-  resolves `0.31.6` at `0bb916c67f4b9e5c682cbe02a42c701c93ab5021` (vendored
-  MLX core `0.31.1`). PR #450 (vendored MLX core `v0.32.2`) merged upstream
-  2026-09-01; no mlx-swift release contains it yet (latest remains `0.31.6`).
-- Staged advance (2026-09-12, branch `sync/2026-09-upstream`, validated but
-  unmerged): mlx-swift pinned to exact revision `ea8a17969` (official main:
-  #450 + #461 + #463 + #471) and vMLX `llmserverplus/2026-09-upstream-sync`
-  `8616f2e` (= the `1a0d059` packing line + mlx-swift-lm main through
-  2026-09-11 + PR #8's MLX advance re-pointed at official mlx-swift).
+- MLX-Swift: `ml-explore/mlx-swift` pinned at exact revision
+  `ea8a179690170ca891a97bc0473198ab1ecda5f4` (official main: PR #450 with
+  vendored MLX core `v0.32.2`, plus #461 deadlock/compiler-cache race fix,
+  #463 `StreamOrDevice` fix, #471 wired-memory cancellation fix). No tagged
+  release contains these yet (latest remains `0.31.6`).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `1a0d059e1693d3062180e060d239941520275c35` on
-  `fix/batchengine-packed-stateful-decode` (packing trial). Rollback:
-  `9e80b75d51707b4db0b532d5116bab88306dfa7c` on
-  `llmserverplus/2026-08-17-upstream-sync`.
+  `8616f2e86f8a2b3f525eaed0df617f0c71d075eb` on
+  `llmserverplus/2026-09-upstream-sync` (= the `1a0d059` packing line +
+  mlx-swift-lm main through 2026-09-11 + the MLX advance cherry-picked
+  from vMLX PR #8). Rollback: `9e80b75d51707b4db0b532d5116bab88306dfa7c`
+  with mlx-swift `0.31.6`. Merged to `main` 2026-09-13 (merge `19702c4`);
+  the remote fork branch must never be deleted or force-pushed.
 
 Recent validation:
 
@@ -47,7 +45,12 @@ Recent validation:
   benchmark `2026-08-17-mtp` recorded in `docs/benchmark-matrix.md`.
 - Osaurus `vmlx-swift-lm` is frozen (last push 2026-05-18); active Osaurus work
   moved to the `vmlx-swift` monorepo. LLMServerPlus stays on the Vernon
-  reconciliation fork — do not switch to stale osaurus `main`.
+  reconciliation fork — do not switch to stale osaurus `main`. Quarry policy
+  (2026-09-13): port monorepo features (DFlash2, compiled-decode promotion)
+  by targeted cherry-pick onto our line; never pin to the monorepo, which
+  vendors its own mlx/mlx-c/mlx-swift. vMLX PR #8 was closed unmerged
+  2026-09-13; its content is integrated via
+  `llmserverplus/2026-09-upstream-sync`.
 - 2026-08-22 mlx.fast / Yukon Qwen 3.8 native-MTP audit: the server already
   serves Qwen 3.8 MTP. Phases 25–28 are complete: persisted draft depth,
   BF16 sidecar preference, vMLX telemetry on `/v1/diagnostics/runtime`, and
@@ -1063,11 +1066,12 @@ Phase note (2026-08-18): package tests, lint, and format passed before commit
 
 ## Phase 17: Multi-Slot Compiled Batch Decode (Upstream-Gated)
 
-Status: Watch — MLX-Swift PR #450 merged 2026-09-01 and the vMLX side now
-re-points at official MLX-Swift: reconciliation branch
-`llmserverplus/2026-09-upstream-sync` (`8616f2e`) carries the advance and is
-validated on LLMServerPlus branch `sync/2026-09-upstream`. The remaining gate
-is osaurus PR #8 merging and the pin branch landing on `main`.
+Status: Ready — upstream unblocked. PR #450 merged 2026-09-01; the merged
+pair (`ea8a17969` + `llmserverplus/2026-09-upstream-sync` `8616f2e`, on
+`main` since 2026-09-13) carries the MLX 0.32 line with live validation.
+vMLX PR #8 was closed unmerged and is no longer a gate. Reference: the
+osaurus `vmlx-swift` monorepo already implements compiled-decode promotion
+(`BatchEngine.maybePromoteToCompiledDecode`) — quarry, do not pin.
 
 Goal: re-enable `enableCompiledBatchDecode` for multi-slot `BatchEngine` after
 MLX 0.32.x and Metal stream safety are validated — potential decode throughput
@@ -1075,10 +1079,10 @@ win without oMLX's Python layer.
 
 **Do not start implementation until:**
 
-1. [mlx-swift PR #450](https://github.com/ml-explore/mlx-swift/pull/450)
-   merges (done 2026-09-01, `ab924c82`) **and** the vMLX side re-points at
-   official MLX-Swift (`docs/mlx-upstream-migration-plan.md`; PR #8 still
-   pins the diverged fork revision).
+1. ~~[mlx-swift PR #450](https://github.com/ml-explore/mlx-swift/pull/450)
+   merges and the vMLX side re-points at official MLX-Swift~~ — **satisfied
+   2026-09-13**: `main` runs `ea8a17969` + `8616f2e`
+   (`llmserverplus/2026-09-upstream-sync`).
 2. `MetalStreamOwnershipTests` passes with compiled decode on 2 slots.
 3. `MLXGenerationBackendTests.compiledBatchDecodeDisabledForMultiSlotBatchEngines`
    is updated only after live proof.
@@ -1094,8 +1098,13 @@ v0.32.2; no release tag yet). vMLX PR #8 was re-pointed at official
 mlx-swift `ea8a17969` the same day (head `abfc442`). Reconciliation branch
 `llmserverplus/2026-09-upstream-sync` (`8616f2e`) = the `1a0d059` packing
 line + mlx-swift-lm main through 2026-09-11 + this MLX advance; it passes
-the full Xcode-staged suite on LLMServerPlus branch `sync/2026-09-upstream`
-(302/302 + 10/10 live, `MetalStreamOwnershipTests` included). Gate item 1 is
+the full Xcode-staged suite (302/302 + 10/10 live, `MetalStreamOwnershipTests`
+included).
+
+Phase note (2026-09-13): the pin pair merged to `main` (`19702c4`) and
+passes the live gate on `main`. PR #8 was closed unmerged — no longer a
+gate. Gate item 1 is fully satisfied; compiled multi-slot decode can be
+evaluated on this base per the TDD tasks below. Gate item 1 is
 satisfied on the branch; compiled multi-slot decode can be evaluated on top
 of it per the TDD tasks below.
 
@@ -1896,15 +1905,19 @@ tabs.
 
 ### MLX/vMLX Upstream Migration
 
-Status: Staged (2026-09-12) — gate satisfied; validated advance on branch.
+Status: **Done** (merged 2026-09-13, `19702c4`).
 
-Track MLX-Swift PR #450 (merged 2026-09-01, `ab924c82`) and vMLX PR #8
-(re-pointed at official mlx-swift `ea8a17969`, head `abfc442`, still open in
-osaurus-ai). The reconciliation branch `llmserverplus/2026-09-upstream-sync`
-(`8616f2e`) and LLMServerPlus branch `sync/2026-09-upstream` carry the
-validated pin advance. Do not point dependencies at a floating
-branch. When both a reviewed upstream replacement and an immutable revision are
-available:
+MLX-Swift PR #450 merged upstream 2026-09-01 (`ab924c82`); vMLX PR #8 was
+re-pointed at official mlx-swift `ea8a17969`, then closed unmerged
+2026-09-13 with the inactive `osaurus-ai/vmlx-swift-lm` repo no longer
+tracked. `main` pins mlx-swift `ea8a17969` + vMLX `8616f2e`
+(`llmserverplus/2026-09-upstream-sync`; the remote branch is load-bearing —
+never delete or force-push it). Rollback remains `9e80b75d5` +
+mlx-swift `0.31.6`. Future osaurus `vmlx-swift` monorepo work follows the
+quarry policy: cherry-pick features (DFlash2, compiled-decode promotion)
+and run the full gates; never pin to the monorepo.
+
+Procedure used (kept for reference on any future dependency migration):
 
 1. Read the migration plan's current/rollback records.
 2. Create an isolated dependency-update branch/worktree.

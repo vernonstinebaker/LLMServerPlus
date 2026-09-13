@@ -159,51 +159,10 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 
 The current local inference dependencies are:
 
-- MLX-Swift: official `ml-explore/mlx-swift` declared from `0.31.4` (the lock file currently resolves `0.31.6`)
-- vMLX: `vernonstinebaker/vmlx-swift-lm` at `1a0d059e1693d3062180e060d239941520275c35` on `fix/batchengine-packed-stateful-decode` (packing trial on top of `9e80b75` / `llmserverplus/2026-08-17-upstream-sync`). It keeps the required BatchEngine, CacheCoordinator, and DFlash/DDTree delta on top of `ml-explore/mlx-swift-lm` main through 2026-08-14, and adds `qwen3_5`-family MTP speculative decoding (used by Qwen 3.6 and 3.8), protocol-aware thinking budgets, rejected tool-call events, tied-embedding sanitization, and video `UserInput`. Muse Glimmer, Nemotron 3.5 Lightning, framed protocol batch decode, and continuation-state reuse remain. Official DFlash exists for Qwen 3.5 and 3.6. Qwen 3.8 DFlash 2 exists upstream; LLMServerPlus does not load it until PLAN Phase 29. Native Qwen 3.8 MTP remains the supported speculative path. Rollback pin: `9e80b75d51707b4db0b532d5116bab88306dfa7c`.
+- MLX-Swift: official `ml-explore/mlx-swift` pinned at exact revision `ea8a179690170ca891a97bc0473198ab1ecda5f4` (upstream `main`: merged PR #450 with vendored MLX v0.32.2, plus the wired-memory ticket-lifecycle fix #471, the compiled-function deadlock/compiler-cache race fix #461, and the `StreamOrDevice.stream(_:)` fix #463). No tagged release contains these yet (latest tag `0.31.6`); bump the revision pin when a release lands.
+- vMLX: `vernonstinebaker/vmlx-swift-lm` at `8616f2e86f8a2b3f525eaed0df617f0c71d075eb` on `llmserverplus/2026-09-upstream-sync` = the `1a0d059` packed-stateful-decode line + `ml-explore/mlx-swift-lm` main through 2026-09-11 (RotatingKVCache wrap-aware trim, cooperative-worker fix, compiled-decode compile state, Gemma 4 VLM softcapping, LoRA metadata discovery) + the MLX advance cherry-picked from vMLX PR #8. **The remote fork branch `llmserverplus/2026-09-upstream-sync` must never be deleted or force-pushed — `main` pins its `8616f2e` revision.** Distributed/shim targets stay dropped; batch-execution serialization from PR #8 was intentionally not taken. It keeps the required BatchEngine, CacheCoordinator, and DFlash/DDTree delta, `qwen3_5`-family MTP speculative decoding (used by Qwen 3.6 and 3.8), protocol-aware thinking budgets, rejected tool-call events, tied-embedding sanitization, and video `UserInput`. Official DFlash exists for Qwen 3.5 and 3.6. Qwen 3.8 DFlash 2 exists in the osaurus `vmlx-swift` monorepo; LLMServerPlus does not load it until PLAN Phase 29. Native Qwen 3.8 MTP remains the supported speculative path. Rollback pin: `9e80b75d51707b4db0b532d5116bab88306dfa7c` with mlx-swift `0.31.6` (the pre-migration pair).
 - LLMServerPlus opts out of vMLX's default-enabled `FoundationModelsIntegration` trait (`Package.swift` `traits: []`); the deferred `MLXFoundationModels` target (Foundation Models backend) is not built. Re-enable only if that work is reactivated and the fork compiles against the then-current FoundationModels API.
 
-Track the following upstream dependency changes as external follow-up, not as a blocker for the current pinned pair:
+Migration status (closed 2026-09-13, merge `19702c4`): the MLX-Swift PR #450 gate was met 2026-09-01; vMLX PR #8 was re-pointed at official mlx-swift, then closed without merge on 2026-09-13 — the `osaurus-ai/vmlx-swift-lm` repository has been inactive since May 2026 and is **no longer tracked**. All PR #8 content entered this project through the reconciliation branch and is validated by the full gate battery (`swift test` + `Scripts/xcode-mlx.sh test`, 302/302 + 10/10 live including `MetalStreamOwnershipTests`).
 
-1. MLX-Swift PR #450 — merged 2026-09-01 (`ab924c82`, vendored MLX v0.32.2).
-   No tagged release contains it yet (latest remains `0.31.6`). Upstream
-   `main` also carries the wired-memory ticket-lifecycle fix (#471,
-   2026-09-11), a compiled-function deadlock/compiler-cache race fix (#461),
-   and a `StreamOrDevice.stream(_:)` argument fix (#463).
-   https://github.com/ml-explore/mlx-swift/pull/450
-2. vMLX PR #8 — re-pointed at official `ml-explore/mlx-swift` `ea8a17969`
-   on 2026-09-12 (PR head `abfc442`); the prior fork pin's commits were
-   pre-merge versions of PR #450 and are superseded. The PR itself is still
-   open in osaurus-ai. https://github.com/osaurus-ai/vmlx-swift-lm/pull/8
-
-After both changes are available, evaluate an upstream vMLX migration with
-exact release or immutable revision pins. Do not point either dependency at a
-floating branch. Run `swift test` and `Scripts/xcode-mlx.sh test` before
-changing the current pair. The live `MetalStreamOwnershipTests` must complete
-two requests using the configured model path.
-
-Upstream recheck 2026-09-12: the migration gate is now satisfied and the
-advance is staged for review, not yet on `main`:
-
-- Reconciliation branch `vernonstinebaker/vmlx-swift-lm`
-  `llmserverplus/2026-09-upstream-sync` at `8616f2e86f8a`: the pinned
-  packing line (`1a0d059`) + `ml-explore/mlx-swift-lm` main through
-  2026-09-11 (RotatingKVCache wrap-aware trim #584, cooperative-worker
-  fix #611, compiled-decode compile state #589, Gemma 4 VLM softcapping
-  #615, LoRA metadata discovery #597) + vMLX PR #8's MLX advance
-  re-pointed at official mlx-swift. Distributed/shim targets stay dropped;
-  PR #8's batch-execution serialization (`a4dda99`/`1de8e9b`) is
-  intentionally not taken — our line's stream ownership is validated by
-  `MetalStreamOwnershipTests`.
-- LLMServerPlus branch `sync/2026-09-upstream` pins mlx-swift at exact
-  revision `ea8a17969` and vMLX at `8616f2e`; keep `traits: []` (the
-  reconciliation still declares `FoundationModelsIntegration`). Validated
-  with `swift build`, `swiftlint --strict`, `swiftformat --lint`, and
-  `Scripts/xcode-mlx.sh test` (302/302 + 10/10 live including
-  `MetalStreamOwnershipTests`). Merge to `main` after review; until the
-  merge, the dependency bullets above remain the `main` pair, with
-  rollback unchanged (`9e80b75d5` / mlx-swift `0.31.6`).
-- Non-MLX dependencies were refreshed the same day on `main` (swift-nio
-  2.102.0, swift-huggingface 0.10.1, swift-transformers 1.3.4, swift-jinja
-  2.5.0, SwiftLintPlugins 0.65.1, SwiftFormat 0.63.0); MCP swift-sdk stays
-  at 0.12.1.
+The osaurus-ai/vmlx-swift monorepo (active, daily) continues the osaurus engine lineage — BatchEngine with compiled-decode promotion, DFlash2, DDTree, and a per-architecture B>1 triage. **Policy: quarry, do not pin.** The monorepo vendors its own mlx/mlx-c/mlx-swift in-tree, which would recreate the coupling this migration removed. Port features (DFlash2 for PLAN Phase 29, compiled-decode promotion for Phase 17) by targeted cherry-pick onto this line and run the full validation gates. Re-evaluate a base switch only if `ml-explore/mlx-swift-lm` ships real continuous batching.

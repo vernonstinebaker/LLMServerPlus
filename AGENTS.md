@@ -165,4 +165,13 @@ The current local inference dependencies are:
 
 Migration status (closed 2026-09-13, merge `19702c4`): the MLX-Swift PR #450 gate was met 2026-09-01; vMLX PR #8 was re-pointed at official mlx-swift, then closed without merge on 2026-09-13 — the `osaurus-ai/vmlx-swift-lm` repository has been inactive since May 2026 and is **no longer tracked**. All PR #8 content entered this project through the reconciliation branch and is validated by the full gate battery (`swift test` + `Scripts/xcode-mlx.sh test`, 302/302 + 10/10 live including `MetalStreamOwnershipTests`).
 
-The osaurus-ai/vmlx-swift monorepo (active, daily) continues the osaurus engine lineage — BatchEngine with compiled-decode promotion, DFlash2, DDTree, and a per-architecture B>1 triage. **Policy: quarry, do not pin.** The monorepo vendors its own mlx/mlx-c/mlx-swift in-tree, which would recreate the coupling this migration removed. Port features (DFlash2 for PLAN Phase 29, compiled-decode promotion for Phase 17) by targeted cherry-pick onto this line and run the full validation gates. Re-evaluate a base switch only if `ml-explore/mlx-swift-lm` ships real continuous batching.
+The osaurus-ai/vmlx-swift monorepo (active, daily) continues the osaurus engine lineage — BatchEngine with compiled-decode promotion, DFlash2, DDTree, and a per-architecture B>1 triage. **Policy: quarry, do not pin.** The monorepo vendors its own mlx/mlx-c/mlx-swift in-tree, which would recreate the coupling this migration removed. Port features (DFlash2 for PLAN Phase 29, compiled-decode promotion for Phase 17) by targeted cherry-pick onto this line and run the full validation gates. Re-evaluate a base switch only if `ml-explore/mlx-swift-lm` ships real
+continuous batching. **Convergence policy (2026-09-13): the long-term goal
+is eliminating the fork line.** Quarry ports must therefore be
+upstream-shaped — file-for-file with upstream naming, adaptations confined
+to marked compat shims, every divergence recorded in
+`docs/dflash2-design-notes.md`. Clean exits in order of preference:
+(1) official `ml-explore/mlx-swift-lm` ships an engine covering batching +
+block speculation → switch and delete the fork; (2) osaurus releases the LM
+libraries as a standalone package consuming official mlx-swift → pin that;
+(3) neither → the fork persists as a thin, documented patch set.

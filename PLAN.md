@@ -1491,17 +1491,24 @@ Resume protocol for a fresh agent:
    `DFlash2Sampling.acceptSampled` on a
    `HiddenStateCaptureModel & TokenEmbedderModel` target, dispatched from
    `Evaluate.swift` where `usesBlockDiffusion` is handled.
-3. Port the hybrid GDN rollback machinery — verified 2026-09-13 to live in
-   FOUR monorepo files (provenance table in `docs/dflash2-design-notes.md`):
-   `SpecDec/NativeMTPTokenIterator.swift` (verifier-state policy + staging;
-   port FIRST — it also upgrades our native MTP path), the `MambaCache`
-   staging/commit members in their `KVCache.swift`, then
-   `SpecDec/DFlash2TokenIterator.swift` (1,361 lines, the
-   draft→verify→commit cycle). ABSENT from our line and from every repo we
-   merge; without it Qwen3.8 measures 0.62-0.81x. Port in upstream shape
-   (keep `DFlash2VerifyRollbackModel`, `NativeMTPVerifierStatePolicy`
-   naming) per the convergence policy in the design notes; highest-risk
-   item.
+3. Rollback machinery: PORTED as the eager `input_capture` path —
+   `NativeMTPVerifierStatePolicy` (verbatim; divergence: extracted from
+   their MTPRuntime.swift), `MambaCache` recorded-prefix/stash/staging
+   members, the GDN stash hook + `commitVerifyStash` replay in MLXVLM
+   `Qwen35.swift`, and `SpecDecRuntimeDFlash2` (our runtime shape; the
+   monorepo's 1,361-line coordinator-coupled iterator was NOT ported —
+   divergences listed in the design notes). ENGAGED live: reprefill=true,
+   validation errors surface, b4 wall 7.3s vs plain 11.4s (~1.36× decode
+   rate). OPEN BUG: the response drops the first ~28 generated tokens —
+   root cause ISOLATED (probe chain: runtime result has the correct head;
+   the loss is in the VLM capturing forward) — the VLM's generic
+   `callAsFunction` capturing path returns wrong first-token logits for
+   text-only input (first sampled token decodes to mid-essay " values");
+   the known-good route is the VLM's `textOnlyForwardCapturing` (text-M-RoPE
+   handling, MLXVLM Qwen35.swift inner LanguageModel). NEXT STEP: route
+   text-only DFlash2 prefill/verify through it (add a protocol requirement
+   or prefer it via `as?`), re-run the lossless smoke (must be string-equal)
+   + timing, then clean the diagnostics probes from the fork branch.
 4. LLMServerPlus: `GenerationTypes.DraftStrategy` `.dflash2` case +
    `SpeculativeDecodingResolver` mapping using
    `VMLXDFlash2DrafterInfo.read` as the discriminator.

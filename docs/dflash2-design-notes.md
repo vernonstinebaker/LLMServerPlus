@@ -325,8 +325,26 @@ Source of the port: osaurus-ai/vmlx-swift@main `Libraries/MLXLMCommon/SpecDec/`
 `vernonstinebaker/vmlx-swift-lm@llmserverplus/dflash2-foundation`
 (`172eeb1d`): the five DFlash2 sources (inert — no dispatch), MLXRandom
 dependency, RotatingKVCache access widening + `temporallyOrderedKV()`.
-LLMServerPlus `main` pins that revision; 305/305 unit tests and both
+LLMServerPlus `main` pins the branch; 310/310 unit tests and both
 MetalStreamOwnershipTests live tests pass on it.
+
+Part 2 (commit `5017bab`, 2026-09-13): `NativeMTPVerifierStatePolicy`
+extracted verbatim (divergence: upstream hosts it in MTPRuntime.swift);
+HiddenStateCapture.swift replaced with the monorepo superset (keeps our
+`supportedCaptureLayerIDs` requirement — divergence noted inline);
+MambaCache gained the recorded-prefix trio, VerifyInputStash, and the
+input_capture_staged staging slots. Still missing: GDN-layer stash hook +
+`DFlash2VerifyRollbackModel` conformance in `Qwen35.swift` (monorepo
+Qwen35-monorepo.swift lines ~589 and ~1295-1320 show the exact shape to
+adapt into our `Qwen35GatedDeltaNet.forward`), `DFlash2TokenIterator.swift`
+(1,361 lines; hard-coupled to monorepo CacheCoordinator/disk-restore/
+compile-trace APIs — full externals inventory in PLAN Phase 29 resume
+step), `.dflash2` strategy + dispatch, LLMServerPlus wiring.
+
+Note: the vMLX fork's own `Tests/MLXLMTests` do not compile under plain
+`swift build --build-tests` (pre-existing since the throwing-newCache
+sync — un-try'ed call sites, last touched by 2a7a030, unrelated to
+DFlash2). LLMServerPlus's own suite is the validation vehicle.
 
 Not yet ported (the critical path, in order):
 1. Target-side verify/rollback cycle. The monorepo dispatches in

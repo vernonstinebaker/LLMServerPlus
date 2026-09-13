@@ -369,3 +369,39 @@ verify; compiled verify has a known segfault-at-exit upstream (struct
 iterator copies retain trace tables) — do not enable
 `VMLX_DFLASH2_COMPILED_VERIFY` until the trace table moves into a
 reference-typed box.
+
+## Verified provenance of the missing machinery (2026-09-13)
+
+The rollback cluster is NOT one module; it is spread across the monorepo's
+speculation layer (identifier hit counts from osaurus-ai/vmlx-swift@main):
+
+| monorepo file | refs | what it holds |
+| --- | ---: | --- |
+| `SpecDec/DFlash2TokenIterator.swift` | 19 | the draft→verify→commit cycle; `DFlash2VerifyRollbackModel`, `input_capture_staged` |
+| `SpecDec/NativeMTPTokenIterator.swift` | 10 | `NativeMTPVerifierStatePolicy`, verify staging shared with native MTP |
+| `KVCache.swift` (monorepo's) | 3 | `MambaCache` staging/stash/commit members |
+| `SpecDec/MTPRuntime.swift` | 1 | verifier-mode plumbing |
+
+None of these identifiers exist in `osaurus-ai/vmlx-swift-lm@main` (frozen
+2026-05-18; verified 0 hits), which is why no merge source of our line ever
+carried them: the machinery was authored in the monorepo during the Aug-2026
+DFlash2/MTP campaign, after every repo we track had diverged. Our side
+already has the host types (`MambaCache: ArraysCache`, `isTrimmable`) but
+lacks the verifier-state-policy / staging-stash / `commitRecordedPrefix`
+cluster. Port order therefore: `NativeMTPTokenIterator.swift`'s policy +
+staging first (it also upgrades our native MTP path), then the `MambaCache`
+members, then `DFlash2TokenIterator.swift` (1,361 lines) as the consumer.
+
+## Convergence policy (2026-09-13, per Vernon)
+
+Goal: shrink our fork toward zero. Quarry work must be upstream-shaped:
+port file-for-file with upstream naming (`.dflash2`,
+`DFlash2VerifyRollbackModel`, `NativeMTPVerifierStatePolicy`), confine
+adaptations to marked compat shims (like `temporallyOrderedKV()`), and
+record every divergence here. Clean exits, in order of preference:
+1. official `ml-explore/mlx-swift-lm` ships batching + block speculation →
+   switch, delete the fork (watch their batching PR successors);
+2. osaurus releases the LM libraries as a standalone package consuming
+   official mlx-swift → pin that as upstream (worth raising upstream);
+3. neither: our fork persists as a thin, documented patch set over
+   official pins — each upstream-shaped port keeps exit 2 cheap.

@@ -1489,10 +1489,17 @@ Resume protocol for a fresh agent:
    `DFlash2Sampling.acceptSampled` on a
    `HiddenStateCaptureModel & TokenEmbedderModel` target, dispatched from
    `Evaluate.swift` where `usesBlockDiffusion` is handled.
-3. Port the hybrid GDN rollback machinery (`MambaCache` `input_capture`
-   recording + `commitRecordedPrefix(length:)`) — ABSENT from our line;
-   without it Qwen3.8 measures 0.62-0.81x (reprefill on rejection).
-   Highest-risk item; follow the trap list in the design notes.
+3. Port the hybrid GDN rollback machinery — verified 2026-09-13 to live in
+   FOUR monorepo files (provenance table in `docs/dflash2-design-notes.md`):
+   `SpecDec/NativeMTPTokenIterator.swift` (verifier-state policy + staging;
+   port FIRST — it also upgrades our native MTP path), the `MambaCache`
+   staging/commit members in their `KVCache.swift`, then
+   `SpecDec/DFlash2TokenIterator.swift` (1,361 lines, the
+   draft→verify→commit cycle). ABSENT from our line and from every repo we
+   merge; without it Qwen3.8 measures 0.62-0.81x. Port in upstream shape
+   (keep `DFlash2VerifyRollbackModel`, `NativeMTPVerifierStatePolicy`
+   naming) per the convergence policy in the design notes; highest-risk
+   item.
 4. LLMServerPlus: `GenerationTypes.DraftStrategy` `.dflash2` case +
    `SpeculativeDecodingResolver` mapping using
    `VMLXDFlash2DrafterInfo.read` as the discriminator.

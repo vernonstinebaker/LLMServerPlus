@@ -1477,11 +1477,13 @@ traps, validation ladder).
 
 Resume protocol for a fresh agent:
 
-1. Foundation (done): vMLX `llmserverplus/dflash2-foundation` `172eeb1d`
+1. Foundation (done): vMLX `llmserverplus/dflash2-foundation` `5017bab`
    (pinned by `main`) carries the five DFlash2 sources from the osaurus
-   `vmlx-swift` monorepo (inert — no dispatch), MLXRandom dep, and the
-   RotatingKVCache `temporallyOrderedKV()` shim. Tests:
-   `DFlash2DrafterSelectionTests` (5/5); full suite 305/305; live
+   `vmlx-swift` monorepo (inert — no dispatch), MLXRandom dep, the
+   RotatingKVCache `temporallyOrderedKV()` shim, the verifier-state
+   policy, the monorepo HiddenStateCapture superset, and the MambaCache
+   recorded-prefix/stash/staging members. Tests:
+   `DFlash2DrafterSelectionTests` (5/5); full suite 310/310; live
    MetalStreamOwnershipTests green on the pin.
 2. Port the target-side verify/rollback cycle: `.dflash2` case in
    `Libraries/MLXLMCommon/DraftStrategy.swift` + a `SpecDecRuntimeDFlash2`

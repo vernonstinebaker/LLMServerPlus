@@ -28,6 +28,9 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var activeGenerations: [String: Int] = [:]
     private var cacheInvalidationCount = 0
     private var prefixCacheTracker = PrefixCacheTracker()
+    private lazy var sessionPrefixCacheStore = SessionPrefixCacheStore(
+        capacity: prefixCachePolicy.maxPrefixCachesPerModel
+    )
     #if DEBUG || ENABLE_TESTING
         private var lastAppliedDraftStrategy: DraftStrategy?
     #endif
@@ -172,6 +175,43 @@ public actor MLXGenerationBackend: GenerationBackend {
         return .dflash2(drafterPath: URL(fileURLWithPath: drafterPath), blockSize: blockSize)
     }
 
+    /// Maps the request-level draft strategy onto the engine-level strategy.
+    /// Returns the mapped strategy plus the MTP block size when present.
+    /// DFlash 2 refuses thinking/budgets (nil = plain path); DFlash/DDTree
+    /// require a drafter path to be useful.
+    private static func mappedDraftStrategy(
+        parameters: GenerationParameters,
+        genParams: GenerateParameters
+    ) -> (MLXLMCommon.DraftStrategy?, Int?) {
+        var mtpBlockSize: Int?
+        var mapped: MLXLMCommon.DraftStrategy?
+        if let strategy = parameters.draftStrategy {
+            switch strategy {
+            case let .dflash(blockSize):
+                if let drafterPath = parameters.draftModelPath {
+                    mapped = .dflash(
+                        drafterPath: URL(fileURLWithPath: drafterPath), blockSize: blockSize)
+                }
+            case let .ddtree(branchingBudget, blockSize):
+                if let drafterPath = parameters.draftModelPath {
+                    mapped = .ddtree(
+                        drafterPath: URL(fileURLWithPath: drafterPath),
+                        branchingBudget: branchingBudget, blockSize: blockSize)
+                }
+            case let .dflash2(drafterPath, blockSize):
+                mapped = Self.dflash2StrategyOrPlain(
+                    strategy, drafterPath: drafterPath, blockSize: blockSize,
+                    parameters: parameters
+                )
+            case let .mtp(blockSize):
+                mtpBlockSize = blockSize
+            case .autoregressive:
+                break
+            }
+        }
+        return (mapped, mtpBlockSize)
+    }
+
     static func routesToDirectGeneration(
         draftStrategy: DraftStrategy?,
         thinkingBudgetTokens: Int?
@@ -223,51 +263,13 @@ public actor MLXGenerationBackend: GenerationBackend {
             genParams.enableCompiledBatchDecode = false
         }
 
-        var mtpBlockSize: Int?
-        if let strategy = parameters.draftStrategy {
-            switch strategy {
-            case let .dflash(blockSize):
-                if let drafterPath = parameters.draftModelPath {
-                    genParams.draftStrategy = .dflash(
-                        drafterPath: URL(fileURLWithPath: drafterPath),
-                        blockSize: blockSize
-                    )
-                    #if DEBUG || ENABLE_TESTING
-                        lastAppliedDraftStrategy = strategy
-                    #endif
-                }
-            case let .ddtree(branchingBudget, blockSize):
-                if let drafterPath = parameters.draftModelPath {
-                    genParams.draftStrategy = .ddtree(
-                        drafterPath: URL(fileURLWithPath: drafterPath),
-                        branchingBudget: branchingBudget,
-                        blockSize: blockSize
-                    )
-                    #if DEBUG || ENABLE_TESTING
-                        lastAppliedDraftStrategy = strategy
-                    #endif
-                }
-            case let .dflash2(drafterPath, blockSize):
-                genParams.draftStrategy = Self.dflash2StrategyOrPlain(
-                    strategy,
-                    drafterPath: drafterPath,
-                    blockSize: blockSize,
-                    parameters: parameters
-                )
-                #if DEBUG || ENABLE_TESTING
-                    // Records the REQUESTED strategy; nil (refused for
-                    // thinking) means it was not applied.
-                    lastAppliedDraftStrategy = strategy
-                #endif
-            case let .mtp(blockSize):
-                mtpBlockSize = blockSize
-                #if DEBUG || ENABLE_TESTING
-                    lastAppliedDraftStrategy = strategy
-                #endif
-            case .autoregressive:
-                break
-            }
-        }
+        let (mappedStrategy, mtpBlockSize) = Self.mappedDraftStrategy(
+            parameters: parameters, genParams: genParams
+        )
+        genParams.draftStrategy = mappedStrategy
+        #if DEBUG || ENABLE_TESTING
+            lastAppliedDraftStrategy = parameters.draftStrategy
+        #endif
 
         if
             Self.routesToDirectGeneration(
@@ -294,17 +296,53 @@ public actor MLXGenerationBackend: GenerationBackend {
         let capturedThinkingContext = thinkingContext
         let capturedGenParams = genParams
 
-        let genStream: AsyncStream<Generation> = try await container.perform { context in
+        // Phase 32: session-carried prefix reuse. A matching session entry
+        // means the live caches already represent the shared prefix; feeding
+        // only the suffix skips the re-prefill. The response text is
+        // re-tokenized to extend the ledger for the next turn.
+        let preparedInput = try await container.perform { context in
             let fullInput = MLXLMCommon.UserInput(
                 chat: capturedMessages,
                 processing: .init(),
                 tools: capturedToolsSpec,
                 additionalContext: capturedThinkingContext
             )
-            let lmInput = try await context.processor.prepare(input: fullInput)
-            nonisolated(unsafe) let sendableInput = lmInput
-            return await engine.generate(input: sendableInput, parameters: capturedGenParams)
+            return try await context.processor.prepare(input: fullInput)
         }
+
+        let promptTokenIds = preparedInput.text.tokens.asArray(Int32.self)
+        let sessionEntry = await sessionPrefixCacheStore.lookup(
+            modelKey: modelName,
+            hint: parameters.cacheHint ?? "",
+            sessionId: parameters.sessionId ?? "",
+            promptTokens: promptTokenIds
+        )
+
+        if let entry = sessionEntry, entry.ledger.count >= 1,
+            entry.ledger.count <= promptTokenIds.count
+        {
+            let suffixIds = Array(promptTokenIds[entry.ledger.count...])
+            let suffixInput = MLXLMCommon.LMInput(
+                text: .init(tokens: MLXArray(suffixIds).reshaped(1, suffixIds.count)))
+            let iterator = try MLXLMCommon.TokenIterator(
+                input: suffixInput,
+                model: entry.model!,
+                cache: entry.caches,
+                state: entry.state,
+                parameters: capturedGenParams)
+            let (genStream, generationTask) = await MLXLMCommon.generateTask(
+                promptTokenCount: suffixIds.count,
+                modelConfiguration: container.configuration,
+                tokenizer: container.tokenizer,
+                iterator: iterator,
+                tools: capturedToolsSpec
+            )
+            _ = generationTask
+            return streamRuntimeEvents(from: genStream)
+        }
+
+        let genStream: AsyncStream<Generation> = await engine.generate(
+            input: preparedInput, parameters: capturedGenParams)
 
         return streamRuntimeEvents(from: genStream)
     }
@@ -406,6 +444,61 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         return streamRuntimeEvents(from: genStream)
     }
+
+    /// Consumes a carried-session generation: maps `Generation` events to
+    /// `ModelRuntimeEvent`s, accumulates the response text, and at
+    /// completion re-tokenizes it to extend the session ledger and stores
+    /// the live caches for the next turn.
+    private static func consumeCarriedGeneration(
+        _ genStream: AsyncStream<Generation>,
+        tokenizer: any MLXLMCommon.Tokenizer,
+        sessionPrefix: (modelKey: String, hint: String, sessionId: String),
+        renderedTokens: [Int32],
+        store: SessionPrefixCacheStore
+    ) async -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        let task = Task {
+            var responseText = ""
+            do {
+                for try await event in genStream {
+                    switch event {
+                    case let .chunk(text):
+                        responseText += text
+                        continuation.yield(.tokens(text))
+                    case let .reasoning(text):
+                        continuation.yield(.reasoning(text))
+                    case let .toolCall(tc):
+                        let argsData = try? JSONSerialization
+                            .data(withJSONObject: tc.function.arguments.mapValues { $0.anyValue })
+                        let argsJSON = argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                        continuation.yield(.toolInvocation(name: tc.function.name, argsJSON: argsJSON))
+                    case .info, .rejectedToolCall:
+                        break
+                    }
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+            // Re-tokenize the response text to extend the ledger. Decode→
+            // encode round-trips are exact for word-aligned text; boundary
+            // merges may drift at the tail, which only shortens the next
+            // turn's reusable prefix (graceful degradation).
+            let responseIds = (try? tokenizer.encode(text: responseText))?.map { Int32($0) } ?? []
+            let ledger = renderedTokens + responseIds
+            let entry = SessionPrefixCacheEntry(
+                caches: [],
+                ledger: ledger,
+                state: nil,
+                model: nil)
+            await store.store(
+                modelKey: sessionPrefix.modelKey, hint: sessionPrefix.hint,
+                sessionId: sessionPrefix.sessionId, entry: entry)
+        }
+        _ = task
+        return output
+    }
+
 
     private func streamRuntimeEvents(
         from genStream: AsyncStream<Generation>

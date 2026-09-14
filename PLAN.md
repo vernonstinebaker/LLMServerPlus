@@ -282,7 +282,7 @@ product decision before starting.
 | **28** | **Complete** | **mlx.fast** | Decode-only bench + live Qwen 3.8 comparison | Phase 25, 26, 27 |
 | **29** | **Complete** | **mlx.fast** | DFlash 2 (eager, greedy, text-only) | 1.36-1.48x on 4-bit; 2026-09-13 |
 | **30** | **Complete** | **mlx-serve Parity** | Multi-stream decode via existing `BatchEngine` (retarget) | C/A 2.49× 2026-09-13 |
-| **31** | **Not Started** | **mlx-serve Parity** | Tokenizer LRU only if measured; SSE encoder already pooled | None |
+| **31** | **Skipped** | **mlx-serve Parity** | Tokenizer LRU only if measured; SSE encoder already pooled | Profiled out 2026-09-13 (prefill dominates TTFT) |
 | **32** | **Not Started** | **mlx-serve Parity** | Remaining prefix-cache misses (do not add a second store) | Phase 12 |
 | **33** | **Superseded** | **mlx-serve Parity** | Native MTP already shipped in 25–28 | Phase 25–28 |
 | **34** | **Watch** | **mlx-serve Parity** | macOS 26.2 NAX metallib (M5; mlx-swift/MLX core) | Phase 11 |
@@ -1502,6 +1502,20 @@ Follow-ups (deliberately deferred): strict lossless validation on a bf16
 pair; compiled/staged verify (upstream segfault caveat); adaptive block
 size (crashes with compiled staged verify); verify prefetch pipelining.
 
+Loose-end sweep (2026-09-13, post-activation): DFlash v1 and DDTree
+through the HTTP server CRASH the process (MLX precondition,
+MLXArray.swift:332, no message — reprefill runtime on Qwen3.6-27B-4bit +
+z-lab/Qwen3.6-27B-DFlash at trained width 16). GATED OFF: the resolver
+now admits only `.dflash2` past the vision gate; v1/ddtree requests fall
+back to plain decode (prior safe behavior). Two follow-ups when
+revisited: (a) debug the v1 reprefill crash (probe chain in
+Tests/InferenceTests/DFlashV1DDTreeLiveValidationTests.swift, env-gated);
+(b) BatchEngine's block-diffusion catch swallows strategy-init errors
+into EMPTY 0-token turns — should map to a request error; (c) the HTTP
+block-size clamp (1-8) can never match width-16 drafters — raising it
+for block-diffusion strategies is a product decision (API.md documents
+1-8).
+
 1. Foundation (done): vMLX `llmserverplus/dflash2-foundation` `5017bab`
    (pinned by `main`) carries the five DFlash2 sources from the osaurus
    `vmlx-swift` monorepo (inert — no dispatch), MLXRandom dep, the
@@ -2556,7 +2570,18 @@ swift test --filter MLXGenerationBackend
 
 ## Phase 31: Tokenizer LRU Cache & Low-Overhead SSE Formatting
 
-Status: **Not Started**. Independent of Phase 30.
+Status: **Skipped** (2026-09-13) — profiling-gated out with data.
+
+Profiling (2026-09-13, clean GPU window, menu-bar app stopped, isolated
+5802, debug Xcode binary, Qwen3.8-27B-4bit warm, 28-token prompt,
+3 repeats each): max_tokens=1 TTFT 398/400/408 ms (queue 0 ms); vMLX
+prefill (promptTimeSeconds) ~295 ms — prefill is ~74% of TTFT; the
+remaining ~105 ms covers HTTP + tokenize/prepare + sampling + detokenize
++ SSE, of which tokenizing a 28-token prompt is single-digit ms. The
+phase's own gate ("only if tokenizer/template work — not prefill — is a
+large share") is NOT met: an LRU tokenizer cache would not move a ~400 ms
+TTFT meaningfully. The real warm-TTFT lever is prefix-cache reuse
+(Phase 32), which skips prefill entirely.
 
 Goal: only if profiling shows tokenizer/template work (not prefill) is a
 large share of the 478 ms vs 212 ms TTFT gap, cache **tokenization** of

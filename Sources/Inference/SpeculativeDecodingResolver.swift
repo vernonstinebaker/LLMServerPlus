@@ -240,10 +240,17 @@ public struct SpeculativeDecodingResolver {
         }
         let targetType = discovery.modelType(at: targetURL)
         let drafterType = discovery.modelType(at: drafterURL)
-        // DFlash block-diffusion targets may be vision models (z-lab DFlash 2
-        // drafter pairs are trained against Qwen3.8-class VLMs), so the
-        // text-only vision gate that guards MTP sidecars does not apply here.
-        let dflashCompatible = strategy.usesBlockDiffusion && discovery.isDFlashDrafter(at: drafterURL)
+        // DFlash 2 targets may be vision models (z-lab drafter pairs are
+        // trained against Qwen3.8-class VLMs), so the text-only vision gate
+        // that guards MTP sidecars does not apply to it. DFlash v1/DDTree
+        // stay gated: their live server path crashes (MLX precondition in
+        // the reprefill runtime on Qwen3.6, 2026-09-13) and is disabled
+        // until debugged — see PLAN Phase 29 follow-ups.
+        let dflashCompatible: Bool = if case .dflash2 = strategy {
+            discovery.isDFlashDrafter(at: drafterURL)
+        } else {
+            false
+        }
         if !dflashCompatible {
             let targetCapabilities = discovery.capabilities(at: targetURL, modelID: targetModelID)
             guard targetCapabilities.speculativeDecoding else {

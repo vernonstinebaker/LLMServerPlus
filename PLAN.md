@@ -1508,8 +1508,11 @@ MLXArray.swift:332, no message — reprefill runtime on Qwen3.6-27B-4bit +
 z-lab/Qwen3.6-27B-DFlash at trained width 16). GATED OFF: the resolver
 now admits only `.dflash2` past the vision gate; v1/ddtree requests fall
 back to plain decode (prior safe behavior). Two follow-ups when
-revisited: (a) debug the v1 reprefill crash (probe chain in
-Tests/InferenceTests/DFlashV1DDTreeLiveValidationTests.swift, env-gated);
+revisited: (a) debug the v1 reprefill crash — probe cycle narrowed it to
+the accept/commit region of SpecDecRuntimeLinear cycle 1 (after the
+first verify forward: crash between MLX.eval(posterior)/bonus and
+contextFeature/eval(context); initialState and draftBlock are clean);
+probe commits 60bdeb9/3793f0d on the fork carry the instrumented state;
 (b) BatchEngine's block-diffusion catch swallows strategy-init errors
 into EMPTY 0-token turns — should map to a request error; (c) the HTTP
 block-size clamp (1-8) can never match width-16 drafters — raising it

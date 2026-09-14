@@ -2636,8 +2636,9 @@ swift test --filter PromptTokenCache
 
 ## Phase 32: Prompt Prefix KV-Cache Store & Hit Reuse
 
-Status: **Not Started** — original store checklist is invalid; use the
-retargeted list below. Do not set this In Progress while Phase 30 is active.
+Status: **In Progress** (2026-09-13) — item 1 (reproduce) done; item 2
+evaluated: turn 2 does NOT skip prefill, so the reuse debug (item 3) is
+active. Phase 30 is closed, so this phase is unblocked.
 
 Goal: close remaining **misses** on the prefix cache that Phases 12–14
 already wired, if a measured multi-turn prefill still redoes the full
@@ -2662,8 +2663,30 @@ prompt. Do not add `PrefixKVCacheStore`.
 
 **Implementation checklist (retargeted):**
 
-- [ ] Reproduce a 2-turn chat on 5802 with current prefix policy. Record
+- [x] Reproduce a 2-turn chat on 5802 with current prefix policy. Record
       TTFT, `prefixCacheHits`, `sessionCacheHits`, `availability`.
+      Done 2026-09-13, long-context variant (1542-token prompt, Qwen3.8-
+      27B-4bit, isolated 5802, max_tokens=1 to isolate prefill): turn 1
+      TTFT 13.3 s (vMLX prefill 13.2 s); turn 2 (same session, +7-token
+      tail) TTFT 14.9 s — FULL 1549-token re-prefill, no reuse. Counters
+      authoritative: sessionCacheHits +1, prefixCacheHits 1 / misses 2.
+- [x] If turn 2 already skips most prefill, mark the original store work
+      already implemented and stop. — EVALUATED: it does not skip; the
+      "already implemented" exit does not apply.
+- [ ] If it still full-prefills: debug `cacheHint` / `maxPrefixKeyTokens`
+      / session id, don't add a parallel store. FINDINGS 2026-09-13:
+      (a) for VISION targets, `MLXGenerationBackend
+      .resolveGenerationParameters` zeroes `prefixTokens`
+      (`!isVisionModel(...)` gate), so the cache hint hashes only
+      system+tools — all no-system conversations share one key;
+      (b) `sessionCacheHits` increments on turn 2 but no prefill is
+      skipped, so the session hit does not translate into a KV restore on
+      the plain TokenIterator path; (c) NEXT: verify the coordinator
+      store/lookup actually engages for VLM targets on the plain
+      TokenIterator path (it may require the same text-only capture fix
+      as DFlash 2), then decide the key policy for vision targets
+      (tokenize the text is fine — the vision tower is input-dependent,
+      not prompt-dependent).
 - [ ] If turn 2 already skips most prefill, mark the original store work
       **already implemented** and stop.
 - [ ] If it still full-prefills: debug `cacheHint` / `maxPrefixKeyTokens`

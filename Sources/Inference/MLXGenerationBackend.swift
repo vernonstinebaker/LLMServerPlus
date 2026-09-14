@@ -824,11 +824,14 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         let systemContent = messages.first(where: { $0.role == "system" })?.textContent ?? ""
         let toolNames = tools.map(\.function.name)
+        // The hint hashes TOKEN ids, which are text tokens regardless of
+        // vision capability — excluding vision models here collapsed every
+        // no-system conversation onto one coarse key (found via the Phase 32
+        // long-context reproduction: turn 2 missed with an identical head).
         let prefixTokens: [Int]
         if
             prefixCachePolicy.maxPrefixKeyTokens > 0,
-            container.cacheCoordinator != nil,
-            !isVisionModel(at: URL(fileURLWithPath: modelPath))
+            container.cacheCoordinator != nil
         {
             let mlxMessages = mapOpenAIChatToMLX(messages)
             prefixTokens = await (try? Self.tokenizeMessages(

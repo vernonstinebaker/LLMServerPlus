@@ -1,14 +1,13 @@
 import Foundation
+@testable import Inference
 import LLMServerModels
 import MLXLMCommon
-@testable import Inference
 import Testing
 
 /// Unit coverage for the verifier-state policy mapping and the draft-strategy
 /// metadata that drives DFlash/DDTree/MTP routing decisions.
 @Suite("SpecDec policy and strategy metadata")
 struct SpecDecPolicyAndStrategyTests {
-
     @Test("verifier mode mapping covers the reference aliases")
     func verifierModeMapping() {
         typealias Policy = NativeMTPVerifierStatePolicy

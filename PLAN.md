@@ -2673,20 +2673,32 @@ prompt. Do not add `PrefixKVCacheStore`.
 - [x] If turn 2 already skips most prefill, mark the original store work
       already implemented and stop. — EVALUATED: it does not skip; the
       "already implemented" exit does not apply.
-- [ ] If it still full-prefills: debug `cacheHint` / `maxPrefixKeyTokens`
+- [x] If it still full-prefills: debug `cacheHint` / `maxPrefixKeyTokens`
       / session id, don't add a parallel store. FINDINGS 2026-09-13:
-      (a) for VISION targets, `MLXGenerationBackend
-      .resolveGenerationParameters` zeroes `prefixTokens`
-      (`!isVisionModel(...)` gate), so the cache hint hashes only
-      system+tools — all no-system conversations share one key;
-      (b) `sessionCacheHits` increments on turn 2 but no prefill is
-      skipped, so the session hit does not translate into a KV restore on
-      the plain TokenIterator path; (c) NEXT: verify the coordinator
-      store/lookup actually engages for VLM targets on the plain
-      TokenIterator path (it may require the same text-only capture fix
-      as DFlash 2), then decide the key policy for vision targets
-      (tokenize the text is fine — the vision tower is input-dependent,
-      not prompt-dependent).
+      (a) FIXED: for VISION targets the cache hint zeroed `prefixTokens`,
+      collapsing all no-system conversations onto one coarse key — the
+      hint now tokenizes for vision targets too (the hint hashes text
+      token ids; the vision tower is input-dependent, not
+      prompt-dependent);
+      (b) the plain TokenIterator path has NO CacheCoordinator
+      consult/store at all — `container.cacheCoordinator` is enabled but
+      never read on the single-request route (only the BatchEngine and
+      the DFlash2 iterator touch it) — so multi-turn prefix reuse across
+      HTTP requests is architecturally absent, not merely misconfigured;
+      (c) session hits increment in the LLMServerPlus tracker but there
+      is no KV restore behind them.
+- [ ] REMAINING (design + implementation): carried-prefix support on the
+      request path. Either (i) the BatchEngine gains session-scoped
+      carried caches (its slot model holds state already — extend it to
+      reuse a slot's KV when the new prompt's token ledger extends the
+      slot's represented ledger, via the official
+      PromptCacheReusePolicy reconciliation), or (ii) a per-session solo
+      route (slots=1-style) that carries the cache and delegates to the
+      dispatching generate overload with `cache:`/`state:` (the
+      reconciliation there is official and handles trim-to-common-
+      prefix). Decision needed from Vernon on which shape; both need the
+      ledger discipline (represented token ids per session) and
+      eviction via `maxPrefixCachesPerModel`.
 - [ ] If turn 2 already skips most prefill, mark the original store work
       **already implemented** and stop.
 - [ ] If it still full-prefills: debug `cacheHint` / `maxPrefixKeyTokens`

@@ -91,7 +91,7 @@ acting on the gap.
 
 ## Latest Run: 2026-09-13-migration-packing (Phase 30 closure) + 2026-09-13-phase17-compiled-multi-slot
 
-Isolated Xcode-built **Release** server on port **5802**
+Isolated Xcode-built **Debug** server on port **5802**
 (`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-phase30-5802` /
 `-phase17off-5802` / `-phase17on-5802`, `localWiredLimitMB: 32768`,
 `speculativeDecodingProfile: off`, compiled batch decode per run). The
@@ -102,6 +102,13 @@ restored after. Host: Apple M4 Pro, 64 GB. Pair: official
 2026-09-11). Same harness, model, single ~28-token packing prompt, and
 `max_tokens=256` as 2026-08-30-packing-fix. Decode-only is greedy
 (`temperature=0`).
+
+**Build caveat (corrected 2026-09-14):** these runs used the **Debug**
+binary; the 2026-08-30 baselines were **Release**. The C/A ratios are
+within-build (both arms per run share one binary), so the 1.75x -> 2.49x
+packing improvement stands, but the absolute aggregates are NOT
+cross-build comparable. A Release re-measure of the same matrix is
+pending before quoting absolute tok/s figures.
 
 Phase 30 closure — Qwen 3.8, slots 4, flag off:
 

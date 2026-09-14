@@ -59,7 +59,8 @@ actor SessionPrefixCacheStore {
             order.append(key)
         }
         entries[key] = Box(
-            entry: entry, lastUse: Date.timeIntervalSinceReferenceDate)
+            entry: entry, lastUse: Date.timeIntervalSinceReferenceDate
+        )
         while order.count > capacity {
             let evicted = order.removeFirst()
             entries[evicted] = nil

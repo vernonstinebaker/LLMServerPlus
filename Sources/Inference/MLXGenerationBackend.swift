@@ -190,13 +190,15 @@ public actor MLXGenerationBackend: GenerationBackend {
             case let .dflash(blockSize):
                 if let drafterPath = parameters.draftModelPath {
                     mapped = .dflash(
-                        drafterPath: URL(fileURLWithPath: drafterPath), blockSize: blockSize)
+                        drafterPath: URL(fileURLWithPath: drafterPath), blockSize: blockSize
+                    )
                 }
             case let .ddtree(branchingBudget, blockSize):
                 if let drafterPath = parameters.draftModelPath {
                     mapped = .ddtree(
                         drafterPath: URL(fileURLWithPath: drafterPath),
-                        branchingBudget: branchingBudget, blockSize: blockSize)
+                        branchingBudget: branchingBudget, blockSize: blockSize
+                    )
                 }
             case let .dflash2(drafterPath, blockSize):
                 mapped = Self.dflash2StrategyOrPlain(
@@ -318,18 +320,21 @@ public actor MLXGenerationBackend: GenerationBackend {
             promptTokens: promptTokenIds
         )
 
-        if let entry = sessionEntry, entry.ledger.count >= 1,
+        if
+            let entry = sessionEntry, entry.ledger.count >= 1,
             entry.ledger.count <= promptTokenIds.count
         {
             let suffixIds = Array(promptTokenIds[entry.ledger.count...])
             let suffixInput = MLXLMCommon.LMInput(
-                text: .init(tokens: MLXArray(suffixIds).reshaped(1, suffixIds.count)))
+                text: .init(tokens: MLXArray(suffixIds).reshaped(1, suffixIds.count))
+            )
             let iterator = try MLXLMCommon.TokenIterator(
                 input: suffixInput,
                 model: entry.model!,
                 cache: entry.caches,
                 state: entry.state,
-                parameters: capturedGenParams)
+                parameters: capturedGenParams
+            )
             let (genStream, generationTask) = await MLXLMCommon.generateTask(
                 promptTokenCount: suffixIds.count,
                 modelConfiguration: container.configuration,
@@ -342,7 +347,8 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
 
         let genStream: AsyncStream<Generation> = await engine.generate(
-            input: preparedInput, parameters: capturedGenParams)
+            input: preparedInput, parameters: capturedGenParams
+        )
 
         return streamRuntimeEvents(from: genStream)
     }
@@ -490,15 +496,16 @@ public actor MLXGenerationBackend: GenerationBackend {
                 caches: [],
                 ledger: ledger,
                 state: nil,
-                model: nil)
+                model: nil
+            )
             await store.store(
                 modelKey: sessionPrefix.modelKey, hint: sessionPrefix.hint,
-                sessionId: sessionPrefix.sessionId, entry: entry)
+                sessionId: sessionPrefix.sessionId, entry: entry
+            )
         }
         _ = task
         return output
     }
-
 
     private func streamRuntimeEvents(
         from genStream: AsyncStream<Generation>

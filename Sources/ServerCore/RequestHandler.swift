@@ -19,6 +19,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private let geminiHandler: GeminiHandler
     private let mcpHandler: MCPHandler
     private let lifecycleHandler: LifecycleHandler
+    private let processTerminator: (@Sendable () -> Void)?
     private let settingsHandler: SettingsHandler
     private let providersHandler: ProvidersHandler
     private let modelsHandler: ModelsHandler
@@ -35,6 +36,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         inferenceLogStore: RequestLogStore? = nil,
         configMutator: (@Sendable (ServerConfig) async throws -> ServerConfig)? = nil,
         shutdownHandler: (@Sendable () async -> Void)? = nil,
+        reloadHandler: (@Sendable () async throws -> Void)? = nil,
+        processTerminator: (@Sendable () -> Void)? = nil,
         localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil,
         remoteModelLister: (@Sendable () async -> [ModelInfo])? = nil,
@@ -51,12 +54,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         stateRef = NIOLoopBound(RequestState(), eventLoop: eventLoop)
 
         let throwingMutator: @Sendable (ServerConfig) async throws -> ServerConfig = configMutator ?? { c in c }
-        let safeMutator: @Sendable (ServerConfig) async -> ServerConfig = { c in
-            if let m = configMutator {
-                return await (try? m(c)) ?? c
-            }
-            return c
-        }
+        let diskReloader: @Sendable () async throws -> Void = reloadHandler ?? {}
         let getConfig: @Sendable () -> ServerConfig = configProvider ?? { config }
 
         openAIHandler = OpenAIHandler(modelService: modelService, localModelLister: localModelLister)
@@ -64,7 +62,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         geminiHandler = GeminiHandler(modelService: modelService)
         mcpHandler = MCPHandler(mcpService: mcpService ?? NullMCPService())
 
-        lifecycleHandler = LifecycleHandler(shutdown: shutdownHandler ?? {}, reload: safeMutator)
+        lifecycleHandler = LifecycleHandler(shutdown: shutdownHandler ?? {}, reload: diskReloader)
+        self.processTerminator = processTerminator
         settingsHandler = SettingsHandler(currentConfig: getConfig, mutate: throwingMutator, diskLoader: diskLoader)
         providersHandler = ProvidersHandler(currentConfig: getConfig, mutate: throwingMutator)
 
@@ -398,10 +397,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case .v1Shutdown:
             let (status, body) = await lifecycleHandler.handleShutdown()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendShutdownResponse(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
         case .v1Reload:
-            let (status, body) = await lifecycleHandler.handleReload(currentConfig: config)
+            let (status, body) = await lifecycleHandler.handleReload()
             log.status = status
             sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
             return true
@@ -966,6 +965,36 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
     }
 
+    /// Sends the shutdown acknowledgement and terminates the process only
+    /// after the response bytes have flushed and the connection has closed.
+    private func sendShutdownResponse(
+        status: HTTPResponseStatus,
+        body: String,
+        corsHeaders: [(String, String)],
+        loop: EventLoop,
+        ctxBound: NIOLoopBound<ChannelHandlerContext>
+    ) {
+        guard let terminator = processTerminator else {
+            sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
+            return
+        }
+        loop.execute {
+            let ctx = ctxBound.value
+            guard ctx.channel.isActive else {
+                terminator()
+                return
+            }
+            self.writeResponse(
+                context: ctx,
+                status: status,
+                headers: corsHeaders,
+                body: body,
+                isJSON: true,
+                onClosed: terminator
+            )
+        }
+    }
+
     private func respond(
         context: ChannelHandlerContext,
         status: HTTPResponseStatus,
@@ -983,7 +1012,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         status: HTTPResponseStatus,
         headers: [(String, String)],
         body: String,
-        isJSON: Bool = false
+        isJSON: Bool = false,
+        onClosed: (() -> Void)? = nil
     ) {
         let loopBoundContext = context.loopBound
         var responseHead = HTTPResponseHead(version: version, status: status)
@@ -1005,8 +1035,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
         context.write(NIOAny(HTTPServerResponsePart.head(responseHead)), promise: nil)
         context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
-        context.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)))
-            .whenComplete { _ in loopBoundContext.value.close(promise: nil) }
+        let writeFuture = context.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)))
+        if let onClosed {
+            let closePromise = context.eventLoop.makePromise(of: Void.self)
+            closePromise.futureResult.whenComplete { _ in onClosed() }
+            writeFuture.whenComplete { _ in loopBoundContext.value.close(promise: closePromise) }
+        } else {
+            writeFuture.whenComplete { _ in loopBoundContext.value.close(promise: nil) }
+        }
     }
 
     private func resetState() {

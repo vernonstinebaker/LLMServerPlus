@@ -4,12 +4,21 @@ import LLMServerModels
 import NIOCore
 import NIOHTTP1
 import NIOPosix
+import os
 
 public final class ConfigBox: @unchecked Sendable {
-    public var config: ServerConfig
+    private let state: OSAllocatedUnfairLock<ServerConfig>
 
     public init(_ config: ServerConfig) {
-        self.config = config
+        state = OSAllocatedUnfairLock(initialState: config)
+    }
+
+    public var config: ServerConfig {
+        state.withLock { $0 }
+    }
+
+    public func update(_ newConfig: ServerConfig) {
+        state.withLock { $0 = newConfig }
     }
 }
 
@@ -38,6 +47,7 @@ public actor LLMServer {
     private let remoteModelCounterFactory: (@Sendable (ServerConfig) async -> (@Sendable () async -> Int))?
     private let persist: @Sendable (ServerConfig) throws -> Void
     private let diskLoader: (@Sendable () -> ServerConfig?)?
+    private let processTerminator: @Sendable () -> Void
 
     public init(
         config: ServerConfig,
@@ -58,6 +68,7 @@ public actor LLMServer {
         mcpServiceFactory: (@Sendable (ServerConfig) async -> (any MCPService)?)? = nil,
         persist: (@Sendable (ServerConfig) throws -> Void)? = nil,
         diskLoader: (@Sendable () -> ServerConfig?)? = nil,
+        processTerminator: (@Sendable () -> Void)? = nil,
         logFileURL: URL? = nil,
         inferenceLogFileURL: URL? = nil
     ) {
@@ -80,6 +91,7 @@ public actor LLMServer {
         self.mcpServiceFactory = mcpServiceFactory
         self.persist = persist ?? { try $0.save() }
         self.diskLoader = diskLoader ?? { try? ServerConfig.load().get() }
+        self.processTerminator = processTerminator ?? { exit(0) }
         logStore = RequestLogStore(logFileURL: logFileURL)
         inferenceLogStore = RequestLogStore(
             logFileURL: inferenceLogFileURL,
@@ -115,8 +127,9 @@ public actor LLMServer {
         let preservedPort = channel?.localAddress?.port ?? config.port
         let preservedHost = config.listenHost
         let previousMCPService = mcpService
-        config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
-        configBox.config = config
+        let effectiveConfig = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
+        config = effectiveConfig
+        configBox.update(effectiveConfig)
         if let svc = newModelService {
             modelService = svc
         }
@@ -129,12 +142,11 @@ public actor LLMServer {
         if let counter = newRemoteModelCounter {
             remoteModelCounter = counter
         }
+        mcpService = newMCPService
 
         if let previousMCPService, !Self.isSameMCPService(previousMCPService, newMCPService) {
             await previousMCPService.stopProxyServer()
         }
-
-        mcpService = newMCPService
 
         if let newMCPService, !Self.isSameMCPService(previousMCPService, newMCPService) {
             try? await newMCPService.startProxyServer()
@@ -169,49 +181,104 @@ public actor LLMServer {
         )
     }
 
-    public func applyConfig(_ newConfig: ServerConfig) async throws -> ServerConfig {
+    private struct RebuiltDependencies {
+        var modelService: any ModelService
+        var mcpService: (any MCPService)?
+        var localModelLister: (@Sendable () async -> [ModelInfo])?
+        var diagnosticModelLister: (@Sendable () async -> [ModelInfo])?
+        var remoteModelLister: (@Sendable () async -> [ModelInfo])?
+        var remoteProviderLister: (@Sendable (String) async -> [ModelInfo])?
+        var remoteModelCounter: (@Sendable () async -> Int)?
+    }
+
+    private func effectiveCandidate(from newConfig: ServerConfig) -> ServerConfig {
         let preservedPort = channel?.localAddress?.port ?? config.port
         let preservedHost = config.listenHost
-        let previousMCPService = mcpService
-        config = newConfig.with(port: preservedPort).with(listenHost: preservedHost)
-        configBox.config = config
-        try persist(config)
+        return newConfig.with(port: preservedPort).with(listenHost: preservedHost)
+    }
+
+    /// Builds replacement dependencies from the factories against `candidate`.
+    /// The live snapshot remains untouched while this runs, so a failure below
+    /// leaves serving state coherent.
+    private func rebuiltDependencies(for candidate: ServerConfig) async -> RebuiltDependencies {
+        var deps = RebuiltDependencies(
+            modelService: modelService,
+            mcpService: mcpService,
+            localModelLister: localModelLister,
+            diagnosticModelLister: diagnosticModelLister,
+            remoteModelLister: remoteModelLister,
+            remoteProviderLister: remoteProviderLister,
+            remoteModelCounter: remoteModelCounter
+        )
         if let factory = modelServiceFactory {
-            modelService = await factory(config)
+            deps.modelService = await factory(candidate)
         }
         if let factory = mcpServiceFactory {
-            let rebuiltMCPService = await factory(config)
-
-            if let previousMCPService, !Self.isSameMCPService(previousMCPService, rebuiltMCPService) {
-                await previousMCPService.stopProxyServer()
-            }
-
-            mcpService = rebuiltMCPService
-
-            if let rebuiltMCPService, !Self.isSameMCPService(previousMCPService, rebuiltMCPService) {
-                do {
-                    try await rebuiltMCPService.startProxyServer()
-                } catch {
-                    print("Failed to start MCP proxy server: \(error)")
-                }
-            }
+            deps.mcpService = await factory(candidate)
         }
         if let listerFactory = localModelListerFactory {
-            localModelLister = await listerFactory(config)
+            deps.localModelLister = await listerFactory(candidate)
         }
         if let listerFactory = diagnosticModelListerFactory {
-            diagnosticModelLister = await listerFactory(config)
+            deps.diagnosticModelLister = await listerFactory(candidate)
         }
         if let listerFactory = remoteModelListerFactory {
-            remoteModelLister = await listerFactory(config)
+            deps.remoteModelLister = await listerFactory(candidate)
         }
         if let listerFactory = remoteProviderListerFactory {
-            remoteProviderLister = await listerFactory(config)
+            deps.remoteProviderLister = await listerFactory(candidate)
         }
         if let counterFactory = remoteModelCounterFactory {
-            remoteModelCounter = await counterFactory(config)
+            deps.remoteModelCounter = await counterFactory(candidate)
         }
-        return config
+        return deps
+    }
+
+    /// Publishes the candidate config and dependencies as one step, then
+    /// retires the previous MCP proxy and starts the replacement.
+    private func publish(candidate: ServerConfig, deps: RebuiltDependencies) async {
+        let previousMCPService = mcpService
+        config = candidate
+        configBox.update(candidate)
+        modelService = deps.modelService
+        mcpService = deps.mcpService
+        localModelLister = deps.localModelLister
+        diagnosticModelLister = deps.diagnosticModelLister
+        remoteModelLister = deps.remoteModelLister
+        remoteProviderLister = deps.remoteProviderLister
+        remoteModelCounter = deps.remoteModelCounter
+
+        if let previousMCPService, !Self.isSameMCPService(previousMCPService, deps.mcpService) {
+            await previousMCPService.stopProxyServer()
+        }
+        if let rebuilt = deps.mcpService, !Self.isSameMCPService(previousMCPService, rebuilt) {
+            do {
+                try await rebuilt.startProxyServer()
+            } catch {
+                print("Failed to start MCP proxy server: \(error)")
+            }
+        }
+    }
+
+    public func applyConfig(_ newConfig: ServerConfig) async throws -> ServerConfig {
+        let candidate = effectiveCandidate(from: newConfig)
+        let deps = await rebuiltDependencies(for: candidate)
+        try persist(candidate)
+        await publish(candidate: candidate, deps: deps)
+        return candidate
+    }
+
+    /// Loads the configuration from disk and applies it live without writing
+    /// anything back. This is the single reload operation shared by SIGHUP and
+    /// `POST /v1/reload`: disk is authoritative, the in-memory snapshot is
+    /// never persisted over it.
+    public func reloadFromDisk() async throws {
+        guard let diskConfig = diskLoader?() else {
+            throw ServerError.reloadFailed("config on disk is missing or malformed")
+        }
+        let candidate = effectiveCandidate(from: diskConfig)
+        let deps = await rebuiltDependencies(for: candidate)
+        await publish(candidate: candidate, deps: deps)
     }
 
     public func start() async throws -> Int {
@@ -232,12 +299,19 @@ public actor LLMServer {
                                 guard let server else { return newConfig }
                                 return try await server.applyConfig(newConfig)
                             }
+                        // The route closes the listener first; the shutdown
+                        // response flushes on the live connection, and process
+                        // termination happens only after that flush completes.
                         let shutdownHandler: @Sendable () async -> Void = { [weak server = self] in
                             guard let server else { return }
-                            try? await server.stop()
-                            exit(0)
+                            await server.beginShutdown()
+                        }
+                        let reloadHandler: @Sendable () async throws -> Void = { [weak server = self] in
+                            guard let server else { return }
+                            try await server.reloadFromDisk()
                         }
                         let capturedBox = configBox
+                        let capturedTerminator = processTerminator
                         let configProvider: @Sendable () -> ServerConfig = {
                             capturedBox.config
                         }
@@ -252,6 +326,8 @@ public actor LLMServer {
                                     inferenceLogStore: deps.inferenceLogStore,
                                     configMutator: configMutator,
                                     shutdownHandler: shutdownHandler,
+                                    reloadHandler: reloadHandler,
+                                    processTerminator: capturedTerminator,
                                     localModelLister: deps.localModelLister,
                                     diagnosticModelLister: deps.diagnosticModelLister,
                                     remoteModelLister: deps.remoteModelLister,
@@ -281,8 +357,18 @@ public actor LLMServer {
             throw ServerError.bindFailed("Could not determine bound port")
         }
         config = config.with(port: boundPort)
-        configBox.config = config
+        configBox.update(config)
         return boundPort
+    }
+
+    /// Closes the listening socket so no new connections are accepted while
+    /// existing connections — including the one awaiting its shutdown
+    /// response — stay alive. Full teardown happens in `stop()` or, in
+    /// production, at the process boundary after the response has flushed.
+    public func beginShutdown() async {
+        guard let ch = channel else { return }
+        channel = nil
+        try? await ch.close().get()
     }
 
     public func stop() async throws {
@@ -314,6 +400,7 @@ public actor LLMServer {
 
 public enum ServerError: Error, Sendable {
     case bindFailed(String)
+    case reloadFailed(String)
 }
 
 public protocol TaggedModelService: ModelService {

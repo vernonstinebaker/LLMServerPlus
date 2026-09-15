@@ -150,8 +150,10 @@ asynchronous initialization state that liveness cannot already represent.
 |---|---|---|
 | `POST` | `/v1/shutdown` | Gracefully shut down the server |
 
-The shutdown endpoint closes the NIO channel, stops the event loop group,
-and calls `exit(0)`. The process terminates after the response is sent.
+The shutdown endpoint first closes the listening socket (new connections are
+refused, in-flight work on live connections is untouched), then acknowledges
+with the JSON response, and terminates the process only after the response
+bytes have flushed and the connection has closed.
 
 From the CLI:
 ```bash
@@ -850,6 +852,12 @@ Tool descriptors now preserve richer MCP metadata when the upstream server provi
 ```json
 {"status":"reloaded"}
 ```
+
+`POST /reload` loads the configuration from disk and applies it live without
+writing anything back — the in-memory snapshot is never persisted over the
+file. It is equivalent to SIGHUP. If the file is missing or malformed the
+server responds `500` with an `error` body and keeps serving with the current
+configuration.
 
 **Response** `GET /log`:
 ```json

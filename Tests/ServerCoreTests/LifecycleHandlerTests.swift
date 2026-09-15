@@ -9,7 +9,7 @@ struct LifecycleHandlerTests {
         let spy = CallSpy()
         let handler = LifecycleHandler(
             shutdown: { await spy.record() },
-            reload: { c in c }
+            reload: {}
         )
         let (status, body) = await handler.handleShutdown()
         #expect(status.code == 200)
@@ -23,21 +23,30 @@ struct LifecycleHandlerTests {
         let spy = CallSpy()
         let handler = LifecycleHandler(
             shutdown: {},
-            reload: { config in await spy.record()
-                return config
-            }
+            reload: { await spy.record() }
         )
-        let config = ServerConfig()
-        let (status, body) = await handler.handleReload(currentConfig: config)
+        let (status, body) = await handler.handleReload()
         #expect(status.code == 200)
         #expect(body.contains("reloaded"))
         let wasCalled = await spy.called
         #expect(wasCalled)
     }
 
+    @Test("reload with failing disk load returns 500 with error JSON")
+    func reloadFailureReturns500() async {
+        let handler = LifecycleHandler(
+            shutdown: {},
+            reload: { throw ServerError.reloadFailed("config on disk is missing or malformed") }
+        )
+        let (status, body) = await handler.handleReload()
+        #expect(status.code == 500)
+        #expect(body.contains("error"))
+        #expect(body.contains("malformed"))
+    }
+
     @Test("shutdown body is valid JSON with status field")
     func shutdownBodyIsJSON() async {
-        let handler = LifecycleHandler(shutdown: {}, reload: { c in c })
+        let handler = LifecycleHandler(shutdown: {}, reload: {})
         let (_, body) = await handler.handleShutdown()
         guard
             let data = body.data(using: .utf8),
@@ -51,9 +60,8 @@ struct LifecycleHandlerTests {
 
     @Test("reload body is valid JSON with status field")
     func reloadBodyIsJSON() async {
-        let handler = LifecycleHandler(shutdown: {}, reload: { c in c })
-        let config = ServerConfig()
-        let (_, body) = await handler.handleReload(currentConfig: config)
+        let handler = LifecycleHandler(shutdown: {}, reload: {})
+        let (_, body) = await handler.handleReload()
         guard
             let data = body.data(using: .utf8),
             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else

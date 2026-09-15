@@ -139,6 +139,58 @@ struct OpenAIProviderTests {
         #expect(await calls.get() == ["models:/v1/models", "chat:/v1/chat/completions"])
     }
 
+    @Test("listModels and chat use the configured coding-plan base without inserting v1")
+    func listModelsUsesConfiguredCodingPlanBase() async throws {
+        let calls = LockedStrings()
+        let transport = TestHTTPTransport(
+            dataHandler: { request in
+                await calls.append(request.url?.absoluteString ?? "")
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                if request.url?.path.hasSuffix("/models") == true {
+                    return try (JSONCoding.encode(OpenAIModels.ModelsResponse(data: [
+                        .init(id: "glm-5.2")
+                    ])), response)
+                }
+                return try (JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "glm-5.2",
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
+                )), response)
+            },
+            streamHandler: { _ in
+                throw ProviderError.notImplemented
+            }
+        )
+
+        let provider = OpenAIProvider(
+            baseURL: "https://api.z.ai/api/coding/paas/v4",
+            apiKey: "secret",
+            name: "z.AI",
+            transport: transport
+        )
+        let models = try await provider.listModels()
+        _ = try await provider.completeChat(request: .init(
+            model: "glm-5.2",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
+
+        #expect(models.map(\.id) == ["z.AI/glm-5.2"])
+        #expect(await calls.get() == [
+            "https://api.z.ai/api/coding/paas/v4/models",
+            "https://api.z.ai/api/coding/paas/v4/chat/completions"
+        ])
+    }
+
     @Test("listModels populates contextLength from upstream response")
     func listModelsPopulatesContextLength() async throws {
         let modelListTransport = TestHTTPTransport(

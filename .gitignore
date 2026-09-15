@@ -1,6 +1,7 @@
 *.xcodeproj
 .build/
 .build-xcode/
+.build-periphery/
 .deriveddata*/
 .DS_Store
 .swiftpm/

@@ -7,11 +7,11 @@ resulting JSON and CSV artifacts with the benchmark date in `results/`.
 ## Local Models
 
 These are the supported local compatibility targets that remain on disk. The
-unavailable DeepSeek-R1 32B, `gemma-4-12B-it-bf16`, and `Qwen3.6-27B-8bit`
-are intentionally excluded. Om* voice/merged fine-tunes are not benchmark
-targets.
+unavailable DeepSeek-R1 32B, `gemma-4-12B-it-bf16`, `Qwen3.6-27B-8bit`, and
+`AtomicChat/ornith-9b-MLX-8bit` are intentionally excluded. Om* voice/merged
+fine-tunes are not benchmark targets. `ornith-ai/Ornith-1.5-35B-A3B-MLX` is a
+different model and is not a drop-in replacement for the old 9B ornith id.
 
-- `AtomicChat/ornith-9b-MLX-8bit`
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit`
 - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
@@ -89,7 +89,49 @@ compiled decode was on were **not recorded**. Do not treat 32.1 or 212 ms
 as acceptance tests. Reproduce on isolated 5802 (PLAN Phase 30 E1) before
 acting on the gap.
 
-## Latest Run: 2026-09-13-migration-packing (Phase 30 closure) + 2026-09-13-phase17-compiled-multi-slot
+## Latest Run: 2026-09-15-phase43-local-matrix (Phase 43 closeout)
+
+Isolated Xcode-built **Release** server on port **5802**
+(`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-phase43-5802`,
+`localWiredLimitMB: 32768`, `maxConcurrentInferenceSlots: 3`,
+`maxCachedModels: 2`, `speculativeDecodingProfile: off`). Production 5801
+and the menu-bar app were stopped for the GPU window. Host: Apple M4 Pro,
+64 GB. Pair: official `ml-explore/mlx-swift` `ea8a17969` + vMLX
+`8616f2e` (`llmserverplus/2026-09-upstream-sync`). Harness:
+`Scripts/benchmark/run_bench.sh` three-turn session-reuse, `max_tokens=300`,
+`TIMEOUT=600`. Artifact prefix: `2026-09-15-phase43-local-matrix-c1`.
+HEAD at collection: `d63f774`. Wall clock ~11 minutes.
+
+`AtomicChat/ornith-9b-MLX-8bit` is no longer on disk (0/1). The remaining
+11 local matrix models all completed 3/3 turns. Cache delta:
+`hits=22 misses=22` (`session hits=22 misses=11`, `prefix hits=0 misses=11`).
+
+Local session-reuse mean latency summary:
+
+| Model | Mean TTFT | P50 TTFT | Mean Total |
+| --- | ---: | ---: | ---: |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 2,554 ms | 1,378 ms | 11,060 ms |
+| `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit` | 2,716 ms | 1,570 ms | 16,132 ms |
+| `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit` | 1,222 ms | 847 ms | 5,134 ms |
+| `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit` | 3,661 ms | 3,199 ms | 15,203 ms |
+| `mlx-community/gemma-4-12B-it-8bit` | 1,770 ms | 781 ms | 18,992 ms |
+| `mlx-community/gemma-4-31b-it-4bit` | 2,788 ms | 1,860 ms | 27,710 ms |
+| `mlx-community/Muse-Glimmer-30B-4bit` | 4,817 ms | 5,044 ms | 28,462 ms |
+| `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` | 2,572 ms | 1,602 ms | 15,875 ms |
+| `mlx-community/Qwen3.6-27B-4bit` | 4,691 ms | 5,143 ms | 27,190 ms |
+| `mlx-community/Qwen3.8-27B-4bit` | 4,739 ms | 5,034 ms | 27,768 ms |
+| `prism-ml/Ternary-Bonsai-8B-mlx-2bit` | 1,945 ms | 1,793 ms | 5,313 ms |
+
+Versus the previous full 11/12-model Release session suite
+(`2026-08-17-mtp-local-matrix-c1-c1`), mean **total** latency improved on
+every overlapping model (GLM −50%, Phi-mini −37%, Qwen 3.8 −15%). Mean TTFT
+was roughly flat (−5% to +2%) except Ternary-Bonsai TTFT +28% with a still
+lower total (−13%). Versus the first recorded session baseline
+(`2026-04-07-baseline-session-c1`) on the two surviving models: GLM TTFT
+2,737 → 2,554 ms (−7%) and total 18,528 → 11,060 ms (−40%); Phi-mini TTFT
+5,100 → 1,222 ms (−76%) and total 6,031 → 5,134 ms (−15%).
+
+## Previous packing run: 2026-09-13-migration-packing (Phase 30 closure) + 2026-09-13-phase17-compiled-multi-slot
 
 Isolated Xcode-built **Debug** server on port **5802**
 (`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-phase30-5802` /

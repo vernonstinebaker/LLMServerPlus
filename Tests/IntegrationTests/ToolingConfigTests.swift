@@ -64,6 +64,16 @@ struct ToolingConfigTests {
         #expect(source.contains("handlePut(body:"))
         #expect(source.contains("handlePatch(body:"))
     }
+
+    @Test("isolated Periphery build enables an index store")
+    func peripheryIsolatedEnablesIndexStore() throws {
+        let script = try String(
+            contentsOf: repositoryRoot().appendingPathComponent("Scripts/periphery-isolated.sh"),
+            encoding: .utf8
+        )
+        #expect(script.contains("--enable-index-store"))
+        #expect(script.contains("-index-store-path"))
+    }
 }
 
 private func repositoryRoot(from filePath: String = #filePath) throws -> URL {

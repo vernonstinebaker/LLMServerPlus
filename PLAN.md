@@ -57,13 +57,13 @@ Recent validation:
   a decode-only bench (`2026-08-22-decode`: serial 13.8 vs MTP 21.5 tok/s
   median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
-**Active workstream:** **Review Remediation Track (Phases 35–43)**. It is the
-authoritative implementation sequence for every actionable finding in
-[`REVIEW.md`](REVIEW.md), and it takes precedence over new feature work. The
-mlx-serve work is historical: Phase 30 is complete, Phase 32 is upstream-gated
-and must not be expanded until its safety remediation in Phase 39 is complete,
-and Phase 34 remains a watch item. Previous tracks: mlx.fast Qwen 3.8
-speculative track Phases 25–29 complete, JIT track Phases 18–24 complete.
+**Active workstream:** Review Remediation Track (Phases 35–43) is
+**complete**. Remaining mlx-serve items are Watch only: Phase 32
+(prefix-aware prefill) and Phase 34 (NAX metallib). The mlx-serve work is
+historical: Phase 30 is complete, Phase 32 must not be expanded until
+upstream exposes prefix-aware prefill, and Phase 34 remains a watch item.
+Previous tracks: mlx.fast Qwen 3.8 speculative track Phases 25–29 complete,
+JIT track Phases 18–24 complete.
 
 **mlx-serve Parity context (2026-08-30):** A Zig `mlx-serve` vs Swift `llmserverplus` comparison on `Qwen3.8-27B-4bit` reported ~45–55% lower warm TTFT (212 ms vs 478 ms) and ~3.2× aggregate throughput under 4 streams (32.1 vs 10.1 tok/s). Keep those numbers as an external benchmark, not as a license to reimplement serving primitives that already exist. Codebase audit the same day: vMLX `BatchEngine`, prefix `CacheCoordinator`, native MTP, pooled `JSONCoding` SSE, and Phase 27 draft telemetry are already wired. Phases 32–33 as written duplicate 12–14 and 25–28. Phase 34 is an MLX-core/NAX packaging change, not a Phase 30 child. See **mlx-serve Parity Track** before Phase 30.
 
@@ -296,11 +296,11 @@ product decision before starting.
 | **36** | **Complete** | **Review** | Make live configuration, reload, and shutdown coherent | Phase 35 |
 | **37** | **Complete** | **Review** | Make provider routing lossless, typed, and cancellation-safe | Phase 35 |
 | **38** | **Complete** | **Review** | Give MCP transport and management secrets owned lifetimes | Phase 36 |
-| **39** | **In Progress** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Live focused test passed; isolated 5802 output matrix remains |
-| **40** | **In Progress** | **Review** | Make UI state, server ownership, and launch configuration reliable | Focused/UI gates passed; external-stop E2E and decomposition remain |
+| **39** | **Complete** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Live focused + isolated 5802 output matrix passed |
+| **40** | **Complete** | **Review** | Make UI state, server ownership, and launch configuration reliable | Mutation consistency, stop ownership, launch flags |
 | **41** | **Complete** | **Review** | Bound observability and normalize HTTP/UI update lifetimes | Paged logs, HTTP/1.1 reuse, lifecycle polling |
-| **42** | **In Progress** | **Review** | Align public documentation, shipped capabilities, and CI tooling | API/docs update complete; CI/Periphery work remains |
-| **43** | **Not Started** | **Review** | Full regression, live validation, and release-readiness closeout | Phases 35–42 |
+| **42** | **Complete** | **Review** | Align public documentation, shipped capabilities, and CI tooling | API/docs/CI/Periphery/SwiftLint |
+| **43** | **Complete** | **Review** | Full regression, live validation, and release-readiness closeout | Gate + isolated 5802 E2E + full local bench 2026-09-15 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3520,13 +3520,13 @@ Dependencies: Phases 35–41 so documentation describes final behaviour.
   disables it for fixtures; `ToolingConfigTests` scans Sources for
   `URL(string:)!`.
 
-Next: Phase 43 (review closeout and release-readiness gate).
+Phase 43 closeout completed the review track.
 
 ---
 
 ## Phase 43: Review Closeout and Release-Readiness Gate
 
-Status: **Not Started**
+Status: **Complete** (2026-09-15)
 
 Goal: prove the remediation track is complete without relying on a single
 agent's memory or a cached build.
@@ -3535,10 +3535,10 @@ Dependencies: Phases 35–42.
 
 ### Checklist
 
-- [ ] Re-read every P1–P3 and N1–N15 item in `REVIEW.md`. Add a disposition
+- [x] Re-read every P1–P3 and N1–N15 item in `REVIEW.md`. Add a disposition
   table to the review: fixed (test names/commit), accepted risk (owner/date),
   deferred upstream dependency (exact capability), or not applicable (evidence).
-- [ ] Run the full clean gate in the exact order below; capture exit status and
+- [x] Run the full clean gate in the exact order below; capture exit status and
   warning count in the Phase 43 note:
 
   ```bash
@@ -3552,35 +3552,84 @@ Dependencies: Phases 35–42.
   git diff --check
   ```
 
-- [ ] Run one isolated end-to-end server on a non-production port/config dir:
+- [x] Run one isolated end-to-end server on a non-production port/config dir:
   request body-limit cases, authenticated management/reload/shutdown, local and
   provider fixture request paths, MCP lifecycle, paginated logs, and clean
   shutdown. Record the port and shutdown confirmation without credentials.
-- [ ] Repeat the live MLX safety matrix from Phase 39 after all later changes:
+- [x] Repeat the live MLX safety matrix from Phase 39 after all later changes:
   AR, MTP, DFlash/DDTree where enabled, cancellation, idle eviction, and no
   retained session-cache model after unload.
-- [ ] Verify release documentation and `PLAN.md` phase tracker status. Move
+- [x] Verify release documentation and `PLAN.md` phase tracker status. Move
   genuinely upstream-gated work (only prefix-aware prefill/NAX) to Watch with
   its required upstream evidence; do not leave an implementation phase marked
   active without a next action.
 
 ### Completion criteria
 
-- [ ] No unresolved P1 finding remains.
-- [ ] Every P2/P3/N finding has a documented disposition and regression test or
+- [x] No unresolved P1 finding remains.
+- [x] Every P2/P3/N finding has a documented disposition and regression test or
   an explicit user-approved deferral.
-- [ ] No test server remains running; no real secret appears in git diff/status.
-- [ ] The final phase note is sufficient for a new agent to reproduce every
+- [x] No test server remains running; no real secret appears in git diff/status.
+- [x] The final phase note is sufficient for a new agent to reproduce every
   command, environment choice, decision, and known limitation.
+
+### Completion record (2026-09-15)
+
+Production 5801 / `LLMServerPlusUI.app` were stopped before live MLX. Isolated
+Release `llmserverplus` served `127.0.0.1:5802` from
+`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-phase43-5802` (`wired-limit 32768`,
+slots 3). No credentials were copied into the repo.
+
+Gate (exit 0 unless noted):
+
+| Command | Result | Warnings |
+| --- | --- | --- |
+| `swift build --build-tests` | pass | vMLX mutated-bundle creator warning only |
+| `swift test` | pass (all package targets) | same mutated-bundle warning |
+| `Scripts/xcode-mlx.sh test` | pass: 316 tests / 36 suites + 10 live | same |
+| `Scripts/xcode-mlx.sh test-ui` | pass: 16 tests / 3 suites | none material |
+| `swiftlint --strict` | 0 violations / 257 files | none |
+| `swiftformat --lint .` | 0/258 files require formatting | cache-write warning in sandbox only |
+| `Scripts/periphery-isolated.sh` | retain-check pass (70 unused reports; `handlePut`/`handlePatch` retained) | Periphery `--index-store-path` vs Xcode warning |
+| `git diff --check` | pass | none |
+
+`Scripts/periphery-isolated.sh` now passes `--enable-index-store` and an
+explicit `-index-store-path` so a fresh SwiftPM scratch actually indexes.
+`ToolingConfigTests` guards those flags.
+
+Isolated 5802 E2E (no secrets recorded): unauthenticated `/health` 200;
+`/settings` 401 without Bearer and 200 with the isolated token; raw HTTP
+`Content-Length: 67108865` → 413; loopback OpenAI-compatible fixture provider
+returned `fixture-ok`; stdio MCP (`/usr/bin/ruby` + echo script) connected on
+`GET /mcp/tools`, tool call succeeded, `DELETE` returned 204; `POST /v1/reload`
+returned `reloaded`; `/log?limit=2` newest-first with `nextCursor`,
+`limit=0` → 400.
+
+Live MLX safety matrix on the same 5802 process: greedy AR on Phi-mini;
+streaming client cancel after the first bytes; DFlash and DDTree on
+`mlx-community/Qwen3.6-27B-4bit` + `z-lab/Qwen3.6-27B-DFlash` (`block_size`
+16) with `activeDraftStrategy` `dflash`/`ddtree` and no fallback; MTP on
+`mlx-community/Qwen3.8-27B-4bit` + `Qwen3.8-27B-MTP-4bit` with strategy
+`mtp`; `POST /v1/models/unload` returned both 27B ids; cache
+`invalidations=3`, `availability=authoritative`. Idle eviction remains covered
+by `VMLXCacheCoordinatorIntegrationTests` in `Scripts/xcode-mlx.sh test`.
+
+Full local session bench: `OUT_PREFIX=results/2026-09-15-phase43-local-matrix`,
+`TIMEOUT=600`, 11/12 models 3/3. `AtomicChat/ornith-9b-MLX-8bit` is gone from
+disk (not a substitute for `ornith-ai/Ornith-1.5-35B-A3B-MLX`). Numbers and
+historical comparison are in `docs/benchmark-matrix.md`.
+
+Upstream-gated Watch items only: Phase 32 prefix-aware prefill; Phase 34 NAX
+metallib. The Review track has no remaining implementation phase.
 
 ---
 
 ## Handoff Checklist
 
-**Session 2026-09-15 (Phase 42 docs/tooling):** API manifest + capability
-honesty tests, macos-26 CI, isolated Periphery retain check, SwiftLint
-`force_unwrapping` for Sources. Next: Phase 43. Production 5801 was not
-taken down.
+**Session 2026-09-15 (Phase 43 closeout):** Review track 35–43 complete.
+Isolated 5802 E2E + live matrix + 11-model Release session bench recorded.
+Next: none on this track; Watch 32/34 remain upstream-gated. Restore
+production 5801 via `LLMServerPlusUI.app` after shutting down 5802.
 
 Before ending a session, ensure the active phase note includes:
 

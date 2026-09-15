@@ -180,6 +180,160 @@ struct RequestHandlerTests {
         #expect(status == .ok)
     }
 
+    @Test("request with Content-Length above limit returns 413")
+    func oversizedContentLengthReturns413() async throws {
+        let config = ServerConfig(port: 8080, listenHost: "127.0.0.1", maxBodySizeBytes: 1024)
+        let channel = try await makeChannel(config: config)
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Content-Length", "2048")]
+        )
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .payloadTooLarge)
+    }
+
+    @Test("accumulated body exceeding limit returns 413")
+    func oversizedAccumulatedBodyReturns413() async throws {
+        let config = ServerConfig(port: 8080, listenHost: "127.0.0.1", maxBodySizeBytes: 1024)
+        let channel = try await makeChannel(config: config)
+        let body = Data(repeating: 0x61, count: 2048)
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json")],
+            body: body
+        )
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .payloadTooLarge)
+    }
+
+    @Test("body within limit is accepted normally")
+    func bodyWithinLimitIsAccepted() async throws {
+        let config = ServerConfig(port: 8080, listenHost: "127.0.0.1", maxBodySizeBytes: 4096)
+        let channel = try await makeChannel(config: config)
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Content-Length", String(body.count))],
+            body: body
+        )
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+    }
+
+    @Test("body exactly at limit is accepted")
+    func acceptsBodyExactlyAtLimit() async throws {
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+        let config = ServerConfig(port: 8080, listenHost: "127.0.0.1", maxBodySizeBytes: body.count)
+        let channel = try await makeChannel(config: config)
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Content-Length", String(body.count))],
+            body: body
+        )
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+    }
+
+    @Test("malformed Content-Length falls back to cumulative accounting")
+    func malformedContentLengthFallsBackToCumulativeAccounting() async throws {
+        let config = ServerConfig(port: 8080, listenHost: "127.0.0.1", maxBodySizeBytes: 4096)
+        let channel = try await makeChannel(config: config)
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Content-Length", "not-a-number")],
+            body: body
+        )
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+    }
+
+    @Test("rejected accumulated body does not dispatch to model service")
+    func rejectedBodyDoesNotDispatchModelService() async throws {
+        let config = ServerConfig(port: 8080, listenHost: "127.0.0.1", maxBodySizeBytes: 1024)
+        let modelService = StubModelService()
+        let channel = try await makeChannel(modelService: modelService, config: config)
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text(String(repeating: "x", count: 2048)))]
+        ))
+        #expect(body.count > 1024)
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json")],
+            body: body
+        )
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .payloadTooLarge)
+        #expect(await modelService.lastPriority == nil)
+    }
+
+    @Test("connection closes after rejection and no further response is emitted")
+    func connectionClosesAfterRejectedBody() async throws {
+        let config = ServerConfig(port: 8080, listenHost: "127.0.0.1", maxBodySizeBytes: 1024)
+        let channel = try await makeChannel(config: config)
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Content-Length", "2048")]
+        )
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .payloadTooLarge)
+        try await channel.writeInbound(HTTPServerRequestPart.end(nil))
+        let trailingStatus = try await pollStatus(channel: channel, timeoutMs: 100)
+        #expect(trailingStatus == nil)
+        #expect(!channel.isActive)
+    }
+
+    @Test("a fresh channel serves requests after another connection was rejected")
+    func freshChannelServesAfterRejection() async throws {
+        let config = ServerConfig(port: 8080, listenHost: "127.0.0.1", maxBodySizeBytes: 1024)
+        let rejected = try await makeChannel(config: config)
+        try await sendRequest(
+            channel: rejected,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Content-Length", "2048")]
+        )
+        #expect(try await pollStatus(channel: rejected) == .payloadTooLarge)
+
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+        let fresh = try await makeChannel(config: config)
+        try await sendRequest(
+            channel: fresh,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Content-Length", String(body.count))],
+            body: body
+        )
+        #expect(try await pollStatus(channel: fresh) == .ok)
+    }
+
     @Test("channel inactive cancels in-flight streaming request promptly")
     func channelInactiveCancelsStreamingRequest() async throws {
         let modelService = SlowStreamingModelService()
@@ -230,15 +384,16 @@ struct RequestHandlerTests {
 private func makeChannel(
     modelService: (any ModelService)? = nil,
     localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
-    diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil
+    diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil,
+    config: ServerConfig? = nil
 ) async throws -> NIOAsyncTestingChannel {
     let resolved: any ModelService = modelService ?? StubModelService()
     let loop = NIOAsyncTestingEventLoop()
-    let config = ServerConfig(port: 8080, listenHost: "127.0.0.1")
+    let effectiveConfig = config ?? ServerConfig(port: 8080, listenHost: "127.0.0.1")
     let channel = try await NIOAsyncTestingChannel(loop: loop) { channel in
         let handler = RequestHandler(
             modelService: resolved,
-            config: config,
+            config: effectiveConfig,
             eventLoop: loop,
             mcpService: nil,
             localModelLister: localModelLister,

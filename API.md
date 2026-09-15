@@ -420,6 +420,10 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 
 `apiKey` — inline key. `env` — map of env var names to values; leave value empty to read from the process environment. At least one auth source is required.
 
+`POST /providers` validates `baseURL` and rejects the request with `400` when it is empty, not a parseable URL with a host, or uses a scheme other than `http`/`https`; the previously stored configuration is left unchanged.
+
+**Request body limit:** every endpoint rejects request bodies larger than `maxBodySizeBytes` (default 64 MiB, minimum 1024 bytes; see Settings) with `413 Payload Too Large` and closes the connection. The declared `Content-Length` is checked before the body is read, and streamed/chunked bodies are rejected as soon as cumulative bytes exceed the limit.
+
 **Response** `GET /providers/health`:
 ```json
 {
@@ -477,6 +481,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "localPrefillStepSize": null,
   "localWiredLimitMB": null,
   "localStreamMode": "scoped_new_stream",
+  "maxBodySizeBytes": 67108864,
   "runtimeProfile": "balanced",
   "speculativeDecodingProfile": "off",
   "speculativeBlockSize": 4,
@@ -525,6 +530,7 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `localPrefillStepSize`: Override the prefill chunk size used for long prompts.
 - `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 26+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
 - `localStreamMode`: Local MLX stream mode. Values are `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. The default is `"scoped_new_stream"`; alternate modes are exposed for benchmarking and diagnostics and do not change the production execution path until validated.
+- `maxBodySizeBytes`: Maximum accepted HTTP request body size in bytes. Default 67108864 (64 MiB); values below 1024 are clamped to 1024. Oversized requests receive `413 Payload Too Large`.
 - `runtimeProfile`: Local runtime profile. Values are `"fast"`, `"balanced"`, `"long_context"`, or `"agent"`. The default is `"balanced"`. Profile defaults are applied before the advanced local runtime override fields above, so explicit numeric overrides still win. For a documented agent workload preset (Qwen 3.8 MTP, prefix cache, wired limit), see `docs/agent-serving.md` and `config/agent-serving.example.json`.
 - `speculativeDecodingProfile`: Local speculative decoding profile. Values are `"off"`, `"auto"`, `"mtp"`, `"dflash"`, and `"ddtree"`; the safe default is `"off"`. `"auto"` prefers in-checkpoint MTP when the target declares and retains MTP heads, then a discovered MTP sidecar (`{stem}-MTP-bf16` before `{stem}-MTP-{target-quant}`), otherwise a validated DFlash/draft-model naming pair. Configured `draftModelPaths` still win.
 - `speculativeBlockSize`: Default speculative draft width for local MTP/DFlash/DDTree (integer `1`–`8`, default `4`). Request `block_size` overrides this per call. Values outside the range are clamped.

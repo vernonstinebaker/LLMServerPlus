@@ -77,3 +77,19 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         return nil
     }
 }
+
+public extension RemoteProviderConfig {
+    /// Validates that `baseURL` is a well-formed HTTP(S) URL with a non-empty
+    /// host. Returns a human-readable error or `nil` when valid.
+    static func validateBaseURL(_ raw: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "base URL is empty" }
+        guard let url = URL(string: trimmed), url.host != nil else {
+            return "base URL is not a valid URL: \(trimmed)"
+        }
+        guard url.scheme == "http" || url.scheme == "https" else {
+            return "base URL scheme must be http or https: \(trimmed)"
+        }
+        return nil
+    }
+}

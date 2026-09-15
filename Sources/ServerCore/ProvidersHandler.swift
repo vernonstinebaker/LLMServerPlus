@@ -91,6 +91,9 @@ struct ProvidersHandler {
         guard let provider = try? JSONCoding.decode(RemoteProviderConfig.self, from: body) else {
             return (.badRequest, #"{"error":"invalid JSON"}"#)
         }
+        if let urlError = RemoteProviderConfig.validateBaseURL(provider.baseURL) {
+            return (.badRequest, #"{"error":"\#(urlError)"}"#)
+        }
         let config = currentConfig()
         var providers = config.providers.filter { $0.name != provider.name }
         providers.append(provider)

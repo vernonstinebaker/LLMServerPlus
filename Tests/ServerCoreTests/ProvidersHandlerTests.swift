@@ -73,6 +73,45 @@ struct ProvidersHandlerTests {
         #expect(status.code == 400)
     }
 
+    @Test("POST provider with invalid base URL returns 400 and persists nothing")
+    func upsertProviderInvalidBaseURLReturns400() async {
+        let config = ServerConfig()
+        let spy = ConfigSpy()
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let body = #"{"name":"bad","baseURL":"not a url","enabled":true}"#
+        let (status, responseBody) = await handler.handleUpsert(body: body.data(using: .utf8))
+        #expect(status.code == 400)
+        #expect(responseBody.contains("not a valid URL"))
+        let received = await spy.received
+        #expect(received == nil)
+    }
+
+    @Test("POST provider with non-http scheme returns 400")
+    func upsertProviderNonHTTPSchemeReturns400() async {
+        let config = ServerConfig()
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { _ in config })
+        let body = #"{"name":"bad","baseURL":"ftp://files.example.com","enabled":true}"#
+        let (status, responseBody) = await handler.handleUpsert(body: body.data(using: .utf8))
+        #expect(status.code == 400)
+        #expect(responseBody.contains("scheme"))
+    }
+
+    @Test("provider base URL validation accepts http and https hosts")
+    func baseURLValidationAcceptsHTTPAndHTTPS() {
+        #expect(RemoteProviderConfig.validateBaseURL("https://api.openai.com") == nil)
+        #expect(RemoteProviderConfig.validateBaseURL("http://localhost:8080") == nil)
+    }
+
+    @Test("provider base URL validation rejects empty, malformed, and non-http values")
+    func baseURLValidationRejectsInvalid() {
+        #expect(RemoteProviderConfig.validateBaseURL("   ") != nil)
+        #expect(RemoteProviderConfig.validateBaseURL("not a url") != nil)
+        #expect(RemoteProviderConfig.validateBaseURL("ftp://files.example.com") != nil)
+    }
+
     @Test("DELETE provider removes provider by name and returns 204")
     func deleteProviderReturns204() async {
         let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")

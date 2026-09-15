@@ -20,7 +20,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-08-30.
+Last audited: 2026-09-15 (code-review remediation plan added from `REVIEW.md`).
 
 Current branch: `main`.
 
@@ -57,7 +57,13 @@ Recent validation:
   a decode-only bench (`2026-08-22-decode`: serial 13.8 vs MTP 21.5 tok/s
   median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
-**Active workstream:** `mlx-serve` Parity Track (Phases 30–34). Phase 30 is In Progress **only as a retarget**: do not implement the original `BatchedInferenceState` / direct-SDPA checklist. Previous tracks: mlx.fast Qwen 3.8 speculative track Phases 25–28 complete (2026-08-22), JIT track Phases 18–24 complete (2026-08-19).
+**Active workstream:** **Review Remediation Track (Phases 35–43)**. It is the
+authoritative implementation sequence for every actionable finding in
+[`REVIEW.md`](REVIEW.md), and it takes precedence over new feature work. The
+mlx-serve work is historical: Phase 30 is complete, Phase 32 is upstream-gated
+and must not be expanded until its safety remediation in Phase 39 is complete,
+and Phase 34 remains a watch item. Previous tracks: mlx.fast Qwen 3.8
+speculative track Phases 25–29 complete, JIT track Phases 18–24 complete.
 
 **mlx-serve Parity context (2026-08-30):** A Zig `mlx-serve` vs Swift `llmserverplus` comparison on `Qwen3.8-27B-4bit` reported ~45–55% lower warm TTFT (212 ms vs 478 ms) and ~3.2× aggregate throughput under 4 streams (32.1 vs 10.1 tok/s). Keep those numbers as an external benchmark, not as a license to reimplement serving primitives that already exist. Codebase audit the same day: vMLX `BatchEngine`, prefix `CacheCoordinator`, native MTP, pooled `JSONCoding` SSE, and Phase 27 draft telemetry are already wired. Phases 32–33 as written duplicate 12–14 and 25–28. Phase 34 is an MLX-core/NAX packaging change, not a Phase 30 child. See **mlx-serve Parity Track** before Phase 30.
 
@@ -283,9 +289,18 @@ product decision before starting.
 | **29** | **Complete** | **mlx.fast** | DFlash 2 (eager, greedy, text-only) | 1.36-1.48x on 4-bit; 2026-09-13 |
 | **30** | **Complete** | **mlx-serve Parity** | Multi-stream decode via existing `BatchEngine` (retarget) | C/A 2.49× 2026-09-13 |
 | **31** | **Skipped** | **mlx-serve Parity** | Tokenizer LRU only if measured; SSE encoder already pooled | Profiled out 2026-09-13 (prefill dominates TTFT) |
-| **32** | **Not Started** | **mlx-serve Parity** | Remaining prefix-cache misses (do not add a second store) | Phase 12 |
+| **32** | **Watch** | **mlx-serve Parity** | Upstream prefix-aware prefill only; do not extend current carried-cache route | Phase 39 safety remediation |
 | **33** | **Superseded** | **mlx-serve Parity** | Native MTP already shipped in 25–28 | Phase 25–28 |
 | **34** | **Watch** | **mlx-serve Parity** | macOS 26.2 NAX metallib (M5; mlx-swift/MLX core) | Phase 11 |
+| **35** | **Complete** | **Review** | Bound HTTP input and make malformed configuration recoverable | None |
+| **36** | **Not Started** | **Review** | Make live configuration, reload, and shutdown coherent | Phase 35 |
+| **37** | **Not Started** | **Review** | Make provider routing lossless, typed, and cancellation-safe | Phase 35 |
+| **38** | **Not Started** | **Review** | Give MCP transport and management secrets owned lifetimes | Phase 36 |
+| **39** | **Not Started** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Phase 36 |
+| **40** | **Not Started** | **Review** | Make UI state, server ownership, and launch configuration reliable | Phase 36, 38 |
+| **41** | **Not Started** | **Review** | Bound observability and normalize HTTP/UI update lifetimes | Phase 35, 36, 40 |
+| **42** | **Not Started** | **Review** | Align public documentation, shipped capabilities, and CI tooling | Phases 35–41 |
+| **43** | **Not Started** | **Review** | Full regression, live validation, and release-readiness closeout | Phases 35–42 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -2806,6 +2821,585 @@ Scripts/xcode-mlx.sh test
 
 ---
 
+## Review Remediation Track (Phases 35–43)
+
+This track implements the actionable findings in `REVIEW.md` as of HEAD
+`6883a3c`. It is intentionally corrective, not a feature roadmap. Do not
+start a later phase because its code looks small: the ordering protects API
+compatibility, secrets, and live MLX state.
+
+### Track rules and completion ledger
+
+1. Before any phase, read the matching finding(s) in `REVIEW.md`, this entire
+   phase, `AGENTS.md`, and the listed source and test files. Re-run `rg` for
+   the existing implementation; line numbers may have moved.
+2. Set the phase to **In Progress** in the tracker and add a dated phase note
+   before editing. Preserve this plan's historical notes; append rather than
+   replacing them.
+3. Use red → green → refactor. A red test must demonstrate the reviewed
+   behaviour, not merely execute the new helper. Add test names and command
+   results to the phase note as soon as they exist.
+4. Keep public behaviour compatible unless this plan explicitly calls for a
+   documented policy change. For a choice marked **Decision**, stop after the
+   red tests and record the alternatives; do not guess a product/security
+   policy.
+5. Every HTTP change needs an endpoint-level test through NIO or a real
+   isolated server. Every stream change needs an early-termination test. Every
+   config change needs persistence-failure and reload tests. Every UI change
+   needs a view-model test and `Scripts/xcode-mlx.sh test-ui` where practical.
+6. At a phase boundary, update: tracker status, the phase note, `REVIEW.md`
+   disposition (fixed / accepted / deferred with rationale), API/docs, and
+   tests. No phase is complete with an unexplained warning or an active test
+   server.
+
+### Shared test and environment conventions
+
+- Use fixture URLs and tokens only (`https://example.invalid`, `test-token`);
+  never put a real provider or MCP credential in source, logs, snapshots, or
+  plan notes.
+- For tests that bind NIO, allocate an unused loopback port and an isolated
+  `LLMSERVERPLUS_CONFIG_DIR`. Send `POST /v1/shutdown` and assert process exit
+  in `defer`; never stop a production server with `pkill`.
+- Prefer focused red/green commands first, then run the phase gate. Examples:
+
+  ```bash
+  swift test --filter ServerCoreTests
+  swift test --filter ProviderTests
+  swift test --filter IntegrationTests
+  Scripts/xcode-mlx.sh test-ui
+  ```
+
+- “No compiler warnings” means a clean `swift build --build-tests` for code
+  touched by the phase. Baseline warnings may only be carried temporarily when
+  recorded by file/line and when the phase did not touch that area; Phase 39
+  owns eliminating the current inventory.
+- Treat Periphery as diagnostic until Phase 42 creates an isolated, reproducible
+  index. Do not delete a declaration solely because the current scan calls it
+  unused.
+
+### Finding-to-phase map
+
+| Review items | Owning phase | Completion evidence |
+| --- | --- | --- |
+| P1 request buffering; URL validation ingress | 35 | 413/400 integration tests, bounded allocation path |
+| P1 configuration isolation; N4 reload; N5 shutdown | 36 | race/lifecycle integration tests, response-before-stop test |
+| P1 remote controls; N8/N9 provider behaviour | 37 | per-provider request-body and stream-contract tests |
+| P2 MCP cancellation; P2 secrets; N6/N10 | 38 | owned proxy lifecycle and authenticated-management tests |
+| P2 compiler warnings; N1/N2/N3/N7 | 39 | safe cache posture, owned streams, live MLX gate, warning-free build |
+| N11/N12 and UI state ownership | 40 | view-model/process tests and UI gate |
+| P2 logs; P3 HTTP reuse/UI churn; N15 | 41 | pagination, same-connection, polling/observation tests |
+| N13/N14, Periphery, CI, docs | 42 | CI-equivalent tooling and documented capability matrix |
+| All findings | 43 | full release gate and explicit review disposition |
+
+---
+
+## Phase 35: HTTP Admission Control and Configuration-Input Validation
+
+Status: **Complete** (2026-09-15)
+
+**Policy decisions recorded:** the body limit is a persisted `ServerConfig`
+value, `maxBodySizeBytes` (default 67,108,864 bytes = 64 MiB, floor 1024),
+patchable through `/settings`; the reject policy is `413 Payload Too Large`
+followed by connection close, matching the server-wide `Connection: close`
+response semantics. `RequestState.rejected` suppresses `.end` dispatch after a
+mid-message rejection. Provider URL validation lives in
+`RemoteProviderConfig.validateBaseURL` (empty, non-URL, hostless, and
+non-http/https values are rejected); Phase 37 must reuse this helper for
+endpoint construction rather than re-parsing URLs.
+
+Review scope: P1 unbounded request buffering; P1 malformed provider URLs at
+the configuration boundary.
+
+Goal: no unauthenticated or chunked request can make the NIO server allocate
+unbounded memory, and invalid provider configuration is rejected before a
+later provider code path can trap.
+
+**Owned files (inspect before editing):**
+
+- `Sources/ServerCore/RequestHandler.swift`, `Router.swift`, and request tests
+- `Sources/ServerCore/ProvidersHandler.swift`
+- `Sources/LLMServerModels/ServerConfig.swift` and `RemoteProviderConfig.swift`
+- `Tests/ServerCoreTests/*RequestHandler*`, `*ProvidersHandler*`, and
+  `Tests/IntegrationTests/*`
+
+### TDD checklist
+
+- [ ] **Decision:** select and document one conservative default maximum body
+  size, whether it is a fixed server limit or persisted `ServerConfig` value,
+  and any endpoint-specific exception. Do not add a public setting without a
+  migration/API documentation decision.
+- [ ] Add red NIO/integration tests named for the behaviour, including:
+  `rejectsDeclaredBodyLargerThanLimitBeforeAllocation`,
+  `rejectsChunkedBodyWhenCumulativeBytesExceedLimit`,
+  `acceptsBodyExactlyAtLimit`, `rejectsMalformedOrNegativeContentLength`, and
+  `releasesRequestStateAfterRejectedBody`.
+- [ ] Make each oversized case assert `413 Payload Too Large`, a closed or
+  safely drained connection according to the chosen policy, and that route
+  dispatch/model service was not called. Include an unauthenticated request to
+  prove allocation is not performed before admission control.
+- [ ] Implement header validation before preallocation and cumulative byte
+  accounting before appending a chunk. Reset request state on every reject;
+  ensure normal empty and streaming requests retain existing semantics.
+- [ ] Add red provider-upsert tests for malformed base URLs, unsupported scheme
+  (if HTTPS-only is selected), invalid host, and a valid loopback test URL.
+  Assert a `400` and that the previous configuration remains unchanged.
+- [ ] Centralize URL parsing/normalization in a throwing configuration helper;
+  Phase 37 must use the same helper for endpoint construction. Do not leave
+  validation only in a health probe.
+
+### Acceptance and handoff
+
+- [ ] No `Content-Length` or chunked body can exceed the selected bound.
+- [ ] Provider upsert cannot persist a value that later reaches `URL(string:)!`.
+- [ ] Focused ServerCore and Integration tests pass; `swift build` is clean for
+  touched code; `API.md` states any public limit or validation rule.
+- [ ] Record the selected size/policy and exact tests in the phase note so
+  Phase 37 does not re-parse URLs differently.
+
+---
+
+## Phase 36: Coherent Live Configuration, Reload, and Shutdown
+
+Status: **Not Started**
+
+Review scope: P1 unsafe `ConfigBox`/stale handler dependencies; N4 reload
+overwriting disk; N5 response lost to `exit(0)`.
+
+Dependencies: Phase 35.
+
+Goal: all routes observe a safe, defined configuration/dependency snapshot;
+SIGHUP, CLI reload, and HTTP reload share one disk-backed behaviour; shutdown
+reliably acknowledges before teardown.
+
+**Owned files:** `LLMServer.swift`, `RequestHandler.swift`,
+`LifecycleHandler.swift`, `SettingsHandler.swift`, `CLICommandRunner.swift`,
+and lifecycle/config integration tests.
+
+### TDD checklist
+
+- [ ] Write red tests for a config mutation racing requests on more than one
+  connection. Assert each request sees one complete snapshot, never a mixture
+  of old auth/CORS/service state.
+- [ ] Write a persistent-MCP/keep-alive test proving the documented policy for
+  a reload: either it receives a defined new snapshot at its next request or
+  it is deliberately drained. Do not rely on ordinary JSON connection close to
+  hide this behaviour.
+- [ ] Write `httpReloadLoadsDiskConfigWithoutPersistingConnectionSnapshot`:
+  edit the isolated config file, issue HTTP/CLI reload, and assert the disk
+  value becomes live without being overwritten. Add malformed-disk-config and
+  persistence-failure variants that return a meaningful non-2xx error.
+- [ ] Write `shutdownFlushes200BeforeServerStops` using a real socket. The
+  client must receive the documented JSON response; a connection reset after a
+  successful response is acceptable only if explicitly tested. Add a CLI test
+  that treats the acknowledged shutdown as success.
+- [ ] Replace the unsynchronized `@unchecked Sendable` mutable box with a
+  single safe snapshot/lifetime mechanism. The implementation may use an actor
+  bridge or a lock-protected immutable snapshot, but it must not expose mutable
+  `ServerConfig` directly to NIO closures.
+- [ ] Create one internal reload operation: load + validate candidate config,
+  build replacement dependencies, persist successfully, atomically publish,
+  then retire old MCP/services by the chosen drain policy. SIGHUP and HTTP
+  reload must call it; `applyConfig` must not publish before a failed persist.
+- [ ] Schedule shutdown only after the response write/flush completes. Keep
+  process termination at the executable boundary rather than making a route
+  call `exit(0)` before its response exists.
+
+### Acceptance and handoff
+
+- [ ] `ConfigBox` is removed or no longer mutable/unchecked across domains.
+- [ ] Reload behaviour is identical through SIGHUP and `/v1/reload`, and is
+  documented in `API.md` and CLI help.
+- [ ] Existing streams/services have an explicit, tested retirement policy.
+- [ ] ServerCore/Integration tests plus `swift test` pass. Record the chosen
+  snapshot/drain design for Phases 38, 40, and 41.
+
+---
+
+## Phase 37: Provider Contract Fidelity and Stream Ownership
+
+Status: **Not Started**
+
+Review scope: P1 dropped controls and provider URL traps; N8 streaming tool
+deltas; N9 health, type, embeddings, priority, and Gemini system mapping;
+provider-side portion of N3 cancellation.
+
+Dependencies: Phase 35. Coordinate with Phase 38 before changing shared HTTP
+credential handling.
+
+**Owned files:** `ModelServiceRouter.swift`, `ModelService.swift`,
+`ProviderFactory.swift`, all three provider implementations and format mappers,
+`HTTPTransport.swift`, provider DTOs, `RemoteProviderConfig.swift`, and
+`Tests/ProviderTests`/`Tests/ServerCoreTests`.
+
+### TDD checklist
+
+- [ ] **Decision:** add an explicit persisted provider protocol/type with a
+  backward-compatible decode migration from legacy name inference, or retain
+  inference as a documented deliberate policy. Do not silently change an
+  existing custom provider from OpenAI-compatible to another protocol.
+- [ ] Build a table-driven request fixture containing every accepted
+  `ChatCompletionRequest` control: session/cache identifiers, penalties,
+  sampling, stopping, tools/tool choice, response format, reasoning, logprobs,
+  draft controls, thinking budget, and priority. Add one body-inspection test
+  for the router plus each provider protocol.
+- [ ] For OpenAI-compatible upstreams, assert a lossless request copy except
+  provider-prefix removal and required `stream` change. For Anthropic/Gemini,
+  assert either a correct protocol mapping or a structured, documented
+  unsupported-parameter error—never silent loss.
+- [ ] Add tool tests: outbound Anthropic `tools`/`tool_choice`, outbound Gemini
+  function declarations/calling if supported, and a server-side MCP/agent-loop
+  regression proving normalized tool events reach the caller.
+- [ ] Add Gemini system-message tests that assert `systemInstruction` instead
+  of converting system turns into user turns.
+- [ ] Introduce a stream-specific OpenAI delta DTO with optional tool-call
+  fields/index. Add fragmented `id`/`name`/arguments SSE fixtures, an upstream
+  `{error: ...}` fixture, malformed event fixture, and completion fixture.
+  Accumulate fragments only where the API requires accumulation; do not decode
+  incremental data through the final `ToolCall` DTO.
+- [ ] Give `HTTPTransport` and every provider wrapping stream a cancellation
+  owner (`onTermination` or structured task). Add a test whose consumer stops
+  early and asserts upstream iteration/task cancellation, not merely that the
+  client stops receiving chunks.
+- [ ] Make provider health probes protocol-specific, use correct auth and
+  endpoint paths, and classify only 2xx as healthy. Test 401/403/404/429/5xx
+  distinctly.
+- [ ] Route priority overloads through `ModelServiceRouter` to local services
+  and define remote-provider priority handling. For remote embeddings, either
+  implement forwarding or return a documented client-facing 4xx capability
+  error; remove the opaque `NSError(501)` surface.
+- [ ] Replace every forced URL interpolation with Phase 35's validated
+  components/path/query construction. Test reserved key/model characters.
+
+### Acceptance and handoff
+
+- [ ] Every accepted request field is forwarded, mapped, or rejected explicitly
+  with a contract test naming the outcome.
+- [ ] Streamed tool calls and provider error events are observable to callers.
+- [ ] No force-unwrapped URL construction remains in provider code.
+- [ ] Provider unit tests, ServerCore routing tests, `swift test`, and
+  `swiftlint --strict` pass. Update `API.md` capability/unsupported-field
+  documentation before marking complete.
+
+---
+
+## Phase 38: MCP Proxy Lifecycle and Management-Secret Boundaries
+
+Status: **Not Started**
+
+Review scope: P2 MCP stream detachment; P2 plaintext/overexposed credentials;
+N6 per-request SDK server; N10 management API and loopback trust.
+
+Dependencies: Phase 36. Phase 37 must declare any provider credential contract
+that management endpoints expose.
+
+**Owned files:** `MCPService.swift`, `MCPTransportAdapter.swift`,
+`RequestHandler.swift`, `SettingsHandler.swift`, `ProvidersHandler.swift`,
+`MCPServersHandler.swift`, UI/CLI management HTTP clients, persistence code,
+and MCP integration tests.
+
+### TDD checklist
+
+- [ ] Add a production-service lifecycle test modeled on the existing
+  `StubProxyMCPService`: repeated proxy requests use one retained SDK `Server`
+  and transport; server stop cancels the owner task and calls `server.stop()`.
+  Add counters/test seams only where necessary to prove no per-request server
+  creation.
+- [ ] Add disconnected-stream tests for the MCP adapter. Assert channel
+  inactivity cancels the forwarding task and the source stream, and that no
+  write is scheduled afterwards. Cover upstream error and normal completion.
+- [ ] **Decision:** retain POST-only stateless MCP (the currently documented
+  contract) or adopt Streamable-HTTP SSE/GET. If POST-only remains, reject
+  incompatible negotiation clearly and remove the misleading unconditional
+  `Accept` rewrite; if the contract expands, add protocol-level GET/SSE tests
+  and update API/README clients together.
+- [ ] Implement a single owned proxy server/transport in `startProxyServer` and
+  a symmetric `stopProxyServer`; remove the empty no-op lifecycle call and the
+  per-request detached `waitUntilCompleted()` task.
+- [ ] Add red serialization tests asserting `GET /settings`, `/providers`, and
+  `/mcp/servers` never disclose auth tokens, API keys, environment values, or
+  MCP headers. Define separate redacted response DTOs rather than relying on
+  `Codable` configuration types.
+- [ ] **Decision:** preserve the existing ADR permitting config/env secrets,
+  but choose the operational mitigation: enforced owner-only permissions,
+  Keychain references, or both. Record compatibility/migration behaviour. At
+  minimum, test newly written config permissions and the environment-variable
+  path without exposing values.
+- [ ] Add management-client tests for Bearer authentication from UI and CLI when
+  `trustLoopback` is false. Test loopback trusted/untrusted, remote exposed
+  access, absent/wrong token, and state-changing cross-origin requests.
+- [ ] Replace permissive CORS-as-decoration with the decided policy for exposed
+  management routes. Origin headers alone are not authentication; enforce auth
+  and, if selected, reject disallowed browser origins before dispatch.
+
+### Acceptance and handoff
+
+- [ ] Every task/SDK server created for MCP has a named owner and a stop path.
+- [ ] Management GET responses are redacted, while UI editing flows still work
+  without reintroducing secrets through another endpoint.
+- [ ] `trustLoopback: false` is usable by both UI and CLI with Bearer auth.
+- [ ] MCP integration tests, security route tests, and a clean focused build
+  pass. Document the final MCP negotiation and secret-storage policy.
+
+---
+
+## Phase 39: Local Inference Safety, Carried Cache, and DFlash Wiring
+
+Status: **Not Started**
+
+Review scope: P2 compiler/concurrency warnings; N1 carried-cache correctness;
+N2 dead consumer; N3 inference task ownership; N7 DFlash/DDTree bypass.
+
+Dependencies: Phase 36. This phase owns the safety correction to historical
+Phase 32 and must complete before any new cache or speculative-decoding work.
+
+**Safety invariant:** the server must never reuse a KV cache unless the cache,
+state, and ledger are known to represent exactly the token prefix supplied to
+the next decode. A cache optimization with no measurable win is optional; a
+wrong-output or retained-model risk is not.
+
+### TDD checklist
+
+- [ ] Start with red tests for: empty `sessionId` does not share a cache; same
+  session with a changed prompt hint cannot reuse a mismatched entry; a completed
+  turn records a ledger including generated tokens; cancellation/error removes
+  or invalidates its entry; two same-session requests cannot mutate the same
+  cache concurrently; unload and idle eviction release all session entries.
+- [ ] Add an owned-stream test proving `activeGenerations` remains positive
+  until the consumer finishes/cancels and that idle eviction cannot run during
+  a live iterator. Add corresponding tests for `streamRuntimeEvents` and every
+  generation task currently discarded with `_ =`.
+- [ ] **Decision, default safe action:** because the current carried route does
+  not improve TTFT and its ledger/cache relation is not correct, disable it for
+  production requests (while retaining the existing vMLX `CacheCoordinator`
+  cache). Do this before attempting an upstream-dependent redesign. Record the
+  feature status in diagnostics/API as unavailable rather than pretending a
+  session hit occurred.
+- [ ] Delete `consumeCarriedGeneration` unless the red tests prove a fully
+  owned, correct terminal-commit design. Never wire its empty-cache entry as a
+  shortcut.
+- [ ] If a future upstream exposes prefix-aware prefill, create a separate
+  design note and re-enable only after the above tests, a lossless greedy-output
+  comparison, and a live turn-2 TTFT improvement. Do not use a per-turn prompt
+  hash and empty `sessionId` as the reuse identity.
+- [ ] Add `onTermination`/structured ownership to all local generation streams;
+  then run the equivalent provider cancellation tests from Phase 37.
+- [ ] For DFlash v1/DDTree, write an instrumentation test proving the selected
+  iterator/engine consumes the requested draft strategy. Then either route to
+  the `usesBlockDiffusion` path or reject/disable the advertised profile. Do
+  not set diagnostics to an active strategy until execution consumed it.
+- [ ] Remove dead `BatchEngine` creation if the direct path is selected, and
+  eliminate unused locals/`try`/`await` reported in review.
+- [ ] Resolve all strict-concurrency warnings by narrowing ownership crossings;
+  do not silence them with broader `nonisolated(unsafe)` or `@unchecked
+  Sendable`. Add test coverage for each changed stream boundary.
+
+### Live validation and acceptance
+
+- [ ] Run `swift build --build-tests` with no project-source warnings.
+- [ ] Run focused cache, DFlash, stream-ownership, and diagnostics tests, then
+  `swift test`.
+- [ ] Stop any production model server, run `Scripts/xcode-mlx.sh test`, and
+  run a documented isolated 5802 live test. Compare greedy output before/after
+  for AR, MTP, DFlash, and DDTree where supported; shut down 5802 cleanly.
+- [ ] Update Phase 32's historical note: it remains an upstream watch item, not
+  an active production carried-cache implementation. Record the exact upstream
+  capability needed to revisit it.
+
+---
+
+## Phase 40: UI Configuration Consistency and Process Ownership
+
+Status: **Not Started**
+
+Review scope: N11 stale `editableConfig`; N12 stop/cancel/restart/launch flag
+gaps; the configuration portion of P3 UI maintainability.
+
+Dependencies: Phases 36 and 38.
+
+**Owned files:** `MenuBarViewModel.swift`, `MenuBarController.swift`,
+`ServerLaunchCommandBuilder.swift`, `DetachedServerController.swift`, UI tests,
+and XCUITests where native behaviour is required.
+
+### TDD checklist
+
+- [ ] Add a view-model regression test for add/edit/remove/reorder provider →
+  Save Settings and add/edit/remove MCP → Save Settings. Assert both
+  `config` and `editableConfig` retain the same provider/MCP values and no key
+  is dropped.
+- [ ] Add tests for local persistence success + live mutation failure. Choose
+  and document one policy: rollback disk/UI, retain a clearly marked pending
+  change, or surface failure without claiming success. Remove `try?` paths that
+  make an unsuccessful server mutation look successful.
+- [ ] Add a start-flow test proving post-start setup does not re-save a stale
+  editable configuration. Add cancellation after detached launch and assert the
+  obtained handle is stopped/reaped.
+- [ ] Add tests for a CLI-started reachable server: UI Stop sends authenticated
+  `/v1/shutdown` when it owns no child handle, refreshes state, and does not
+  leave an orphan. Cover an unreachable endpoint and an owned handle separately.
+- [ ] Add bounded-retry/backoff tests for unexpected child exit; verify explicit
+  user stop/cancel never triggers restart.
+- [ ] Extend launch-command tests for every supported server resource option
+  (`maxConcurrentInferenceSlots`, queue depth, wired limit, exposure and model
+  directory), or explicitly remove unsupported UI controls. Do not let UI argv
+  silently diverge from the persisted config.
+- [ ] Begin decomposition only after these behavioural tests pass: move HTTP
+  clients/persistence/process supervision out of the 1,001-line observable
+  type, retain `@MainActor`, and pass narrow state/actions to views. Do not
+  change `@ObservedObject` ownership merely to reduce redraws.
+
+### Acceptance and handoff
+
+- [ ] Every mutation has one documented source-of-truth transition across disk,
+  editable UI state, displayed state, and live server.
+- [ ] Stop/cancel owns all processes it starts and can request shutdown of a
+  reachable external server with the chosen authorization policy.
+- [ ] Focused UITests, `swift test`, and `Scripts/xcode-mlx.sh test-ui` pass.
+
+---
+
+## Phase 41: Bounded Observability, HTTP Reuse, and UI Update Cadence
+
+Status: **Not Started**
+
+Review scope: P2 unbounded inference log; P3 forced connection close and
+inconsistent MCP policy; P3 coarse observation; N15 polling churn/log payloads.
+
+Dependencies: Phases 35, 36, and 40.
+
+### TDD checklist
+
+- [ ] Define a versioned log query contract (`limit`, cursor and/or `since`) and
+  response metadata. Add store/endpoint tests for newest-first order,
+  deterministic cursor continuation, maximum page size, empty result, and
+  invalid query values. Never load/serialize all historical records to satisfy
+  a page.
+- [ ] Add startup tests for bounded inference-log recovery/rotation: a large
+  JSONL fixture must retain only the documented suffix without constructing a
+  whole-file line array. Include append/compaction concurrency or a documented
+  single-writer guarantee.
+- [ ] Change API/UI only after those tests: page Insights logs, preserve manual
+  refresh/search semantics, and update the API's advertised order. Add a UI
+  test proving a 5-second tick requests a bounded page rather than all 5,000
+  entries.
+- [ ] Add same-connection HTTP/1.1 tests for two ordinary JSON requests and
+  correct `Connection` semantics. Add malformed request, SSE completion, MCP
+  JSON, and MCP stream cases to define when close is required. Ensure request
+  state and cancellation ownership are per request so pipelining cannot replace
+  the previous request's cancellation handle.
+- [ ] Consolidate the 5-second Insights, 10-second diagnostics, and 30-second
+  health loops behind a lifecycle-aware coordinator. Add tests for tab/window
+  disappearance, cancellation, no duplicate loop, and no log polling while
+  Insights is absent.
+- [ ] After behaviour is protected, split high-churn screens into narrower
+  observable models or `@Observable` state as appropriate. Measure invalidation
+  with test seams/signposts; do not claim a performance win without evidence.
+
+### Acceptance and handoff
+
+- [ ] Log disk retention, endpoint page size, and UI polling are independently
+  bounded and documented.
+- [ ] Ordinary HTTP clients can reuse a connection; streaming/MCP exceptions
+  are tested and documented.
+- [ ] UI tests and Integration tests pass with no duplicate background poller.
+
+---
+
+## Phase 42: Documentation, Capability Honesty, and Tooling Reproducibility
+
+Status: **Not Started**
+
+Review scope: N13 docs/CLI/CI drift; N14 evaluation-only stubs; unreliable
+Periphery and SwiftLint configuration; remaining redundant build edges.
+
+Dependencies: Phases 35–41 so documentation describes final behaviour.
+
+### TDD/checklist
+
+- [ ] Write an API-document coverage test or checked manifest that enumerates
+  all public routes and CLI commands. Reconcile `/v1/embeddings`, `mcp-bridge`,
+  queue flags, reload/shutdown behaviour, log pagination/order, provider
+  capability errors, management redaction, and MCP negotiation.
+- [ ] Mark distributed inference and Foundation Models/Core AI surfaces as
+  evaluation-only wherever exposed, or hide them behind an explicit feature
+  gate. Add DTO/UI tests that prevent reporting `executionReady` when it is
+  false. Do not delete public model fields merely because the backend is off.
+- [ ] Remove only verified dead wrappers/locals (including the Phase 39
+  carried-cache helper decision) with a test/build proof. Preserve routes and
+  DTOs that are intentionally extensibility surface.
+- [ ] Make CI choose an image/Xcode that actually supports `Package.swift`
+  macOS 26 and Swift 6.2 requirements, or deliberately lower package/project
+  targets with a tested product decision. Reconcile conflicting project target
+  declarations and verify Xcode generation/build.
+- [ ] Rebuild Periphery's index in an isolated CI job from the same checkout;
+  make its configuration explicit and prove a routed handler is not falsely
+  reported. Only then promote clean-scan results to a required gate.
+- [ ] Resolve the SwiftLint `force_unwrapping` contradiction and add a targeted
+  lint fixture/config check so unsafe URL force unwraps cannot return unnoticed.
+- [ ] Inspect the Xcode `Providers` dependency before removing it; remove only
+  after an Xcode build/link test proves it is redundant.
+
+### Acceptance and handoff
+
+- [ ] `API.md`, CLI help, settings UI, and implementation agree on every public
+  route/flag changed in this track.
+- [ ] CI can run the declared build/test toolchain; Periphery output is either
+  clean or every remaining exclusion is documented and justified.
+- [ ] `swiftlint --strict`, `swiftformat --lint .`, and the CI-equivalent scan
+  pass from a clean checkout.
+
+---
+
+## Phase 43: Review Closeout and Release-Readiness Gate
+
+Status: **Not Started**
+
+Goal: prove the remediation track is complete without relying on a single
+agent's memory or a cached build.
+
+Dependencies: Phases 35–42.
+
+### Checklist
+
+- [ ] Re-read every P1–P3 and N1–N15 item in `REVIEW.md`. Add a disposition
+  table to the review: fixed (test names/commit), accepted risk (owner/date),
+  deferred upstream dependency (exact capability), or not applicable (evidence).
+- [ ] Run the full clean gate in the exact order below; capture exit status and
+  warning count in the Phase 43 note:
+
+  ```bash
+  swift build --build-tests
+  swift test
+  Scripts/xcode-mlx.sh test
+  Scripts/xcode-mlx.sh test-ui
+  swiftlint --strict
+  swiftformat --lint .
+  periphery scan --format xcode
+  git diff --check
+  ```
+
+- [ ] Run one isolated end-to-end server on a non-production port/config dir:
+  request body-limit cases, authenticated management/reload/shutdown, local and
+  provider fixture request paths, MCP lifecycle, paginated logs, and clean
+  shutdown. Record the port and shutdown confirmation without credentials.
+- [ ] Repeat the live MLX safety matrix from Phase 39 after all later changes:
+  AR, MTP, DFlash/DDTree where enabled, cancellation, idle eviction, and no
+  retained session-cache model after unload.
+- [ ] Verify release documentation and `PLAN.md` phase tracker status. Move
+  genuinely upstream-gated work (only prefix-aware prefill/NAX) to Watch with
+  its required upstream evidence; do not leave an implementation phase marked
+  active without a next action.
+
+### Completion criteria
+
+- [ ] No unresolved P1 finding remains.
+- [ ] Every P2/P3/N finding has a documented disposition and regression test or
+  an explicit user-approved deferral.
+- [ ] No test server remains running; no real secret appears in git diff/status.
+- [ ] The final phase note is sufficient for a new agent to reproduce every
+  command, environment choice, decision, and known limitation.
+
+---
+
 ## Handoff Checklist
 
 **Session 2026-08-30 (mlx-serve Parity E1 packing fix):** Confirmed no
@@ -2856,8 +3450,12 @@ input from position 0 regardless of the carried cache state — mlx-swift's
 TokenIterator does not support prefix-aware prefill (skipping prefill
 for tokens already in the cache). This is a model-level limitation.
 
-**Resolution:** Phase 32 is architecturally correct but does not deliver
-TTFT improvement without prefix-aware prefill support in the model's
-prepare path — a watch item on ml-explore/mlx-swift-lm. Revisit when
-upstream ships prefix-aware prefill. The carried-solo route code is
-preserved for reuse when that support arrives.
+**Resolution (superseded by the 2026-09-15 review):** prefix-aware prefill is
+still an upstream prerequisite for a useful TTFT optimization, but the
+currently retained carried-solo route is **not** safe to extend: its live KV
+cache can advance beyond its recorded ledger, it accepts an empty session key,
+and its lifetime is not tied to generation completion. Phase 39 owns the
+immediate safety action (disable/remove the route unless it can satisfy its
+ledger, cancellation, serialization, unload, and live-output tests). Only a
+future upstream prefix-aware prefill capability plus Phase 39's acceptance
+matrix may justify a new implementation.

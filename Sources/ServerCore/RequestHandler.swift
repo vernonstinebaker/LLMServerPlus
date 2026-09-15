@@ -9,6 +9,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     typealias OutboundOut = HTTPServerResponsePart
 
     private let config: ServerConfig
+    private let maxBodySizeBytes: Int
     private let logStore: RequestLogStore?
     private let inferenceLogStore: RequestLogStore?
     private let stateRef: NIOLoopBound<RequestState>
@@ -43,6 +44,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         diskLoader: (@Sendable () -> ServerConfig?)? = nil
     ) {
         self.config = config
+        maxBodySizeBytes = config.maxBodySizeBytes
         self.logStore = logStore
         self.inferenceLogStore = inferenceLogStore
         self.mcpService = mcpService ?? NullMCPService()
@@ -100,6 +102,48 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var requestHead: HTTPRequestHead?
         var requestBodyBuffer: ByteBuffer?
         var requestTask: Task<Void, Never>?
+        var rejected = false
+    }
+
+    private func handleHead(_ head: HTTPRequestHead, context: ChannelHandlerContext) {
+        stateRef.value.requestHead = head
+        stateRef.value.rejected = false
+        if
+            let lengthStr = head.headers.first(name: "Content-Length"),
+            let length = Int(lengthStr), length > 0
+        {
+            guard length <= maxBodySizeBytes else {
+                stateRef.value.rejected = true
+                respond(context: context, status: .payloadTooLarge, headers: [], body: "Payload Too Large")
+                context.close(promise: nil)
+                return
+            }
+            stateRef.value.requestBodyBuffer = context.channel.allocator.buffer(capacity: length)
+        } else {
+            stateRef.value.requestBodyBuffer = context.channel.allocator.buffer(capacity: 0)
+        }
+    }
+
+    private func handleBody(_ buffer: inout ByteBuffer, context: ChannelHandlerContext) {
+        guard !stateRef.value.rejected else { return }
+        if var existing = stateRef.value.requestBodyBuffer {
+            guard existing.writerIndex + buffer.readableBytes <= maxBodySizeBytes else {
+                stateRef.value.rejected = true
+                respond(context: context, status: .payloadTooLarge, headers: [], body: "Payload Too Large")
+                context.close(promise: nil)
+                return
+            }
+            existing.writeBuffer(&buffer)
+            stateRef.value.requestBodyBuffer = existing
+        } else {
+            guard buffer.readableBytes <= maxBodySizeBytes else {
+                stateRef.value.rejected = true
+                respond(context: context, status: .payloadTooLarge, headers: [], body: "Payload Too Large")
+                context.close(promise: nil)
+                return
+            }
+            stateRef.value.requestBodyBuffer = buffer
+        }
     }
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -107,25 +151,13 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
 
         switch part {
         case let .head(head):
-            stateRef.value.requestHead = head
-            if
-                let lengthStr = head.headers.first(name: "Content-Length"),
-                let length = Int(lengthStr), length > 0
-            {
-                stateRef.value.requestBodyBuffer = context.channel.allocator.buffer(capacity: length)
-            } else {
-                stateRef.value.requestBodyBuffer = context.channel.allocator.buffer(capacity: 0)
-            }
+            handleHead(head, context: context)
 
         case var .body(buffer):
-            if var existing = stateRef.value.requestBodyBuffer {
-                existing.writeBuffer(&buffer)
-                stateRef.value.requestBodyBuffer = existing
-            } else {
-                stateRef.value.requestBodyBuffer = buffer
-            }
+            handleBody(&buffer, context: context)
 
         case .end:
+            guard !stateRef.value.rejected else { return }
             guard let head = stateRef.value.requestHead else {
                 respond(context: context, status: .badRequest, headers: [], body: "Bad Request")
                 return

@@ -19,7 +19,7 @@ struct MCPServersHandler {
     }
 
     func handleGet() async -> (HTTPResponseStatus, String) {
-        let servers = currentConfig().mcpServers
+        let servers = currentConfig().mcpServers.map { $0.redacted() }
         guard
             let data = try? JSONCoding.encode(servers),
             let json = String(data: data, encoding: .utf8) else
@@ -37,8 +37,9 @@ struct MCPServersHandler {
             return (.badRequest, #"{"error":"invalid JSON"}"#)
         }
         let config = currentConfig()
+        let existing = config.mcpServers.first { $0.name == server.name }
         var servers = config.mcpServers.filter { $0.name != server.name }
-        servers.append(server)
+        servers.append(server.mergingSecrets(from: existing))
         let updated = config.with(mcpEnabled: true, mcpServers: servers)
         guard let result = try? await mutate(updated) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)

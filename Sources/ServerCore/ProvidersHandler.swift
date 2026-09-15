@@ -155,7 +155,7 @@ struct ProvidersHandler {
     }
 
     func handleGet() async -> (HTTPResponseStatus, String) {
-        let providers = currentConfig().providers
+        let providers = currentConfig().providers.map { $0.redacted() }
         guard
             let data = try? JSONCoding.encode(providers),
             let json = String(data: data, encoding: .utf8) else
@@ -176,8 +176,9 @@ struct ProvidersHandler {
             return (.badRequest, #"{"error":"\#(urlError)"}"#)
         }
         let config = currentConfig()
+        let existing = config.providers.first { $0.name == provider.name }
         var providers = config.providers.filter { $0.name != provider.name }
-        providers.append(provider)
+        providers.append(provider.mergingSecrets(from: existing))
         let updated = config.with(providers: providers)
         guard let result = try? await mutate(updated) else {
             return (.internalServerError, #"{"error":"mutation failed"}"#)

@@ -123,23 +123,9 @@ public enum MCPTransportAdapter {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop
     ) {
-        loop.execute {
-            let ctx = ctxBound.value
-            guard ctx.channel.isActive else { return }
-
-            var head = HTTPResponseHead(version: .http1_1, status: .ok)
-            var nioHeaders = HTTPHeaders()
-            for (k, v) in headers {
-                nioHeaders.add(name: k, value: v)
-            }
-            // For SSE streams, make sure we have the correct tracking
-            nioHeaders.add(name: "Transfer-Encoding", value: "chunked")
-            head.headers = nioHeaders
-
-            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
-        }
-
-        Task.detached {
+        // The forwarding task is owned by the connection: closing the channel
+        // cancels it, which terminates the source stream and stops writes.
+        let forwardingTask = Task {
             do {
                 for try await eventData in asyncStream {
                     let chunk = eventData
@@ -151,6 +137,9 @@ public enum MCPTransportAdapter {
                         ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
                     }
                 }
+            } catch is CancellationError {
+                // Channel closed or client disconnected; nothing to finish.
+                return
             } catch {
                 // Ignore disconnect errors
             }
@@ -161,6 +150,26 @@ public enum MCPTransportAdapter {
                 ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)), promise: nil)
                 ctx.close(promise: nil)
             }
+        }
+
+        loop.execute {
+            let ctx = ctxBound.value
+            guard ctx.channel.isActive else {
+                forwardingTask.cancel()
+                return
+            }
+
+            var head = HTTPResponseHead(version: .http1_1, status: .ok)
+            var nioHeaders = HTTPHeaders()
+            for (k, v) in headers {
+                nioHeaders.add(name: k, value: v)
+            }
+            // For SSE streams, make sure we have the correct tracking
+            nioHeaders.add(name: "Transfer-Encoding", value: "chunked")
+            head.headers = nioHeaders
+
+            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
+            ctx.channel.closeFuture.whenComplete { _ in forwardingTask.cancel() }
         }
     }
 }

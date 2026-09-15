@@ -7,6 +7,11 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
     public let apiKeyEnvironmentVariable: String?
     public let env: [String: String]
     public let enabled: Bool
+    /// Redaction presence flag: `true` when a stored (redacted) `apiKey`
+    /// exists. Always `false` on decode unless explicitly provided.
+    public let hasInlineAPIKey: Bool
+    /// Redaction presence flag: `true` when any env value was redacted.
+    public let hasStoredEnvValue: Bool
 
     public init(
         name: String,
@@ -14,7 +19,9 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         apiKey: String? = nil,
         apiKeyEnvironmentVariable: String? = nil,
         env: [String: String] = [:],
-        enabled: Bool = true
+        enabled: Bool = true,
+        hasInlineAPIKey: Bool = false,
+        hasStoredEnvValue: Bool = false
     ) {
         self.name = name
         self.baseURL = baseURL
@@ -22,6 +29,8 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         self.apiKeyEnvironmentVariable = apiKeyEnvironmentVariable
         self.env = env
         self.enabled = enabled
+        self.hasInlineAPIKey = hasInlineAPIKey
+        self.hasStoredEnvValue = hasStoredEnvValue
     }
 
     public static func custom(
@@ -48,6 +57,8 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         apiKeyEnvironmentVariable = try c.decodeIfPresent(String.self, forKey: .apiKeyEnvironmentVariable)
         env = try (c.decodeIfPresent([String: String].self, forKey: .env)) ?? [:]
         enabled = try (c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        hasInlineAPIKey = try (c.decodeIfPresent(Bool.self, forKey: .hasInlineAPIKey)) ?? false
+        hasStoredEnvValue = try (c.decodeIfPresent(Bool.self, forKey: .hasStoredEnvValue)) ?? false
     }
 
     public func resolvedAPIKey(environment: [String: String] = ProcessInfo.processInfo.environment) -> String? {
@@ -91,5 +102,47 @@ public extension RemoteProviderConfig {
             return "base URL scheme must be http or https: \(trimmed)"
         }
         return nil
+    }
+}
+
+public extension RemoteProviderConfig {
+    /// GET /providers redaction: response entries never carry inline API keys
+    /// or stored environment values — `apiKey` is nil and stored env values are
+    /// replaced with empty strings. Presence is observable via
+    /// `hasInlineAPIKey` / `hasStoredEnvValue`.
+    func redacted() -> RemoteProviderConfig {
+        RemoteProviderConfig(
+            name: name,
+            baseURL: baseURL,
+            apiKey: nil,
+            apiKeyEnvironmentVariable: apiKeyEnvironmentVariable,
+            env: env.mapValues { $0.isEmpty ? $0 : "" },
+            enabled: enabled,
+            hasInlineAPIKey: apiKey?.isEmpty == false,
+            hasStoredEnvValue: env.values.contains { !$0.isEmpty }
+        )
+    }
+
+    /// Upsert merge: empty secrets in `incoming` mean "keep the stored value".
+    /// A nil/empty `apiKey` and empty env values inherit from `existing`.
+    func mergingSecrets(from existing: RemoteProviderConfig?) -> RemoteProviderConfig {
+        let effectiveAPIKey = apiKey?.isEmpty != false ? (existing?.apiKey) : apiKey
+        var effectiveEnv = env
+        if let existing {
+            for (key, value) in effectiveEnv where value.isEmpty {
+                if let stored = existing.env[key], !stored.isEmpty {
+                    effectiveEnv[key] = stored
+                }
+            }
+        }
+        effectiveEnv = effectiveEnv.filter { !$0.value.isEmpty }
+        return RemoteProviderConfig(
+            name: name,
+            baseURL: baseURL,
+            apiKey: effectiveAPIKey,
+            apiKeyEnvironmentVariable: apiKeyEnvironmentVariable,
+            env: effectiveEnv,
+            enabled: enabled
+        )
     }
 }

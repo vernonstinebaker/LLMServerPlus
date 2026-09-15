@@ -160,10 +160,20 @@ public struct SettingsPatchDTO: Codable {
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
-        config.with(
+        // Redaction contract: omitted/nil keeps the stored token; an explicit
+        // empty string clears it.
+        let effectiveAuthToken: String?? = switch authToken {
+        case nil, .some(.none):
+            authToken
+        case .some(.some("")):
+            .some(nil)
+        case let .some(.some(value)):
+            .some(value)
+        }
+        return config.with(
             port: port,
             modelsDirectory: modelsDirectory,
-            authToken: authToken,
+            authToken: effectiveAuthToken,
             allowedOrigins: allowedOrigins,
             trustLoopback: trustLoopback,
             listenHost: listenHost,

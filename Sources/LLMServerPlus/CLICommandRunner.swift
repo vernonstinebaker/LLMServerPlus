@@ -479,24 +479,45 @@ enum CLICommandRunner {
 
     @discardableResult
     private static func getEndpoint(host: String, port: Int, path: String) async -> Bool {
-        guard let url = URL(string: "http://\(host):\(port)\(path)") else { return false }
-        var request = URLRequest(url: url, timeoutInterval: 3)
-        request.httpMethod = "GET"
-        guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
-        if let code = (response as? HTTPURLResponse)?.statusCode {
-            return (200 ..< 300).contains(code)
-        }
-        return false
+        await managementRequest(
+            host: host,
+            port: port,
+            path: path,
+            method: "GET",
+            success: { (200 ..< 300).contains($0) }
+        )
     }
 
     @discardableResult
     private static func postManagementEndpoint(host: String, port: Int, path: String) async -> Bool {
+        await managementRequest(
+            host: host,
+            port: port,
+            path: path,
+            method: "POST",
+            success: { (200 ..< 300).contains($0) }
+        )
+    }
+
+    /// Management calls carry `Authorization: Bearer <authToken>` when the
+    /// loaded config sets one, so the CLI works with `trustLoopback: false`.
+    private static func managementRequest(
+        host: String,
+        port: Int,
+        path: String,
+        method: String,
+        success: (Int) -> Bool
+    ) async -> Bool {
         guard let url = URL(string: "http://\(host):\(port)\(path)") else { return false }
         var request = URLRequest(url: url, timeoutInterval: 3)
-        request.httpMethod = "POST"
+        request.httpMethod = method
+        let config = loadConfig(port: nil, modelsDir: nil)
+        if let token = config.authToken, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
         guard let (_, response) = try? await URLSession.shared.data(for: request) else { return false }
         if let code = (response as? HTTPURLResponse)?.statusCode {
-            return (200 ..< 300).contains(code)
+            return success(code)
         }
         return false
     }

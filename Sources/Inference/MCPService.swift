@@ -98,6 +98,18 @@ public final actor MCPServiceManager: MCPService {
     private var connections: [UUID: ClientConnection] = [:]
     private var connectionAttempts: [UUID: ConnectionAttempt] = [:]
     private var toolsByName: [String: RegisteredTool] = [:]
+    private var proxyRuntime: ProxyRuntime?
+    /// Test seam: number of SDK proxy servers created by this manager.
+    private(set) var proxyCreations = 0
+
+    /// The single retained proxy server, its transport, and the task that owns
+    /// the SDK server's lifetime. Created once by ``startProxyServer()``, torn
+    /// down by ``stopProxyServer()`` — never per request.
+    private struct ProxyRuntime {
+        let server: Server
+        let transport: StatelessHTTPServerTransport
+        let ownerTask: Task<Void, Never>
+    }
 
     /// Loopback-only Host patterns — the swift-sdk's `OriginValidator.localhost()`
     /// defaults — used when no explicit allowlist is provided.
@@ -184,9 +196,64 @@ public final actor MCPServiceManager: MCPService {
         }
     }
 
-    public func startProxyServer() async throws {}
+    /// Contract: POST-only stateless MCP over Streamable-HTTP. The swift-sdk's
+    /// `StatelessHTTPServerTransport` (json-only Accept) rejects SSE/GET
+    /// negotiation with 405/406 responses, which is the documented behavior —
+    /// clients that require SSE streams are incompatible by design.
+    public func startProxyServer() async throws {
+        guard proxyRuntime == nil else { return }
+        let transport = Self.makeTransport(allowedHosts: mcpAllowedHosts)
+        let server = Server(
+            name: "LLMServerPlus MCP Proxy",
+            version: "0.1.0",
+            capabilities: .init(tools: .init(listChanged: true))
+        )
+
+        await server.withMethodHandler(ListTools.self) { _ in
+            let response = await self.currentToolsForMCP()
+            return .init(tools: response)
+        }
+
+        await server.withMethodHandler(CallTool.self) { params in
+            do {
+                let arguments = params.arguments.map { Self.valueObjectToJSONValue(.object($0)) }
+                let response = try await self.callTool(name: params.name, arguments: arguments)
+                return .init(
+                    content: response.content.map(Self.toMCPContent),
+                    structuredContent: response.structuredContent.map(Self.jsonValueToMCPValue),
+                    isError: response.isError,
+                    _meta: response.meta.map(Self.jsonValueToMCPValue).flatMap { value in
+                        guard case let .object(fields) = value else { return nil }
+                        return Metadata(additionalFields: fields)
+                    }
+                )
+            } catch {
+                return .init(
+                    content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)],
+                    isError: true
+                )
+            }
+        }
+
+        let ownerTask = Task.detached(priority: .userInitiated) { [server] in
+            do {
+                try await server.start(transport: transport)
+            } catch {
+                print("Failed to start MCP proxy server: \(error)")
+                return
+            }
+            await server.waitUntilCompleted()
+        }
+        proxyCreations += 1
+        proxyRuntime = ProxyRuntime(server: server, transport: transport, ownerTask: ownerTask)
+    }
 
     public func stopProxyServer() async {
+        if let runtime = proxyRuntime {
+            runtime.ownerTask.cancel()
+            await runtime.server.stop()
+        }
+        proxyRuntime = nil
         await disconnectAllConnections()
         states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
     }
@@ -242,49 +309,22 @@ public final actor MCPServiceManager: MCPService {
         headers: [String: String],
         body: Data?
     ) async -> HTTPResponse? {
-        let transport = Self.makeTransport(allowedHosts: mcpAllowedHosts)
-        let server = Server(
-            name: "LLMServerPlus MCP Proxy",
-            version: "0.1.0",
-            capabilities: .init(tools: .init(listChanged: true))
-        )
-
-        await server.withMethodHandler(ListTools.self) { _ in
-            let response = await self.currentToolsForMCP()
-            return .init(tools: response)
+        if proxyRuntime == nil {
+            try? await startProxyServer()
         }
+        guard let runtime = proxyRuntime else { return nil }
 
-        await server.withMethodHandler(CallTool.self) { params in
-            do {
-                let arguments = params.arguments.map { Self.valueObjectToJSONValue(.object($0)) }
-                let response = try await self.callTool(name: params.name, arguments: arguments)
-                return .init(
-                    content: response.content.map(Self.toMCPContent),
-                    structuredContent: response.structuredContent.map(Self.jsonValueToMCPValue),
-                    isError: response.isError,
-                    _meta: response.meta.map(Self.jsonValueToMCPValue).flatMap { value in
-                        guard case let .object(fields) = value else { return nil }
-                        return Metadata(additionalFields: fields)
-                    }
-                )
-            } catch {
-                return .init(
-                    content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)],
-                    isError: true
-                )
-            }
-        }
-
-        Task.detached(priority: .userInitiated) {
-            try? await server.start(transport: transport)
-            await server.waitUntilCompleted()
-        }
-
+        // The stateless transport validates json-only Accept negotiation.
+        // Only normalize when the client did not offer JSON; a client that
+        // already includes application/json keeps its original header.
         var normalizedHeaders = headers
-        normalizedHeaders.removeValue(forKey: "accept")
-        normalizedHeaders["Accept"] = "application/json"
+        let acceptKey = normalizedHeaders.keys.first { $0.caseInsensitiveCompare("accept") == .orderedSame }
+        let offered = acceptKey.flatMap { normalizedHeaders[$0] } ?? ""
+        if !offered.lowercased().contains("application/json") {
+            normalizedHeaders["Accept"] = "application/json"
+        }
         let request = HTTPRequest(method: method, headers: normalizedHeaders, body: body, path: path)
-        return await transport.handleRequest(request)
+        return await runtime.transport.handleRequest(request)
     }
 
     private func disconnectAllConnections() async {

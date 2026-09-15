@@ -295,7 +295,7 @@ product decision before starting.
 | **35** | **Complete** | **Review** | Bound HTTP input and make malformed configuration recoverable | None |
 | **36** | **Complete** | **Review** | Make live configuration, reload, and shutdown coherent | Phase 35 |
 | **37** | **Complete** | **Review** | Make provider routing lossless, typed, and cancellation-safe | Phase 35 |
-| **38** | **Not Started** | **Review** | Give MCP transport and management secrets owned lifetimes | Phase 36 |
+| **38** | **Complete** | **Review** | Give MCP transport and management secrets owned lifetimes | Phase 36 |
 | **39** | **Not Started** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Phase 36 |
 | **40** | **Not Started** | **Review** | Make UI state, server ownership, and launch configuration reliable | Phase 36, 38 |
 | **41** | **Not Started** | **Review** | Bound observability and normalize HTTP/UI update lifetimes | Phase 35, 36, 40 |
@@ -3122,7 +3122,26 @@ credential handling.
 
 ## Phase 38: MCP Proxy Lifecycle and Management-Secret Boundaries
 
-Status: **Not Started**
+Status: **Complete** (2026-09-15)
+
+**Decisions recorded:** (1) POST-only stateless Streamable-HTTP is retained as
+the MCP proxy contract; incompatible SSE/GET negotiation is rejected by the
+transport's json-only validation, and the unconditional `Accept` rewrite is
+replaced with normalize-only-when-JSON-missing. (2) The proxy SDK server and
+transport are owned: created once by `startProxyServer()` with a detached
+owner task, retired by `stopProxyServer()` (cancel + `server.stop()`), never
+per request; a creation counter test seam proves retention. (3) The
+management secret boundary is redacted-GET + preserve-on-empty-upsert for
+providers (apiKey/env), MCP servers (headers/environment), and the settings
+`authToken` (omitted = keep, `""` = clear), with `hasInlineAPIKey`,
+`hasStoredEnvValue`, and `has_auth_token` presence flags replacing value
+exposure. (4) Secrets-at-rest mitigation: config file written `0600`
+(owner-only); the existing ADR permitting config/env secrets stands with that
+enforcement. (5) CORS remains header-only (no browser-Origin rejection):
+Origin is not authentication; the auth boundary is the Bearer token outside
+trusted loopback, now sent by the CLI management client (UI lands in Phase
+40). (6) The MCP SSE forwarding task is owned by the connection via
+`closeFuture` cancellation.
 
 Review scope: P2 MCP stream detachment; P2 plaintext/overexposed credentials;
 N6 per-request SDK server; N10 management API and loopback trust.

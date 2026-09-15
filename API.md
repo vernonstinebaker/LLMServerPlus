@@ -424,6 +424,8 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 
 `POST /providers` validates `baseURL` and rejects the request with `400` when it is empty, not a parseable URL with a host, or uses a scheme other than `http`/`https`; the previously stored configuration is left unchanged.
 
+`GET /providers` never returns secrets: `apiKey` is `null` and stored `env` values are replaced with empty strings. Presence is reported via the `hasInlineAPIKey` and `hasStoredEnvValue` booleans. Upserts treat a `null`/empty `apiKey` and empty `env` values as "keep the stored value", so editing flows never need to round-trip credentials.
+
 **Request body limit:** every endpoint rejects request bodies larger than `maxBodySizeBytes` (default 64 MiB, minimum 1024 bytes; see Settings) with `413 Payload Too Large` and closes the connection. The declared `Content-Length` is checked before the body is read, and streamed/chunked bodies are rejected as soon as cumulative bytes exceed the limit.
 
 **Remote chat capability contract.** Provider-prefixed models (e.g. `openai/gpt-4o`) proxy to the remote provider; every other accepted request control is forwarded unchanged apart from the provider prefix and the required `stream` change. Against Anthropic and Gemini upstreams, controls their APIs cannot express — `repetition_penalty`, `presence_penalty`, `frequency_penalty`, and `logprobs`/`top_logprobs` — are rejected with a structured `400` error naming the parameter instead of being silently dropped. OpenAI-compatible upstreams receive the request losslessly. `session_id` and the draft-speculation controls (`draft_model`, `num_draft_tokens`, `draft_strategy`, `drafter_path`, `block_size`, `branching_budget`) are local-inference concerns and are ignored for remote providers. `X-Request-Priority` applies to local queueing only; remote requests are dispatched immediately.
@@ -862,6 +864,20 @@ writing anything back — the in-memory snapshot is never persisted over the
 file. It is equivalent to SIGHUP. If the file is missing or malformed the
 server responds `500` with an `error` body and keeps serving with the current
 configuration.
+
+**MCP proxy contract:** the `/mcp` endpoint is POST-only stateless
+Streamable-HTTP. One retained SDK server/transport serves all proxy requests
+for the lifetime of an MCP configuration; SSE/GET negotiation is rejected by
+the transport (405/406). Management GET responses (`/mcp/servers`,
+`/settings`) never disclose secrets: MCP header and environment values are
+redacted to empty strings (keys retained), and the settings `authToken` is
+omitted with a `has_auth_token` presence flag. Upserts treat empty
+header/environment values as "keep stored", and an omitted settings
+`authToken` as "keep" / explicit `""` as "clear". The persisted
+`~/.llmserverplus/config.json` (which stores provider keys and tokens) is
+written with owner-only `0600` permissions. Management clients (UI, CLI) send
+`Authorization: Bearer <authToken>` whenever a token is configured, so
+`trustLoopback: false` remains usable remotely.
 
 **Response** `GET /log`:
 ```json

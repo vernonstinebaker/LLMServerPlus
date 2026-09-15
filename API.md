@@ -167,8 +167,9 @@ prompts the user to either keep the server running or stop it first.
 #### Unexpected termination
 
 If the child server process exits unexpectedly, the UI reports the exit
-status in the error banner and automatically attempts a restart after a
-brief delay.
+status in the error banner and retries with bounded exponential backoff (1,
+2, 4, 8, then 16 seconds). It stops after five failed restart attempts; an
+explicit stop or cancellation never schedules a restart.
 
 #### Log rotation
 
@@ -844,9 +845,9 @@ Tool descriptors now preserve richer MCP metadata when the upstream server provi
 |---|---|---|
 | `POST` | `/shutdown` | Gracefully shut down the server |
 | `POST` | `/reload` | Reload config (equivalent to SIGHUP) |
-| `GET` | `/log` | Request log (most recent entries first) |
+| `GET` | `/log?limit=<1…500>&cursor=<entry-id>` | Request log (newest first; default page size 100) |
 | `DELETE` | `/log` | Clear the request log |
-| `GET` | `/log/inference` | Inference-only log (most recent entries first) |
+| `GET` | `/log/inference?limit=<1…500>&cursor=<entry-id>` | Inference-only log (newest first; default page size 100) |
 | `DELETE` | `/log/inference` | Clear the inference log |
 
 **Response** `POST /shutdown`:
@@ -882,6 +883,7 @@ written with owner-only `0600` permissions. Management clients (UI, CLI) send
 **Response** `GET /log`:
 ```json
 {
+  "nextCursor": "uuid-of-last-entry-or-null",
   "entries": [
     {
       "id": "uuid",
@@ -900,7 +902,7 @@ written with owner-only `0600` permissions. Management clients (UI, CLI) send
 }
 ```
 
-Inference fields (`model`, `promptTokens`, `completionTokens`, `tokensPerSecond`, `finishReason`) are `null` for non-inference requests. Health, log, and MCP status requests are not logged.
+Inference fields (`model`, `promptTokens`, `completionTokens`, `tokensPerSecond`, `finishReason`) are `null` for non-inference requests. Health, log, and MCP status requests are not logged. Log pages are newest-first. Pass the prior response's `nextCursor` as `cursor` to retrieve the next older page; a `null` cursor means there are no older entries. `limit` defaults to 100 and requests outside 1…500 return `400`.
 
 `/log` is intended for recent mixed operational traffic.
 

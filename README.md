@@ -163,7 +163,7 @@ The `LLMServerPlusUI.app` menu bar app automatically starts the bundled `llmserv
 
 **Port conflict detection**: Before launching, the app checks whether the configured port is available. If it's already in use, an error is shown and the launch is blocked.
 
-**Unexpected termination**: If the server process exits unexpectedly, the app reports the exit status and automatically attempts to restart.
+**Unexpected termination**: If the server process exits unexpectedly, the app reports the exit status and retries up to five times with bounded exponential backoff. Explicit stops and cancellations do not restart it.
 
 **Launch at login**: Opt-in via Settings (uses macOS Login Items / `SMAppService`). The app launches on next login and follows its normal server lifecycle workflow.
 

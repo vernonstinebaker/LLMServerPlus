@@ -3,6 +3,8 @@ import LLMServerModels
 
 public actor RequestLogStore {
     public static let defaultMaxEntries = 5000
+    public static let defaultPageSize = RequestLogResponse.defaultPageSize
+    public static let maximumPageSize = RequestLogResponse.maximumPageSize
 
     private var entries: [RequestLogEntry] = []
     private let maxEntries: Int
@@ -46,6 +48,27 @@ public actor RequestLogStore {
 
     public func allEntries() -> [RequestLogEntry] {
         entries
+    }
+
+    public func page(limit: Int = defaultPageSize, before cursor: String? = nil) -> RequestLogResponse {
+        let clampedLimit = min(max(1, limit), Self.maximumPageSize)
+        let newestFirst = entries.reversed()
+        let startIndex: Int
+        if let cursor {
+            guard let offset = newestFirst.firstIndex(where: { $0.id == cursor }) else {
+                return RequestLogResponse(entries: [])
+            }
+            startIndex = newestFirst.distance(from: newestFirst.startIndex, to: newestFirst.index(after: offset))
+        } else {
+            startIndex = 0
+        }
+        let page = Array(newestFirst.dropFirst(startIndex).prefix(clampedLimit))
+        let nextCursor: String? = if newestFirst.count > startIndex + page.count {
+            page.last?.id
+        } else {
+            nil
+        }
+        return RequestLogResponse(entries: page, nextCursor: nextCursor)
     }
 
     public func clear() {

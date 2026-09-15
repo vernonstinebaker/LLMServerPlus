@@ -90,6 +90,51 @@ struct LogFetchIntegrationTests {
         #expect(viewModel.requestLog.allSatisfy { $0.path.starts(with: "/") })
     }
 
+    @Test("log endpoint returns bounded newest-first pages")
+    func logEndpointPaginates() async throws {
+        let server = makeServer(
+            config: ServerConfig(port: 0, listenHost: "127.0.0.1"),
+            modelService: LogFetchNullModelService()
+        )
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        for _ in 0 ..< 3 {
+            var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = Data(#"{"model":"log-test","messages":[{"role":"user","content":"hi"}]}"#.utf8)
+            _ = try? await URLSession.shared.data(for: request)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        let firstURL = try #require(URL(string: "http://127.0.0.1:\(port)/log?limit=2"))
+        let (firstData, firstResponse) = try await URLSession.shared.data(from: firstURL)
+        #expect((firstResponse as? HTTPURLResponse)?.statusCode == 200)
+        let first = try JSONCoding.decode(RequestLogResponse.self, from: firstData)
+        #expect(first.entries.count == 2)
+        let cursor = try #require(first.nextCursor)
+
+        let nextURL = try #require(URL(string: "http://127.0.0.1:\(port)/log?limit=2&cursor=\(cursor)"))
+        let (nextData, _) = try await URLSession.shared.data(from: nextURL)
+        let next = try JSONCoding.decode(RequestLogResponse.self, from: nextData)
+        #expect(next.entries.count == 1)
+        #expect(next.nextCursor == nil)
+    }
+
+    @Test("log endpoint rejects an invalid page limit")
+    func logEndpointRejectsInvalidLimit() async throws {
+        let server = makeServer(
+            config: ServerConfig(port: 0, listenHost: "127.0.0.1"),
+            modelService: LogFetchNullModelService()
+        )
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/log?limit=0"))
+        let (_, response) = try await URLSession.shared.data(from: url)
+        #expect((response as? HTTPURLResponse)?.statusCode == 400)
+    }
+
     @Test("chat completion response populates inference fields in log entry")
     func chatCompletionPopulatesInferenceFields() async throws {
         let config = ServerConfig(port: 0, listenHost: "127.0.0.1")

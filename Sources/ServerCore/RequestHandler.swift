@@ -104,6 +104,26 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var rejected = false
     }
 
+    private static func logPageRequest(from uri: String) -> (limit: Int, cursor: String?)? {
+        guard let components = URLComponents(string: "http://localhost\(uri)") else { return nil }
+        var query: [String: String] = [:]
+        for item in components.queryItems ?? [] {
+            if let value = item.value {
+                query[item.name] = value
+            }
+        }
+        let limit: Int
+        if let rawLimit = query["limit"] {
+            guard let parsedLimit = Int(rawLimit), (1 ... RequestLogStore.maximumPageSize).contains(parsedLimit) else {
+                return nil
+            }
+            limit = parsedLimit
+        } else {
+            limit = RequestLogStore.defaultPageSize
+        }
+        return (limit: limit, cursor: query["cursor"])
+    }
+
     private func handleHead(_ head: HTTPRequestHead, context: ChannelHandlerContext) {
         stateRef.value.requestHead = head
         stateRef.value.rejected = false
@@ -258,7 +278,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var log = LogContext()
         let requestStart = Date()
 
-        if await handleSystemRoutes(route, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) {
+        if await handleSystemRoutes(route, head: head, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) {
             return log
         }
         if
@@ -334,6 +354,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     // swiftlint:disable:next cyclomatic_complexity
     private func handleSystemRoutes(
         _ route: Router.Route,
+        head: HTTPRequestHead,
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
@@ -360,9 +381,20 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             return true
         case .log:
             log.shouldLog = false
-            let entries = await logStore?.allEntries() ?? []
+            guard let query = Self.logPageRequest(from: head.uri) else {
+                sendJSON(
+                    status: .badRequest,
+                    body: #"{"error":"Invalid log pagination query"}"#,
+                    corsHeaders: cors,
+                    loop: loop,
+                    ctxBound: ctxBound
+                )
+                return true
+            }
+            let response = await logStore?
+                .page(limit: query.limit, before: query.cursor) ?? RequestLogResponse(entries: [])
             let json: String = if
-                let data = try? JSONCoding.encode(RequestLogResponse(entries: entries)),
+                let data = try? JSONCoding.encode(response),
                 let string = String(data: data, encoding: .utf8)
             {
                 string
@@ -378,9 +410,20 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             return true
         case .inferenceLog:
             log.shouldLog = false
-            let entries = await inferenceLogStore?.allEntries() ?? []
+            guard let query = Self.logPageRequest(from: head.uri) else {
+                sendJSON(
+                    status: .badRequest,
+                    body: #"{"error":"Invalid log pagination query"}"#,
+                    corsHeaders: cors,
+                    loop: loop,
+                    ctxBound: ctxBound
+                )
+                return true
+            }
+            let response = await inferenceLogStore?
+                .page(limit: query.limit, before: query.cursor) ?? RequestLogResponse(entries: [])
             let json: String = if
-                let data = try? JSONCoding.encode(RequestLogResponse(entries: entries)),
+                let data = try? JSONCoding.encode(response),
                 let string = String(data: data, encoding: .utf8)
             {
                 string
@@ -1013,7 +1056,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         headers: [(String, String)],
         body: String,
         isJSON: Bool = false,
-        onClosed: (() -> Void)? = nil
+        onClosed: (@Sendable () -> Void)? = nil
     ) {
         let loopBoundContext = context.loopBound
         var responseHead = HTTPResponseHead(version: version, status: status)

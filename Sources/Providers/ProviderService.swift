@@ -15,7 +15,7 @@ public extension ProviderService {
     {
         let chunks = try await streamChat(request: request)
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     for try await chunk in chunks {
                         guard let choice = chunk.choices.first else { continue }
@@ -31,6 +31,7 @@ public extension ProviderService {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 }

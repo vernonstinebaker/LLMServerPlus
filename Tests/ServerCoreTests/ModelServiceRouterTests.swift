@@ -281,6 +281,85 @@ struct ModelServiceRouterTests {
         let result = await router.distributedInferenceDiagnostics()
         #expect(result == diagnostics)
     }
+
+    @Test("router forwards every control losslessly except the provider prefix")
+    func routerForwardsControlsLosslessly() async throws {
+        let remote = TestProviderService(models: [])
+        let local = TestModelService(models: [])
+        let router = ModelServiceRouter(localService: local, providers: ["openai": remote])
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: "openai/gpt-4o",
+            messages: [.init(role: "user", content: .text("hi"))],
+            sessionId: "s-1",
+            maxTokens: 128,
+            temperature: 0.4,
+            topP: 0.8,
+            topK: 30,
+            minP: 0.02,
+            stream: true,
+            stop: ["END"],
+            tools: [.init(function: .init(name: "f"))],
+            toolChoice: .auto,
+            responseFormat: .init(type: "json_object"),
+            includeReasoning: true,
+            repetitionPenalty: 1.05,
+            presencePenalty: 0.1,
+            frequencyPenalty: 0.2,
+            draftModel: "d",
+            numDraftTokens: 3,
+            draftStrategy: "mtp",
+            drafterPath: "/d",
+            blockSize: 2,
+            branchingBudget: 6,
+            logprobs: true,
+            topLogprobs: 2,
+            thinkingBudget: 64
+        )
+
+        _ = try await router.completeChat(request: request)
+
+        let forwarded = try #require(await remote.lastCompletedRequest)
+        #expect(forwarded.model == "gpt-4o", "only the provider prefix may be removed")
+        #expect(forwarded.sessionId == "s-1")
+        #expect(forwarded.maxTokens == 128)
+        #expect(forwarded.temperature == 0.4)
+        #expect(forwarded.topP == 0.8)
+        #expect(forwarded.topK == 30)
+        #expect(forwarded.minP == 0.02)
+        #expect(forwarded.stop == ["END"])
+        #expect(forwarded.tools?.first?.function.name == "f")
+        #expect(forwarded.responseFormat?.type == "json_object")
+        #expect(forwarded.includeReasoning == true)
+        #expect(forwarded.repetitionPenalty == 1.05)
+        #expect(forwarded.presencePenalty == 0.1)
+        #expect(forwarded.frequencyPenalty == 0.2)
+        #expect(forwarded.draftModel == "d")
+        #expect(forwarded.numDraftTokens == 3)
+        #expect(forwarded.draftStrategy == "mtp")
+        #expect(forwarded.drafterPath == "/d")
+        #expect(forwarded.blockSize == 2)
+        #expect(forwarded.branchingBudget == 6)
+        #expect(forwarded.logprobs == true)
+        #expect(forwarded.topLogprobs == 2)
+        #expect(forwarded.thinkingBudget == 64)
+    }
+
+    @Test("remote-provider embeddings return a structured capability error")
+    func remoteEmbeddingsReturnCapabilityError() async throws {
+        let remote = TestProviderService(models: [])
+        let local = TestModelService(models: [])
+        let router = ModelServiceRouter(localService: local, providers: ["openai": remote])
+        let handler = OpenAIHandler(modelService: router)
+        let body = try JSONCoding.encode(OpenAIModels.EmbeddingRequest(
+            model: "openai/text-embed",
+            input: .single("hello")
+        ))
+
+        let (status, json, _) = await handler.handleEmbeddings(body: body)
+
+        #expect(status.code == 400, "capability gaps must be client-facing 4xx, not opaque 5xx")
+        #expect(json.contains("embeddings"))
+    }
 }
 
 private actor TestModelService: ModelService {

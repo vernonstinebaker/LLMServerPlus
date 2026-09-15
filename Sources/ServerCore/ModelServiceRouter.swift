@@ -176,7 +176,11 @@ private struct ProviderAdapter: ModelService {
         request: OpenAIModels.EmbeddingRequest,
         priority _: RequestPriority
     ) async throws -> OpenAIModels.EmbeddingResponse {
-        throw NSError(domain: "LLMServerPlus.ProviderAdapter", code: 501)
+        throw RemoteCapabilityError(
+            provider: "remote-providers",
+            capability: "embeddings",
+            reason: "remote provider proxying serves chat models only"
+        )
     }
 
     func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
@@ -195,27 +199,35 @@ private struct ProviderAdapter: ModelService {
         try await provider.streamNormalizedEvents(request: upstreamRequest(from: request))
     }
 
+    /// Remote providers are always dispatched immediately; queue priority is
+    /// a local-inference scheduling concept and is intentionally not forwarded.
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request)
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        try await streamChat(request: request)
+    }
+
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        try await streamNormalizedEvents(request: request)
+    }
+
     private func upstreamRequest(from request: OpenAIModels.ChatCompletionRequest) -> OpenAIModels
         .ChatCompletionRequest
     {
         guard let slashIdx = request.model.firstIndex(of: "/") else {
             return request
         }
-
-        return OpenAIModels.ChatCompletionRequest(
-            model: String(request.model[request.model.index(after: slashIdx)...]),
-            messages: request.messages,
-            maxTokens: request.maxTokens,
-            temperature: request.temperature,
-            topP: request.topP,
-            topK: request.topK,
-            minP: request.minP,
-            stream: request.stream,
-            stop: request.stop,
-            tools: request.tools,
-            toolChoice: request.toolChoice,
-            responseFormat: request.responseFormat,
-            includeReasoning: request.includeReasoning
-        )
+        return request.with(model: String(request.model[request.model.index(after: slashIdx)...]))
     }
 }

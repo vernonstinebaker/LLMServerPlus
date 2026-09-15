@@ -23,7 +23,10 @@ public struct OpenAIProvider: ProviderService {
     }
 
     public func listModels() async throws -> [ModelInfo] {
-        var request = URLRequest(url: URL(string: "\(baseURL)/models")!)
+        guard let url = URL(string: "\(baseURL)/models") else {
+            throw ProviderError.requestFailed("invalid models URL: \(baseURL)/models")
+        }
+        var request = URLRequest(url: url)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         request.timeoutInterval = 30
@@ -46,8 +49,11 @@ public struct OpenAIProvider: ProviderService {
         }
     }
 
-    private func makeChatRequest() -> URLRequest {
-        var request = URLRequest(url: URL(string: "\(baseURL)/chat/completions")!)
+    private func makeChatRequest() throws -> URLRequest {
+        guard let url = URL(string: "\(baseURL)/chat/completions") else {
+            throw ProviderError.requestFailed("invalid chat URL: \(baseURL)/chat/completions")
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -59,22 +65,8 @@ public struct OpenAIProvider: ProviderService {
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
         .ChatCompletionResponse
     {
-        var httpRequest = makeChatRequest()
-        httpRequest.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
-            model: request.model,
-            messages: request.messages,
-            maxTokens: request.maxTokens,
-            temperature: request.temperature,
-            topP: request.topP,
-            topK: request.topK,
-            minP: request.minP,
-            stream: false,
-            stop: request.stop,
-            tools: request.tools,
-            toolChoice: request.toolChoice,
-            responseFormat: request.responseFormat,
-            includeReasoning: request.includeReasoning
-        ))
+        var httpRequest = try makeChatRequest()
+        httpRequest.httpBody = try JSONCoding.encode(request.with(stream: false))
 
         let (data, response) = try await chatTransport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
@@ -89,24 +81,10 @@ public struct OpenAIProvider: ProviderService {
     }
 
     private func rawChunkStream(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.StreamChunk, Error>
     {
-        var httpRequest = makeChatRequest()
-        httpRequest.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
-            model: request.model,
-            messages: request.messages,
-            maxTokens: request.maxTokens,
-            temperature: request.temperature,
-            topP: request.topP,
-            topK: request.topK,
-            minP: request.minP,
-            stream: true,
-            stop: request.stop,
-            tools: request.tools,
-            toolChoice: request.toolChoice,
-            responseFormat: request.responseFormat,
-            includeReasoning: request.includeReasoning
-        ))
+        var httpRequest = try makeChatRequest()
+        httpRequest.httpBody = try JSONCoding.encode(request.with(stream: true))
 
         let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -115,7 +93,7 @@ public struct OpenAIProvider: ProviderService {
         }
 
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     for try await line in lineStream {
                         guard let payload = SSELineParser.payload(from: line) else { continue }
@@ -123,7 +101,13 @@ public struct OpenAIProvider: ProviderService {
                             continuation.finish()
                             return
                         }
-                        if let chunk = try? JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: payload) {
+                        if let errorPayload = Self.upstreamError(from: payload) {
+                            continuation.finish(throwing: ProviderError.requestFailed(
+                                "OpenAI stream error: \(errorPayload)"
+                            ))
+                            return
+                        }
+                        if let chunk = try? JSONCoding.decode(OpenAIModels.StreamChunk.self, from: payload) {
                             continuation.yield(chunk)
                         }
                     }
@@ -132,7 +116,19 @@ public struct OpenAIProvider: ProviderService {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    private static func upstreamError(from payload: Data) -> String? {
+        guard
+            let obj = try? JSONCoding.decode(JSONValue.self, from: payload),
+            case let .object(dict) = obj,
+            let errorValue = dict["error"] else
+        {
+            return nil
+        }
+        return "\(errorValue)"
     }
 
     public func streamChat(request: OpenAIModels
@@ -140,23 +136,37 @@ public struct OpenAIProvider: ProviderService {
     {
         let chunks = try await rawChunkStream(request: request)
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     for try await chunk in chunks {
-                        let sanitizedChoices = chunk.choices.map { choice in
+                        let sanitizedChoices = (chunk.choices ?? []).map { choice in
                             OpenAIModels.ChunkChoice(
-                                index: choice.index,
+                                index: choice.index ?? 0,
                                 delta: OpenAIModels.Delta(
                                     role: choice.delta.role,
                                     content: choice.delta.content,
                                     reasoningContent: choice.delta.reasoningContent,
-                                    toolCalls: choice.delta.toolCalls
+                                    toolCalls: choice.delta.toolCalls?.map { fragment in
+                                        OpenAIModels.ToolCall(
+                                            index: fragment.index,
+                                            id: fragment.id ?? "",
+                                            type: fragment.type ?? "function",
+                                            function: OpenAIModels.FunctionCall(
+                                                name: fragment.function?.name ?? "",
+                                                arguments: fragment.function?.arguments ?? ""
+                                            )
+                                        )
+                                    }
                                 ),
                                 finishReason: choice.finishReason
                             )
                         }
                         continuation.yield(OpenAIModels.ChatCompletionChunk(
-                            id: chunk.id, created: chunk.created, model: chunk.model, choices: sanitizedChoices
+                            id: chunk.id ?? "chatcmpl-unknown",
+                            created: chunk.created ?? 0,
+                            model: chunk.model ?? request.model,
+                            choices: sanitizedChoices,
+                            usage: chunk.usage
                         ))
                     }
                     continuation.finish()
@@ -164,6 +174,7 @@ public struct OpenAIProvider: ProviderService {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
@@ -172,17 +183,33 @@ public struct OpenAIProvider: ProviderService {
     {
         let chunks = try await rawChunkStream(request: request)
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
+                    var toolCallsByName: [Int: String] = [:]
+                    var toolArgumentsByIndex: [Int: String] = [:]
                     for try await chunk in chunks {
-                        guard let choice = chunk.choices.first else { continue }
+                        guard let choice = chunk.choices?.first else { continue }
                         if let reasoning = choice.delta.reasoningContent, !reasoning.isEmpty {
                             continuation.yield(.reasoning(reasoning))
                         }
                         if let text = choice.delta.content, !text.isEmpty {
                             continuation.yield(.content(text))
                         }
+                        for fragment in choice.delta.toolCalls ?? [] {
+                            let index = fragment.index ?? 0
+                            if let name = fragment.function?.name, !name.isEmpty {
+                                toolCallsByName[index] = name
+                            }
+                            if let arguments = fragment.function?.arguments {
+                                toolArgumentsByIndex[index, default: ""] += arguments
+                            }
+                        }
                         if let reason = choice.finishReason {
+                            for index in toolCallsByName.keys.sorted() {
+                                let name = toolCallsByName[index] ?? "unknown"
+                                let args = toolArgumentsByIndex[index] ?? "{}"
+                                continuation.yield(.toolInvocation(name: name, argsJSON: args))
+                            }
                             continuation.yield(.finish(reason: reason))
                         }
                     }
@@ -191,6 +218,7 @@ public struct OpenAIProvider: ProviderService {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 }

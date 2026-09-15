@@ -294,7 +294,7 @@ product decision before starting.
 | **34** | **Watch** | **mlx-serve Parity** | macOS 26.2 NAX metallib (M5; mlx-swift/MLX core) | Phase 11 |
 | **35** | **Complete** | **Review** | Bound HTTP input and make malformed configuration recoverable | None |
 | **36** | **Complete** | **Review** | Make live configuration, reload, and shutdown coherent | Phase 35 |
-| **37** | **Not Started** | **Review** | Make provider routing lossless, typed, and cancellation-safe | Phase 35 |
+| **37** | **Complete** | **Review** | Make provider routing lossless, typed, and cancellation-safe | Phase 35 |
 | **38** | **Not Started** | **Review** | Give MCP transport and management secrets owned lifetimes | Phase 36 |
 | **39** | **Not Started** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Phase 36 |
 | **40** | **Not Started** | **Review** | Make UI state, server ownership, and launch configuration reliable | Phase 36, 38 |
@@ -3035,7 +3035,27 @@ and lifecycle/config integration tests.
 
 ## Phase 37: Provider Contract Fidelity and Stream Ownership
 
-Status: **Not Started**
+Status: **Complete** (2026-09-15)
+
+**Decisions recorded:** (1) Provider protocol inference by name is retained as
+a deliberate policy — the registry builds serving clients the same way, and
+health probes now share that inference (`anthropic`/`claude`,
+`gemini`/`google`, otherwise OpenAI-compatible), so probes and serving never
+disagree. (2) Unsupported remote controls are rejected, not dropped: Anthropic
+and Gemini mappers throw `RemoteCapabilityError` (mapped to `400`) for
+penalties and logprobs; `session_id` and draft-speculation controls are
+documented as local-only and ignored remotely. (3) Streaming tool calls are
+decoded through the new `StreamChunk`/`StreamDelta`/`StreamToolCall` DTOs
+(optional id/type/name plus fragment `index`; `ToolCall` gained an
+encode-if-present `index`); the normalized path accumulates fragments per
+index and emits `.toolInvocation` before `.finish`, while `streamChat` passes
+fragments through field-by-field. (4) Every provider stream wrapper owns its
+upstream task via `continuation.onTermination = { task.cancel() }`; upstream
+`{error: ...}` SSE payloads surface as thrown `ProviderError`s. (5) Gemini
+URLs are built with `URLComponents` (percent-encoded model path, escaped
+`key` query item); no force-unwrapped URL construction remains in provider
+code. (6) Remote priority handling is defined: remote requests dispatch
+immediately and ignore queue priority, documented in API.md.
 
 Review scope: P1 dropped controls and provider URL traps; N8 streaming tool
 deltas; N9 health, type, embeddings, priority, and Gemini system mapping;

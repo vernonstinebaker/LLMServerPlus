@@ -182,6 +182,59 @@ struct ProvidersHandlerTests {
         #expect(configuration.requestCachePolicy == .reloadIgnoringLocalAndRemoteCacheData)
     }
 
+    @Test("probe request uses protocol-specific auth and endpoints")
+    func probeRequestUsesProtocolSpecificAuth() throws {
+        let anthropicProvider = RemoteProviderConfig(
+            name: "anthropic-main",
+            baseURL: "https://api.anthropic.com",
+            apiKey: "ak-1"
+        )
+        let anthropicRequest = try #require(ProvidersHandler.probeRequest(for: anthropicProvider))
+        #expect(anthropicRequest.url?.absoluteString == "https://api.anthropic.com/v1/models")
+        #expect(anthropicRequest.value(forHTTPHeaderField: "x-api-key") == "ak-1")
+        #expect(anthropicRequest.value(forHTTPHeaderField: "Authorization") == nil)
+
+        let geminiProvider = RemoteProviderConfig(
+            name: "gemini-flash",
+            baseURL: "https://generativelanguage.googleapis.com",
+            apiKey: "gk-1"
+        )
+        let geminiRequest = try #require(ProvidersHandler.probeRequest(for: geminiProvider))
+        #expect(geminiRequest.url?.absoluteString == "https://generativelanguage.googleapis.com/v1beta/models?key=gk-1")
+
+        let openAIProvider = RemoteProviderConfig(
+            name: "custom-openai",
+            baseURL: "https://relay.example.com/v1",
+            apiKey: "ok-1"
+        )
+        let openAIRequest = try #require(ProvidersHandler.probeRequest(for: openAIProvider))
+        #expect(openAIRequest.url?.absoluteString == "https://relay.example.com/v1/models")
+        #expect(openAIRequest.value(forHTTPHeaderField: "Authorization") == "Bearer ok-1")
+    }
+
+    @Test("probe classification marks only 2xx healthy with distinct errors")
+    func probeClassificationDistinguishesFailures() {
+        #expect(ProvidersHandler.classifyProbeResponse(statusCode: 200).reachable)
+        #expect(ProvidersHandler.classifyProbeResponse(statusCode: 204).reachable)
+
+        let (auth401Reachable, auth401Error) = ProvidersHandler.classifyProbeResponse(statusCode: 401)
+        let (auth403Reachable, auth403Error) = ProvidersHandler.classifyProbeResponse(statusCode: 403)
+        #expect(!auth401Reachable && auth401Error?.contains("authentication") == true)
+        #expect(!auth403Reachable && auth403Error?.contains("authentication") == true)
+
+        let (notFoundReachable, notFoundError) = ProvidersHandler.classifyProbeResponse(statusCode: 404)
+        #expect(!notFoundReachable && notFoundError?.contains("404") == true)
+
+        let (rateLimitedReachable, rateLimitedError) = ProvidersHandler.classifyProbeResponse(statusCode: 429)
+        #expect(!rateLimitedReachable && rateLimitedError?.contains("rate limited") == true)
+
+        let (serverErrorReachable, serverErrorError) = ProvidersHandler.classifyProbeResponse(statusCode: 503)
+        #expect(!serverErrorReachable && serverErrorError?.contains("server error") == true)
+
+        #expect(ProvidersHandler.classifyProbeResponse(statusCode: 302).reachable == false)
+        #expect(ProvidersHandler.classifyProbeResponse(statusCode: 0).lastError?.contains("no HTTP") == true)
+    }
+
     @Test("GET providers/openai/health returns health for single provider")
     func getSingleProviderHealth() async {
         let provider = RemoteProviderConfig(name: "openai", baseURL: "https://api.openai.com")

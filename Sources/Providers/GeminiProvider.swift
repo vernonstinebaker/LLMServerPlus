@@ -22,8 +22,19 @@ public struct GeminiProvider: ProviderService {
         self.modelListTransport = modelListTransport ?? transport ?? URLSession.makeModelListSession()
     }
 
+    /// Builds a Gemini endpoint URL with the model path percent-encoded and
+    /// the API key attached as a properly escaped query item.
+    private func endpointURL(path: String, query: [String: String]) -> URL? {
+        var components = URLComponents(string: "\(baseURL)\(path)")
+        components?.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) }
+        return components?.url
+    }
+
     public func listModels() async throws -> [ModelInfo] {
-        var request = URLRequest(url: URL(string: "\(baseURL)/models?key=\(apiKey)")!)
+        guard let url = endpointURL(path: "/v1beta/models", query: ["key": apiKey]) else {
+            throw ProviderError.requestFailed("invalid models URL: \(baseURL)")
+        }
+        var request = URLRequest(url: url)
         request.timeoutInterval = 30
 
         let (data, response) = try await modelListTransport.data(for: request)
@@ -45,28 +56,37 @@ public struct GeminiProvider: ProviderService {
             }
     }
 
-    private func makeGenerateRequest(model: String, stream: Bool) -> URLRequest {
-        let endpoint = stream ? "streamGenerateContent?key=\(apiKey)&alt=sse" : "generateContent?key=\(apiKey)"
-        var request = URLRequest(url: URL(string: "\(baseURL)/models/\(model):\(endpoint)")!)
+    private func makeGenerateRequest(model: String, stream: Bool) throws -> URLRequest {
+        var pathComponent = model.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? model
+        pathComponent = "models/\(pathComponent)"
+        let query: [String: String] = stream
+            ? ["key": apiKey, "alt": "sse"]
+            : ["key": apiKey]
+        guard
+            let url = endpointURL(
+                path: "/v1beta/\(pathComponent):\(stream ? "streamGenerateContent" : "generateContent")",
+                query: query
+            ) else
+        {
+            throw ProviderError.requestFailed("invalid generate URL for model: \(model)")
+        }
+        var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.timeoutInterval = 120
         return request
     }
 
+    private func chatHTTPRequest(_ request: OpenAIModels.ChatCompletionRequest, stream: Bool) throws -> URLRequest {
+        var httpRequest = try makeGenerateRequest(model: request.model, stream: stream)
+        httpRequest.httpBody = try JSONCoding.encode(GeminiFormatMapper.openAIToGeminiRequest(request))
+        return httpRequest
+    }
+
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
         .ChatCompletionResponse
     {
-        var httpRequest = makeGenerateRequest(model: request.model, stream: false)
-        httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
-            contents: GeminiFormatMapper.openAIToGeminiContents(request),
-            generationConfig: .init(
-                temperature: request.temperature,
-                topP: request.topP,
-                maxOutputTokens: request.maxTokens,
-                stopSequences: request.stop
-            )
-        ))
+        let httpRequest = try chatHTTPRequest(request, stream: false)
 
         let (data, response) = try await chatTransport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
@@ -84,16 +104,7 @@ public struct GeminiProvider: ProviderService {
     public func streamChat(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
-        var httpRequest = makeGenerateRequest(model: request.model, stream: true)
-        httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
-            contents: GeminiFormatMapper.openAIToGeminiContents(request),
-            generationConfig: .init(
-                temperature: request.temperature,
-                topP: request.topP,
-                maxOutputTokens: request.maxTokens,
-                stopSequences: request.stop
-            )
-        ))
+        let httpRequest = try chatHTTPRequest(request, stream: true)
 
         let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -105,7 +116,7 @@ public struct GeminiProvider: ProviderService {
         let created = Int64(Date().timeIntervalSince1970)
 
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     try await processGeminiStreamForChat(
                         lineStream, continuation: continuation,
@@ -115,6 +126,7 @@ public struct GeminiProvider: ProviderService {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
@@ -167,16 +179,7 @@ public struct GeminiProvider: ProviderService {
     public func streamNormalizedEvents(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
     {
-        var httpRequest = makeGenerateRequest(model: request.model, stream: true)
-        httpRequest.httpBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
-            contents: GeminiFormatMapper.openAIToGeminiContents(request),
-            generationConfig: .init(
-                temperature: request.temperature,
-                topP: request.topP,
-                maxOutputTokens: request.maxTokens,
-                stopSequences: request.stop
-            )
-        ))
+        let httpRequest = try chatHTTPRequest(request, stream: true)
 
         let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -185,7 +188,7 @@ public struct GeminiProvider: ProviderService {
         }
 
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     try await processGeminiStreamForEvents(
                         lineStream, continuation: continuation
@@ -194,6 +197,7 @@ public struct GeminiProvider: ProviderService {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 
@@ -203,6 +207,7 @@ public struct GeminiProvider: ProviderService {
         continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
     ) async throws {
         var lastFinishReason: String?
+        var emittedToolCalls = false
         for try await line in lineStream {
             guard let payload = SSELineParser.payload(from: line) else { continue }
             guard
@@ -214,12 +219,19 @@ public struct GeminiProvider: ProviderService {
             }
             guard let parts = chunk.candidates?.first?.content?.parts else { continue }
             for part in parts {
+                if let call = part.functionCall, !emittedToolCalls {
+                    continuation.yield(
+                        .toolInvocation(name: call.name, argsJSON: call.args ?? "{}")
+                    )
+                    emittedToolCalls = true
+                    continue
+                }
                 guard let text = part.text, !text.isEmpty else { continue }
                 continuation.yield(part.thought == true ? .reasoning(text) : .content(text))
             }
         }
         let mappedReason: String? = switch lastFinishReason {
-        case "STOP": "stop"
+        case "STOP": emittedToolCalls ? "tool_calls" : "stop"
         case "MAX_TOKENS": "length"
         case let r?: r.lowercased()
         case nil: nil

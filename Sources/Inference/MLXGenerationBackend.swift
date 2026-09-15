@@ -300,16 +300,20 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         // Phase 32: session-carried prefix reuse. A matching session entry
         // means the live caches already represent the shared prefix; feeding
-        // only the suffix skips the re-prefill. The response text is
-        // re-tokenized to extend the ledger for the next turn.
-        let preparedInput = try await container.perform { context in
+        // only the suffix skips the re-prefill. On a miss, fresh caches
+        // carry the full prefill and are stored for the next turn.
+        let (preparedInput, languageModel) = try await container.perform { context -> (
+            MLXLMCommon.LMInput,
+            any LanguageModel
+        ) in
             let fullInput = MLXLMCommon.UserInput(
                 chat: capturedMessages,
                 processing: .init(),
                 tools: capturedToolsSpec,
                 additionalContext: capturedThinkingContext
             )
-            return try await context.processor.prepare(input: fullInput)
+            let input = try await context.processor.prepare(input: fullInput)
+            return (input, context.model)
         }
 
         let promptTokenIds = preparedInput.text.tokens.asArray(Int32.self)
@@ -320,34 +324,55 @@ public actor MLXGenerationBackend: GenerationBackend {
             promptTokens: promptTokenIds
         )
 
+        let caches: [KVCache]
+        let generationInput: MLXLMCommon.LMInput
+
         if
             let entry = sessionEntry, entry.ledger.count >= 1,
             entry.ledger.count <= promptTokenIds.count
         {
+            // Session hit: feed only the suffix through the carried caches.
+            caches = entry.caches
             let suffixIds = Array(promptTokenIds[entry.ledger.count...])
-            let suffixInput = MLXLMCommon.LMInput(
+            generationInput = MLXLMCommon.LMInput(
                 text: .init(tokens: MLXArray(suffixIds).reshaped(1, suffixIds.count))
             )
-            let iterator = try MLXLMCommon.TokenIterator(
-                input: suffixInput,
-                model: entry.model!,
-                cache: entry.caches,
-                state: entry.state,
-                parameters: capturedGenParams
-            )
-            let (genStream, generationTask) = await MLXLMCommon.generateTask(
-                promptTokenCount: suffixIds.count,
-                modelConfiguration: container.configuration,
-                tokenizer: container.tokenizer,
-                iterator: iterator,
-                tools: capturedToolsSpec
-            )
-            _ = generationTask
-            return streamRuntimeEvents(from: genStream)
+        } else {
+            // Session miss: fresh caches, feed the full rendered prompt.
+            caches = try languageModel.newCache(parameters: genParams)
+            generationInput = preparedInput
         }
 
-        let genStream: AsyncStream<Generation> = await engine.generate(
-            input: preparedInput, parameters: capturedGenParams
+        let iterator = try MLXLMCommon.TokenIterator(
+            input: generationInput,
+            model: languageModel,
+            cache: caches,
+            state: sessionEntry?.state,
+            parameters: genParams
+        )
+
+        let (genStream, generationTask) = await MLXLMCommon.generateTask(
+            promptTokenCount: generationInput.text.tokens.size,
+            modelConfiguration: container.configuration,
+            tokenizer: container.tokenizer,
+            iterator: iterator,
+            tools: capturedToolsSpec
+        )
+        _ = generationTask
+
+        // Store the updated caches + ledger for the next turn's reuse.
+        let sessionLedger = promptTokenIds
+        let entryModel = languageModel
+        await sessionPrefixCacheStore.store(
+            modelKey: modelName,
+            hint: parameters.cacheHint ?? "",
+            sessionId: parameters.sessionId ?? "",
+            entry: SessionPrefixCacheEntry(
+                caches: caches,
+                ledger: sessionLedger,
+                state: iterator.state,
+                model: entryModel
+            )
         )
 
         return streamRuntimeEvents(from: genStream)

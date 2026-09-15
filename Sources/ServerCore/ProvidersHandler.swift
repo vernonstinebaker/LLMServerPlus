@@ -19,20 +19,74 @@ struct ProvidersHandler {
         self.probe = probe ?? Self.defaultProbe
     }
 
+    /// Protocol kinds inferred from the provider name. Name inference is a
+    /// deliberate policy: the registry builds the same way at startup, so a
+    /// probe never disagrees with the serving client.
+    enum ProviderProtocolKind: String, Sendable {
+        case openAICompatible
+        case anthropic
+        case gemini
+
+        static func kind(forProviderName name: String) -> ProviderProtocolKind {
+            let lowered = name.lowercased()
+            if lowered.contains("anthropic") || lowered.contains("claude") {
+                return .anthropic
+            }
+            if lowered.contains("gemini") || lowered.contains("google") {
+                return .gemini
+            }
+            return .openAICompatible
+        }
+    }
+
     static func probeRequest(for provider: RemoteProviderConfig) -> URLRequest? {
+        probeRequest(for: provider, kind: ProviderProtocolKind.kind(forProviderName: provider.name))
+    }
+
+    static func probeRequest(
+        for provider: RemoteProviderConfig,
+        kind: ProviderProtocolKind
+    ) -> URLRequest? {
         let trimmedBaseURL = provider.baseURL.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard let baseURL = URL(string: trimmedBaseURL) else {
+        guard let baseURL = URL(string: trimmedBaseURL), baseURL.host != nil else {
             return nil
         }
         let normalizedPath = baseURL.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        let modelsPath = normalizedPath.hasSuffix("v1") ? "models" : "v1/models"
-        let modelsURL = baseURL.appendingPathComponent(modelsPath)
-        var request = URLRequest(url: modelsURL, timeoutInterval: probeTimeoutSeconds)
+        var request: URLRequest
+        switch kind {
+        case .anthropic:
+            let modelsURL = baseURL.appendingPathComponent(
+                normalizedPath.hasSuffix("v1") ? "models" : "v1/models"
+            )
+            request = URLRequest(url: modelsURL, timeoutInterval: probeTimeoutSeconds)
+            if let key = provider.resolvedAPIKey() {
+                request.setValue(key, forHTTPHeaderField: "x-api-key")
+                request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+            }
+        case .gemini:
+            guard var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) else {
+                return nil
+            }
+            components.path = "/v1beta/models"
+            var queryItems = components.queryItems ?? []
+            if let key = provider.resolvedAPIKey() {
+                queryItems.append(URLQueryItem(name: "key", value: key))
+            }
+            components.queryItems = queryItems
+            guard let modelsURL = components.url else {
+                return nil
+            }
+            request = URLRequest(url: modelsURL, timeoutInterval: probeTimeoutSeconds)
+        case .openAICompatible:
+            let modelsPath = normalizedPath.hasSuffix("v1") ? "models" : "v1/models"
+            let modelsURL = baseURL.appendingPathComponent(modelsPath)
+            request = URLRequest(url: modelsURL, timeoutInterval: probeTimeoutSeconds)
+            if let key = provider.resolvedAPIKey() {
+                request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
+            }
+        }
         request.httpMethod = "GET"
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        if let key = provider.resolvedAPIKey() {
-            request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        }
         return request
     }
 
@@ -48,6 +102,27 @@ struct ProvidersHandler {
 
     private static let probeSession = URLSession(configuration: probeSessionConfiguration())
 
+    /// Only 2xx is healthy. Each failure class gets a distinct `lastError`.
+    static func classifyProbeResponse(statusCode: Int) -> (reachable: Bool, lastError: String?) {
+        if (200 ... 299).contains(statusCode) {
+            return (true, nil)
+        }
+        switch statusCode {
+        case 401, 403:
+            return (false, "authentication failed (HTTP \(statusCode))")
+        case 404:
+            return (false, "models endpoint not found (HTTP 404)")
+        case 429:
+            return (false, "rate limited (HTTP 429)")
+        case 500 ... 599:
+            return (false, "provider server error (HTTP \(statusCode))")
+        case 0:
+            return (false, "no HTTP response")
+        default:
+            return (false, "unexpected status (HTTP \(statusCode))")
+        }
+    }
+
     private static let defaultProbe: @Sendable (RemoteProviderConfig) async -> ProviderHealthEntry = { provider in
         guard let request = probeRequest(for: provider) else {
             return ProviderHealthEntry(
@@ -61,8 +136,14 @@ struct ProvidersHandler {
         do {
             let (_, response) = try await probeSession.data(for: request)
             let latencyMs = Date().timeIntervalSince(start) * 1000
-            let reachable = (response as? HTTPURLResponse).map { $0.statusCode < 500 } ?? false
-            return ProviderHealthEntry(name: provider.name, reachable: reachable, latencyMs: latencyMs, lastError: nil)
+            let statusCode = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let classification = classifyProbeResponse(statusCode: statusCode)
+            return ProviderHealthEntry(
+                name: provider.name,
+                reachable: classification.reachable,
+                latencyMs: latencyMs,
+                lastError: classification.lastError
+            )
         } catch {
             return ProviderHealthEntry(
                 name: provider.name,

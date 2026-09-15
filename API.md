@@ -426,6 +426,10 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 
 **Request body limit:** every endpoint rejects request bodies larger than `maxBodySizeBytes` (default 64 MiB, minimum 1024 bytes; see Settings) with `413 Payload Too Large` and closes the connection. The declared `Content-Length` is checked before the body is read, and streamed/chunked bodies are rejected as soon as cumulative bytes exceed the limit.
 
+**Remote chat capability contract.** Provider-prefixed models (e.g. `openai/gpt-4o`) proxy to the remote provider; every other accepted request control is forwarded unchanged apart from the provider prefix and the required `stream` change. Against Anthropic and Gemini upstreams, controls their APIs cannot express — `repetition_penalty`, `presence_penalty`, `frequency_penalty`, and `logprobs`/`top_logprobs` — are rejected with a structured `400` error naming the parameter instead of being silently dropped. OpenAI-compatible upstreams receive the request losslessly. `session_id` and the draft-speculation controls (`draft_model`, `num_draft_tokens`, `draft_strategy`, `drafter_path`, `block_size`, `branching_budget`) are local-inference concerns and are ignored for remote providers. `X-Request-Priority` applies to local queueing only; remote requests are dispatched immediately.
+
+**Remote embeddings are not supported:** an embeddings request for a provider-prefixed model returns `400` with an error naming the capability gap (previously an opaque `500`).
+
 **Response** `GET /providers/health`:
 ```json
 {
@@ -440,7 +444,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 {"name": "openrouter", "reachable": true, "latencyMs": 142.3, "lastError": null}
 ```
 
-`reachable` is `true` when the provider's `/v1/models` endpoint responds with HTTP < 500. A 401 (unauthorized) is treated as reachable because the provider's network endpoint is accessible. `latencyMs` is `null` when the probe did not complete (e.g. timeout or DNS failure). `lastError` is `null` on success and a human-readable description of the failure otherwise (e.g. `"The request timed out."`).
+`reachable` is `true` only when the provider's models endpoint responds with HTTP 2xx. Probes are protocol-aware: providers whose names contain `anthropic`/`claude` are probed with `x-api-key` auth, names containing `gemini`/`google` with a `key` query parameter on `/v1beta/models`, and everything else as OpenAI-compatible with Bearer auth. `latencyMs` is `null` when the probe did not complete (e.g. timeout or DNS failure). `lastError` is `null` on success and names the failure class otherwise: `"authentication failed (HTTP 401/403)"`, `"models endpoint not found (HTTP 404)"`, `"rate limited (HTTP 429)"`, `"provider server error (HTTP 5xx)"`, or a transport error description.
 
 ---
 

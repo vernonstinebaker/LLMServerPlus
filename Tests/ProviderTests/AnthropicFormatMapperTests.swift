@@ -7,7 +7,7 @@ struct AnthropicFormatMapperTests {
     // MARK: - openAIRequestToAnthropic
 
     @Test("openAIRequestToAnthropic extracts system prompt and maps fields")
-    func openAIRequestToAnthropicSystemAndMessages() {
+    func openAIRequestToAnthropicSystemAndMessages() throws {
         let request = OpenAIModels.ChatCompletionRequest(
             model: "claude-sonnet-4-5",
             messages: [
@@ -21,7 +21,7 @@ struct AnthropicFormatMapperTests {
             stop: ["STOP"]
         )
 
-        let result = AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: false)
+        let result = try AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: false)
 
         #expect(result.model == "claude-sonnet-4-5")
         #expect(result.maxTokens == 512)
@@ -47,7 +47,7 @@ struct AnthropicFormatMapperTests {
     }
 
     @Test("openAIRequestToAnthropic concatenates multiple system messages")
-    func openAIRequestToAnthropicMultipleSystem() {
+    func openAIRequestToAnthropicMultipleSystem() throws {
         let request = OpenAIModels.ChatCompletionRequest(
             model: "claude-sonnet-4-5",
             messages: [
@@ -58,7 +58,7 @@ struct AnthropicFormatMapperTests {
             maxTokens: 256
         )
 
-        let result = AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: true)
+        let result = try AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: true)
 
         if case let .text(text) = result.system {
             #expect(text.contains("Rule one."))
@@ -71,13 +71,13 @@ struct AnthropicFormatMapperTests {
     }
 
     @Test("openAIRequestToAnthropic defaults maxTokens to 1024 when nil")
-    func openAIRequestToAnthropicDefaultMaxTokens() {
+    func openAIRequestToAnthropicDefaultMaxTokens() throws {
         let request = OpenAIModels.ChatCompletionRequest(
             model: "claude-sonnet-4-5",
             messages: [.init(role: "user", content: .text("Hi"))]
         )
 
-        let result = AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: false)
+        let result = try AnthropicFormatMapper.openAIRequestToAnthropic(request, stream: false)
 
         #expect(result.maxTokens == 1024)
     }

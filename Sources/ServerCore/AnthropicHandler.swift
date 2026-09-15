@@ -42,6 +42,8 @@ public struct AnthropicHandler {
                 errorJSON("Server queue is full. Retry after \(bp.retryAfterSeconds) seconds."),
                 bp.withRetryAfter
             )
+        } catch let error as RemoteCapabilityError {
+            return (.badRequest, errorJSON(error.localizedDescription), bp.headers)
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription), bp.headers)
         }

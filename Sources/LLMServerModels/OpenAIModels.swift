@@ -144,6 +144,72 @@ public enum OpenAIModels {
             self.topLogprobs = topLogprobs
             self.thinkingBudget = thinkingBudget
         }
+
+        /// Lossless copy with a replaced model id. Every accepted control is
+        /// forwarded explicitly so a new field cannot be silently dropped.
+        public func with(model newModel: String) -> ChatCompletionRequest {
+            ChatCompletionRequest(
+                model: newModel,
+                messages: messages,
+                sessionId: sessionId,
+                maxTokens: maxTokens,
+                temperature: temperature,
+                topP: topP,
+                topK: topK,
+                minP: minP,
+                stream: stream,
+                stop: stop,
+                tools: tools,
+                toolChoice: toolChoice,
+                responseFormat: responseFormat,
+                includeReasoning: includeReasoning,
+                repetitionPenalty: repetitionPenalty,
+                presencePenalty: presencePenalty,
+                frequencyPenalty: frequencyPenalty,
+                draftModel: draftModel,
+                numDraftTokens: numDraftTokens,
+                draftStrategy: draftStrategy,
+                drafterPath: drafterPath,
+                blockSize: blockSize,
+                branchingBudget: branchingBudget,
+                logprobs: logprobs,
+                topLogprobs: topLogprobs,
+                thinkingBudget: thinkingBudget
+            )
+        }
+
+        /// Lossless copy with a replaced `stream` flag (used for the required
+        /// stream change on upstream chat requests).
+        public func with(stream newStream: Bool) -> ChatCompletionRequest {
+            ChatCompletionRequest(
+                model: model,
+                messages: messages,
+                sessionId: sessionId,
+                maxTokens: maxTokens,
+                temperature: temperature,
+                topP: topP,
+                topK: topK,
+                minP: minP,
+                stream: newStream,
+                stop: stop,
+                tools: tools,
+                toolChoice: toolChoice,
+                responseFormat: responseFormat,
+                includeReasoning: includeReasoning,
+                repetitionPenalty: repetitionPenalty,
+                presencePenalty: presencePenalty,
+                frequencyPenalty: frequencyPenalty,
+                draftModel: draftModel,
+                numDraftTokens: numDraftTokens,
+                draftStrategy: draftStrategy,
+                drafterPath: drafterPath,
+                blockSize: blockSize,
+                branchingBudget: branchingBudget,
+                logprobs: logprobs,
+                topLogprobs: topLogprobs,
+                thinkingBudget: thinkingBudget
+            )
+        }
     }
 
     public struct ChatMessage: Codable, Sendable {
@@ -354,13 +420,37 @@ public enum OpenAIModels {
     }
 
     public struct ToolCall: Codable, Sendable {
+        public let index: Int?
         public let id: String
         public let type: String
         public let function: FunctionCall
-        public init(id: String, type: String = "function", function: FunctionCall) {
+
+        private enum CodingKeys: String, CodingKey {
+            case id, type, function
+            case index
+        }
+
+        public init(index: Int? = nil, id: String, type: String = "function", function: FunctionCall) {
+            self.index = index
             self.id = id
             self.type = type
             self.function = function
+        }
+
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            index = try container.decodeIfPresent(Int.self, forKey: .index)
+            id = try container.decode(String.self, forKey: .id)
+            type = try container.decode(String.self, forKey: .type)
+            function = try container.decode(FunctionCall.self, forKey: .function)
+        }
+
+        public func encode(to encoder: any Encoder) throws {
+            var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encodeIfPresent(index, forKey: .index)
+            try container.encode(id, forKey: .id)
+            try container.encode(type, forKey: .type)
+            try container.encode(function, forKey: .function)
         }
     }
 
@@ -593,6 +683,116 @@ public enum OpenAIModels {
         ) {
             self.id = id
             self.object = object
+            self.created = created
+            self.model = model
+            self.choices = choices
+            self.usage = usage
+        }
+    }
+
+    /// Streaming-specific chunk shapes. Upstream OpenAI-compatible SSE emits
+    /// tool-call fragments where `id`, `type`, and `function.name` appear only
+    /// on the first fragment and every entry carries an `index`; decoding such
+    /// fragments through the final `ToolCall` DTO drops them, so incremental
+    /// data is decoded through these optional-field types instead.
+    public struct StreamToolCall: Codable, Sendable {
+        public let index: Int?
+        public let id: String?
+        public let type: String?
+        public let function: StreamFunction?
+
+        private enum CodingKeys: String, CodingKey {
+            case index, id, type, function
+        }
+
+        public init(
+            index: Int? = nil,
+            id: String? = nil,
+            type: String? = nil,
+            function: StreamFunction? = nil
+        ) {
+            self.index = index
+            self.id = id
+            self.type = type
+            self.function = function
+        }
+    }
+
+    public struct StreamFunction: Codable, Sendable {
+        public let name: String?
+        public let arguments: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case name, arguments
+        }
+
+        public init(name: String? = nil, arguments: String? = nil) {
+            self.name = name
+            self.arguments = arguments
+        }
+    }
+
+    public struct StreamDelta: Codable, Sendable {
+        public let role: String?
+        public let content: String?
+        public let reasoningContent: String?
+        public let toolCalls: [StreamToolCall]?
+
+        private enum CodingKeys: String, CodingKey {
+            case role, content
+            case reasoningContent = "reasoning_content"
+            case toolCalls = "tool_calls"
+        }
+
+        public init(
+            role: String? = nil,
+            content: String? = nil,
+            reasoningContent: String? = nil,
+            toolCalls: [StreamToolCall]? = nil
+        ) {
+            self.role = role
+            self.content = content
+            self.reasoningContent = reasoningContent
+            self.toolCalls = toolCalls
+        }
+    }
+
+    public struct StreamChunkChoice: Codable, Sendable {
+        public let index: Int?
+        public let delta: StreamDelta
+        public let finishReason: String?
+
+        private enum CodingKeys: String, CodingKey {
+            case index, delta
+            case finishReason = "finish_reason"
+        }
+
+        public init(index: Int? = nil, delta: StreamDelta, finishReason: String? = nil) {
+            self.index = index
+            self.delta = delta
+            self.finishReason = finishReason
+        }
+    }
+
+    public struct StreamChunk: Codable, Sendable {
+        public let id: String?
+        public let created: Int64?
+        public let model: String?
+        public let choices: [StreamChunkChoice]?
+        public let usage: Usage?
+
+        private enum CodingKeys: String, CodingKey {
+            case id, created, model, choices, usage
+        }
+
+        public init(
+            id: String? = nil,
+            created: Int64? = nil,
+            model: String? = nil,
+            choices: [StreamChunkChoice]? = nil,
+            usage: Usage? = nil
+        ) {
+            self.id = id
             self.created = created
             self.model = model
             self.choices = choices

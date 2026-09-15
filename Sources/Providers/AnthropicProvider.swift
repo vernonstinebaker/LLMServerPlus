@@ -23,7 +23,10 @@ public struct AnthropicProvider: ProviderService {
     }
 
     public func listModels() async throws -> [ModelInfo] {
-        var request = URLRequest(url: URL(string: "\(baseURL)/models")!)
+        guard let modelsURL = URL(string: "\(baseURL)/models") else {
+            throw ProviderError.requestFailed("invalid models URL: \(baseURL)/models")
+        }
+        var request = URLRequest(url: modelsURL)
         request.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
@@ -50,7 +53,10 @@ public struct AnthropicProvider: ProviderService {
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
         .ChatCompletionResponse
     {
-        var httpRequest = URLRequest(url: URL(string: "\(baseURL)/messages")!)
+        guard let messagesURL = URL(string: "\(baseURL)/messages") else {
+            throw ProviderError.requestFailed("invalid messages URL: \(baseURL)/messages")
+        }
+        var httpRequest = URLRequest(url: messagesURL)
         httpRequest.httpMethod = "POST"
         httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -75,16 +81,23 @@ public struct AnthropicProvider: ProviderService {
         return AnthropicFormatMapper.anthropicResponseToOpenAI(anthropicResponse, model: request.model)
     }
 
-    public func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
-        var httpRequest = URLRequest(url: URL(string: "\(baseURL)/messages")!)
-        httpRequest.httpMethod = "POST"
+    private func makeMessagesHTTPHeaders(_ httpRequest: inout URLRequest) {
         httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
         httpRequest.timeoutInterval = 120
+    }
+
+    public func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
+        guard let messagesURL = URL(string: "\(baseURL)/messages") else {
+            throw ProviderError.requestFailed("invalid messages URL: \(baseURL)/messages")
+        }
+        var httpRequest = URLRequest(url: messagesURL)
+        httpRequest.httpMethod = "POST"
+        makeMessagesHTTPHeaders(&httpRequest)
         httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
             request,
             stream: true
@@ -101,54 +114,68 @@ public struct AnthropicProvider: ProviderService {
         let model = request.model
 
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
-                    var finishReason: String?
-                    for try await line in lineStream {
-                        guard let payload = SSELineParser.payload(from: line) else { continue }
-                        guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
-
-                        switch event.type {
-                        case "content_block_delta":
-                            if let text = event.delta?.text, !text.isEmpty {
-                                continuation.yield(OpenAIModels.ChatCompletionChunk(
-                                    id: id, created: created, model: model,
-                                    choices: [OpenAIModels.ChunkChoice(
-                                        index: 0,
-                                        delta: OpenAIModels.Delta(content: text)
-                                    )]
-                                ))
-                            }
-                        case "message_delta":
-                            finishReason = event.delta?.stopReason
-                                .map { $0 == "end_turn" ? "stop" : $0 == "max_tokens" ? "length" : $0 }
-                        case "message_stop":
-                            continuation.yield(OpenAIModels.ChatCompletionChunk(
-                                id: id, created: created, model: model,
-                                choices: [OpenAIModels.ChunkChoice(
-                                    index: 0,
-                                    delta: OpenAIModels.Delta(),
-                                    finishReason: finishReason ?? "stop"
-                                )]
-                            ))
-                            continuation.finish()
-                            return
-                        default:
-                            break
-                        }
-                    }
-                    continuation.finish()
+                    try await processAnthropicChatChunks(
+                        lineStream, continuation: continuation, id: id, created: created, model: model
+                    )
                 } catch {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
+    }
+
+    private func processAnthropicChatChunks(
+        _ lineStream: AsyncThrowingStream<Data, Error>,
+        continuation: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>.Continuation,
+        id: String, created: Int64, model: String
+    ) async throws {
+        var finishReason: String?
+        for try await line in lineStream {
+            guard let payload = SSELineParser.payload(from: line) else { continue }
+            guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
+
+            switch event.type {
+            case "content_block_delta":
+                if let text = event.delta?.text, !text.isEmpty {
+                    continuation.yield(OpenAIModels.ChatCompletionChunk(
+                        id: id, created: created, model: model,
+                        choices: [OpenAIModels.ChunkChoice(
+                            index: 0,
+                            delta: OpenAIModels.Delta(content: text)
+                        )]
+                    ))
+                }
+            case "message_delta":
+                finishReason = event.delta?.stopReason
+                    .map { $0 == "end_turn" ? "stop" : $0 == "max_tokens" ? "length" : $0 }
+            case "message_stop":
+                continuation.yield(OpenAIModels.ChatCompletionChunk(
+                    id: id, created: created, model: model,
+                    choices: [OpenAIModels.ChunkChoice(
+                        index: 0,
+                        delta: OpenAIModels.Delta(),
+                        finishReason: finishReason ?? "stop"
+                    )]
+                ))
+                continuation.finish()
+                return
+            default:
+                break
+            }
+        }
+        continuation.finish()
     }
 
     public func streamNormalizedEvents(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
     {
-        var httpRequest = URLRequest(url: URL(string: "\(baseURL)/messages")!)
+        guard let messagesURL = URL(string: "\(baseURL)/messages") else {
+            throw ProviderError.requestFailed("invalid messages URL: \(baseURL)/messages")
+        }
+        var httpRequest = URLRequest(url: messagesURL)
         httpRequest.httpMethod = "POST"
         httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -167,13 +194,14 @@ public struct AnthropicProvider: ProviderService {
         }
 
         return AsyncThrowingStream { continuation in
-            Task {
+            let task = Task {
                 do {
                     try await processAnthropicStreamEvents(lineStream, continuation: continuation)
                 } catch {
                     continuation.finish(throwing: error)
                 }
             }
+            continuation.onTermination = { _ in task.cancel() }
         }
     }
 

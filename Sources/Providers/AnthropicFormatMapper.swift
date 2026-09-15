@@ -5,7 +5,27 @@ public enum AnthropicFormatMapper {
     public static func openAIRequestToAnthropic(
         _ request: OpenAIModels.ChatCompletionRequest,
         stream: Bool
-    ) -> AnthropicModels.MessagesRequest {
+    ) throws -> AnthropicModels.MessagesRequest {
+        if let logprobs = request.logprobs, logprobs, let topLogprobs = request.topLogprobs, topLogprobs > 0 {
+            throw RemoteCapabilityError(
+                provider: "anthropic",
+                capability: "logprobs",
+                reason: "the Messages API has no logprob return option"
+            )
+        }
+        let penalties: [(Double?, String)] = [
+            (request.repetitionPenalty, "repetition_penalty"),
+            (request.presencePenalty, "presence_penalty"),
+            (request.frequencyPenalty, "frequency_penalty")
+        ]
+        for (value, name) in penalties where value != nil {
+            throw RemoteCapabilityError(
+                provider: "anthropic",
+                capability: name,
+                reason: "the Messages API has no penalty controls"
+            )
+        }
+
         var system: String?
         var messages: [AnthropicModels.Message] = []
 
@@ -36,8 +56,27 @@ public enum AnthropicFormatMapper {
             temperature: request.temperature,
             topP: request.topP,
             topK: request.topK,
-            stopSequences: request.stop
+            stopSequences: request.stop,
+            tools: request.tools.map { tools in
+                tools.map { tool in
+                    AnthropicModels.ToolDefinition(
+                        name: tool.function.name,
+                        description: tool.function.description,
+                        inputSchema: tool.function.parameters ?? .object([:])
+                    )
+                }
+            },
+            toolChoice: request.toolChoice.map(Self.toolChoiceToAnthropic)
         )
+    }
+
+    private static func toolChoiceToAnthropic(_ choice: OpenAIModels.ToolChoice) -> AnthropicModels.ToolChoice {
+        switch choice {
+        case .auto: .auto
+        case .none: .none
+        case .required: .any
+        case let .specific(specific): .specific(.init(name: specific.function.name))
+        }
     }
 
     public static func anthropicResponseToOpenAI(

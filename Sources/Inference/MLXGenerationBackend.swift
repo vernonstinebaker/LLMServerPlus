@@ -28,9 +28,6 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var activeGenerations: [String: Int] = [:]
     private var cacheInvalidationCount = 0
     private var prefixCacheTracker = PrefixCacheTracker()
-    private lazy var sessionPrefixCacheStore = SessionPrefixCacheStore(
-        capacity: prefixCachePolicy.maxPrefixCachesPerModel
-    )
     #if DEBUG || ENABLE_TESTING
         private var lastAppliedDraftStrategy: DraftStrategy?
     #endif
@@ -298,10 +295,12 @@ public actor MLXGenerationBackend: GenerationBackend {
         let capturedThinkingContext = thinkingContext
         let capturedGenParams = genParams
 
-        // Phase 32: session-carried prefix reuse. A matching session entry
-        // means the live caches already represent the shared prefix; feeding
-        // only the suffix skips the re-prefill. On a miss, fresh caches
-        // carry the full prefill and are stored for the next turn.
+        // Session-carried prefix reuse (historical Phase 32) is disabled for
+        // production requests: the carried route never improved turn-2 TTFT
+        // and its cache/ledger relation is not proven safe. Every request
+        // prefills fresh caches; the vMLX CacheCoordinator prefix cache inside
+        // the BatchEngine remains the only prefix reuse path. See PLAN.md
+        // Phase 39 for the re-enable criteria.
         let (preparedInput, languageModel) = try await container.perform { context -> (
             MLXLMCommon.LMInput,
             any LanguageModel
@@ -316,66 +315,25 @@ public actor MLXGenerationBackend: GenerationBackend {
             return (input, context.model)
         }
 
-        let promptTokenIds = preparedInput.text.tokens.asArray(Int32.self)
-        let sessionEntry = await sessionPrefixCacheStore.lookup(
-            modelKey: modelName,
-            hint: parameters.cacheHint ?? "",
-            sessionId: parameters.sessionId ?? "",
-            promptTokens: promptTokenIds
-        )
-
-        let caches: [KVCache]
-        let generationInput: MLXLMCommon.LMInput
-
-        if
-            let entry = sessionEntry, entry.ledger.count >= 1,
-            entry.ledger.count <= promptTokenIds.count
-        {
-            // Session hit: feed only the suffix through the carried caches.
-            caches = entry.caches
-            let suffixIds = Array(promptTokenIds[entry.ledger.count...])
-            generationInput = MLXLMCommon.LMInput(
-                text: .init(tokens: MLXArray(suffixIds).reshaped(1, suffixIds.count))
-            )
-        } else {
-            // Session miss: fresh caches, feed the full rendered prompt.
-            caches = try languageModel.newCache(parameters: genParams)
-            generationInput = preparedInput
-        }
+        let caches = try languageModel.newCache(parameters: genParams)
 
         let iterator = try MLXLMCommon.TokenIterator(
-            input: generationInput,
+            input: preparedInput,
             model: languageModel,
             cache: caches,
-            state: sessionEntry?.state,
+            state: nil,
             parameters: genParams
         )
 
         let (genStream, generationTask) = await MLXLMCommon.generateTask(
-            promptTokenCount: generationInput.text.tokens.size,
+            promptTokenCount: preparedInput.text.tokens.size,
             modelConfiguration: container.configuration,
             tokenizer: container.tokenizer,
             iterator: iterator,
             tools: capturedToolsSpec
         )
-        _ = generationTask
 
-        // Store the updated caches + ledger for the next turn's reuse.
-        let sessionLedger = promptTokenIds
-        let entryModel = languageModel
-        await sessionPrefixCacheStore.store(
-            modelKey: modelName,
-            hint: parameters.cacheHint ?? "",
-            sessionId: parameters.sessionId ?? "",
-            entry: SessionPrefixCacheEntry(
-                caches: caches,
-                ledger: sessionLedger,
-                state: iterator.state,
-                model: entryModel
-            )
-        )
-
-        return streamRuntimeEvents(from: genStream)
+        return streamRuntimeEvents(from: genStream, generationTask: generationTask)
     }
 
     private func generateDirect(
@@ -476,67 +434,16 @@ public actor MLXGenerationBackend: GenerationBackend {
         return streamRuntimeEvents(from: genStream)
     }
 
-    /// Consumes a carried-session generation: maps `Generation` events to
-    /// `ModelRuntimeEvent`s, accumulates the response text, and at
-    /// completion re-tokenizes it to extend the session ledger and stores
-    /// the live caches for the next turn.
-    private static func consumeCarriedGeneration(
-        _ genStream: AsyncStream<Generation>,
-        tokenizer: any MLXLMCommon.Tokenizer,
-        sessionPrefix: (modelKey: String, hint: String, sessionId: String),
-        renderedTokens: [Int32],
-        store: SessionPrefixCacheStore
-    ) async -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
-        let task = Task {
-            var responseText = ""
-            do {
-                for try await event in genStream {
-                    switch event {
-                    case let .chunk(text):
-                        responseText += text
-                        continuation.yield(.tokens(text))
-                    case let .reasoning(text):
-                        continuation.yield(.reasoning(text))
-                    case let .toolCall(tc):
-                        let argsData = try? JSONSerialization
-                            .data(withJSONObject: tc.function.arguments.mapValues { $0.anyValue })
-                        let argsJSON = argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                        continuation.yield(.toolInvocation(name: tc.function.name, argsJSON: argsJSON))
-                    case .info, .rejectedToolCall:
-                        break
-                    }
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-            // Re-tokenize the response text to extend the ledger. Decode→
-            // encode round-trips are exact for word-aligned text; boundary
-            // merges may drift at the tail, which only shortens the next
-            // turn's reusable prefix (graceful degradation).
-            let responseIds = (try? tokenizer.encode(text: responseText))?.map { Int32($0) } ?? []
-            let ledger = renderedTokens + responseIds
-            let entry = SessionPrefixCacheEntry(
-                caches: [],
-                ledger: ledger,
-                state: nil,
-                model: nil
-            )
-            await store.store(
-                modelKey: sessionPrefix.modelKey, hint: sessionPrefix.hint,
-                sessionId: sessionPrefix.sessionId, entry: entry
-            )
-        }
-        _ = task
-        return output
-    }
-
+    /// Maps `Generation` events to `ModelRuntimeEvent`s. The returned stream
+    /// owns both the forwarding task and the upstream generation task: when
+    /// the consumer stops or is cancelled, both are cancelled so no
+    /// generation outlives its consumer.
     private func streamRuntimeEvents(
-        from genStream: AsyncStream<Generation>
+        from genStream: AsyncStream<Generation>,
+        generationTask: Task<Void, Never>? = nil
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
-        Task {
+        let forwardTask = Task {
             for await event in genStream {
                 switch event {
                 case let .chunk(text):
@@ -561,6 +468,10 @@ public actor MLXGenerationBackend: GenerationBackend {
                 }
             }
             continuation.finish()
+        }
+        continuation.onTermination = { _ in
+            forwardTask.cancel()
+            generationTask?.cancel()
         }
         return output
     }

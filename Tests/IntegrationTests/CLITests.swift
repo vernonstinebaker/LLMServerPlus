@@ -128,13 +128,26 @@ struct CLITests {
 
     @Test("server launch command builder reflects config")
     func serverLaunchCommandBuilderReflectsConfig() {
-        let config = ServerConfig(port: 18080, modelsDirectory: "/tmp/models", listenHost: "0.0.0.0")
+        let config = ServerConfig(
+            port: 18080,
+            modelsDirectory: "/tmp/models",
+            listenHost: "0.0.0.0",
+            maxConcurrentInferenceSlots: 4,
+            maxInferenceQueueDepth: 20,
+            localWiredLimitMB: 8192
+        )
         #expect(ServerLaunchCommandBuilder.arguments(for: config) == [
             "serve",
             "--port",
             "18080",
             "--models-dir",
             "/tmp/models",
+            "--max-concurrent-slots",
+            "4",
+            "--max-queue-depth",
+            "20",
+            "--wired-limit",
+            "8192",
             "--expose"
         ])
     }
@@ -143,8 +156,42 @@ struct CLITests {
     func serverLaunchCommandBuilderLocalhostNoExpose() {
         let config = ServerConfig(port: 5801, modelsDirectory: "/tmp/models", listenHost: "127.0.0.1")
         let args = ServerLaunchCommandBuilder.arguments(for: config)
-        #expect(args == ["serve", "--port", "5801", "--models-dir", "/tmp/models"])
+        #expect(args == [
+            "serve",
+            "--port",
+            "5801",
+            "--models-dir",
+            "/tmp/models",
+            "--max-concurrent-slots",
+            "1",
+            "--max-queue-depth",
+            "10"
+        ])
         #expect(!args.contains("--expose"))
+    }
+
+    @Test("shutdown request includes configured bearer token")
+    func authenticatedShutdownRequest() throws {
+        let request = try #require(
+            DetachedServerController.shutdownRequest(
+                host: "127.0.0.1",
+                port: 5802,
+                authToken: "test-token"
+            )
+        )
+
+        #expect(request.httpMethod == "POST")
+        #expect(request.url?.absoluteString == "http://127.0.0.1:5802/v1/shutdown")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-token")
+    }
+
+    @Test("shutdown request omits authorization when no token is configured")
+    func unauthenticatedShutdownRequest() throws {
+        let request = try #require(
+            DetachedServerController.shutdownRequest(host: "127.0.0.1", port: 5802, authToken: nil)
+        )
+
+        #expect(request.value(forHTTPHeaderField: "Authorization") == nil)
     }
 
     @Test("server launch command builder uses custom port")
@@ -158,6 +205,14 @@ struct CLITests {
     func detachedServerControllerIsHealthyOffline() async {
         let healthy = await DetachedServerController.isHealthy(host: "127.0.0.1", port: 59997)
         #expect(!healthy)
+    }
+
+    @Test("unexpected restart delay is bounded exponential backoff")
+    func unexpectedRestartDelayIsBounded() {
+        #expect(ServerAutoStart.unexpectedRestartDelay(attempt: 1) == .seconds(1))
+        #expect(ServerAutoStart.unexpectedRestartDelay(attempt: 2) == .seconds(2))
+        #expect(ServerAutoStart.unexpectedRestartDelay(attempt: 3) == .seconds(4))
+        #expect(ServerAutoStart.unexpectedRestartDelay(attempt: 99) == .seconds(16))
     }
 
     @Test("parse stress command options")

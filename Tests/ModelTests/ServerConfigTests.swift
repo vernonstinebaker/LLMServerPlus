@@ -3,6 +3,25 @@ import LLMServerModels
 import Testing
 
 struct ServerConfigTests {
+    @Test("authorized request carries configured bearer token")
+    func authorizedRequestUsesConfiguredToken() throws {
+        let config = ServerConfig(authToken: "test-token")
+        let url = try #require(config.localURL(path: "/settings"))
+        let request = config.authorizedRequest(url: url, method: "PUT", timeoutInterval: 15)
+
+        #expect(request.httpMethod == "PUT")
+        #expect(request.timeoutInterval == 15)
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer test-token")
+    }
+
+    @Test("authorized request omits bearer token when authentication is disabled")
+    func authorizedRequestWithoutToken() throws {
+        let config = ServerConfig()
+        let url = try #require(config.localURL(path: "/settings"))
+
+        #expect(config.authorizedRequest(url: url).value(forHTTPHeaderField: "Authorization") == nil)
+    }
+
     private func makeUniqueConfigPath() -> String {
         NSTemporaryDirectory() + "llmserverplus-config-\(UUID().uuidString).json"
     }

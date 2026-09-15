@@ -358,13 +358,27 @@ public struct ServerConfig: Codable, Sendable {
             : ["127.0.0.1:*", "localhost:*", "[::1]:*"]
     }
 
-    public func localURL(path: String) -> URL? {
+    public func localURL(path: String, queryItems: [URLQueryItem] = []) -> URL? {
         var components = URLComponents()
         components.scheme = "http"
         components.host = localHost
         components.port = port
         components.path = path
+        components.queryItems = queryItems.isEmpty ? nil : queryItems
         return components.url
+    }
+
+    public func authorizedRequest(
+        url: URL,
+        method: String = "GET",
+        timeoutInterval: TimeInterval = 60
+    ) -> URLRequest {
+        var request = URLRequest(url: url, timeoutInterval: timeoutInterval)
+        request.httpMethod = method
+        if let authToken, !authToken.isEmpty {
+            request.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        }
+        return request
     }
 
     public static func load() -> Result<ServerConfig, Error> {

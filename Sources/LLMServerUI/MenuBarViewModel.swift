@@ -224,8 +224,7 @@ public final class MenuBarViewModel: ObservableObject {
             endpointReachable = false
             return
         }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 1.5
+        var request = config.authorizedRequest(url: url, timeoutInterval: 1.5)
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         do {
             let (_, response) = try await URLSession.shared.data(for: request)
@@ -319,13 +318,17 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func fetchLog() async {
-        guard let url = config.localURL(path: "/log") else { return }
+        let pageSize = String(RequestLogResponse.defaultPageSize)
+        guard let url = config.localURL(path: "/log", queryItems: [URLQueryItem(name: "limit", value: pageSize)]) else { return }
         do {
-            let response = try await Self.fetchLogResponse(from: url)
+            let response = try await Self.fetchLogResponse(from: url, config: config)
             requestLog = response.entries.reversed()
             if
-                let inferenceURL = config.localURL(path: "/log/inference"),
-                let inferenceResponse = try? await Self.fetchLogResponse(from: inferenceURL)
+                let inferenceURL = config.localURL(
+                    path: "/log/inference",
+                    queryItems: [URLQueryItem(name: "limit", value: pageSize)]
+                ),
+                let inferenceResponse = try? await Self.fetchLogResponse(from: inferenceURL, config: config)
             {
                 inferenceLog = inferenceResponse.entries.reversed()
             } else {
@@ -336,9 +339,8 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
-    private static func fetchLogResponse(from url: URL) async throws -> RequestLogResponse {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 3
+    private static func fetchLogResponse(from url: URL, config: ServerConfig) async throws -> RequestLogResponse {
+        let request = config.authorizedRequest(url: url, timeoutInterval: 3)
         let (data, _) = try await URLSession.shared.data(for: request)
         return try JSONCoding.decode(RequestLogResponse.self, from: data)
     }
@@ -551,9 +553,7 @@ public final class MenuBarViewModel: ObservableObject {
             lastError = "Invalid server URL"
             return
         }
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 30
+        let request = config.authorizedRequest(url: url, method: "POST", timeoutInterval: 30)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
@@ -723,8 +723,7 @@ public final class MenuBarViewModel: ObservableObject {
         timeout: TimeInterval
     ) async -> [LocalModelInfo]? {
         guard let url = config.localURL(path: path) else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = timeout
+        let request = config.authorizedRequest(url: url, timeoutInterval: timeout)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
@@ -750,8 +749,7 @@ public final class MenuBarViewModel: ObservableObject {
             )
         }
 
-        var request = URLRequest(url: healthURL)
-        request.timeoutInterval = 1.5
+        var request = config.authorizedRequest(url: healthURL, timeoutInterval: 1.5)
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         let endpointReachable: Bool
         do {
@@ -806,8 +804,7 @@ public final class MenuBarViewModel: ObservableObject {
             return config.providers.map { ProviderDiagnostic(name: $0.name, state: .unhealthy) }
         }
 
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 35
+        let request = config.authorizedRequest(url: url, timeoutInterval: 35)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -836,8 +833,7 @@ public final class MenuBarViewModel: ObservableObject {
 
     private nonisolated static func loadLocalModelCount(config: ServerConfig) async -> Int {
         if let url = config.localURL(path: "/models/local/health") {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 5
+            let request = config.authorizedRequest(url: url, timeoutInterval: 5)
             if
                 let (data, response) = try? await URLSession.shared.data(for: request),
                 (response as? HTTPURLResponse)?.statusCode == 200,
@@ -854,8 +850,7 @@ public final class MenuBarViewModel: ObservableObject {
     private nonisolated static func loadRemoteModelCount(config: ServerConfig) async -> Int {
         guard config.providers.contains(where: \.enabled) else { return 0 }
         guard let url = config.localURL(path: "/models/remote/health") else { return 0 }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 10
+        let request = config.authorizedRequest(url: url, timeoutInterval: 10)
         guard
             let (data, response) = try? await URLSession.shared.data(for: request),
             (response as? HTTPURLResponse)?.statusCode == 200,
@@ -888,8 +883,7 @@ public final class MenuBarViewModel: ObservableObject {
             }
         }
 
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 60
+        let request = config.authorizedRequest(url: url, timeoutInterval: 60)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -922,8 +916,7 @@ public final class MenuBarViewModel: ObservableObject {
                             toolCount: 0
                         )
                     }
-                    var request = URLRequest(url: url)
-                    request.timeoutInterval = 4
+                    let request = config.authorizedRequest(url: url, timeoutInterval: 4)
                     do {
                         let (data, response) = try await URLSession.shared.data(for: request)
                         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
@@ -955,8 +948,7 @@ public final class MenuBarViewModel: ObservableObject {
         guard let url = config.localURL(path: "/v1/diagnostics/cache") else {
             return PrefixCacheStats()
         }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 3
+        let request = config.authorizedRequest(url: url, timeoutInterval: 3)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return PrefixCacheStats() }
@@ -990,8 +982,7 @@ public final class MenuBarViewModel: ObservableObject {
 
     private nonisolated static func loadDiagnostics<T: Decodable>(config: ServerConfig, path: String) async -> T? {
         guard let url = config.localURL(path: path) else { return nil }
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 3
+        let request = config.authorizedRequest(url: url, timeoutInterval: 3)
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }

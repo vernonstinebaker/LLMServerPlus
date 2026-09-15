@@ -1022,7 +1022,9 @@ public struct SettingsView: View {
             }
             groups[p, default: []].append(model)
         }
-        return order.map { ($0, groups[$0]!) }
+        return order.compactMap { name in
+            groups[name].map { (name, $0) }
+        }
     }
 
     private func expandedBinding(provider: String, collapsed: Binding<Set<String>>) -> Binding<Bool> {

@@ -1,23 +1,15 @@
 # Periphery Configuration for LLMServerPlus
 # https://github.com/peripheryapp/periphery
+#
+# Do not point this file at a developer machine's `.build-xcode` tree.
+# Isolated scans build a fresh index in this checkout via
+# `Scripts/periphery-isolated.sh` (used by `make dead-code` and CI).
 
-# Disable retaining public declarations since we build a standalone app
 retain_public: false
-
-# SwiftPM's new build system does not create Periphery's default index path.
-index_store_path:
-  - .build-xcode/Index.noindex/DataStore
-skip_build: true
-
-# Disable access-level checks (keeps focus only on truly unused/dead code)
 disable_redundant_public_analysis: true
-
-# Retain properties on Codable types (used for JSON encoding/decoding)
 retain_codable_properties: true
 
-# Analyze all targets including tests
-
-# Exclude patterns
 report_exclude:
   - "**/Package.swift"
   - "**/.build/**"
+  - "**/.build-periphery/**"

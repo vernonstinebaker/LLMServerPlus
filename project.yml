@@ -3,14 +3,14 @@ name: LLMServerPlus
 options:
   bundleIdPrefix: ai.anomaly
   deploymentTarget:
-    macOS: "15.0"
+    macOS: "26.0"
   createIntermediateGroups: true
   generateEmptyDirectories: true
   groupSortPosition: top
 
 settings:
   base:
-    SWIFT_VERSION: "6.0"
+    SWIFT_VERSION: "6.2"
   configs:
     Release:
       ARCHS: arm64
@@ -38,7 +38,7 @@ targets:
         product: ServerCore
     settings:
       base:
-        SWIFT_VERSION: "6.0"
+        SWIFT_VERSION: "6.2"
         MACOSX_DEPLOYMENT_TARGET: "26.0"
         SWIFT_STRICT_CONCURRENCY: complete
         PRODUCT_NAME: llmserverplus
@@ -55,13 +55,11 @@ targets:
         product: LLMServerCLI
       - package: LLMServerPlusPackage
         product: LLMServerModels
-      - package: LLMServerPlusPackage
-        product: Providers
       - target: llmserverplus
         embed: false
     settings:
       base:
-        SWIFT_VERSION: "6.0"
+        SWIFT_VERSION: "6.2"
         MACOSX_DEPLOYMENT_TARGET: "26.0"
         INFOPLIST_FILE: Xcode/Info.plist
         CODE_SIGN_ENTITLEMENTS: Xcode/LLMServerPlus.entitlements
@@ -115,7 +113,7 @@ targets:
       - Tests/XCUITests
     settings:
       base:
-        SWIFT_VERSION: "6.0"
+        SWIFT_VERSION: "6.2"
         MACOSX_DEPLOYMENT_TARGET: "26.0"
         CODE_SIGN_IDENTITY: "-"
         CODE_SIGN_STYLE: Manual

@@ -9,13 +9,13 @@ on:
 jobs:
   lint:
     name: Lint & Format
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
       - name: Install SwiftLint
         run: brew install swiftlint
@@ -31,13 +31,13 @@ jobs:
 
   build-and-test:
     name: Build & Test
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
       - name: Build
         run: swift build
@@ -47,16 +47,16 @@ jobs:
 
   periphery:
     name: Dead Code Scan
-    runs-on: macos-15
+    runs-on: macos-26
 
     steps:
       - uses: actions/checkout@v4
 
       - name: Select Xcode
-        run: sudo xcode-select -s /Applications/Xcode_16.app/Contents/Developer
+        run: sudo xcode-select -s /Applications/Xcode.app/Contents/Developer
 
       - name: Install Periphery
         run: brew install periphery
 
-      - name: Scan for unused code
-        run: periphery scan --format xcode
+      - name: Isolated scan and routed-handler retain check
+        run: Scripts/periphery-isolated.sh

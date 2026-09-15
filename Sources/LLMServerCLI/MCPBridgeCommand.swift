@@ -2,8 +2,14 @@ import Foundation
 import LLMServerModels
 
 public enum MCPBridgeCommand {
+    public enum BridgeError: Error {
+        case invalidMCPEndpoint
+    }
+
     public static func run(config: ServerConfig) async throws {
-        let endpoint = config.localURL(path: "/mcp")!
+        guard let endpoint = config.localURL(path: "/mcp") else {
+            throw BridgeError.invalidMCPEndpoint
+        }
         let session = URLSession(configuration: .ephemeral)
 
         while let line = readLine(strippingNewline: true) {

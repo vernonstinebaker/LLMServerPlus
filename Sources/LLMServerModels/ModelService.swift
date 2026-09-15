@@ -144,15 +144,13 @@ public extension ModelService {
     }
 
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
-        DistributedInferenceDiagnostics(
+        .evaluationOnly(
             configuredMode: .off,
-            effectiveMode: "local-only",
             discoveryEnabled: false,
             staticPeerCount: 0,
             trustMode: .tofu,
             jacclAvailable: false,
             anyDistributedBackendAvailable: false,
-            executionReady: false,
             recommendedAction: "Distributed inference is disabled.",
             notes: []
         )

@@ -36,23 +36,8 @@ public actor GenerationSessionManager {
         generationBackend.identifier
     }
 
-    // periphery:ignore
-    public func unloadModel(name: String) async {
-        await generationBackend.unloadModel(name: name)
-    }
-
-    // periphery:ignore
-    public func unloadAllModels(except name: String? = nil) async -> [String] {
-        await generationBackend.unloadAllModels(except: name)
-    }
-
     public func unloadAllCachedModels() async -> [String] {
-        await unloadAllModels()
-    }
-
-    // periphery:ignore
-    public func loadModel(at path: String, name: String) async throws {
-        try await generationBackend.preloadModel(at: path, name: name)
+        await generationBackend.unloadAllModels(except: nil)
     }
 
     public func respondWithTools(

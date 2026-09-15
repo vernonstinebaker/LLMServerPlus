@@ -36,7 +36,7 @@ ROOT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 PYTHON_BIN=${PYTHON_BIN:-"python3"}
 BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 
-LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-31b-it-4bit,mlx-community/Muse-Glimmer-30B-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-8B-mlx-2bit"
+LOCAL_MODELS="ornith-ai/Ornith-1.5-35B-A3B-MLX,lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-31b-it-4bit,mlx-community/Muse-Glimmer-30B-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-8B-mlx-2bit"
 REMOTE_MODELS="MiniMax/MiniMax-M3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,OpenCode Go/qwen3.8-max,OpenCode Go/kimi-k3"
 
 if [[ $# -gt 0 ]]; then

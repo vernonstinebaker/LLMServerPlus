@@ -3615,9 +3615,9 @@ streaming client cancel after the first bytes; DFlash and DDTree on
 by `VMLXCacheCoordinatorIntegrationTests` in `Scripts/xcode-mlx.sh test`.
 
 Full local session bench: `OUT_PREFIX=results/2026-09-15-phase43-local-matrix`,
-`TIMEOUT=600`, 11/12 models 3/3. `AtomicChat/ornith-9b-MLX-8bit` is gone from
-disk (not a substitute for `ornith-ai/Ornith-1.5-35B-A3B-MLX`). Numbers and
-historical comparison are in `docs/benchmark-matrix.md`.
+`TIMEOUT=600`, 11/12 models 3/3. `AtomicChat/ornith-9b-MLX-8bit` was gone
+from disk; the matrix now targets `ornith-ai/Ornith-1.5-35B-A3B-MLX`.
+Numbers and historical comparison are in `docs/benchmark-matrix.md`.
 
 Upstream-gated Watch items only: Phase 32 prefix-aware prefill; Phase 34 NAX
 metallib. The Review track has no remaining implementation phase.

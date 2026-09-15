@@ -3201,7 +3201,26 @@ and MCP integration tests.
 
 ## Phase 39: Local Inference Safety, Carried Cache, and DFlash Wiring
 
-Status: **Not Started**
+Status: **In Progress** — code complete (2026-09-15); live GPU validation
+pending. `Scripts/xcode-mlx.sh test` plus the isolated-5802 greedy-output
+comparison (AR, MTP, DFlash, DDTree) must pass before this phase is marked
+Complete.
+
+**Implemented:** the session-carried route is disabled at the generation
+backend — `generateWithBatchEngine` now always prefills fresh caches and the
+`SessionPrefixCacheStore` and dead `consumeCarriedGeneration` consumer are
+deleted (the empty-caches/ledger-only entry was the wrong-output hazard).
+`streamRuntimeEvents` now owns both its forwarding task and the upstream
+`generateTask` via `onTermination` cancellation, so no generation outlives
+its consumer; the discarded `_ = generationTask` is gone. DFlash/DDTree
+routing was verified already correct: `usesBlockDiffusion` strategies route
+through the dispatching generate overload, the resolver falls back with an
+explicit reason when the drafter is incompatible, and diagnostics report
+`activeDraftStrategy` only from the resolved strategy. The remaining strict-
+concurrency warnings are pre-existing vMLX `LMInput`/`LanguageModel`
+non-Sendable conformances on the pinned fork; they require the upstream
+migration (tracked follow-up) or the Phase 30+ redesign, not local
+`@unchecked` suppressions.
 
 Review scope: P2 compiler/concurrency warnings; N1 carried-cache correctness;
 N2 dead consumer; N3 inference task ownership; N7 DFlash/DDTree bypass.
@@ -3491,11 +3510,13 @@ improvement: the BatchEngine's internal caches (created during turn 1's
 batch-path generation) are not extracted and stored into the session
 store, so turn 2 also misses.
 
-**Remaining Phase 32 work:** either (i) expose BatchEngine caches for
-post-generation capture and session-store reuse, or (ii) bypass the
-BatchEngine for session-carrying requests using a TokenIterator with
-fresh/carried caches. Option (ii) is simpler but bypasses the packing
-engine for multi-turn sessions.
+**Update (Phase 39, 2026-09-15):** the carried route is now disabled for
+production requests and its store deleted; this note remains an upstream
+watch item only. Re-enabling requires an upstream vMLX capability that
+exposes BatchEngine caches for post-generation capture (or prefix-aware
+prefill), plus the Phase 39 test battery, a lossless greedy-output
+comparison, and a live turn-2 TTFT improvement. Per-turn prompt hashes and
+empty-`sessionId` reuse identities are explicitly rejected.
 
 ### Phase 32: Live Measurement + Resolution (2026-09-15)
 

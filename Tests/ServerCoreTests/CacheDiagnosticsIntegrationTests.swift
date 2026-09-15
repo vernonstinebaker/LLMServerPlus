@@ -34,14 +34,14 @@ private actor InstrumentedModelService: ModelService {
             prefixTokens: [],
             policy: PrefixCachePolicy()
         )
-        tracker.recordLookup(modelName: "bench-model", sessionId: "turn-1", cacheHint: cacheHint)
+        _ = tracker.recordLookup(modelName: "bench-model", sessionId: "turn-1", cacheHint: cacheHint)
         tracker.commit(
             modelName: "bench-model",
             sessionId: "turn-1",
             cacheHint: cacheHint,
             maxPrefixCachesPerModel: 2
         )
-        tracker.recordLookup(modelName: "bench-model", sessionId: "turn-2", cacheHint: cacheHint)
+        _ = tracker.recordLookup(modelName: "bench-model", sessionId: "turn-2", cacheHint: cacheHint)
     }
 
     func listModels() async -> [ModelInfo] {
@@ -77,7 +77,7 @@ private actor InstrumentedModelService: ModelService {
             prefixTokens: [],
             policy: PrefixCachePolicy()
         )
-        tracker.recordLookup(
+        _ = tracker.recordLookup(
             modelName: request.model,
             sessionId: request.sessionId,
             cacheHint: cacheHint

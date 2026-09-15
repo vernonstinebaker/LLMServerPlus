@@ -151,6 +151,24 @@ struct MCPServersHandlerTests {
         #expect(status.code == 404)
     }
 
+    @Test("GET mcp/servers/:name/health observes a live MCP service replacement")
+    func serverHealthObservesLiveMCPService() async {
+        let server = MCPServerConfig(name: "webdav", transport: .streamableHTTP, url: "http://localhost:9000")
+        let config = ServerConfig(mcpServers: [server])
+        let box = MCPServiceBox(StubMCPService())
+        let handler = MCPServersHandler(
+            currentConfig: { config },
+            mutate: { _ in config },
+            mcpService: nil as (any MCPService)?,
+            mcpServiceProvider: { box.service }
+        )
+        let enabled = await handler.handleServerHealth(name: "webdav")
+        #expect(enabled.0.code == 200)
+        box.update(nil)
+        let disabled = await handler.handleServerHealth(name: "webdav")
+        #expect(disabled.0.code == 404)
+    }
+
     @Test("GET mcp/servers/ghost/health returns 404 for unknown name")
     func serverHealthUnknownNameReturns404() async {
         let config = ServerConfig(mcpServers: [])

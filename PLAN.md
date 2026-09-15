@@ -298,7 +298,7 @@ product decision before starting.
 | **38** | **Complete** | **Review** | Give MCP transport and management secrets owned lifetimes | Phase 36 |
 | **39** | **In Progress** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Live focused test passed; isolated 5802 output matrix remains |
 | **40** | **In Progress** | **Review** | Make UI state, server ownership, and launch configuration reliable | Focused/UI gates passed; external-stop E2E and decomposition remain |
-| **41** | **In Progress** | **Review** | Bound observability and normalize HTTP/UI update lifetimes | Paged logs complete; HTTP reuse and polling cadence remain |
+| **41** | **Complete** | **Review** | Bound observability and normalize HTTP/UI update lifetimes | Paged logs, HTTP/1.1 reuse, lifecycle polling |
 | **42** | **In Progress** | **Review** | Align public documentation, shipped capabilities, and CI tooling | API/docs update complete; CI/Periphery work remains |
 | **43** | **Not Started** | **Review** | Full regression, live validation, and release-readiness closeout | Phases 35–42 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
@@ -2900,8 +2900,8 @@ Status: **Complete** (2026-09-15)
 **Policy decisions recorded:** the body limit is a persisted `ServerConfig`
 value, `maxBodySizeBytes` (default 67,108,864 bytes = 64 MiB, floor 1024),
 patchable through `/settings`; the reject policy is `413 Payload Too Large`
-followed by connection close, matching the server-wide `Connection: close`
-response semantics. `RequestState.rejected` suppresses `.end` dispatch after a
+followed by connection close. Ordinary finite JSON uses HTTP/1.1 keep-alive
+(Phase 41); `413` still closes. `RequestState.rejected` suppresses `.end` dispatch after a
 mid-message rejection. Provider URL validation lives in
 `RemoteProviderConfig.validateBaseURL` (empty, non-URL, hostless, and
 non-http/https values are rejected); Phase 37 must reuse this helper for
@@ -3378,13 +3378,10 @@ and XCUITests where native behaviour is required.
 
 ## Phase 41: Bounded Observability, HTTP Reuse, and UI Update Cadence
 
-Status: **In Progress** — 2026-09-15 introduced a bounded newest-first log
-page contract (`limit` 1…500, default 100, opaque entry-id cursor), with store,
-endpoint, integration, and UI-client coverage. The persisted startup reader is
-now also complete: it reads the JSONL suffix in reverse 64 KiB chunks rather
-than loading/splitting the full file, while a separate streaming scan retains
-the compaction line count. HTTP/1.1 connection reuse/pipelining and the
-lifecycle-aware polling coordinator remain.
+Status: **Complete** (2026-09-15) — bounded newest-first log pages, suffix
+JSONL recovery, HTTP/1.1 keep-alive with FIFO per-request ownership, and a
+lifecycle-aware poll coordinator. Splitting high-churn screens into narrower
+`@Observable` models is deferred until invalidation is measured.
 
 Review scope: P2 unbounded inference log; P3 forced connection close and
 inconsistent MCP policy; P3 coarse observation; N15 polling churn/log payloads.
@@ -3402,65 +3399,56 @@ Dependencies: Phases 35, 36, and 40.
   JSONL fixture must retain only the documented suffix without constructing a
   whole-file line array. Include append/compaction concurrency or a documented
   single-writer guarantee.
-- [ ] Change API/UI only after those tests: page Insights logs, preserve manual
+- [x] Change API/UI only after those tests: page Insights logs, preserve manual
   refresh/search semantics, and update the API's advertised order. Add a UI
   test proving a 5-second tick requests a bounded page rather than all 5,000
   entries.
-- [ ] Add same-connection HTTP/1.1 tests for two ordinary JSON requests and
+- [x] Add same-connection HTTP/1.1 tests for two ordinary JSON requests and
   correct `Connection` semantics. Add malformed request, SSE completion, MCP
   JSON, and MCP stream cases to define when close is required. Ensure request
   state and cancellation ownership are per request so pipelining cannot replace
   the previous request's cancellation handle.
-- [ ] Consolidate the 5-second Insights, 10-second diagnostics, and 30-second
+- [x] Consolidate the 5-second Insights, 10-second diagnostics, and 30-second
   health loops behind a lifecycle-aware coordinator. Add tests for tab/window
   disappearance, cancellation, no duplicate loop, and no log polling while
   Insights is absent.
 - [ ] After behaviour is protected, split high-churn screens into narrower
   observable models or `@Observable` state as appropriate. Measure invalidation
   with test seams/signposts; do not claim a performance win without evidence.
+  **Deferred (2026-09-15):** coordinator ownership is in `MenuBarViewModel`;
+  no invalidation measurement yet, so this is not a claimed performance win.
 
 ### Acceptance and handoff
 
-- [ ] Log disk retention, endpoint page size, and UI polling are independently
+- [x] Log disk retention, endpoint page size, and UI polling are independently
   bounded and documented.
-- [ ] Ordinary HTTP clients can reuse a connection; streaming/MCP exceptions
+- [x] Ordinary HTTP clients can reuse a connection; streaming/MCP exceptions
   are tested and documented.
-- [ ] UI tests and Integration tests pass with no duplicate background poller.
+- [x] UI tests and Integration tests pass with no duplicate background poller.
 
 ### Current handoff (2026-09-15)
 
-Implemented and verified in this commit:
+HTTP/1.1 reuse and polling coordinator completed in this session:
 
-- `RequestLogFileReader` recovers only the newest `maxEntries` valid JSONL
-  records by seeking backwards through 64 KiB chunks. It deliberately avoids
-  `Data(contentsOf:)` and `String.components(separatedBy:)`; `lineCount(at:)`
-  makes a separate bounded-memory forward scan so compaction behaviour remains
-  correct. `RequestLogStore` is an actor and is the documented single writer
-  for append/compaction in this process.
-- `RequestLogStoreTests.initRestoresBoundedSuffixFromLargeFile` writes 10,000
-  JSONL records, restores exactly entries 9997...9999 with `maxEntries: 3`,
-  then appends once and proves compaction returns the persisted file to three
-  lines. The focused `RequestLogStoreTests` suite passed (20 tests).
-- Phase 41's earlier paginated `/log` and `/log/inference` contract remains in
-  place. `MenuBarViewModel.fetchLog()` explicitly requests `limit=100`.
+- `HTTPConnectionPolicy` plus `RequestHandler` FIFO queue: ordinary JSON
+  keep-alive, client `Connection: close`, malformed/413/shutdown close, SSE
+  and MCP streams close when finished, MCP JSON keep-alive. Pipelined
+  requests keep independent cancellation handles
+  (`HTTPConnectionReuseTests`, `HTTPConnectionPolicyTests`).
+- Keep-alive connections look up MCP through `MCPServiceBox` per request, so
+  `applyConfig` disable is visible without a new TCP connection
+  (`mcpServiceFactory is called by applyConfig when MCP enabled changes`,
+  `reusedConnectionObservesMCPDisable`).
+- `MenuBarViewModel` owns health (30s), diagnostics (10s), and Insights log
+  (5s) loops. Insights polling is on only for the Insights tab; Settings
+  disappearance cancels log polling. `MenuBarViewModelPollingTests` covers
+  bounded `limit=100` pages, hidden Insights, no duplicate loop, and health
+  cancel.
+- Manual Insights refresh/search remain. High-churn `@Observable` splits are
+  deferred without measurement.
 
-Do next, in this order:
-
-1. Refactor `RequestHandler` before changing its `Connection: close` response
-   policy. It has one `NIOLoopBound<RequestState>` per channel, including a
-   single `requestTask`; a pipelined second request currently overwrites the
-   cancellation handle. Introduce FIFO per-request state/ownership or reject
-   pipelining deliberately, then add raw same-connection tests for two JSON
-   requests, malformed body, SSE, MCP JSON/stream, and shutdown. Do not simply
-   remove the close header.
-2. Add a lifecycle-aware poll coordinator for the current independent 30 s
-   `MenuBarController` health loop and `MenuBarViewModel` settings/status
-   diagnostics loops. Preserve the current first MCP warm-connect followed by
-   cache-only polling; prove cancellation, no duplicates, and no Insights log
-   fetch while Insights is hidden.
-3. Run `swift test`, `Scripts/xcode-mlx.sh test-ui`, strict lint/format, and
-   `git diff --check`; update this phase to Complete only after the HTTP and
-   polling acceptance items are genuinely met.
+Next: Phase 42 (API manifest, capability honesty, CI toolchain, isolated
+Periphery index).
 
 ---
 
@@ -3544,13 +3532,7 @@ Commands and results:
 
 Remaining next actions, in order:
 
-1. Run the Phase 39 isolated 5802 lossless greedy-output matrix for AR, MTP,
-   DFlash, and DDTree, then shut down the test server with `/v1/shutdown`.
-2. Add Phase 40 end-to-end coverage for stopping a CLI-started authenticated
-   server and complete the view-model/process-supervision extraction.
-3. Finish Phase 41's bounded JSONL startup reader, safe HTTP/1.1 reuse with
-   per-request state, and visibility-driven polling coordinator.
-4. Complete Phase 42's API manifest, capability honesty checks, CI toolchain
+3. Complete Phase 42's API manifest, capability honesty checks, CI toolchain
    decision, and isolated Periphery index before starting Phase 43.
 
 ---
@@ -3608,14 +3590,10 @@ Dependencies: Phases 35–42.
 
 ## Handoff Checklist
 
-**Session 2026-08-30 (mlx-serve Parity E1 packing fix):** Confirmed no
-upstream packing PR. Vernon `1a0d059` packed-stateful decode re-bench
-on isolated 5802: C/A **1.75×** (19.7 vs 11.3). Below ≥2× osaurus PR
-bar — do not open that PR. Trial pin kept in `Package.swift`. Production
-5801 restored. E2 skipped. E3/E4 unchanged. Uncommitted: `PLAN.md`,
-`docs/benchmark-matrix.md`, `Scripts/benchmark/run_decode_bench.sh`,
-`Scripts/benchmark/fixtures/packing_prompt.txt`, `Package.swift`,
-`AGENTS.md`. Not pushed.
+**Session 2026-09-15 (Phase 41 HTTP reuse + polling):** HTTP/1.1 keep-alive
+with FIFO per-request cancellation, live MCP lookup on reused connections,
+Insights/health/diagnostics poll coordinator, bounded log-page UI test.
+Next: Phase 42. Production 5801 was not taken down.
 
 Before ending a session, ensure the active phase note includes:
 

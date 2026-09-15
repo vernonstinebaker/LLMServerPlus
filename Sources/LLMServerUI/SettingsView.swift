@@ -107,7 +107,10 @@ public struct SettingsView: View {
                 break
             }
         }
-        .onDisappear { viewModel.setSettingsPolling(false) }
+        .onDisappear {
+            viewModel.setSettingsPolling(false)
+            viewModel.setInsightsPolling(false)
+        }
         .sheet(isPresented: $viewModel.showingAbout) {
             AboutView(viewModel: viewModel)
         }
@@ -1206,13 +1209,6 @@ public struct SettingsView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task {
-            await viewModel.fetchLog()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(5))
-                await viewModel.fetchLog()
-            }
-        }
     }
 
     private var insightsSubTabPicker: some View {

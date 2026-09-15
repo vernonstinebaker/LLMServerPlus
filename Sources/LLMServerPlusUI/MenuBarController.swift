@@ -11,7 +11,6 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
     let viewModel: MenuBarViewModel
     private let runtime = ManagedRuntimeController()
     private let windowManager = WindowManager()
-    private var refreshTask: Task<Void, Never>?
     private var startTask: Task<Void, Never>?
     private var unexpectedRestartAttempts = 0
     private var cancellables = Set<AnyCancellable>()
@@ -64,24 +63,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
 
-        refreshTask = Task { @MainActor [weak self] in
-            guard let self else { return }
-            await viewModel.refreshEndpointReachability()
-            await viewModel.refreshDiagnostics()
-            if viewModel.endpointReachable {
-                await viewModel.refreshMCPDiagnostics()
-            }
-
-            var tickCount = 0
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                await viewModel.refreshEndpointReachability()
-                tickCount += 1
-                if tickCount % 10 == 0 {
-                    await viewModel.refreshProviderDiagnostics()
-                }
-            }
-        }
+        viewModel.setHealthPolling(true)
 
         Task { @MainActor [weak self] in
             await self?.autoStartServerIfNeeded()
@@ -112,7 +94,6 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
 
     deinit {
         startTask?.cancel()
-        refreshTask?.cancel()
     }
 
     func startServerFromUI() {

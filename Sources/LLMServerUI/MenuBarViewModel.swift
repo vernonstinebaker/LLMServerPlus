@@ -45,13 +45,21 @@ public final class MenuBarViewModel: ObservableObject {
     private let providerModelsFetcher: @Sendable (ServerConfig, String) async -> [LocalModelInfo]
     private var diagnosticsTask: Task<Void, Never>?
     private var pollingTask: Task<Void, Never>?
+    private var healthPollingTask: Task<Void, Never>?
+    private var insightsPollingTask: Task<Void, Never>?
     private var scanTask: Task<Void, Never>?
     private var mcpDiagnosticsWarmed = false
     private var mcpConnectInFlight = false
     private var mcpRefreshGeneration = 0
     private var statusPanelWantsPolling = false
     private var settingsWantsPolling = false
+    private var insightsWantsPolling = false
+    private var healthWantsPolling = false
     private var pollingInterval: Duration = .seconds(10)
+    private var healthPollingInterval: Duration = .seconds(30)
+    private var insightsPollingInterval: Duration = .seconds(5)
+    private let healthProbe: @Sendable (ServerConfig) async -> Bool
+    private let logPageLoader: @Sendable (URL, ServerConfig) async throws -> RequestLogResponse
 
     public init(
         store: any AppStateStore = FileAppStateStore(),
@@ -64,7 +72,9 @@ public final class MenuBarViewModel: ObservableObject {
         launchAtLoginToggle: (@Sendable (Bool) async throws -> Void)? = nil,
         serverModelsFetcher: (@Sendable (ServerConfig) async -> [LocalModelInfo]?)? = nil,
         providerModelsFetcher: (@Sendable (ServerConfig, String) async -> [LocalModelInfo])? = nil,
-        mcpDiagnosticsFetcher: (@Sendable (ServerConfig, Bool) async -> [MCPServerDiagnostic])? = nil
+        mcpDiagnosticsFetcher: (@Sendable (ServerConfig, Bool) async -> [MCPServerDiagnostic])? = nil,
+        healthProbe: (@Sendable (ServerConfig) async -> Bool)? = nil,
+        logPageLoader: (@Sendable (URL, ServerConfig) async throws -> RequestLogResponse)? = nil
     ) {
         self.store = store
         self.quitAction = quitAction
@@ -86,6 +96,12 @@ public final class MenuBarViewModel: ObservableObject {
         }
         self.providerModelsFetcher = providerModelsFetcher ?? { config, providerName in
             await ServerAPIClient.fetchProviderModels(config: config, providerName: providerName) ?? []
+        }
+        self.healthProbe = healthProbe ?? { config in
+            await ServerAPIClient.isEndpointReachable(config: config)
+        }
+        self.logPageLoader = logPageLoader ?? { url, config in
+            try await ServerAPIClient.fetchLogResponse(from: url, config: config)
         }
 
         let initialConfig = (try? store.loadConfig()) ?? ServerConfig()
@@ -220,7 +236,7 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func refreshEndpointReachability() async {
-        let reachable = await ServerAPIClient.isEndpointReachable(config: config)
+        let reachable = await healthProbe(config)
         applyEndpointReachability(reachable)
     }
 
@@ -311,16 +327,17 @@ public final class MenuBarViewModel: ObservableObject {
         let pageSize = String(RequestLogResponse.defaultPageSize)
         guard let url = config.localURL(path: "/log", queryItems: [URLQueryItem(name: "limit", value: pageSize)]) else { return }
         do {
-            let response = try await ServerAPIClient.fetchLogResponse(from: url, config: config)
+            let response = try await logPageLoader(url, config)
             requestLog = response.entries.reversed()
             if
                 let inferenceURL = config.localURL(
                     path: "/log/inference",
                     queryItems: [URLQueryItem(name: "limit", value: pageSize)]
-                ),
-                let inferenceResponse = try? await ServerAPIClient.fetchLogResponse(from: inferenceURL, config: config)
+                )
             {
-                inferenceLog = inferenceResponse.entries.reversed()
+                let inferenceResponse = try? await logPageLoader(inferenceURL, config)
+                inferenceLog = inferenceResponse?.entries.reversed()
+                    ?? requestLog.filter { $0.model != nil }
             } else {
                 inferenceLog = requestLog.filter { $0.model != nil }
             }
@@ -576,6 +593,14 @@ public final class MenuBarViewModel: ObservableObject {
         pollingTask != nil
     }
 
+    public var isInsightsPolling: Bool {
+        insightsPollingTask != nil
+    }
+
+    public var isHealthPolling: Bool {
+        healthPollingTask != nil
+    }
+
     public func setStatusPanelPolling(_ enabled: Bool, interval: Duration = .seconds(10)) {
         statusPanelWantsPolling = enabled
         if enabled {
@@ -599,6 +624,23 @@ public final class MenuBarViewModel: ObservableObject {
         case .server, .models:
             setSettingsPolling(false)
         }
+        setInsightsPolling(tab == .insights)
+    }
+
+    public func setInsightsPolling(_ enabled: Bool, interval: Duration = .seconds(5)) {
+        insightsWantsPolling = enabled
+        if enabled {
+            insightsPollingInterval = interval
+        }
+        updateInsightsPolling()
+    }
+
+    public func setHealthPolling(_ enabled: Bool, interval: Duration = .seconds(30)) {
+        healthWantsPolling = enabled
+        if enabled {
+            healthPollingInterval = interval
+        }
+        updateHealthPolling()
     }
 
     private func updateDiagnosticsPolling() {
@@ -628,6 +670,63 @@ public final class MenuBarViewModel: ObservableObject {
                     await refreshMCPDiagnostics(forceConnect: false)
                 }
                 try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    private func updateInsightsPolling() {
+        if insightsWantsPolling {
+            if insightsPollingTask == nil {
+                startInsightsPollingLoop(interval: insightsPollingInterval)
+            }
+        } else {
+            insightsPollingTask?.cancel()
+            insightsPollingTask = nil
+        }
+    }
+
+    private func startInsightsPollingLoop(interval: Duration) {
+        insightsPollingTask?.cancel()
+        insightsPollingTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await fetchLog()
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled else { return }
+                await fetchLog()
+            }
+        }
+    }
+
+    private func updateHealthPolling() {
+        if healthWantsPolling {
+            if healthPollingTask == nil {
+                startHealthPollingLoop(interval: healthPollingInterval)
+            }
+        } else {
+            healthPollingTask?.cancel()
+            healthPollingTask = nil
+        }
+    }
+
+    private func startHealthPollingLoop(interval: Duration) {
+        healthPollingTask?.cancel()
+        healthPollingTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            await refreshEndpointReachability()
+            await refreshDiagnostics()
+            if endpointReachable {
+                await refreshMCPDiagnostics()
+            }
+            var tickCount = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: interval)
+                guard !Task.isCancelled else { return }
+                await refreshEndpointReachability()
+                tickCount += 1
+                if tickCount % 10 == 0 {
+                    await refreshProviderDiagnostics()
+                }
             }
         }
     }
@@ -674,6 +773,8 @@ public final class MenuBarViewModel: ObservableObject {
     deinit {
         diagnosticsTask?.cancel()
         pollingTask?.cancel()
+        healthPollingTask?.cancel()
+        insightsPollingTask?.cancel()
         scanTask?.cancel()
     }
 

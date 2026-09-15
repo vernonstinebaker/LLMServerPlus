@@ -9,6 +9,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     typealias OutboundOut = HTTPServerResponsePart
 
     private let config: ServerConfig
+    private let currentConfig: @Sendable () -> ServerConfig
     private let maxBodySizeBytes: Int
     private let logStore: RequestLogStore?
     private let inferenceLogStore: RequestLogStore?
@@ -25,7 +26,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     private let modelsHandler: ModelsHandler
     private let mcpServersHandler: MCPServersHandler
     private let diagnosticsHandler: DiagnosticsHandler
-    private let mcpService: any MCPService
+    private let mcpServiceProvider: @Sendable () -> (any MCPService)?
 
     init(
         modelService: any ModelService,
@@ -44,23 +45,27 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         remoteProviderLister: (@Sendable (String) async -> [ModelInfo])? = nil,
         remoteModelCounter: (@Sendable () async -> Int)? = nil,
         configProvider: (@Sendable () -> ServerConfig)? = nil,
-        diskLoader: (@Sendable () -> ServerConfig?)? = nil
+        diskLoader: (@Sendable () -> ServerConfig?)? = nil,
+        mcpServiceProvider: (@Sendable () -> (any MCPService)?)? = nil
     ) {
         self.config = config
         maxBodySizeBytes = config.maxBodySizeBytes
         self.logStore = logStore
         self.inferenceLogStore = inferenceLogStore
-        self.mcpService = mcpService ?? NullMCPService()
+        let capturedMCP = mcpService
+        let getMCP: @Sendable () -> (any MCPService)? = mcpServiceProvider ?? { capturedMCP }
+        self.mcpServiceProvider = getMCP
         stateRef = NIOLoopBound(RequestState(), eventLoop: eventLoop)
 
         let throwingMutator: @Sendable (ServerConfig) async throws -> ServerConfig = configMutator ?? { c in c }
         let diskReloader: @Sendable () async throws -> Void = reloadHandler ?? {}
         let getConfig: @Sendable () -> ServerConfig = configProvider ?? { config }
+        currentConfig = getConfig
 
         openAIHandler = OpenAIHandler(modelService: modelService, localModelLister: localModelLister)
         anthropicHandler = AnthropicHandler(modelService: modelService)
         geminiHandler = GeminiHandler(modelService: modelService)
-        mcpHandler = MCPHandler(mcpService: mcpService ?? NullMCPService())
+        mcpHandler = MCPHandler(mcpService: { getMCP() ?? NullMCPService() })
 
         lifecycleHandler = LifecycleHandler(shutdown: shutdownHandler ?? {}, reload: diskReloader)
         self.processTerminator = processTerminator
@@ -82,7 +87,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             unloadCachedModels: { try await modelService.unloadCachedModels() }
         )
 
-        mcpServersHandler = MCPServersHandler(currentConfig: getConfig, mutate: throwingMutator, mcpService: mcpService)
+        mcpServersHandler = MCPServersHandler(
+            currentConfig: getConfig,
+            mutate: throwingMutator,
+            mcpService: mcpService,
+            mcpServiceProvider: getMCP
+        )
         diagnosticsHandler = DiagnosticsHandler(
             statsProvider: { await modelService.prefixCacheStats() },
             runtimeProvider: { await modelService.localRuntimeDiagnostics() },
@@ -97,10 +107,24 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         )
     }
 
+    private struct QueuedRequest {
+        let head: HTTPRequestHead
+        let bodyData: Data?
+        let corsHeaders: [(String, String)]
+        let path: String
+        let route: Router.Route
+        let closeAfter: Bool
+        let requestStart: Date
+        let ctxBound: NIOLoopBound<ChannelHandlerContext>
+        let loop: EventLoop
+    }
+
     private final class RequestState {
         var requestHead: HTTPRequestHead?
         var requestBodyBuffer: ByteBuffer?
-        var requestTask: Task<Void, Never>?
+        var runningTask: Task<Void, Never>?
+        var pending: [QueuedRequest] = []
+        var channelCancelled = false
         var rejected = false
     }
 
@@ -133,7 +157,13 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         {
             guard length <= maxBodySizeBytes else {
                 stateRef.value.rejected = true
-                respond(context: context, status: .payloadTooLarge, headers: [], body: "Payload Too Large")
+                respond(
+                    context: context,
+                    status: .payloadTooLarge,
+                    headers: [],
+                    body: "Payload Too Large",
+                    closeAfter: true
+                )
                 context.close(promise: nil)
                 return
             }
@@ -148,7 +178,13 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         if var existing = stateRef.value.requestBodyBuffer {
             guard existing.writerIndex + buffer.readableBytes <= maxBodySizeBytes else {
                 stateRef.value.rejected = true
-                respond(context: context, status: .payloadTooLarge, headers: [], body: "Payload Too Large")
+                respond(
+                    context: context,
+                    status: .payloadTooLarge,
+                    headers: [],
+                    body: "Payload Too Large",
+                    closeAfter: true
+                )
                 context.close(promise: nil)
                 return
             }
@@ -157,7 +193,13 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         } else {
             guard buffer.readableBytes <= maxBodySizeBytes else {
                 stateRef.value.rejected = true
-                respond(context: context, status: .payloadTooLarge, headers: [], body: "Payload Too Large")
+                respond(
+                    context: context,
+                    status: .payloadTooLarge,
+                    headers: [],
+                    body: "Payload Too Large",
+                    closeAfter: true
+                )
                 context.close(promise: nil)
                 return
             }
@@ -178,20 +220,25 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case .end:
             guard !stateRef.value.rejected else { return }
             guard let head = stateRef.value.requestHead else {
-                respond(context: context, status: .badRequest, headers: [], body: "Bad Request")
+                respond(context: context, status: .badRequest, headers: [], body: "Bad Request", closeAfter: true)
                 return
             }
 
             let corsHeaders = RequestPolicy.corsHeaders(for: head, config: config)
+            let closeAfter = HTTPConnectionPolicy.shouldClose(
+                version: head.version,
+                requestConnectionHeader: head.headers.first(name: "connection")
+            )
 
             if head.method == .OPTIONS {
                 respond(
                     context: context,
                     status: .noContent,
                     headers: RequestPolicy.corsHeaders(for: head, config: config, isPreflight: true),
-                    body: ""
+                    body: "",
+                    closeAfter: closeAfter
                 )
-                resetState()
+                resetParseState()
                 return
             }
 
@@ -202,56 +249,40 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     remoteAddress: context.channel.remoteAddress
                 )
             {
-                respond(context: context, status: .unauthorized, headers: corsHeaders, body: error, isJSON: true)
-                resetState()
+                respond(
+                    context: context,
+                    status: .unauthorized,
+                    headers: corsHeaders,
+                    body: error,
+                    isJSON: true,
+                    closeAfter: closeAfter
+                )
+                resetParseState()
                 return
             }
 
             let path = Router.normalize(head.uri)
             let route = Router.route(method: head.method, path: path)
-
             let bodyData: Data? = stateRef.value.requestBodyBuffer.flatMap { buf in
                 var copy = buf
                 let bytes = copy.readBytes(length: copy.readableBytes) ?? []
                 return Data(bytes)
             }
-
             let loop = context.eventLoop
-            let ctxBound = NIOLoopBound(context, eventLoop: loop)
-            let requestStart = Date()
-
-            let requestTask = Task {
-                let logContext = await dispatchRoute(
-                    route: route,
-                    head: head,
-                    bodyData: bodyData,
-                    ctxBound: ctxBound,
-                    loop: loop,
-                    corsHeaders: corsHeaders
-                )
-
-                if let store = logStore, logContext.shouldLog {
-                    let entry = RequestLogEntry(
-                        method: head.method.rawValue,
-                        path: path,
-                        statusCode: Int(logContext.status.code),
-                        durationMs: Date().timeIntervalSince(requestStart) * 1000,
-                        model: logContext.model,
-                        promptTokens: logContext.promptTokens,
-                        completionTokens: logContext.completionTokens,
-                        tokensPerSecond: logContext.tokensPerSecond,
-                        finishReason: logContext.finishReason,
-                        queueWaitMs: logContext.queueWaitMs
-                    )
-                    await store.append(entry)
-                    if let inferenceStore = inferenceLogStore, logContext.isInference {
-                        await inferenceStore.append(entry)
-                    }
-                }
-            }
-            stateRef.value.requestTask = requestTask
-
-            resetState()
+            let queued = QueuedRequest(
+                head: head,
+                bodyData: bodyData,
+                corsHeaders: corsHeaders,
+                path: path,
+                route: route,
+                closeAfter: closeAfter,
+                requestStart: Date(),
+                ctxBound: NIOLoopBound(context, eventLoop: loop),
+                loop: loop
+            )
+            resetParseState()
+            stateRef.value.pending.append(queued)
+            startNextQueuedRequest()
         }
     }
 
@@ -267,18 +298,85 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var isInference: Bool = false
     }
 
+    private func startNextQueuedRequest() {
+        let state = stateRef.value
+        guard !state.channelCancelled, state.runningTask == nil, !state.pending.isEmpty else { return }
+        let work = state.pending.removeFirst()
+        guard work.ctxBound.value.channel.isActive else {
+            state.pending.removeAll()
+            return
+        }
+        let route = work.route
+        let head = work.head
+        let bodyData = work.bodyData
+        let ctxBound = work.ctxBound
+        let loop = work.loop
+        let corsHeaders = work.corsHeaders
+        let closeAfter = work.closeAfter
+        let path = work.path
+        let requestStart = work.requestStart
+        let method = head.method.rawValue
+        let task = Task {
+            let logContext = await self.dispatchRoute(
+                route: route,
+                head: head,
+                bodyData: bodyData,
+                ctxBound: ctxBound,
+                loop: loop,
+                corsHeaders: corsHeaders,
+                closeAfter: closeAfter
+            )
+
+            if let store = self.logStore, logContext.shouldLog {
+                let entry = RequestLogEntry(
+                    method: method,
+                    path: path,
+                    statusCode: Int(logContext.status.code),
+                    durationMs: Date().timeIntervalSince(requestStart) * 1000,
+                    model: logContext.model,
+                    promptTokens: logContext.promptTokens,
+                    completionTokens: logContext.completionTokens,
+                    tokensPerSecond: logContext.tokensPerSecond,
+                    finishReason: logContext.finishReason,
+                    queueWaitMs: logContext.queueWaitMs
+                )
+                await store.append(entry)
+                if let inferenceStore = self.inferenceLogStore, logContext.isInference {
+                    await inferenceStore.append(entry)
+                }
+            }
+
+            loop.execute {
+                self.stateRef.value.runningTask = nil
+                self.startNextQueuedRequest()
+            }
+        }
+        stateRef.value.runningTask = task
+    }
+
     private func dispatchRoute(
         route: Router.Route,
         head: HTTPRequestHead,
         bodyData: Data?,
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
-        corsHeaders: [(String, String)]
+        corsHeaders: [(String, String)],
+        closeAfter: Bool
     ) async -> LogContext {
         var log = LogContext()
         let requestStart = Date()
 
-        if await handleSystemRoutes(route, head: head, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) {
+        if
+            await handleSystemRoutes(
+                route,
+                head: head,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: corsHeaders,
+                closeAfter: closeAfter,
+                log: &log
+            )
+        {
             return log
         }
         if
@@ -289,6 +387,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 ctxBound: ctxBound,
                 loop: loop,
                 cors: corsHeaders,
+                closeAfter: closeAfter,
                 log: &log,
                 requestStart: requestStart
             )
@@ -302,6 +401,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 ctxBound: ctxBound,
                 loop: loop,
                 cors: corsHeaders,
+                closeAfter: closeAfter,
                 log: &log
             )
         {
@@ -314,12 +414,22 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 ctxBound: ctxBound,
                 loop: loop,
                 cors: corsHeaders,
+                closeAfter: closeAfter,
                 log: &log
             )
         {
             return log
         }
-        if await handleModelsRoutes(route, ctxBound: ctxBound, loop: loop, cors: corsHeaders, log: &log) {
+        if
+            await handleModelsRoutes(
+                route,
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: corsHeaders,
+                closeAfter: closeAfter,
+                log: &log
+            )
+        {
             return log
         }
         if
@@ -330,6 +440,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 ctxBound: ctxBound,
                 loop: loop,
                 cors: corsHeaders,
+                closeAfter: closeAfter,
                 log: &log
             )
         {
@@ -345,7 +456,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 status: .notFound,
                 headers: corsHeaders,
                 body: #"{"error":{"message":"Not found","type":"not_found"}}"#,
-                isJSON: true
+                isJSON: true,
+                closeAfter: closeAfter
             )
         }
         return log
@@ -358,6 +470,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext
     ) async -> Bool {
         switch route {
@@ -366,7 +479,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             loop.execute {
                 let ctx = ctxBound.value
                 guard ctx.channel.isActive else { return }
-                self.respond(context: ctx, status: .ok, headers: cors, body: "")
+                self.respond(context: ctx, status: .ok, headers: cors, body: "", closeAfter: closeAfter)
             }
             return true
         case .health:
@@ -376,7 +489,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 body: #"{"status":"healthy","name":"llmserverplus"}"#,
                 corsHeaders: cors,
                 loop: loop,
-                ctxBound: ctxBound
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
             )
             return true
         case .log:
@@ -387,7 +501,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     body: #"{"error":"Invalid log pagination query"}"#,
                     corsHeaders: cors,
                     loop: loop,
-                    ctxBound: ctxBound
+                    ctxBound: ctxBound,
+                    closeAfter: closeAfter
                 )
                 return true
             }
@@ -401,12 +516,19 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             } else {
                 #"{"error":"Failed to encode log entries","entries":[]}"#
             }
-            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound, closeAfter: closeAfter)
             return true
         case .logClear:
             log.shouldLog = false
             await logStore?.clear()
-            sendJSON(status: .ok, body: #"{"cleared":true}"#, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: .ok,
+                body: #"{"cleared":true}"#,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .inferenceLog:
             log.shouldLog = false
@@ -416,7 +538,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     body: #"{"error":"Invalid log pagination query"}"#,
                     corsHeaders: cors,
                     loop: loop,
-                    ctxBound: ctxBound
+                    ctxBound: ctxBound,
+                    closeAfter: closeAfter
                 )
                 return true
             }
@@ -430,63 +553,125 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             } else {
                 #"{"error":"Failed to encode log entries","entries":[]}"#
             }
-            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound, closeAfter: closeAfter)
             return true
         case .inferenceLogClear:
             log.shouldLog = false
             await inferenceLogStore?.clear()
-            sendJSON(status: .ok, body: #"{"cleared":true}"#, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: .ok,
+                body: #"{"cleared":true}"#,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1Shutdown:
             let (status, body) = await lifecycleHandler.handleShutdown()
             log.status = status
-            sendShutdownResponse(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendShutdownResponse(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound
+            )
             return true
         case .v1Reload:
             let (status, body) = await lifecycleHandler.handleReload()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1QueueStatus:
             log.shouldLog = false
             let json = await openAIHandler.handleQueueStatus()
-            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound, closeAfter: closeAfter)
             return true
         case .v1DiagnosticsCache:
             log.shouldLog = false
             let (status, body) = await diagnosticsHandler.handleCacheStats()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1DiagnosticsRuntime:
             log.shouldLog = false
             let (status, body) = await diagnosticsHandler.handleRuntimeDiagnostics()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1DiagnosticsDistributed:
             log.shouldLog = false
             let (status, body) = await diagnosticsHandler.handleDistributedDiagnostics()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1DiagnosticsModels:
             log.shouldLog = false
             let (status, body) = await diagnosticsHandler.handleModelsDiagnostics()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1DiagnosticsMemory:
             log.shouldLog = false
             let (status, body) = await diagnosticsHandler.handleMemoryDiagnostics()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1DiagnosticsBenchmarks:
             log.shouldLog = false
             let (status, body) = await diagnosticsHandler.handleBenchmarkDiagnostics()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         default:
             return false
@@ -501,6 +686,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext,
         requestStart: Date
     ) async -> Bool {
@@ -513,6 +699,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 ctxBound: ctxBound,
                 loop: loop,
                 cors: cors,
+                closeAfter: closeAfter,
                 log: &log
             )
             return true
@@ -524,6 +711,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 ctxBound: ctxBound,
                 loop: loop,
                 cors: cors,
+                closeAfter: closeAfter,
                 log: &log,
                 requestStart: requestStart
             )
@@ -536,6 +724,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 ctxBound: ctxBound,
                 loop: loop,
                 cors: cors,
+                closeAfter: closeAfter,
                 log: &log,
                 requestStart: requestStart
             )
@@ -571,7 +760,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     context: ctx,
                     status: status,
                     headers: cors + [("Content-Type", "application/json")] + extraHeaders,
-                    body: json
+                    body: json,
+                    closeAfter: closeAfter
                 )
             }
             return true
@@ -608,6 +798,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext
     ) async {
         let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
@@ -629,7 +820,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 context: ctx,
                 status: status,
                 headers: cors + [("Content-Type", "application/json")] + extraHeaders,
-                body: json
+                body: json,
+                closeAfter: closeAfter
             )
         }
     }
@@ -640,6 +832,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext,
         requestStart: Date
     ) async {
@@ -691,7 +884,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     context: ctx,
                     status: status,
                     headers: cors + [("Content-Type", "application/json")] + extraHeaders,
-                    body: json
+                    body: json,
+                    closeAfter: closeAfter
                 )
             }
         }
@@ -703,6 +897,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext,
         requestStart: Date
     ) async {
@@ -755,7 +950,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     context: ctx,
                     status: status,
                     headers: cors + [("Content-Type", "application/json")] + extraHeaders,
-                    body: json
+                    body: json,
+                    closeAfter: closeAfter
                 )
             }
         }
@@ -767,6 +963,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext
     ) async -> Bool {
         switch route {
@@ -774,17 +971,38 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.shouldLog = false
             let (status, body) = await settingsHandler.handleGet()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1SettingsPut:
             let (status, body) = await settingsHandler.handlePut(body: bodyData)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1SettingsPatch:
             let (status, body) = await settingsHandler.handlePatch(body: bodyData)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         default:
             return false
@@ -797,6 +1015,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext
     ) async -> Bool {
         switch route {
@@ -804,35 +1023,77 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.shouldLog = false
             let (status, body) = await providersHandler.handleGet()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1ProvidersUpsert:
             let (status, body) = await providersHandler.handleUpsert(body: bodyData)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case let .v1ProvidersDelete(name):
             let (status, body) = await providersHandler.handleDelete(name: name)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1ProvidersHealth:
             log.shouldLog = false
             let (status, body) = await providersHandler.handleAllHealth()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case let .v1ProviderHealth(name):
             log.shouldLog = false
             let (status, body) = await providersHandler.handleHealth(name: name)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case let .v1ProviderModelsGet(name):
             log.shouldLog = false
             let (status, body) = await modelsHandler.handleGetRemoteProvider(name: name)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         default:
             return false
@@ -844,49 +1105,92 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext
     ) async -> Bool {
         switch route {
         case .models:
             log.shouldLog = false
             let json = await openAIHandler.handleModels()
-            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(status: .ok, body: json, corsHeaders: cors, loop: loop, ctxBound: ctxBound, closeAfter: closeAfter)
             return true
         case .v1ModelsHealth:
             log.shouldLog = false
             let (status, body) = await modelsHandler.handleHealth()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1ModelsLocalGet:
             log.shouldLog = false
             let (status, body) = await modelsHandler.handleGetLocal()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1ModelsLocalHealth:
             log.shouldLog = false
             let (status, body) = await modelsHandler.handleLocalHealth()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1ModelsRemoteGet:
             log.shouldLog = false
             let (status, body) = await modelsHandler.handleGetRemote()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1ModelsRemoteHealth:
             log.shouldLog = false
             let (status, body) = await modelsHandler.handleRemoteHealth()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1ModelsUnload:
             log.shouldLog = false
             let (status, body) = await modelsHandler.handleUnload()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         default:
             return false
@@ -900,6 +1204,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext
     ) async -> Bool {
         switch route {
@@ -907,28 +1212,63 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.shouldLog = false
             let (status, body) = await mcpServersHandler.handleGet()
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .v1MCPServersUpsert:
             let (status, body) = await mcpServersHandler.handleUpsert(body: bodyData)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case let .v1MCPServersDelete(name):
             let (status, body) = await mcpServersHandler.handleDelete(name: name)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case let .v1MCPServerHealth(name):
             log.shouldLog = false
             let (status, body) = await mcpServersHandler.handleServerHealth(name: name)
             log.status = status
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .mcpHealth:
             log.shouldLog = false
             let (status, body) = mcpHandler.handleHealth()
-            sendJSON(status: status, body: body, corsHeaders: cors, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: cors,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: closeAfter
+            )
             return true
         case .mcpStatus, .mcpTools, .v1MCPToolsSearch, .mcpCall, .v1MCPMessage:
             log.shouldLog = false
@@ -939,6 +1279,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 bound: ctxBound,
                 loop: loop,
                 cors: cors,
+                closeAfter: closeAfter,
                 log: &log
             )
             return true
@@ -954,16 +1295,18 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         bound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
+        closeAfter: Bool,
         log: inout LogContext
     ) async {
-        guard config.mcpEnabled else {
+        guard currentConfig().mcpEnabled else {
             log.status = .notFound
             sendJSON(
                 status: .notFound,
                 body: #"{"error":"MCP disabled"}"#,
                 corsHeaders: cors,
                 loop: loop,
-                ctxBound: bound
+                ctxBound: bound,
+                closeAfter: closeAfter
             )
             return
         }
@@ -975,10 +1318,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 path: head.uri,
                 headers: head.headers,
                 bodyData: bodyData,
-                mcpService: mcpService,
+                mcpService: mcpServiceProvider() ?? NullMCPService(),
                 ctxBound: bound,
                 loop: loop,
-                corsHeaders: cors
+                corsHeaders: cors,
+                closeAfter: closeAfter
             )
             return
         case .mcpStatus: (code, json) = await mcpHandler.handleStatus()
@@ -991,7 +1335,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         default: return
         }
         log.status = code
-        sendJSON(status: code, body: json, corsHeaders: cors, loop: loop, ctxBound: bound)
+        sendJSON(status: code, body: json, corsHeaders: cors, loop: loop, ctxBound: bound, closeAfter: closeAfter)
     }
 
     private func sendJSON(
@@ -999,12 +1343,20 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         body: String,
         corsHeaders: [(String, String)],
         loop: EventLoop,
-        ctxBound: NIOLoopBound<ChannelHandlerContext>
+        ctxBound: NIOLoopBound<ChannelHandlerContext>,
+        closeAfter: Bool
     ) {
         loop.execute {
             let ctx = ctxBound.value
             guard ctx.channel.isActive else { return }
-            self.writeResponse(context: ctx, status: status, headers: corsHeaders, body: body, isJSON: true)
+            self.writeResponse(
+                context: ctx,
+                status: status,
+                headers: corsHeaders,
+                body: body,
+                isJSON: true,
+                closeAfter: closeAfter
+            )
         }
     }
 
@@ -1018,7 +1370,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         ctxBound: NIOLoopBound<ChannelHandlerContext>
     ) {
         guard let terminator = processTerminator else {
-            sendJSON(status: status, body: body, corsHeaders: corsHeaders, loop: loop, ctxBound: ctxBound)
+            sendJSON(
+                status: status,
+                body: body,
+                corsHeaders: corsHeaders,
+                loop: loop,
+                ctxBound: ctxBound,
+                closeAfter: true
+            )
             return
         }
         loop.execute {
@@ -1033,6 +1392,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 headers: corsHeaders,
                 body: body,
                 isJSON: true,
+                closeAfter: true,
                 onClosed: terminator
             )
         }
@@ -1043,10 +1403,18 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         status: HTTPResponseStatus,
         headers: [(String, String)],
         body: String,
-        isJSON: Bool = false
+        isJSON: Bool = false,
+        closeAfter: Bool
     ) {
         guard context.channel.isActive else { return }
-        writeResponse(context: context, status: status, headers: headers, body: body, isJSON: isJSON)
+        writeResponse(
+            context: context,
+            status: status,
+            headers: headers,
+            body: body,
+            isJSON: isJSON,
+            closeAfter: closeAfter
+        )
     }
 
     private func writeResponse(
@@ -1056,6 +1424,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         headers: [(String, String)],
         body: String,
         isJSON: Bool = false,
+        closeAfter: Bool,
         onClosed: (@Sendable () -> Void)? = nil
     ) {
         let loopBoundContext = context.loopBound
@@ -1070,7 +1439,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
 
         nioHeaders.add(name: "Content-Length", value: String(body.utf8.count))
-        nioHeaders.add(name: "Connection", value: "close")
+        nioHeaders.replaceOrAdd(name: "Connection", value: closeAfter ? "close" : "keep-alive")
         responseHead.headers = nioHeaders
 
         var buffer = context.channel.allocator.buffer(capacity: body.utf8.count)
@@ -1079,6 +1448,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         context.write(NIOAny(HTTPServerResponsePart.head(responseHead)), promise: nil)
         context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
         let writeFuture = context.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)))
+        guard closeAfter else { return }
         if let onClosed {
             let closePromise = context.eventLoop.makePromise(of: Void.self)
             closePromise.futureResult.whenComplete { _ in onClosed() }
@@ -1088,7 +1458,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
     }
 
-    private func resetState() {
+    private func resetParseState() {
         stateRef.value.requestHead = nil
         stateRef.value.requestBodyBuffer = nil
     }
@@ -1098,8 +1468,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     }
 
     func channelInactive(context: ChannelHandlerContext) {
-        stateRef.value.requestTask?.cancel()
-        stateRef.value.requestTask = nil
+        stateRef.value.channelCancelled = true
+        stateRef.value.pending.removeAll()
+        stateRef.value.runningTask?.cancel()
+        stateRef.value.runningTask = nil
         context.fireChannelInactive()
     }
 }

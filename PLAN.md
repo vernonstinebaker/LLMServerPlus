@@ -181,9 +181,10 @@ Do not replan these as missing:
   chevron still lists names (`MCPDiagnosticsAggregation.mergePreservingTools`).
   Tests: `MCPServerCardTests`, `RuntimeDiagnosticsTests`,
   `MenuBarViewModelMCPDiagnosticsTests`, and XCUI `testMCPDisclosureShowsTools`.
-- v0.6.1 has an Xcode release bundle that embeds the native server binary and
+- v0.8.0 has an Xcode release bundle that embeds the native server binary and
   MLX Metal resource. The currently deployed application is ad-hoc signed;
-  it is not a Developer ID notarized distribution.
+  it is not a Developer ID notarized distribution. See
+  [`docs/releases/v0.8.0.md`](docs/releases/v0.8.0.md).
 
 Known gaps confirmed during the audit:
 

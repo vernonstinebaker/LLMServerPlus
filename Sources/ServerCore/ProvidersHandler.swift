@@ -78,8 +78,9 @@ struct ProvidersHandler {
             }
             request = URLRequest(url: modelsURL, timeoutInterval: probeTimeoutSeconds)
         case .openAICompatible:
-            let modelsPath = normalizedPath.hasSuffix("v1") ? "models" : "v1/models"
-            let modelsURL = baseURL.appendingPathComponent(modelsPath)
+            guard let modelsURL = URL(string: "\(trimmedBaseURL)/models") else {
+                return nil
+            }
             request = URLRequest(url: modelsURL, timeoutInterval: probeTimeoutSeconds)
             if let key = provider.resolvedAPIKey() {
                 request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")

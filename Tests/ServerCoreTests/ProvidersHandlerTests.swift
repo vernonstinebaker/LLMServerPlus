@@ -164,12 +164,24 @@ struct ProvidersHandlerTests {
         #expect(request?.url?.absoluteString == "https://openrouter.ai/api/v1/models")
     }
 
-    @Test("probeRequest inserts v1 path for non-v1 base URLs")
-    func probeRequestAddsV1Path() {
-        let provider = RemoteProviderConfig(name: "zai", baseURL: "https://api.z.ai/api/coding/paas/v4")
+    @Test("probeRequest uses configured OpenAI-compatible base without inserting v1")
+    func probeRequestUsesConfiguredOpenAICompatibleBase() {
+        let provider = RemoteProviderConfig(
+            name: "z.AI",
+            baseURL: "https://api.z.ai/api/coding/paas/v4"
+        )
         let request = ProvidersHandler.probeRequest(for: provider)
-        #expect(request?.url?.absoluteString == "https://api.z.ai/api/coding/paas/v4/v1/models")
+        #expect(request?.url?.absoluteString == "https://api.z.ai/api/coding/paas/v4/models")
         #expect(request?.httpMethod == "GET")
+
+        let trailingSlash = RemoteProviderConfig(
+            name: "z.AI",
+            baseURL: "https://api.z.ai/api/coding/paas/v4/"
+        )
+        #expect(
+            ProvidersHandler.probeRequest(for: trailingSlash)?.url?.absoluteString
+                == "https://api.z.ai/api/coding/paas/v4/models"
+        )
     }
 
     @Test("probeSessionConfiguration limits health-check connection pressure")

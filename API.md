@@ -473,7 +473,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 {"name": "openrouter", "reachable": true, "latencyMs": 142.3, "lastError": null}
 ```
 
-`reachable` is `true` only when the provider's models endpoint responds with HTTP 2xx. Probes are protocol-aware: providers whose names contain `anthropic`/`claude` are probed with `x-api-key` auth, names containing `gemini`/`google` with a `key` query parameter on `/v1beta/models`, and everything else as OpenAI-compatible with Bearer auth. `latencyMs` is `null` when the probe did not complete (e.g. timeout or DNS failure). `lastError` is `null` on success and names the failure class otherwise: `"authentication failed (HTTP 401/403)"`, `"models endpoint not found (HTTP 404)"`, `"rate limited (HTTP 429)"`, `"provider server error (HTTP 5xx)"`, or a transport error description.
+`reachable` is `true` only when the provider's models endpoint responds with HTTP 2xx. Probes are protocol-aware: providers whose names contain `anthropic`/`claude` are probed with `x-api-key` auth, names containing `gemini`/`google` with a `key` query parameter on `/v1beta/models`, and everything else as OpenAI-compatible Bearer `GET {baseURL}/models` — the same path `OpenAIProvider` uses for listing, with no extra `/v1` inserted. A China coding-plan base such as `https://api.z.ai/api/coding/paas/v4` is therefore probed at `.../v4/models`. `latencyMs` is `null` when the probe did not complete (e.g. timeout or DNS failure). `lastError` is `null` on success and names the failure class otherwise: `"authentication failed (HTTP 401/403)"`, `"models endpoint not found (HTTP 404)"`, `"rate limited (HTTP 429)"`, `"provider server error (HTTP 5xx)"`, or a transport error description.
 
 ---
 

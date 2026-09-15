@@ -24,7 +24,7 @@ struct MenuBarViewModelModelCountsTests {
             providers: []
         )
 
-        let counts = await MenuBarViewModel.loadModelCounts(config: config)
+        let counts = await ServerAPIClient.loadModelCounts(config: config)
 
         #expect(counts.local == 1)
         #expect(counts.remote == 0)

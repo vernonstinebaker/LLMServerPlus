@@ -75,17 +75,17 @@ public final class MenuBarViewModel: ObservableObject {
         self.configMutator = configMutator
         self.launchAtLoginToggle = launchAtLoginToggle
         self.mcpDiagnosticsFetcher = mcpDiagnosticsFetcher ?? { config, connect in
-            await MenuBarViewModel.loadMCPDiagnostics(config: config, connect: connect)
+            await ServerAPIClient.loadMCPDiagnostics(config: config, connect: connect)
         }
         self.serverModelsFetcher = serverModelsFetcher ?? { config in
-            await MenuBarViewModel.fetchModelsFromServer(
+            await ServerAPIClient.fetchModels(
                 config: config,
                 path: "/v1/models/local",
                 timeout: 30
             )
         }
         self.providerModelsFetcher = providerModelsFetcher ?? { config, providerName in
-            await Self.fetchProviderModelsFromServer(config: config, providerName: providerName) ?? []
+            await ServerAPIClient.fetchProviderModels(config: config, providerName: providerName) ?? []
         }
 
         let initialConfig = (try? store.loadConfig()) ?? ServerConfig()
@@ -132,9 +132,9 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func refreshDiagnostics(includeModels: Bool = false) async {
         reloadPersistedConfig()
-        async let modelCountsTask = Self.loadModelCounts(config: config)
+        async let modelCountsTask = ServerAPIClient.loadModelCounts(config: config)
         let diagnostics: RuntimeDiagnostics = if includeModels {
-            await Self.loadRuntimeDiagnostics(config: config, includeModels: true)
+            await ServerAPIClient.loadRuntimeDiagnostics(config: config, includeModels: true)
         } else {
             await diagnosticsProvider(config)
         }
@@ -154,14 +154,14 @@ public final class MenuBarViewModel: ObservableObject {
 
     public func refreshModelCounts() async {
         reloadPersistedConfig()
-        let counts = await Self.loadModelCounts(config: config)
+        let counts = await ServerAPIClient.loadModelCounts(config: config)
         localModelCount = counts.local
         remoteModelCount = counts.remote
     }
 
     public func refreshModelsDiagnostics() async {
         reloadPersistedConfig()
-        modelDiagnostics = await Self.loadModelsDiagnostics(config: config)
+        modelDiagnostics = await ServerAPIClient.loadModelsDiagnostics(config: config)
         lastDiagnosticsRefreshDate = Date()
     }
 
@@ -175,8 +175,8 @@ public final class MenuBarViewModel: ObservableObject {
             }
             return
         }
-        let pd = await Self.loadProviderDiagnostics(config: config)
-        providerState = Self.aggregateProviderState(pd)
+        let pd = await ServerAPIClient.loadProviderDiagnostics(config: config)
+        providerState = ServerAPIClient.aggregateProviderState(pd)
         providerDiagnostics = pd
         lastDiagnosticsRefreshDate = Date()
     }
@@ -220,18 +220,8 @@ public final class MenuBarViewModel: ObservableObject {
     }
 
     public func refreshEndpointReachability() async {
-        guard let url = config.localURL(path: "/health") else {
-            endpointReachable = false
-            return
-        }
-        var request = config.authorizedRequest(url: url, timeoutInterval: 1.5)
-        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            applyEndpointReachability((response as? HTTPURLResponse)?.statusCode == 200)
-        } catch {
-            applyEndpointReachability(false)
-        }
+        let reachable = await ServerAPIClient.isEndpointReachable(config: config)
+        applyEndpointReachability(reachable)
     }
 
     private func applyEndpointReachability(_ reachable: Bool) {
@@ -321,14 +311,14 @@ public final class MenuBarViewModel: ObservableObject {
         let pageSize = String(RequestLogResponse.defaultPageSize)
         guard let url = config.localURL(path: "/log", queryItems: [URLQueryItem(name: "limit", value: pageSize)]) else { return }
         do {
-            let response = try await Self.fetchLogResponse(from: url, config: config)
+            let response = try await ServerAPIClient.fetchLogResponse(from: url, config: config)
             requestLog = response.entries.reversed()
             if
                 let inferenceURL = config.localURL(
                     path: "/log/inference",
                     queryItems: [URLQueryItem(name: "limit", value: pageSize)]
                 ),
-                let inferenceResponse = try? await Self.fetchLogResponse(from: inferenceURL, config: config)
+                let inferenceResponse = try? await ServerAPIClient.fetchLogResponse(from: inferenceURL, config: config)
             {
                 inferenceLog = inferenceResponse.entries.reversed()
             } else {
@@ -337,12 +327,6 @@ public final class MenuBarViewModel: ObservableObject {
         } catch {
             os_log(.error, "MenuBarViewModel: fetchLog failed: %{public}@", error.localizedDescription)
         }
-    }
-
-    private static func fetchLogResponse(from url: URL, config: ServerConfig) async throws -> RequestLogResponse {
-        let request = config.authorizedRequest(url: url, timeoutInterval: 3)
-        let (data, _) = try await URLSession.shared.data(for: request)
-        return try JSONCoding.decode(RequestLogResponse.self, from: data)
     }
 
     public func resetToDefaults() throws {
@@ -549,30 +533,17 @@ public final class MenuBarViewModel: ObservableObject {
         isBusy = true
         defer { isBusy = false }
         lastError = nil
-        guard let url = config.localURL(path: "/v1/models/unload") else {
-            lastError = "Invalid server URL"
-            return
-        }
-        let request = config.authorizedRequest(url: url, method: "POST", timeoutInterval: 30)
         do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                lastError = "Invalid server response"
-                return
-            }
-            switch http.statusCode {
-            case 200:
-                if let result = try? JSONCoding.decode(ModelUnloadResponse.self, from: data) {
-                    let count = result.unloaded.count
-                    if count == 0 {
-                        lastError = nil
-                    }
+            switch try await ServerAPIClient.unloadCachedModels(config: config) {
+            case let .unloaded(result):
+                if result?.unloaded.isEmpty != false {
+                    lastError = nil
                 }
                 await refreshDiagnostics()
-            case 409:
+            case .inferenceActive:
                 lastError = "Cannot unload models while inference is active"
-            default:
-                lastError = "Failed to unload cached models (HTTP \(http.statusCode))"
+            case let .failed(statusCode):
+                lastError = "Failed to unload cached models (HTTP \(statusCode))"
             }
         } catch {
             lastError = error.localizedDescription
@@ -704,307 +675,6 @@ public final class MenuBarViewModel: ObservableObject {
         diagnosticsTask?.cancel()
         pollingTask?.cancel()
         scanTask?.cancel()
-    }
-
-    private nonisolated static func fetchProviderModelsFromServer(
-        config: ServerConfig,
-        providerName: String
-    ) async -> [LocalModelInfo]? {
-        await fetchModelsFromServer(
-            config: config,
-            path: "/v1/providers/\(providerName)/models",
-            timeout: 30
-        )
-    }
-
-    private nonisolated static func fetchModelsFromServer(
-        config: ServerConfig,
-        path: String,
-        timeout: TimeInterval
-    ) async -> [LocalModelInfo]? {
-        guard let url = config.localURL(path: path) else { return nil }
-        let request = config.authorizedRequest(url: url, timeoutInterval: timeout)
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: data)
-            return models.data.map { model in
-                LocalModelInfo(id: model.id, name: model.id, path: "", sizeBytes: 0)
-            }
-        } catch {
-            return nil
-        }
-    }
-
-    public nonisolated static func loadRuntimeDiagnostics(
-        config: ServerConfig,
-        includeModels: Bool = false,
-        includeMCP: Bool = false
-    ) async -> RuntimeDiagnostics {
-        guard let healthURL = config.localURL(path: "/health") else {
-            return RuntimeDiagnostics(
-                endpointReachable: false,
-                providerState: config.providers.isEmpty ? .unavailable : .unknown,
-                mcpState: config.mcpServers.contains(where: \.enabled) ? .unknown : .unavailable
-            )
-        }
-
-        var request = config.authorizedRequest(url: healthURL, timeoutInterval: 1.5)
-        request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        let endpointReachable: Bool
-        do {
-            let (_, response) = try await URLSession.shared.data(for: request)
-            endpointReachable = (response as? HTTPURLResponse)?.statusCode == 200
-        } catch {
-            return RuntimeDiagnostics(
-                endpointReachable: false,
-                providerState: config.providers.isEmpty ? .unavailable : .unhealthy,
-                mcpState: config.mcpServers.contains(where: \.enabled) ? .unknown : .unavailable
-            )
-        }
-
-        async let providerResult = loadProviderDiagnostics(config: config)
-        async let mcpResult: [MCPServerDiagnostic] = includeMCP
-            ? loadMCPDiagnostics(config: config, connect: false)
-            : []
-        async let cacheResult = loadCacheStats(config: config)
-        async let localRuntimeResult = loadLocalRuntimeDiagnostics(config: config)
-        async let memoryResult = loadMemoryDiagnostics(config: config)
-        async let modelsResult: ModelsDiagnostics? = includeModels
-            ? loadModelsDiagnostics(config: config)
-            : nil
-        async let benchmarksResult = loadBenchmarkDiagnostics(config: config)
-        let (pd, md, cs, runtime, memory, models, benchmarks) = await (
-            providerResult,
-            mcpResult,
-            cacheResult,
-            localRuntimeResult,
-            memoryResult,
-            modelsResult,
-            benchmarksResult
-        )
-
-        return RuntimeDiagnostics(
-            endpointReachable: endpointReachable,
-            providerState: aggregateProviderState(pd),
-            mcpState: MCPDiagnosticsAggregation.aggregateState(md),
-            providerDetails: pd,
-            mcpDetails: md,
-            cacheStats: cs,
-            localRuntime: runtime,
-            memory: memory,
-            models: models,
-            benchmarks: benchmarks
-        )
-    }
-
-    nonisolated static func loadProviderDiagnostics(config: ServerConfig) async -> [ProviderDiagnostic] {
-        guard !config.providers.isEmpty else { return [] }
-        guard let url = config.localURL(path: "/providers/health") else {
-            return config.providers.map { ProviderDiagnostic(name: $0.name, state: .unhealthy) }
-        }
-
-        let request = config.authorizedRequest(url: url, timeoutInterval: 35)
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return config.providers
-                    .map { ProviderDiagnostic(name: $0.name, state: .unhealthy) }
-            }
-            let health = try JSONCoding.decode(ProvidersHealthResponse.self, from: data)
-            let entriesByName = Dictionary(uniqueKeysWithValues: health.providers.map { ($0.name, $0) })
-            return config.providers.map { provider in
-                let reachable = entriesByName[provider.name]?.reachable == true
-                return ProviderDiagnostic(
-                    name: provider.name,
-                    state: reachable ? .healthy : .unhealthy
-                )
-            }
-        } catch {
-            return config.providers.map { ProviderDiagnostic(name: $0.name, state: .unhealthy) }
-        }
-    }
-
-    public nonisolated static func loadModelCounts(config: ServerConfig) async -> ModelCounts {
-        async let local = loadLocalModelCount(config: config)
-        async let remote = loadRemoteModelCount(config: config)
-        return await ModelCounts(local: local, remote: remote)
-    }
-
-    private nonisolated static func loadLocalModelCount(config: ServerConfig) async -> Int {
-        if let url = config.localURL(path: "/models/local/health") {
-            let request = config.authorizedRequest(url: url, timeoutInterval: 5)
-            if
-                let (data, response) = try? await URLSession.shared.data(for: request),
-                (response as? HTTPURLResponse)?.statusCode == 200,
-                let health = try? JSONCoding.decode(LocalModelsHealthResponse.self, from: data)
-            {
-                return health.modelCount
-            }
-        }
-        return await Task.detached {
-            LocalModelListing().countModels(at: config.modelsDirectory)
-        }.value
-    }
-
-    private nonisolated static func loadRemoteModelCount(config: ServerConfig) async -> Int {
-        guard config.providers.contains(where: \.enabled) else { return 0 }
-        guard let url = config.localURL(path: "/models/remote/health") else { return 0 }
-        let request = config.authorizedRequest(url: url, timeoutInterval: 10)
-        guard
-            let (data, response) = try? await URLSession.shared.data(for: request),
-            (response as? HTTPURLResponse)?.statusCode == 200,
-            let health = try? JSONCoding.decode(RemoteModelsHealthResponse.self, from: data) else
-        {
-            return 0
-        }
-        return health.modelCount
-    }
-
-    nonisolated static func loadMCPDiagnostics(
-        config: ServerConfig,
-        connect: Bool = false
-    ) async -> [MCPServerDiagnostic] {
-        let servers = config.mcpServers.filter(\.enabled)
-        guard !servers.isEmpty else { return [] }
-        if connect {
-            return await loadConnectedMCPDiagnostics(config: config, servers: servers)
-        }
-        return await loadCachedMCPDiagnostics(config: config, servers: servers)
-    }
-
-    private nonisolated static func loadConnectedMCPDiagnostics(
-        config: ServerConfig,
-        servers: [MCPServerConfig]
-    ) async -> [MCPServerDiagnostic] {
-        guard let url = config.localURL(path: "/mcp/tools") else {
-            return servers.map {
-                MCPServerDiagnostic(name: $0.name, connected: false, toolCount: 0)
-            }
-        }
-
-        let request = config.authorizedRequest(url: url, timeoutInterval: 60)
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                return await loadCachedMCPDiagnostics(config: config, servers: servers)
-            }
-            let toolsResponse = try JSONCoding.decode(MCPToolsResponse.self, from: data)
-            let summariesByName = Dictionary(uniqueKeysWithValues: toolsResponse.servers.map { ($0.name, $0) })
-            return servers.map { server in
-                if let summary = summariesByName[server.name] {
-                    return MCPServerDiagnostic(summary: summary)
-                }
-                return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0)
-            }
-        } catch {
-            return await loadCachedMCPDiagnostics(config: config, servers: servers)
-        }
-    }
-
-    private nonisolated static func loadCachedMCPDiagnostics(
-        config: ServerConfig,
-        servers: [MCPServerConfig]
-    ) async -> [MCPServerDiagnostic] {
-        await withTaskGroup(of: MCPServerDiagnostic.self) { group in
-            for server in servers {
-                group.addTask {
-                    guard let url = config.localURL(path: "/mcp/servers/\(server.name)/health") else {
-                        return MCPServerDiagnostic(
-                            name: server.name,
-                            connected: false,
-                            toolCount: 0
-                        )
-                    }
-                    let request = config.authorizedRequest(url: url, timeoutInterval: 4)
-                    do {
-                        let (data, response) = try await URLSession.shared.data(for: request)
-                        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-                            return MCPServerDiagnostic(
-                                name: server.name,
-                                connected: false,
-                                toolCount: 0
-                            )
-                        }
-                        let summary = try JSONCoding.decode(MCPServerSummary.self, from: data)
-                        return MCPServerDiagnostic(summary: summary)
-                    } catch {
-                        return MCPServerDiagnostic(name: server.name, connected: false, toolCount: 0)
-                    }
-                }
-            }
-            var results: [MCPServerDiagnostic] = []
-            for await result in group {
-                results.append(result)
-            }
-            let order = Dictionary(uniqueKeysWithValues: servers.enumerated().map {
-                ($0.element.name, $0.offset)
-            })
-            return results.sorted { (order[$0.name] ?? 0) < (order[$1.name] ?? 0) }
-        }
-    }
-
-    nonisolated static func loadCacheStats(config: ServerConfig) async -> PrefixCacheStats {
-        guard let url = config.localURL(path: "/v1/diagnostics/cache") else {
-            return PrefixCacheStats()
-        }
-        let request = config.authorizedRequest(url: url, timeoutInterval: 3)
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return PrefixCacheStats() }
-            return try JSONCoding.decode(PrefixCacheStats.self, from: data)
-        } catch {
-            return PrefixCacheStats()
-        }
-    }
-
-    private nonisolated static func loadLocalRuntimeDiagnostics(config: ServerConfig) async
-        -> LocalRuntimeDiagnostics?
-    {
-        await loadDiagnostics(config: config, path: "/v1/diagnostics/runtime")
-    }
-
-    private nonisolated static func loadMemoryDiagnostics(config: ServerConfig) async -> MemoryDiagnostics? {
-        await loadDiagnostics(config: config, path: "/v1/diagnostics/memory")
-    }
-
-    private nonisolated static func loadModelsDiagnostics(config: ServerConfig) async -> ModelsDiagnostics? {
-        await loadDiagnostics(config: config, path: "/v1/diagnostics/models")
-    }
-
-    private nonisolated static func loadBenchmarkDiagnostics(config: ServerConfig) async -> BenchmarkDiagnostics {
-        await loadDiagnostics(config: config, path: "/v1/diagnostics/benchmarks")
-            ?? .init(
-                status: .unavailable,
-                message: "Benchmark diagnostics endpoint is unavailable."
-            )
-    }
-
-    private nonisolated static func loadDiagnostics<T: Decodable>(config: ServerConfig, path: String) async -> T? {
-        guard let url = config.localURL(path: path) else { return nil }
-        let request = config.authorizedRequest(url: url, timeoutInterval: 3)
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            return try JSONCoding.decode(T.self, from: data)
-        } catch {
-            return nil
-        }
-    }
-
-    private nonisolated static func aggregateProviderState(_ diagnostics: [ProviderDiagnostic])
-        -> ServiceIndicatorState
-    {
-        if diagnostics.isEmpty {
-            return .unavailable
-        }
-        if diagnostics.allSatisfy({ $0.state == .healthy }) {
-            return .healthy
-        }
-        if diagnostics.contains(where: { $0.state == .healthy }) {
-            return .degraded
-        }
-        return .unhealthy
     }
 
     private nonisolated static func configData(_ config: ServerConfig) -> Data? {

@@ -6,16 +6,18 @@ import NIOHTTP1
 struct MCPServersHandler {
     private let currentConfig: @Sendable () -> ServerConfig
     private let mutate: @Sendable (ServerConfig) async throws -> ServerConfig
-    private let mcpService: (any MCPService)?
+    private let mcpServiceProvider: @Sendable () -> (any MCPService)?
 
     init(
         currentConfig: @escaping @Sendable () -> ServerConfig,
         mutate: @escaping @Sendable (ServerConfig) async throws -> ServerConfig,
-        mcpService: (any MCPService)?
+        mcpService: (any MCPService)?,
+        mcpServiceProvider: (@Sendable () -> (any MCPService)?)? = nil
     ) {
         self.currentConfig = currentConfig
         self.mutate = mutate
-        self.mcpService = mcpService
+        let captured = mcpService
+        self.mcpServiceProvider = mcpServiceProvider ?? { captured }
     }
 
     func handleGet() async -> (HTTPResponseStatus, String) {
@@ -73,7 +75,7 @@ struct MCPServersHandler {
         guard config.mcpServers.contains(where: { $0.name == name }) else {
             return (.notFound, #"{"error":"mcp server not found"}"#)
         }
-        guard let service = mcpService else {
+        guard let service = mcpServiceProvider() else {
             return (.notFound, #"{"error":"mcp service unavailable"}"#)
         }
         guard let summary = await service.serverStatus(name: name) else {

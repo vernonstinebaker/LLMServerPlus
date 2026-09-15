@@ -13,7 +13,8 @@ public enum MCPTransportAdapter {
         mcpService: any MCPService,
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
-        corsHeaders: [(String, String)]
+        corsHeaders: [(String, String)],
+        closeAfter: Bool
     ) async {
         var stringHeaders: [String: String] = [:]
         for (key, value) in headers {
@@ -27,7 +28,13 @@ public enum MCPTransportAdapter {
             body: bodyData
         )
         guard let response else {
-            writeSimpleError(ctxBound: ctxBound, loop: loop, cors: corsHeaders, code: .serviceUnavailable)
+            writeSimpleError(
+                ctxBound: ctxBound,
+                loop: loop,
+                cors: corsHeaders,
+                code: .serviceUnavailable,
+                closeAfter: closeAfter
+            )
             return
         }
 
@@ -45,13 +52,30 @@ public enum MCPTransportAdapter {
                 body: "",
                 cors: [],
                 ctxBound: ctxBound,
-                loop: loop
+                loop: loop,
+                closeAfter: closeAfter
             )
         case .ok:
-            writeSimpleJSON(status: .ok, headers: finalHeaders, body: "", cors: [], ctxBound: ctxBound, loop: loop)
+            writeSimpleJSON(
+                status: .ok,
+                headers: finalHeaders,
+                body: "",
+                cors: [],
+                ctxBound: ctxBound,
+                loop: loop,
+                closeAfter: closeAfter
+            )
         case let .data(data, _):
             let bodyStr = String(data: data, encoding: .utf8) ?? ""
-            writeSimpleJSON(status: .ok, headers: finalHeaders, body: bodyStr, cors: [], ctxBound: ctxBound, loop: loop)
+            writeSimpleJSON(
+                status: .ok,
+                headers: finalHeaders,
+                body: bodyStr,
+                cors: [],
+                ctxBound: ctxBound,
+                loop: loop,
+                closeAfter: closeAfter
+            )
         case let .error(statusCode, _, _, _):
             let code = HTTPResponseStatus(statusCode: statusCode)
             let bytes = response.bodyData ?? Data()
@@ -62,7 +86,8 @@ public enum MCPTransportAdapter {
                 body: bodyStr,
                 cors: [],
                 ctxBound: ctxBound,
-                loop: loop
+                loop: loop,
+                closeAfter: closeAfter
             )
         case let .stream(asyncStream, _):
             writeStream(asyncStream: asyncStream, headers: finalHeaders, ctxBound: ctxBound, loop: loop)
@@ -73,7 +98,8 @@ public enum MCPTransportAdapter {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop,
         cors: [(String, String)],
-        code: HTTPResponseStatus
+        code: HTTPResponseStatus,
+        closeAfter: Bool
     ) {
         writeSimpleJSON(
             status: code,
@@ -81,7 +107,8 @@ public enum MCPTransportAdapter {
             body: #"{"error":"Internal Error"}"#,
             cors: cors,
             ctxBound: ctxBound,
-            loop: loop
+            loop: loop,
+            closeAfter: closeAfter
         )
     }
 
@@ -91,7 +118,8 @@ public enum MCPTransportAdapter {
         body: String,
         cors: [(String, String)],
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
-        loop: EventLoop
+        loop: EventLoop,
+        closeAfter: Bool
     ) {
         loop.execute {
             let ctx = ctxBound.value
@@ -109,11 +137,16 @@ public enum MCPTransportAdapter {
             var buffer = ctx.channel.allocator.buffer(capacity: body.utf8.count)
             buffer.writeString(body)
             nioHeaders.add(name: "Content-Length", value: String(buffer.readableBytes))
+            nioHeaders.replaceOrAdd(name: "Connection", value: closeAfter ? "close" : "keep-alive")
             head.headers = nioHeaders
 
             ctx.write(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
             ctx.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
-            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)), promise: nil)
+            let writeFuture = ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)))
+            if closeAfter {
+                let loopBoundContext = ctx.loopBound
+                writeFuture.whenComplete { _ in loopBoundContext.value.close(promise: nil) }
+            }
         }
     }
 

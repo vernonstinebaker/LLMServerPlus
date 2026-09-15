@@ -22,6 +22,22 @@ public final class ConfigBox: @unchecked Sendable {
     }
 }
 
+public final class MCPServiceBox: @unchecked Sendable {
+    private let state: OSAllocatedUnfairLock<(any MCPService)?>
+
+    public init(_ service: (any MCPService)?) {
+        state = OSAllocatedUnfairLock(initialState: service)
+    }
+
+    public var service: (any MCPService)? {
+        state.withLock { $0 }
+    }
+
+    public func update(_ service: (any MCPService)?) {
+        state.withLock { $0 = service }
+    }
+}
+
 public actor LLMServer {
     private var group: MultiThreadedEventLoopGroup?
     private var channel: Channel?
@@ -31,6 +47,7 @@ public actor LLMServer {
     private var mcpService: (any MCPService)?
     private var config: ServerConfig
     public nonisolated let configBox: ConfigBox
+    public nonisolated let mcpServiceBox: MCPServiceBox
     public nonisolated let logStore: RequestLogStore
     public nonisolated let inferenceLogStore: RequestLogStore
     private var localModelLister: (@Sendable () async -> [ModelInfo])?
@@ -74,6 +91,7 @@ public actor LLMServer {
     ) {
         self.config = config
         configBox = ConfigBox(config)
+        mcpServiceBox = MCPServiceBox(mcpService)
         port = config.port
         self.modelService = modelService
         self.mcpService = mcpService
@@ -143,6 +161,7 @@ public actor LLMServer {
             remoteModelCounter = counter
         }
         mcpService = newMCPService
+        mcpServiceBox.update(newMCPService)
 
         if let previousMCPService, !Self.isSameMCPService(previousMCPService, newMCPService) {
             await previousMCPService.stopProxyServer()
@@ -242,6 +261,7 @@ public actor LLMServer {
         configBox.update(candidate)
         modelService = deps.modelService
         mcpService = deps.mcpService
+        mcpServiceBox.update(deps.mcpService)
         localModelLister = deps.localModelLister
         diagnosticModelLister = deps.diagnosticModelLister
         remoteModelLister = deps.remoteModelLister
@@ -311,9 +331,13 @@ public actor LLMServer {
                             try await server.reloadFromDisk()
                         }
                         let capturedBox = configBox
+                        let capturedMCP = mcpServiceBox
                         let capturedTerminator = processTerminator
                         let configProvider: @Sendable () -> ServerConfig = {
                             capturedBox.config
+                        }
+                        let mcpServiceProvider: @Sendable () -> (any MCPService)? = {
+                            capturedMCP.service
                         }
                         channel.pipeline.configureHTTPServerPipeline().flatMap {
                             channel.pipeline.addHandler(
@@ -334,7 +358,8 @@ public actor LLMServer {
                                     remoteProviderLister: deps.remoteProviderLister,
                                     remoteModelCounter: deps.remoteModelCounter,
                                     configProvider: configProvider,
-                                    diskLoader: self.diskLoader
+                                    diskLoader: self.diskLoader,
+                                    mcpServiceProvider: mcpServiceProvider
                                 )
                             )
                         }.cascade(to: promise)

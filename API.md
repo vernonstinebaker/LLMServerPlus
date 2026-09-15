@@ -78,6 +78,26 @@ All paths are prefix-normalised before routing. The following prefixes are strip
 
 Examples: `GET /v1/models` and `GET /models` resolve to the same handler.
 
+### HTTP connection policy
+
+HTTP/1.1 connections stay open for ordinary finite JSON responses so clients
+can reuse them. The server sends `Connection: keep-alive` unless the client
+asked `Connection: close` or the request is HTTP/1.0 without `keep-alive`.
+
+The connection is closed after:
+
+- `413 Payload Too Large`, malformed requests, and parse errors
+- `POST /v1/shutdown`
+- SSE/chat stream completion
+- MCP proxy **stream** completion
+
+MCP **JSON** responses follow the same keep-alive rules as other finite JSON.
+Reload and live config mutations are visible on a reused connection: MCP
+health and MCP JSON routes resolve the current MCP service per request.
+HTTP/1.1 pipelined requests on one connection are processed FIFO with a
+separate cancellation handle per request; closing the channel cancels the
+running request and drops queued ones.
+
 ### Authentication
 
 When `authToken` is set in settings, every request must include:

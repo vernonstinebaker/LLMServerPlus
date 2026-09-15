@@ -4,9 +4,13 @@ import LLMServerModels
 import NIOHTTP1
 
 struct MCPHandler {
-    private let mcpService: any MCPService
+    private let mcpService: @Sendable () -> any MCPService
 
     init(mcpService: any MCPService) {
+        self.init(mcpService: { mcpService })
+    }
+
+    init(mcpService: @escaping @Sendable () -> any MCPService) {
         self.mcpService = mcpService
     }
 
@@ -17,7 +21,7 @@ struct MCPHandler {
 
     func handleStatus() async -> (HTTPResponseStatus, String) {
         do {
-            let response = try await mcpService.status()
+            let response = try await mcpService().status()
             return try (.ok, JSONCoding.encodeString(response))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
@@ -26,7 +30,7 @@ struct MCPHandler {
 
     func handleListTools() async -> (HTTPResponseStatus, String) {
         do {
-            let response = try await mcpService.listTools()
+            let response = try await mcpService().listTools()
             return try (.ok, JSONCoding.encodeString(response))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
@@ -47,7 +51,7 @@ struct MCPHandler {
         let server = queryItems.first(where: { $0.name == "server" })?.value
 
         do {
-            let response = try await mcpService.searchTools(query: query, limit: limit, server: server)
+            let response = try await mcpService().searchTools(query: query, limit: limit, server: server)
             return try (.ok, JSONCoding.encodeString(response))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))
@@ -64,7 +68,7 @@ struct MCPHandler {
         }
 
         do {
-            let response = try await mcpService.callTool(name: request.name, arguments: request.arguments)
+            let response = try await mcpService().callTool(name: request.name, arguments: request.arguments)
             return try (.ok, JSONCoding.encodeString(response))
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription))

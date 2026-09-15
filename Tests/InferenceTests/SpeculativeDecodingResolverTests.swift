@@ -130,7 +130,7 @@ struct SpeculativeDecodingResolverTests {
             draftModelPaths: [:],
             defaultBlockSize: 2
         )
-        #expect(resolution.strategy == .mtp(blockSize: 8))
+        #expect(resolution.strategy == .mtp(blockSize: 16))
     }
 
     @Test("profile mtp prefers an on-disk BF16 MTP sidecar over same-quant MTP")

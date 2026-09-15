@@ -50,8 +50,8 @@ struct MLXSpeculativeDecodingIntegrationTests {
 
         do {
             for strategy in [
-                DraftStrategy.dflash(blockSize: 4),
-                .ddtree(branchingBudget: 16, blockSize: 4)
+                DraftStrategy.dflash(blockSize: 16),
+                .ddtree(branchingBudget: 16, blockSize: 16)
             ] {
                 let events = try await generatedEvents(
                     from: backend,

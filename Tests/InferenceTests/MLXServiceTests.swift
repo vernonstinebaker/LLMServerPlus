@@ -1263,11 +1263,11 @@ struct MLXServiceTests {
             messages: [.init(role: "user", content: .text("hi"))],
             draftStrategy: "dflash",
             drafterPath: drafterPath,
-            blockSize: 8
+            blockSize: 16
         ))
 
         let generation = await runtime.lastGeneration
-        #expect(generation?.draftStrategy == .dflash(blockSize: 8))
+        #expect(generation?.draftStrategy == .dflash(blockSize: 16))
     }
 
     @Test("draftStrategy is propagated from request when draft_strategy=ddtree")

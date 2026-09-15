@@ -296,10 +296,10 @@ product decision before starting.
 | **36** | **Complete** | **Review** | Make live configuration, reload, and shutdown coherent | Phase 35 |
 | **37** | **Complete** | **Review** | Make provider routing lossless, typed, and cancellation-safe | Phase 35 |
 | **38** | **Complete** | **Review** | Give MCP transport and management secrets owned lifetimes | Phase 36 |
-| **39** | **Not Started** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Phase 36 |
-| **40** | **Not Started** | **Review** | Make UI state, server ownership, and launch configuration reliable | Phase 36, 38 |
-| **41** | **Not Started** | **Review** | Bound observability and normalize HTTP/UI update lifetimes | Phase 35, 36, 40 |
-| **42** | **Not Started** | **Review** | Align public documentation, shipped capabilities, and CI tooling | Phases 35–41 |
+| **39** | **In Progress** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Live focused test passed; isolated 5802 output matrix remains |
+| **40** | **In Progress** | **Review** | Make UI state, server ownership, and launch configuration reliable | Focused/UI gates passed; external-stop E2E and decomposition remain |
+| **41** | **In Progress** | **Review** | Bound observability and normalize HTTP/UI update lifetimes | Paged logs complete; HTTP reuse and polling cadence remain |
+| **42** | **In Progress** | **Review** | Align public documentation, shipped capabilities, and CI tooling | API/docs update complete; CI/Periphery work remains |
 | **43** | **Not Started** | **Review** | Full regression, live validation, and release-readiness closeout | Phases 35–42 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
@@ -3201,26 +3201,22 @@ and MCP integration tests.
 
 ## Phase 39: Local Inference Safety, Carried Cache, and DFlash Wiring
 
-Status: **In Progress** — code complete (2026-09-15); live GPU validation
-pending. `Scripts/xcode-mlx.sh test` plus the isolated-5802 greedy-output
-comparison (AR, MTP, DFlash, DDTree) must pass before this phase is marked
-Complete.
+Status: **In Progress** — the code and standard live MLX gate passed
+(2026-09-15). The isolated-5802 greedy-output comparison (AR, MTP, DFlash,
+DDTree) remains required before this phase is marked Complete.
 
 **Implemented:** the session-carried route is disabled at the generation
 backend — `generateWithBatchEngine` now always prefills fresh caches and the
 `SessionPrefixCacheStore` and dead `consumeCarriedGeneration` consumer are
 deleted (the empty-caches/ledger-only entry was the wrong-output hazard).
-`streamRuntimeEvents` now owns both its forwarding task and the upstream
-`generateTask` via `onTermination` cancellation, so no generation outlives
-its consumer; the discarded `_ = generationTask` is gone. DFlash/DDTree
-routing was verified already correct: `usesBlockDiffusion` strategies route
-through the dispatching generate overload, the resolver falls back with an
-explicit reason when the drafter is incompatible, and diagnostics report
-`activeDraftStrategy` only from the resolved strategy. The remaining strict-
-concurrency warnings are pre-existing vMLX `LMInput`/`LanguageModel`
-non-Sendable conformances on the pinned fork; they require the upstream
-migration (tracked follow-up) or the Phase 30+ redesign, not local
-`@unchecked` suppressions.
+`streamRuntimeEvents` now owns its forwarding work through `onTermination`
+cancellation, so no generation outlives its consumer. Plain autoregressive
+requests now actually call vMLX `BatchEngine.generate`; DFlash/DDTree are
+routed to the strategy-aware direct generation overload (the old batch path
+constructed a plain `TokenIterator` and silently discarded their requested
+draft strategy). The safe `ModelContainer.prepare` transfer removes the local
+`LMInput`/`LanguageModel` Sendable crossings without broad unchecked
+conformances.
 
 Review scope: P2 compiler/concurrency warnings; N1 carried-cache correctness;
 N2 dead consumer; N3 inference task ownership; N7 DFlash/DDTree bypass.
@@ -3299,7 +3295,13 @@ bounded-retry backoff), launch-command coverage for every server resource
 option, and the view-model decomposition.
 
 Review scope: N11 stale `editableConfig`; N12 stop/cancel/restart/launch flag
-gaps; the configuration portion of P3 UI maintainability.
+gaps; the configuration portion of P3 UI maintainability. Additional 2026-09-15
+work: detached launch now reaps a handle on cancellation, stop sends an
+authenticated `/v1/shutdown` to a reachable non-child server, unexpected
+child exits use bounded exponential backoff, and launch arguments preserve
+the persisted slots, queue depth, and wired-memory limit. The focused CLI/UI
+tests and `Scripts/xcode-mlx.sh test-ui` passed. The dedicated external-server
+stop E2E and the view-model decomposition remain.
 
 Dependencies: Phases 36 and 38.
 
@@ -3346,7 +3348,10 @@ and XCUITests where native behaviour is required.
 
 ## Phase 41: Bounded Observability, HTTP Reuse, and UI Update Cadence
 
-Status: **Not Started**
+Status: **In Progress** — 2026-09-15 introduced a bounded newest-first log
+page contract (`limit` 1…500, default 100, opaque entry-id cursor), with store,
+endpoint, integration, and UI-client coverage. The persisted startup reader,
+HTTP/1.1 connection reuse/pipelining, and finer polling cadence work remain.
 
 Review scope: P2 unbounded inference log; P3 forced connection close and
 inconsistent MCP policy; P3 coarse observation; N15 polling churn/log payloads.
@@ -3393,7 +3398,10 @@ Dependencies: Phases 35, 36, and 40.
 
 ## Phase 42: Documentation, Capability Honesty, and Tooling Reproducibility
 
-Status: **Not Started**
+Status: **In Progress** — API.md and README.md now document authenticated UI
+management requests, bounded restart behavior, body admission, and paginated
+logs. CI toolchain, Periphery reproducibility, capability-manifest coverage,
+and the remaining dead-code audit remain.
 
 Review scope: N13 docs/CLI/CI drift; N14 evaluation-only stubs; unreliable
 Periphery and SwiftLint configuration; remaining redundant build edges.
@@ -3433,6 +3441,49 @@ Dependencies: Phases 35–41 so documentation describes final behaviour.
   clean or every remaining exclusion is documented and justified.
 - [ ] `swiftlint --strict`, `swiftformat --lint .`, and the CI-equivalent scan
   pass from a clean checkout.
+
+### 2026-09-15 progress and reproducible handoff
+
+Implemented in the current uncommitted worktree:
+
+- Phase 39: plain AR now invokes `BatchEngine.generate`; DFlash/DDTree take
+  the direct strategy-aware path; generation accounting covers the lifetime of
+  the forwarded stream; the carried-cache route remains disabled.
+- Phase 40: detached startup reaps a launched process when cancellation wins;
+  external reachable servers receive authenticated shutdown; UI launch argv
+  preserves slot, queue, and wired-limit configuration; restart retry is
+  bounded. `ServerConfig.authorizedRequest` is used by UI management and
+  diagnostics calls.
+- Phase 41: `GET /log` and `GET /log/inference` accept `limit` and `cursor`,
+  return newest-first pages and `nextCursor`, and the UI requests a 100-entry
+  page. Store and endpoint tests cover continuation and invalid limits.
+- Phase 42: API/README text matches those behaviours.
+
+Commands and results:
+
+- `swift build --build-tests` — passed; only the known mutated vMLX bundle
+  diagnostic was emitted.
+- `swift test` — passed, 316 tests in 36 suites.
+- `Scripts/xcode-mlx.sh test` — passed after confirming port 5801 was not
+  reachable.
+- `Scripts/xcode-mlx.sh test-ui` — passed, 16 tests in 3 suites.
+- `swiftlint --strict`, `swiftformat --lint .`, and `git diff --check` —
+  passed.
+- `periphery scan --format xcode` — completed but remains non-authoritative:
+  it reported declaration-USR conflicts and marked routed handlers/protocol
+  requirements unused. Do not remove reported declarations until Phase 42
+  builds an isolated index/CI fixture.
+
+Remaining next actions, in order:
+
+1. Run the Phase 39 isolated 5802 lossless greedy-output matrix for AR, MTP,
+   DFlash, and DDTree, then shut down the test server with `/v1/shutdown`.
+2. Add Phase 40 end-to-end coverage for stopping a CLI-started authenticated
+   server and complete the view-model/process-supervision extraction.
+3. Finish Phase 41's bounded JSONL startup reader, safe HTTP/1.1 reuse with
+   per-request state, and visibility-driven polling coordinator.
+4. Complete Phase 42's API manifest, capability honesty checks, CI toolchain
+   decision, and isolated Periphery index before starting Phase 43.
 
 ---
 

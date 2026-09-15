@@ -260,9 +260,9 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         #expect(providers.contains { $0.name == "xiaome" })
     }
 
-    @Test("upsertProvider succeeds and updates viewModel.config even when configMutator throws")
+    @Test("upsertProvider surfaces a failed live mutation and rolls back disk")
     @MainActor
-    func upsertProviderSucceedsWhenMutatorThrows() async throws {
+    func upsertProviderSurfacesFailedLiveMutation() async throws {
         let store = InMemoryUITestAppStateStore(
             config: ServerConfig(port: 0, modelsDirectory: "/models"),
             launchState: .init(hasCompletedOnboarding: true)
@@ -271,20 +271,27 @@ struct MenuBarViewModelIntegrationEndToEndTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
-            configMutator: { _ in throw URLError(.timedOut) }
+            // The server died between the reachability poll and the mutation:
+            // the change must not silently look successful.
+            configMutator: { _ in throw URLError(.cannotConnectToHost) }
         )
         await viewModel.refreshDiagnostics()
 
-        try await viewModel.upsertProvider(
-            name: "xiaome",
-            baseURL: "https://token-plan-cn.xiaomimimo.com/v1",
-            apiKey: "test-key",
-            env: [:],
-            enabled: true
-        )
+        do {
+            try await viewModel.upsertProvider(
+                name: "xiaome",
+                baseURL: "https://token-plan-cn.xiaomimimo.com/v1",
+                apiKey: "test-key",
+                env: [:],
+                enabled: true
+            )
+            Issue.record("Expected the live mutation failure to surface")
+        } catch is MenuBarViewModelError {
+            // expected
+        }
 
-        #expect(viewModel.config.providers.contains { $0.name == "xiaome" })
-        #expect(try store.loadConfig().providers.contains { $0.name == "xiaome" })
+        #expect(!viewModel.config.providers.contains { $0.name == "xiaome" })
+        #expect(try store.loadConfig().providers.allSatisfy { $0.name != "xiaome" })
     }
 }
 

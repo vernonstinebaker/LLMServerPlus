@@ -55,8 +55,8 @@ struct MenuBarViewModelMutationTests {
         #expect(try store.loadConfig().port == 9999)
     }
 
-    @Test("applyMutation persists locally even when configMutator throws")
-    func applyMutationPersistsLocallyOnMutatorError() async throws {
+    @Test("applyMutation surfaces a rejected live mutation and rolls disk back")
+    func applyMutationSurfacesMutatorError() async throws {
         struct MutatorError: Error {}
         let store = InMemoryAppStateStore(
             config: ServerConfig(port: 5801, modelsDirectory: "/models"),
@@ -71,9 +71,17 @@ struct MenuBarViewModelMutationTests {
         await viewModel.refreshDiagnostics()
 
         viewModel.editableConfig.port = 5901
-        try await viewModel.saveSettings()
-        #expect(viewModel.config.port == 5901)
-        #expect(try store.loadConfig().port == 5901)
+        do {
+            try await viewModel.saveSettings()
+            Issue.record("Expected the live mutation failure to surface")
+        } catch let error as MenuBarViewModelError {
+            guard case .mutationFailed = error else {
+                Issue.record("expected .mutationFailed, got \(error)")
+                return
+            }
+        }
+        #expect(viewModel.config.port == 5801, "config stays at the live server's values")
+        #expect(try store.loadConfig().port == 5801, "disk is rolled back to the live-consistent state")
     }
 
     @Test("saveSettings throws MenuBarViewModelError.invalidPort for non-numeric port")
@@ -195,8 +203,8 @@ struct MenuBarViewModelMutationTests {
         }
     }
 
-    @Test("applyMutation succeeds and updates config when configMutator throws after disk save")
-    func applyMutationSucceedsOnMutatorError() async throws {
+    @Test("unreachable server keeps the disk-only save path")
+    func diskOnlySaveWhenServerUnreachable() async throws {
         let store = InMemoryAppStateStore(
             config: ServerConfig(port: 5801, modelsDirectory: "/models"),
             launchState: .init(hasCompletedOnboarding: true)
@@ -204,8 +212,11 @@ struct MenuBarViewModelMutationTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
-            configMutator: { _ in throw URLError(.badServerResponse) }
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: false) },
+            configMutator: { _ in
+                Issue.record("mutator must not run when the endpoint is unreachable")
+                return ServerConfig()
+            }
         )
         await viewModel.refreshDiagnostics()
 

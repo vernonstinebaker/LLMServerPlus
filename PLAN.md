@@ -3285,7 +3285,18 @@ wrong-output or retained-model risk is not.
 
 ## Phase 40: UI Configuration Consistency and Process Ownership
 
-Status: **Not Started**
+Status: **In Progress** — configuration-mutation consistency is complete
+(2026-09-15): `applyMutation` now performs one source-of-truth transition
+(persist → live apply → publish the server-confirmed result to BOTH `config`
+and `editableConfig`), a failed live mutation is surfaced as
+`MenuBarViewModelError.mutationFailed` with disk rolled back to the
+live-consistent state (the old swallow-`try?` behavior and its tests were
+replaced), and provider edits of stored-secret providers accept empty
+credential fields per the Phase 38 redaction contract. **Remaining:** the
+start/stop/cancel process-ownership tests (post-start stale-config guard,
+detached-launch cancellation, CLI-started server shutdown with Bearer auth,
+bounded-retry backoff), launch-command coverage for every server resource
+option, and the view-model decomposition.
 
 Review scope: N11 stale `editableConfig`; N12 stop/cancel/restart/launch flag
 gaps; the configuration portion of P3 UI maintainability.

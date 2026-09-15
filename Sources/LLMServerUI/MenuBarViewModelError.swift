@@ -1,10 +1,11 @@
 import Foundation
 
-public enum MenuBarViewModelError: LocalizedError {
+public enum MenuBarViewModelError: LocalizedError, Equatable {
     case invalidPort
     case invalidProvider
     case invalidProviderKey
     case invalidMCPServer
+    case mutationFailed(String)
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +17,8 @@ public enum MenuBarViewModelError: LocalizedError {
             "Provider API key is required."
         case .invalidMCPServer:
             "Complete the MCP server fields before saving."
+        case let .mutationFailed(detail):
+            "The server rejected the change: \(detail). Settings were restored."
         }
     }
 }

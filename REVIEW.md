@@ -91,6 +91,41 @@ A fourth reading of this document against the same tree (HEAD `6883a3c`). The go
 
 No additional product findings were added in this pass. Several claims above were narrowed rather than expanded.
 
+## Phase 43 disposition (2026-09-15)
+
+Remediation track Phases 35–42. Phase 43 closeout on `main` after `d63f774`.
+Owner for accepted/deferred items: repository maintainer (`vds`), 2026-09-15.
+
+| ID | Sev | Disposition | Evidence |
+| --- | --- | --- | --- |
+| P1-1 | P1 | **Fixed** (Phase 35) | `maxBodySizeBytes`, `413` before dispatch; `RequestHandlerTests` oversized/chunked/malformed length cases |
+| P1-2 | P1 | **Fixed** (Phase 35/37) | Provider URL parse without `!`; `ToolingConfigTests` scans Sources for `URL(string:)!`; health-probe template hoisted |
+| P1-3 | P1 | **Fixed** (Phase 37) | Provider contract + capability errors; `ProviderContractTests`, Anthropic/Gemini tool mapping |
+| P1-4 | P1 | **Fixed** (Phase 36/41) | `ConfigBox` live config; `MCPServiceBox` per-request MCP; `HTTPConnectionReuseTests.reusedConnectionObservesMCPDisable` |
+| P2-1 | P2 | **Fixed** (Phase 38) | MCP proxy retain/stop; `MCPProxyIntegrationTests` shared SDK server |
+| P2-2 | P2 | **Fixed** (Phase 38/40) | Management redaction; `ManagementSecretBoundaryTests`; UI `authorizedRequest` Bearer |
+| P2-3 | P2 | **Fixed** (Phase 41) | Newest-first pages + `nextCursor`; `RequestLogStoreTests`, `LogFetchIntegrationTests`, Insights `limit=100` |
+| P2-4 | P2 | **Fixed** (Phase 39) with **accepted residual** | DFlash/BatchEngine wiring and owned streams. Remaining compiler diagnostics, if any, are recorded in the Phase 43 gate note rather than treated as open P1 |
+| P3-1 | P3 | **Accepted risk** (2026-09-15) | Poll coordinator landed (Phase 41). Narrower `@Observable` splits deferred until invalidation is measured |
+| P3-2 | P3 | **Fixed** (Phase 41) | `HTTPConnectionPolicy` keep-alive + FIFO; `HTTPConnectionReuseTests` |
+| N1 | P2 | **Fixed** (Phase 39) / **deferred upstream** | Carried session KV route disabled. Revisit only if mlx-swift-lm ships prefix-aware prefill (Phase 32 Watch) |
+| N2 | P3 | **Fixed** (Phase 39) | `consumeCarriedGeneration` and `SessionPrefixCacheStore` deleted |
+| N3 | P2 | **Fixed** (Phase 37/39) | `onTermination` stream ownership; provider + local cancellation tests |
+| N4 | P1 | **Fixed** (Phase 36) | `reloadFromDisk` vs `applyConfig`; `LLMServerReloadTests` |
+| N5 | P2 | **Fixed** (Phase 40/41) | Shutdown flushes then terminates; `HTTPConnectionReuseTests` shutdown cases |
+| N6 | P2 | **Fixed** (Phase 38) | Same as P2-1 |
+| N7 | P2 | **Fixed** (Phase 39) | AR uses `BatchEngine.generate`; DFlash/DDTree take strategy-aware path; `DFlashV1DDTreeLiveValidationTests` |
+| N8 | P2 | **Fixed** (Phase 37) | Streaming tool-call decode; provider stream tests |
+| N9 | P2 | **Fixed** (Phase 37) | Typed capability errors, probe auth/type; embeddings `400` for remote ids |
+| N10 | P2 | **Fixed** (Phase 38/40) | Same as P2-2 |
+| N11 | P2 | **Fixed** (Phase 40) | Provider mutations update `editableConfig`; `MenuBarViewModelMutationConsistencyTests` |
+| N12 | P2 | **Fixed** (Phase 40) | UI stop/cancel owns reachable servers; `MenuBarAppProcessTests` |
+| N13 | P3 | **Fixed** (Phase 42) | `APIManifestTests`, `ToolingConfigTests`; CI `macos-26`; `project.yml` 26.0 / Swift 6.2 |
+| N14 | P3 | **Fixed** (Phase 42) | `DistributedInferenceDiagnostics.evaluationOnly`; `CapabilityHonestyTests` / `CapabilityHonestyUITests` |
+| N15 | P3 | **Fixed** (Phase 41) | Lifecycle poll coordinator; `MenuBarViewModelPollingTests` |
+
+Upstream-gated (not defects in this tree): Phase 32 prefix-aware prefill; Phase 34 NAX metallib. Do not treat Periphery unused reports as deletions until `Scripts/periphery-isolated.sh` retain-check stays green and remaining findings are reviewed.
+
 ## Executive summary
 
 The project has a strong overall shape: clear module boundaries, extensive unit and integration coverage, consistent formatting, and a well-factored local-model discovery layer. The highest risks are in untrusted HTTP input handling, live configuration ownership, and the remote-provider adaptation path. In particular, the server can allocate arbitrarily large request buffers from a client-controlled header, configuration reads cross actor/event-loop boundaries without synchronization, and several documented OpenAI-style request controls disappear when a request is routed to a remote provider.

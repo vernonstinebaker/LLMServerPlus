@@ -485,23 +485,19 @@ public final class MLXService: ModelService, @unchecked Sendable {
         let anyBackend = DistributedRuntimeProbe.backendAvailable(named: nil)
         let jacclAvailable = DistributedRuntimeProbe.backendAvailable(named: "jaccl")
         let mode = distributedInference.mode
-        let executionReady = false
-        let notes = distributedNotes(
-            mode: mode,
-            jacclAvailable: jacclAvailable,
-            anyBackendAvailable: anyBackend
-        )
-        return DistributedInferenceDiagnostics(
+        return DistributedInferenceDiagnostics.evaluationOnly(
             configuredMode: mode,
-            effectiveMode: mode == .off ? "local-only" : "evaluation-only",
             discoveryEnabled: distributedInference.discoveryEnabled,
             staticPeerCount: distributedInference.staticPeers.count,
             trustMode: distributedInference.trustMode,
             jacclAvailable: jacclAvailable,
             anyDistributedBackendAvailable: anyBackend,
-            executionReady: executionReady,
             recommendedAction: distributedRecommendation(for: mode, anyBackendAvailable: anyBackend),
-            notes: notes
+            notes: distributedNotes(
+                mode: mode,
+                jacclAvailable: jacclAvailable,
+                anyBackendAvailable: anyBackend
+            )
         )
     }
 

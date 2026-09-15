@@ -1,0 +1,4 @@
+# Test sources may use force unwraps in fixtures. Production Sources remain
+# gated by the root `force_unwrapping` opt-in rule.
+disabled_rules:
+  - force_unwrapping

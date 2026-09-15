@@ -16,7 +16,6 @@ disabled_rules:
   - opening_brace
   - line_length
   - identifier_name
-  - force_unwrapping
   - file_name
   - large_tuple
   - discarded_notification_center_observer
@@ -80,6 +79,13 @@ opt_in_rules:
   - untyped_error_in_catch
   - vertical_parameter_alignment_on_call
   - yoda_condition
+
+# Production Sources must not force-unwrap. Tests/.swiftlint.yml disables this
+# rule for fixtures; ToolingConfigTests still scans Sources for URL(string:)!.
+
+force_unwrapping:
+  severity: error
+
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
 

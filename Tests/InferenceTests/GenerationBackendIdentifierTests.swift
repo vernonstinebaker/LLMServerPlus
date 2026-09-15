@@ -38,6 +38,8 @@ struct GenerationBackendIdentifierTests {
     func mlxBackendIdentifier() {
         let backend = MLXGenerationBackend()
         #expect(backend.identifier == .mlx)
+        #expect(backend.identifier != .foundationModels)
+        #expect(backend.identifier != .coreAI)
     }
 
     @Test("GenerationSessionManager exposes injected backend identifier")

@@ -25,6 +25,7 @@ llmserverplus <command> [options]
 | `status` | Check server status |
 | `stop` | Stop the running server |
 | `reload` | Reload config in the running server |
+| `mcp-bridge` | Stdio bridge to the local daemon's MCP endpoints |
 | `help` | Show help |
 
 ### `serve` options
@@ -34,6 +35,8 @@ llmserverplus <command> [options]
 | `--port <port>` | `5801` | Server port |
 | `--models-dir <path>` | `~/MLXModels` | Local models directory |
 | `--expose` | off | Allow LAN connections (bind `0.0.0.0`) |
+| `--max-concurrent-slots <n>` | config | Max concurrent local inference slots |
+| `--max-queue-depth <n>` | config | Max queued local inference requests |
 | `--wired-limit <MB>` | none | Set macOS wired memory limit for model serving (requires macOS 26+) |
 
 ### Environment variables
@@ -268,7 +271,7 @@ Returns HTTP 409 when inference is active (queued or in-flight requests). The se
 }
 ```
 
-`capabilities` is inferred during discovery without loading model weights. `unsupported_reason` is present when a model is detected but cannot currently be loaded safely. Remote models may omit capability fields when the provider does not expose enough metadata.
+`capabilities` is inferred during discovery without loading model weights. `unsupported_reason` is present when a model is detected but cannot currently be loaded safely. Remote models may omit capability fields when the provider does not expose enough metadata. `foundation_models_eligible` and `core_ai_eligible` are reserved public fields and are currently always `false`; the Foundation Models / Core AI backends are not shipped (`Package.swift` opts out of that integration).
 
 ---
 
@@ -277,6 +280,7 @@ Returns HTTP 409 when inference is active (queued or in-flight requests). The se
 | Method | Path | Description |
 |---|---|---|
 | `POST` | `/v1/chat/completions` | OpenAI-compatible chat completions |
+| `POST` | `/v1/embeddings` | OpenAI-compatible embeddings for local embedding models |
 | `POST` | `/v1/messages` | Anthropic-compatible messages |
 | `POST` | `/v1beta/models/<model>:generateContent` | Gemini generateContent |
 | `POST` | `/v1beta/models/<model>:streamGenerateContent` | Gemini streaming |
@@ -286,12 +290,14 @@ Returns HTTP 409 when inference is active (queued or in-flight requests). The se
 | `GET` | `/v1/diagnostics/models` | Discovered model capabilities and diagnostic status |
 | `GET` | `/v1/diagnostics/memory` | Physical memory, MLX cache limit, and configured wired-memory limit |
 | `GET` | `/v1/diagnostics/benchmarks` | Latest server-authored benchmark summary, or an explicit no-result state |
-| `GET` | `/v1/diagnostics/distributed` | Distributed inference configuration and runtime availability |
+| `GET` | `/v1/diagnostics/distributed` | Evaluation-only distributed inference diagnostics (`executionReady` is always false) |
 
 **Model routing:**
 
 - Local model: pass the model name directly (e.g. `mlx-community/Qwen3.6-27B-4bit`)
 - Remote model: use `provider/model` format (e.g. `openai/gpt-4o`, `gemini/gemini-2.0-flash`)
+
+`POST /v1/embeddings` runs only against local embedding models. A provider-prefixed embeddings id returns `400` naming the capability gap.
 
 **Rate limiting:** 429 responses include `Retry-After`, `X-Queue-Depth`, and `X-Queue-Max` headers. The body type is `rate_limit_error`.
 
@@ -564,7 +570,7 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `speculativeDecodingProfile`: Local speculative decoding profile. Values are `"off"`, `"auto"`, `"mtp"`, `"dflash"`, and `"ddtree"`; the safe default is `"off"`. `"auto"` prefers in-checkpoint MTP when the target declares and retains MTP heads, then a discovered MTP sidecar (`{stem}-MTP-bf16` before `{stem}-MTP-{target-quant}`), otherwise a validated DFlash/draft-model naming pair. Configured `draftModelPaths` still win.
 - `speculativeBlockSize`: Default speculative draft width for local MTP/DFlash/DDTree (integer `1`–`8`, default `4`). Request `block_size` overrides this per call. Values outside the range are clamped.
 - `draftModelPaths`: Map of target model IDs to drafter paths. Relative paths are resolved below `modelsDirectory`; absolute paths must also remain below that directory. Configured mappings take precedence over discovered naming pairs.
-- `distributedInference`: Distributed inference configuration surface.
+- `distributedInference`: Distributed inference configuration surface. **Evaluation-only:** these fields round-trip on `GET/PUT/PATCH /settings` and appear in diagnostics, but they do not enable multi-node execution. `GET /v1/diagnostics/distributed` always reports `executionReady: false`.
 
 `distributedInference` fields:
 

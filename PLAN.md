@@ -2829,3 +2829,19 @@ Before ending a session, ensure the active phase note includes:
 - Exact dependency revisions, release artifact paths, or external URLs needed
   to resume, with no secret values.
 - Questions that require a product/security decision before work can continue.
+
+### Phase 32: Carried-Cache Implementation Status (2026-09-14)
+
+The `SessionPrefixCacheStore` actor + carried-solo route were implemented
+and wired into `generateWithBatchEngine` (commit 7d53d9b). On a session
+hit, only the suffix is fed through the carried caches; on a miss, fresh
+caches carry the full prefill. However, turn 2 still showed no TTFT
+improvement: the BatchEngine's internal caches (created during turn 1's
+batch-path generation) are not extracted and stored into the session
+store, so turn 2 also misses.
+
+**Remaining Phase 32 work:** either (i) expose BatchEngine caches for
+post-generation capture and session-store reuse, or (ii) bypass the
+BatchEngine for session-carrying requests using a TokenIterator with
+fresh/carried caches. Option (ii) is simpler but bypasses the packing
+engine for multi-turn sessions.

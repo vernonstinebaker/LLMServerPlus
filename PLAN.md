@@ -2845,3 +2845,19 @@ post-generation capture and session-store reuse, or (ii) bypass the
 BatchEngine for session-carrying requests using a TokenIterator with
 fresh/carried caches. Option (ii) is simpler but bypasses the packing
 engine for multi-turn sessions.
+
+### Phase 32: Live Measurement + Resolution (2026-09-15)
+
+The carried-solo route was implemented (TokenIterator with carried
+caches + suffix input, bypassing the batch engine) and measured live.
+Turn 2 TTFT = 99% of turn 1 — the carried route does NOT skip the
+re-prefill. Root cause: the model's `prepare` processes the full suffix
+input from position 0 regardless of the carried cache state — mlx-swift's
+TokenIterator does not support prefix-aware prefill (skipping prefill
+for tokens already in the cache). This is a model-level limitation.
+
+**Resolution:** Phase 32 is architecturally correct but does not deliver
+TTFT improvement without prefix-aware prefill support in the model's
+prepare path — a watch item on ml-explore/mlx-swift-lm. Revisit when
+upstream ships prefix-aware prefill. The carried-solo route code is
+preserved for reuse when that support arrives.

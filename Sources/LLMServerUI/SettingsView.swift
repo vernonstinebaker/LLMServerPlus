@@ -642,7 +642,7 @@ public struct SettingsView: View {
                     }
                     SettingsField(
                         label: "Speculative block size",
-                        hint: "Tokens drafted per verify round (1–8). Request block_size overrides this. mlx.fast Qwen 3.8 wins used up to 8."
+                        hint: "Tokens drafted per verify round (1–16). Request block_size overrides this."
                     ) {
                         Stepper(
                             value: $viewModel.editableConfig.speculativeBlockSize,

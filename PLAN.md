@@ -3201,9 +3201,8 @@ and MCP integration tests.
 
 ## Phase 39: Local Inference Safety, Carried Cache, and DFlash Wiring
 
-Status: **In Progress** — the code and standard live MLX gate passed
-(2026-09-15). The isolated-5802 greedy-output comparison (AR, MTP, DFlash,
-DDTree) remains required before this phase is marked Complete.
+Status: **Complete** (2026-09-15). The code, focused live MLX suites, and
+isolated-5802 greedy-output comparison (AR, MTP, DFlash, DDTree) passed.
 
 **Implemented:** the session-carried route is disabled at the generation
 backend — `generateWithBatchEngine` now always prefills fresh caches and the
@@ -3267,15 +3266,34 @@ wrong-output or retained-model risk is not.
 
 ### Live validation and acceptance
 
-- [ ] Run `swift build --build-tests` with no project-source warnings.
-- [ ] Run focused cache, DFlash, stream-ownership, and diagnostics tests, then
+- [x] Run `swift build --build-tests` with no project-source warnings.
+- [x] Run focused cache, DFlash, stream-ownership, and diagnostics tests, then
   `swift test`.
-- [ ] Stop any production model server, run `Scripts/xcode-mlx.sh test`, and
+- [x] Stop any production model server, run `Scripts/xcode-mlx.sh test`, and
   run a documented isolated 5802 live test. Compare greedy output before/after
   for AR, MTP, DFlash, and DDTree where supported; shut down 5802 cleanly.
-- [ ] Update Phase 32's historical note: it remains an upstream watch item, not
+- [x] Update Phase 32's historical note: it remains an upstream watch item, not
   an active production carried-cache implementation. Record the exact upstream
   capability needed to revisit it.
+
+### Completion record (2026-09-15)
+
+- Discovered during live validation that the Qwen 3.6 DFlash drafter requires
+  block width 16 while the shared configuration limit silently clamped every
+  API request to 8. `SpeculativeDecodingLimits.maxBlockSize`, the settings
+  control, API reference, and regression tests now support 1...16.
+- `DFlashV1DDTreeLiveValidationTests` passed with the installed Qwen 3.6
+  target/drafter pair; `MLXSpeculativeDecodingIntegrationTests` passed for
+  DFlash, DDTree, and split MTP.
+- With no server reachable on production port 5801, an Xcode-built server ran
+  on port 5802 using `/private/tmp/llmserverplus-phase39.yYy7s5`. Greedy
+  requests for AR, DFlash (`block_size: 16`), DDTree (`block_size: 16`), and
+  MTP all returned `cache validation OK`; `POST /v1/shutdown` returned
+  `shutting_down` and health was unreachable immediately afterward.
+- `swift test` passed (316 tests in 36 suites) on the clean rerun; focused UI
+  tests passed. `swiftlint --strict`, `swiftformat --lint .`, and
+  `git diff --check` passed. The only build diagnostic was the known vMLX
+  mutated-bundle creator warning, not a project-source warning.
 
 ---
 

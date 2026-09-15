@@ -366,9 +366,10 @@ struct ServerConfigTests {
         #expect(missing.speculativeBlockSize == 4)
 
         #expect(ServerConfig(speculativeBlockSize: 0).speculativeBlockSize == 1)
-        #expect(ServerConfig(speculativeBlockSize: 9).speculativeBlockSize == 8)
+        #expect(ServerConfig(speculativeBlockSize: 16).speculativeBlockSize == 16)
+        #expect(ServerConfig(speculativeBlockSize: 17).speculativeBlockSize == 16)
         let clamped = try JSONCoding.decode(ServerConfig.self, from: Data(#"{"speculativeBlockSize":64}"#.utf8))
-        #expect(clamped.speculativeBlockSize == 8)
+        #expect(clamped.speculativeBlockSize == 16)
         let modified = ServerConfig().with(speculativeBlockSize: 2)
         #expect(modified.speculativeBlockSize == 2)
         #expect(ServerConfig().speculativeBlockSize == 4)

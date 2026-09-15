@@ -13,6 +13,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
     private let windowManager = WindowManager()
     private var refreshTask: Task<Void, Never>?
     private var startTask: Task<Void, Never>?
+    private var unexpectedRestartAttempts = 0
     private var cancellables = Set<AnyCancellable>()
     private var quitWithoutDialog = false
 
@@ -34,8 +35,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                 guard let url = config.localURL(path: "/settings") else {
                     throw URLError(.badURL)
                 }
-                var request = URLRequest(url: url, timeoutInterval: 15)
-                request.httpMethod = "PUT"
+                var request = config.authorizedRequest(url: url, method: "PUT", timeoutInterval: 15)
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.httpBody = try JSONCoding.encode(SettingsDTO(from: config))
                 let (data, response) = try await URLSession.shared.data(for: request)
@@ -146,26 +146,19 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                     executablePath: executablePath,
                     environment: env
                 )
-                try Task.checkCancellation()
+                do {
+                    try Task.checkCancellation()
+                } catch {
+                    await handle.stop()
+                    throw error
+                }
                 await runtime.install(handle, onUnexpectedTermination: { [weak self] exitStatus in
-                    Task { @MainActor [weak self] in
-                        guard
-                            let self,
-                            !viewModel.isBusy,
-                            !viewModel.needsOnboarding else { return }
-                        if let exitStatus {
-                            viewModel.lastError = "Server process exited unexpectedly (status \(exitStatus)). Restarting…"
-                        } else {
-                            viewModel.lastError = "Server process exited unexpectedly. Restarting…"
-                        }
-                        try? await Task.sleep(for: .seconds(1))
-                        startServerFromUI()
-                    }
+                    Task { @MainActor [weak self] in await self?.handleUnexpectedTermination(exitStatus) }
                 })
+                unexpectedRestartAttempts = 0
                 await viewModel.refreshDiagnostics()
                 if viewModel.endpointReachable {
                     await viewModel.refreshMCPDiagnostics()
-                    try? await viewModel.saveSettings()
                 }
                 startTask = nil
                 viewModel.setBusy(false)
@@ -180,11 +173,31 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         }
     }
 
+    private func handleUnexpectedTermination(_ exitStatus: Int32?) async {
+        guard !viewModel.isBusy, !viewModel.needsOnboarding else { return }
+        guard unexpectedRestartAttempts < ServerAutoStart.maxAttempts else {
+            viewModel.lastError = "Server process exited repeatedly. Automatic restart stopped after \(ServerAutoStart.maxAttempts) attempts."
+            return
+        }
+        unexpectedRestartAttempts += 1
+        if let exitStatus {
+            viewModel.lastError = "Server process exited unexpectedly (status \(exitStatus)). Retrying…"
+        } else {
+            viewModel.lastError = "Server process exited unexpectedly. Retrying…"
+        }
+        try? await Task.sleep(for: ServerAutoStart.unexpectedRestartDelay(attempt: unexpectedRestartAttempts))
+        guard !Task.isCancelled, !viewModel.isBusy, !viewModel.needsOnboarding else { return }
+        startServerFromUI()
+    }
+
     func stopServerFromUI() {
         Task { @MainActor [weak self] in
             guard let self else { return }
             viewModel.setBusy(true)
             await runtime.stop()
+            if viewModel.endpointReachable {
+                _ = await DetachedServerController.requestShutdown(config: viewModel.config)
+            }
             await viewModel.refreshDiagnostics()
             viewModel.setBusy(false)
         }
@@ -195,6 +208,9 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             guard let self else { return }
             viewModel.setBusy(true)
             await runtime.stop()
+            if viewModel.endpointReachable {
+                _ = await DetachedServerController.requestShutdown(config: viewModel.config)
+            }
             quitWithoutDialog = true
             NSApplication.shared.terminate(nil)
         }

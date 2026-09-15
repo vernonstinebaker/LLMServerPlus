@@ -402,7 +402,16 @@ public final class MenuBarViewModel: ObservableObject {
             throw MenuBarViewModelError.invalidProvider
         }
         let filteredEnv = env.filter { !$0.key.isEmpty }
-        guard !apiKey.isEmpty || !filteredEnv.isEmpty else {
+        // Redacted server responses omit stored secrets, so an edit of an
+        // existing provider may legitimately send empty credential fields —
+        // the server preserves them. Only a brand-new provider requires one.
+        let existingProvider = config.providers.first { $0.name == (editingName ?? name) }
+        let editingStoredSecretProvider = existingProvider?.hasInlineAPIKey == true
+            || existingProvider?.hasStoredEnvValue == true
+            || existingProvider?.apiKeyEnvironmentVariable != nil
+        guard
+            !apiKey.isEmpty || !filteredEnv.isEmpty || editingStoredSecretProvider else
+        {
             throw MenuBarViewModelError.invalidProviderKey
         }
         var providers = config.providers.filter { $0.name != (editingName ?? name) }
@@ -416,6 +425,7 @@ public final class MenuBarViewModel: ObservableObject {
         let updated = config.with(providers: providers)
         let result = try await applyMutation(updated)
         config = result
+        editableConfig = result
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
@@ -443,6 +453,7 @@ public final class MenuBarViewModel: ObservableObject {
         let updated = config.with(providers: config.providers.filter { $0.name != name })
         let result = try await applyMutation(updated)
         config = result
+        editableConfig = result
         lastError = nil
         scheduleDiagnosticsRefresh()
     }
@@ -668,12 +679,22 @@ public final class MenuBarViewModel: ObservableObject {
         }
     }
 
+    /// One source-of-truth transition: persist, apply live, then publish the
+    /// server-confirmed result to both `config` and `editableConfig`. When the
+    /// live server rejects the change, disk is rolled back to the previous
+    /// configuration and the failure is surfaced — a mutation never looks
+    /// successful when it was not.
     private func applyMutation(_ updated: ServerConfig) async throws -> ServerConfig {
+        let previous = config
         try store.saveConfig(updated)
         if endpointReachable, let mutator = configMutator {
-            if let result = try? await mutator(updated) {
-                try? store.saveConfig(result)
+            do {
+                let result = try await mutator(updated)
+                try store.saveConfig(result)
                 return result
+            } catch {
+                try? store.saveConfig(previous)
+                throw MenuBarViewModelError.mutationFailed(error.localizedDescription)
             }
         }
         return updated

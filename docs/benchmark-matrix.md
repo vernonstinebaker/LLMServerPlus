@@ -8,10 +8,12 @@ resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
 These are the supported local compatibility targets that remain on disk. The
 unavailable DeepSeek-R1 32B, `gemma-4-12B-it-bf16`, `Qwen3.6-27B-8bit`, and
-`AtomicChat/ornith-9b-MLX-8bit` are intentionally excluded. Om* voice/merged
-fine-tunes are not benchmark targets. `ornith-ai/Ornith-1.5-35B-A3B-MLX` is a
-different model and is not a drop-in replacement for the old 9B ornith id.
+retired `AtomicChat/ornith-9b-MLX-8bit` are intentionally excluded. Om*
+voice/merged fine-tunes are not benchmark targets. The current Ornith matrix
+id is `ornith-ai/Ornith-1.5-35B-A3B-MLX` (`qwen3_5_moe`); historical tables
+below still record the old 9B id for the runs that used it.
 
+- `ornith-ai/Ornith-1.5-35B-A3B-MLX`
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit`
 - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
@@ -102,8 +104,10 @@ and the menu-bar app were stopped for the GPU window. Host: Apple M4 Pro,
 `TIMEOUT=600`. Artifact prefix: `2026-09-15-phase43-local-matrix-c1`.
 HEAD at collection: `d63f774`. Wall clock ~11 minutes.
 
-`AtomicChat/ornith-9b-MLX-8bit` is no longer on disk (0/1). The remaining
-11 local matrix models all completed 3/3 turns. Cache delta:
+`AtomicChat/ornith-9b-MLX-8bit` was already gone from disk (0/1). The
+current matrix target is `ornith-ai/Ornith-1.5-35B-A3B-MLX` (not measured
+in this closeout run). The remaining 11 local matrix models all completed
+3/3 turns. Cache delta:
 `hits=22 misses=22` (`session hits=22 misses=11`, `prefix hits=0 misses=11`).
 
 Local session-reuse mean latency summary:

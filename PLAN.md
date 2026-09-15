@@ -3380,8 +3380,11 @@ and XCUITests where native behaviour is required.
 
 Status: **In Progress** — 2026-09-15 introduced a bounded newest-first log
 page contract (`limit` 1…500, default 100, opaque entry-id cursor), with store,
-endpoint, integration, and UI-client coverage. The persisted startup reader,
-HTTP/1.1 connection reuse/pipelining, and finer polling cadence work remain.
+endpoint, integration, and UI-client coverage. The persisted startup reader is
+now also complete: it reads the JSONL suffix in reverse 64 KiB chunks rather
+than loading/splitting the full file, while a separate streaming scan retains
+the compaction line count. HTTP/1.1 connection reuse/pipelining and the
+lifecycle-aware polling coordinator remain.
 
 Review scope: P2 unbounded inference log; P3 forced connection close and
 inconsistent MCP policy; P3 coarse observation; N15 polling churn/log payloads.
@@ -3390,12 +3393,12 @@ Dependencies: Phases 35, 36, and 40.
 
 ### TDD checklist
 
-- [ ] Define a versioned log query contract (`limit`, cursor and/or `since`) and
+- [x] Define a versioned log query contract (`limit`, cursor and/or `since`) and
   response metadata. Add store/endpoint tests for newest-first order,
   deterministic cursor continuation, maximum page size, empty result, and
   invalid query values. Never load/serialize all historical records to satisfy
   a page.
-- [ ] Add startup tests for bounded inference-log recovery/rotation: a large
+- [x] Add startup tests for bounded inference-log recovery/rotation: a large
   JSONL fixture must retain only the documented suffix without constructing a
   whole-file line array. Include append/compaction concurrency or a documented
   single-writer guarantee.
@@ -3423,6 +3426,41 @@ Dependencies: Phases 35, 36, and 40.
 - [ ] Ordinary HTTP clients can reuse a connection; streaming/MCP exceptions
   are tested and documented.
 - [ ] UI tests and Integration tests pass with no duplicate background poller.
+
+### Current handoff (2026-09-15)
+
+Implemented and verified in this commit:
+
+- `RequestLogFileReader` recovers only the newest `maxEntries` valid JSONL
+  records by seeking backwards through 64 KiB chunks. It deliberately avoids
+  `Data(contentsOf:)` and `String.components(separatedBy:)`; `lineCount(at:)`
+  makes a separate bounded-memory forward scan so compaction behaviour remains
+  correct. `RequestLogStore` is an actor and is the documented single writer
+  for append/compaction in this process.
+- `RequestLogStoreTests.initRestoresBoundedSuffixFromLargeFile` writes 10,000
+  JSONL records, restores exactly entries 9997...9999 with `maxEntries: 3`,
+  then appends once and proves compaction returns the persisted file to three
+  lines. The focused `RequestLogStoreTests` suite passed (20 tests).
+- Phase 41's earlier paginated `/log` and `/log/inference` contract remains in
+  place. `MenuBarViewModel.fetchLog()` explicitly requests `limit=100`.
+
+Do next, in this order:
+
+1. Refactor `RequestHandler` before changing its `Connection: close` response
+   policy. It has one `NIOLoopBound<RequestState>` per channel, including a
+   single `requestTask`; a pipelined second request currently overwrites the
+   cancellation handle. Introduce FIFO per-request state/ownership or reject
+   pipelining deliberately, then add raw same-connection tests for two JSON
+   requests, malformed body, SSE, MCP JSON/stream, and shutdown. Do not simply
+   remove the close header.
+2. Add a lifecycle-aware poll coordinator for the current independent 30 s
+   `MenuBarController` health loop and `MenuBarViewModel` settings/status
+   diagnostics loops. Preserve the current first MCP warm-connect followed by
+   cache-only polling; prove cancellation, no duplicates, and no Insights log
+   fetch while Insights is hidden.
+3. Run `swift test`, `Scripts/xcode-mlx.sh test-ui`, strict lint/format, and
+   `git diff --check`; update this phase to Complete only after the HTTP and
+   polling acceptance items are genuinely met.
 
 ---
 

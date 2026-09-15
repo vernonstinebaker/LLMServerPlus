@@ -217,6 +217,40 @@ struct RequestLogStoreTests {
         #expect(entries[2].path == "/9")
     }
 
+    @Test("startup restores only the bounded JSONL suffix from a large file")
+    func initRestoresBoundedSuffixFromLargeFile() async throws {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("test-request-log-\(UUID().uuidString).jsonl")
+        defer { try? FileManager.default.removeItem(at: url) }
+
+        let lineCount = 10000
+        let lines = try (0 ..< lineCount).map { index in
+            try JSONCoding.encodeString(RequestLogEntry(
+                id: "entry-\(index)",
+                method: "GET",
+                path: "/\(index)",
+                statusCode: 200,
+                durationMs: 1
+            ))
+        }
+        try Data((lines.joined(separator: "\n") + "\n").utf8).write(to: url)
+
+        let store = RequestLogStore(maxEntries: 3, logFileURL: url)
+        let entries = await store.allEntries()
+        #expect(entries.map(\.id) == ["entry-9997", "entry-9998", "entry-9999"])
+
+        await store.append(RequestLogEntry(
+            id: "entry-10000",
+            method: "GET",
+            path: "/10000",
+            statusCode: 200,
+            durationMs: 1
+        ))
+        let compactedLines = try String(contentsOf: url, encoding: .utf8)
+            .split(separator: "\n")
+        #expect(compactedLines.count == 3)
+    }
+
     @Test("clear removes the log file")
     func clearRemovesLogFile() async {
         let url = FileManager.default.temporaryDirectory

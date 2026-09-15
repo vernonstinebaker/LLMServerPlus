@@ -20,15 +20,10 @@ public actor RequestLogStore {
         self.maxEntries = maxEntries
         self.logFileURL = logFileURL
         self.shouldCompactPersistedFile = shouldCompactPersistedFile
-        if let url = logFileURL, let data = try? Data(contentsOf: url) {
-            let lines = String(data: data, encoding: .utf8)?
-                .components(separatedBy: "\n")
-                .filter { !$0.isEmpty } ?? []
-            let trimmed = lines.suffix(maxEntries)
-            entries = trimmed.compactMap { line in
-                try? JSONCoding.decode(RequestLogEntry.self, from: Data(line.utf8))
-            }
-            fileLineCount = lines.count
+        if let url = logFileURL {
+            let loaded = RequestLogFileReader.loadSuffix(from: url, maxEntries: maxEntries)
+            entries = loaded.entries
+            fileLineCount = loaded.lineCount
         }
     }
 

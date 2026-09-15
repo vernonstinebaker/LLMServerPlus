@@ -17,6 +17,40 @@ struct RequestLogStoreTests {
         #expect(entries[0].durationMs == 12.5)
     }
 
+    @Test("page returns newest-first entries with a deterministic cursor")
+    func pageUsesCursorAndBoundedLimit() async {
+        let store = RequestLogStore()
+        for index in 0 ..< 4 {
+            await store.append(RequestLogEntry(
+                id: "entry-\(index)",
+                method: "GET",
+                path: "/\(index)",
+                statusCode: 200,
+                durationMs: 1
+            ))
+        }
+
+        let first = await store.page(limit: 2)
+        #expect(first.entries.map(\.id) == ["entry-3", "entry-2"])
+        #expect(first.nextCursor == "entry-2")
+
+        let second = await store.page(limit: 2, before: first.nextCursor)
+        #expect(second.entries.map(\.id) == ["entry-1", "entry-0"])
+        #expect(second.nextCursor == nil)
+    }
+
+    @Test("page clamps requests to the bounded maximum")
+    func pageClampsLimit() async {
+        let store = RequestLogStore()
+        for index in 0 ..< RequestLogStore.maximumPageSize + 2 {
+            await store.append(RequestLogEntry(method: "GET", path: "/\(index)", statusCode: 200, durationMs: 1))
+        }
+
+        let page = await store.page(limit: Int.max)
+        #expect(page.entries.count == RequestLogStore.maximumPageSize)
+        #expect(page.nextCursor != nil)
+    }
+
     @Test("clear removes all entries")
     func clearRemovesEntries() async {
         let store = RequestLogStore()

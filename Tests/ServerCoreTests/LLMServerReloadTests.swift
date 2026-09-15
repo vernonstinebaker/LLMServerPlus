@@ -247,6 +247,230 @@ struct LLMServerReloadTests {
 
         try await server.stop()
     }
+
+    @Test("applyConfig does not publish when persist fails")
+    func applyConfigDoesNotPublishWhenPersistFails() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let initialService = StubReloadModelService(tag: "initial")
+        struct PersistError: Error {}
+        let server = LLMServer(
+            config: config,
+            modelService: initialService,
+            modelServiceFactory: { _ in StubReloadModelService(tag: "should-not-publish") },
+            persist: { _ in throw PersistError() }
+        )
+        let boundPort = try await server.start()
+
+        let updatedConfig = ServerConfig(port: boundPort, authToken: "new-secret", listenHost: "127.0.0.1")
+        do {
+            _ = try await server.applyConfig(updatedConfig)
+            Issue.record("applyConfig should propagate the persist failure")
+        } catch {}
+
+        let configAfter = await server.currentConfig
+        #expect(configAfter.authToken == nil)
+        let serviceTag = await server.currentModelServiceTag
+        #expect(serviceTag == "initial")
+
+        try await server.stop()
+    }
+
+    @Test("reloadFromDisk applies disk config without persisting")
+    func reloadFromDiskAppliesDiskConfigWithoutPersisting() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let diskConfigHolder = DiskConfigHolder(
+            config: ServerConfig(port: 0, authToken: "from-disk", listenHost: "127.0.0.1")
+        )
+        let persistCalls = LockedCounter()
+        let server = LLMServer(
+            config: config,
+            modelService: StubReloadModelService(),
+            persist: { _ in persistCalls.increment() },
+            diskLoader: { diskConfigHolder.load() }
+        )
+        let boundPort = try await server.start()
+
+        diskConfigHolder.update(ServerConfig(port: boundPort, authToken: "edited", listenHost: "127.0.0.1"))
+        try await server.reloadFromDisk()
+
+        let configAfter = await server.currentConfig
+        #expect(configAfter.authToken == "edited")
+        #expect(configAfter.port == boundPort)
+        let writes = persistCalls.read()
+        #expect(writes == 0, "disk-backed reload must not write back to disk")
+
+        try await server.stop()
+    }
+
+    @Test("reloadFromDisk throws and keeps current config when disk is unavailable")
+    func reloadFromDiskThrowsWhenDiskUnavailable() async throws {
+        let config = ServerConfig(port: 0, authToken: "current", listenHost: "127.0.0.1")
+        let server = LLMServer(
+            config: config,
+            modelService: StubReloadModelService(),
+            persist: { _ in },
+            diskLoader: { nil }
+        )
+        let boundPort = try await server.start()
+
+        do {
+            try await server.reloadFromDisk()
+            Issue.record("reloadFromDisk should throw when disk config is unavailable")
+        } catch let error as ServerError {
+            if case .reloadFailed = error {} else {
+                Issue.record("expected .reloadFailed, got \(error)")
+            }
+        }
+
+        let configAfter = await server.currentConfig
+        #expect(configAfter.authToken == "current")
+
+        try await server.stop()
+    }
+
+    @Test("shutdown response flushes before process termination")
+    func shutdownFlushes200BeforeTermination() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let terminatorCalls = LockedCounter()
+        let server = LLMServer(
+            config: config,
+            modelService: StubReloadModelService(),
+            persist: { _ in },
+            processTerminator: { terminatorCalls.increment() }
+        )
+        let boundPort = try await server.start()
+
+        var shutdownRequest = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(boundPort)/v1/shutdown")))
+        shutdownRequest.httpMethod = "POST"
+        let (data, response) = try await URLSession.shared.data(for: shutdownRequest)
+        let status = try #require(response as? HTTPURLResponse)
+        #expect(status.statusCode == 200, "shutdown response must reach the client before termination")
+        let body = String(data: data, encoding: .utf8) ?? ""
+        #expect(body.contains("shutting_down"))
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        var terminations = 0
+        while ContinuousClock.now < deadline {
+            terminations = terminatorCalls.read()
+            if terminations == 1 {
+                break
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        #expect(terminations == 1, "process terminator must fire after the response flush")
+
+        try await server.stop()
+    }
+
+    @Test("HTTP reload route serves the edited disk config as live")
+    func httpReloadServesEditedDiskConfig() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let diskConfigHolder = DiskConfigHolder(config: config)
+        let persistCalls = LockedCounter()
+        let server = LLMServer(
+            config: config,
+            modelService: StubReloadModelService(),
+            persist: { _ in persistCalls.increment() },
+            diskLoader: { diskConfigHolder.load() }
+        )
+        let boundPort = try await server.start()
+
+        diskConfigHolder.update(
+            ServerConfig(port: boundPort, listenHost: "127.0.0.1", maxConcurrentInferenceSlots: 7)
+        )
+
+        let reloadURL = try #require(URL(string: "http://127.0.0.1:\(boundPort)/v1/reload"))
+        var reloadRequest = URLRequest(url: reloadURL)
+        reloadRequest.httpMethod = "POST"
+        let (_, reloadResponse) = try await URLSession.shared.data(for: reloadRequest)
+        #expect((reloadResponse as? HTTPURLResponse)?.statusCode == 200)
+
+        let settingsURL = try #require(URL(string: "http://127.0.0.1:\(boundPort)/v1/settings"))
+        let (settingsData, settingsResponse) = try await URLSession.shared.data(from: settingsURL)
+        #expect((settingsResponse as? HTTPURLResponse)?.statusCode == 200)
+        let settingsBody = String(data: settingsData, encoding: .utf8) ?? ""
+        #expect(settingsBody.contains("7"), "reloaded disk value must be live: \(settingsBody)")
+
+        let writes = persistCalls.read()
+        #expect(writes == 0)
+
+        try await server.stop()
+    }
+
+    @Test("concurrent reloads and requests never observe a torn snapshot")
+    func concurrentReloadsAndRequestsStayCoherent() async throws {
+        let config = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let server = LLMServer(config: config, modelService: StubReloadModelService(), persist: { _ in })
+        let boundPort = try await server.start()
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                for index in 0 ..< 20 {
+                    let newConfig = ServerConfig(
+                        port: boundPort,
+                        listenHost: "127.0.0.1",
+                        maxConcurrentInferenceSlots: index + 1
+                    )
+                    await server.applyReload(config: newConfig, mcpService: nil as (any MCPService)?)
+                }
+            }
+            for _ in 0 ..< 20 {
+                group.addTask {
+                    let url = URL(string: "http://127.0.0.1:\(boundPort)/v1/settings")!
+                    let (data, response) = try await URLSession.shared.data(from: url)
+                    let status = try #require(response as? HTTPURLResponse)
+                    #expect(status.statusCode == 200)
+                    guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                        Issue.record("settings response was not valid JSON during concurrent reload")
+                        return
+                    }
+                    let slots = try #require(obj["maxConcurrentInferenceSlots"] as? Int)
+                    #expect((1 ... 20).contains(slots), "snapshot slot count \(slots) is from no single generation")
+                }
+            }
+            try await group.waitForAll()
+        }
+
+        try await server.stop()
+    }
+}
+
+private final class DiskConfigHolder: @unchecked Sendable {
+    private var config: ServerConfig
+    private let lock = NSLock()
+
+    init(config: ServerConfig) {
+        self.config = config
+    }
+
+    func load() -> ServerConfig? {
+        lock.lock()
+        defer { lock.unlock() }
+        return config
+    }
+
+    func update(_ newConfig: ServerConfig) {
+        lock.lock()
+        defer { lock.unlock() }
+        config = newConfig
+    }
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private var value = 0
+    private let lock = NSLock()
+
+    func increment() {
+        lock.lock()
+        defer { lock.unlock() }
+        value += 1
+    }
+
+    func read() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return value
+    }
 }
 
 private func fetchMCPServerHealth(serverName: String, port: Int) async throws -> HTTPURLResponse {

@@ -4,11 +4,11 @@ import NIOHTTP1
 
 struct LifecycleHandler {
     private let shutdownClosure: @Sendable () async -> Void
-    private let reloadClosure: @Sendable (ServerConfig) async -> ServerConfig
+    private let reloadClosure: @Sendable () async throws -> Void
 
     init(
         shutdown: @escaping @Sendable () async -> Void,
-        reload: @escaping @Sendable (ServerConfig) async -> ServerConfig
+        reload: @escaping @Sendable () async throws -> Void
     ) {
         shutdownClosure = shutdown
         reloadClosure = reload
@@ -19,8 +19,12 @@ struct LifecycleHandler {
         return (.ok, #"{"status":"shutting_down"}"#)
     }
 
-    func handleReload(currentConfig: ServerConfig) async -> (HTTPResponseStatus, String) {
-        _ = await reloadClosure(currentConfig)
-        return (.ok, #"{"status":"reloaded"}"#)
+    func handleReload() async -> (HTTPResponseStatus, String) {
+        do {
+            try await reloadClosure()
+            return (.ok, #"{"status":"reloaded"}"#)
+        } catch {
+            return (.internalServerError, #"{"error":"reload failed: \#(String(describing: error))"}"#)
+        }
     }
 }

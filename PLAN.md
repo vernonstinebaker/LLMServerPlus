@@ -293,7 +293,7 @@ product decision before starting.
 | **33** | **Superseded** | **mlx-serve Parity** | Native MTP already shipped in 25–28 | Phase 25–28 |
 | **34** | **Watch** | **mlx-serve Parity** | macOS 26.2 NAX metallib (M5; mlx-swift/MLX core) | Phase 11 |
 | **35** | **Complete** | **Review** | Bound HTTP input and make malformed configuration recoverable | None |
-| **36** | **Not Started** | **Review** | Make live configuration, reload, and shutdown coherent | Phase 35 |
+| **36** | **Complete** | **Review** | Make live configuration, reload, and shutdown coherent | Phase 35 |
 | **37** | **Not Started** | **Review** | Make provider routing lossless, typed, and cancellation-safe | Phase 35 |
 | **38** | **Not Started** | **Review** | Give MCP transport and management secrets owned lifetimes | Phase 36 |
 | **39** | **Not Started** | **Review** | Restore safe local-inference/cache lifetimes; resolve DFlash wiring | Phase 36 |
@@ -2960,7 +2960,25 @@ later provider code path can trap.
 
 ## Phase 36: Coherent Live Configuration, Reload, and Shutdown
 
-Status: **Not Started**
+Status: **Complete** (2026-09-15)
+
+**Design recorded for Phases 38, 40, and 41:** `ConfigBox` is now an
+`OSAllocatedUnfairLock<ServerConfig>` (lock-protected immutable-value
+snapshot; reads via `config`, writes via `update(_:)`), so NIO closures never
+observe a torn config. Dependency replacement follows one pipeline in
+`LLMServer`: build replacement dependencies from factories → persist (only
+for settings mutations through `applyConfig`) → publish config + dependencies
+as one no-await step → retire the previous MCP proxy and start the
+replacement. Reload is disk-authoritative and non-persisting everywhere:
+`POST /v1/reload` calls `LLMServer.reloadFromDisk()` (malformed/missing disk
+config → `500` with an `error` body, current config untouched), and SIGHUP
+builds from a fresh disk load through `applyReload` — neither writes back.
+Shutdown is split: `beginShutdown()` closes only the listening socket, the
+200 `{"status":"shutting_down"}` response flushes on the live connection, and
+the injected `processTerminator` (default `exit(0)`) fires from the
+connection-close completion — tests inject a spy instead of killing the
+runner. `RequestState.rejected` + close-on-respond policy unchanged from
+Phase 35.
 
 Review scope: P1 unsafe `ConfigBox`/stale handler dependencies; N4 reload
 overwriting disk; N5 response lost to `exit(0)`.

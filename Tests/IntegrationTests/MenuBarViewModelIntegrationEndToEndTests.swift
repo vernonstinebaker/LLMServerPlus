@@ -23,7 +23,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         defer { _ = makeServerStopTask(server) }
 
         let config = ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1")
-        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+        let diagnostics = await ServerAPIClient.loadRuntimeDiagnostics(config: config)
 
         #expect(diagnostics.endpointReachable)
     }
@@ -36,7 +36,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         defer { _ = makeServerStopTask(server) }
 
         let config = ServerConfig(port: port, modelsDirectory: "/models", listenHost: "127.0.0.1")
-        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config, includeModels: true)
+        let diagnostics = await ServerAPIClient.loadRuntimeDiagnostics(config: config, includeModels: true)
 
         #expect(diagnostics.endpointReachable)
         #expect(diagnostics.cacheStats == PrefixCacheStats(hits: 0, misses: 0, warmups: 0, invalidations: 0))
@@ -49,7 +49,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
     @Test("loadRuntimeDiagnostics returns unreachable when no server running")
     func loadRuntimeDiagnosticsUnreachableWhenServerDown() async {
         let config = ServerConfig(port: 19999, modelsDirectory: "/models", listenHost: "127.0.0.1")
-        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+        let diagnostics = await ServerAPIClient.loadRuntimeDiagnostics(config: config)
         #expect(!diagnostics.endpointReachable)
         #expect(diagnostics.cacheStats == PrefixCacheStats())
     }
@@ -62,7 +62,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
             listenHost: "127.0.0.1",
             providers: [.custom(name: "openrouter", baseURL: "https://openrouter.ai/api/v1")]
         )
-        let diagnostics = await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+        let diagnostics = await ServerAPIClient.loadRuntimeDiagnostics(config: config)
         #expect(!diagnostics.endpointReachable)
         #expect(diagnostics.providerState == ServiceIndicatorState.unhealthy)
     }
@@ -79,7 +79,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
             launchState: .init(hasCompletedOnboarding: true)
         )
         let viewModel = MenuBarViewModel(store: store, quitAction: {}, diagnosticsProvider: { config in
-            await MenuBarViewModel.loadRuntimeDiagnostics(config: config)
+            await ServerAPIClient.loadRuntimeDiagnostics(config: config)
         })
 
         viewModel.startDiagnosticsPolling(interval: .milliseconds(50))

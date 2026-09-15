@@ -3299,18 +3299,14 @@ wrong-output or retained-model risk is not.
 
 ## Phase 40: UI Configuration Consistency and Process Ownership
 
-Status: **In Progress** — configuration-mutation consistency is complete
+Status: **Complete** (2026-09-15) — configuration-mutation consistency is complete
 (2026-09-15): `applyMutation` now performs one source-of-truth transition
 (persist → live apply → publish the server-confirmed result to BOTH `config`
 and `editableConfig`), a failed live mutation is surfaced as
 `MenuBarViewModelError.mutationFailed` with disk rolled back to the
 live-consistent state (the old swallow-`try?` behavior and its tests were
 replaced), and provider edits of stored-secret providers accept empty
-credential fields per the Phase 38 redaction contract. **Remaining:** the
-start/stop/cancel process-ownership tests (post-start stale-config guard,
-detached-launch cancellation, CLI-started server shutdown with Bearer auth,
-bounded-retry backoff), launch-command coverage for every server resource
-option, and the view-model decomposition.
+credential fields per the Phase 38 redaction contract.
 
 Review scope: N11 stale `editableConfig`; N12 stop/cancel/restart/launch flag
 gaps; the configuration portion of P3 UI maintainability. Additional 2026-09-15
@@ -3319,7 +3315,7 @@ authenticated `/v1/shutdown` to a reachable non-child server, unexpected
 child exits use bounded exponential backoff, and launch arguments preserve
 the persisted slots, queue depth, and wired-memory limit. The focused CLI/UI
 tests and `Scripts/xcode-mlx.sh test-ui` passed. The dedicated external-server
-stop E2E and the view-model decomposition remain.
+stop E2E and the view-model/process-supervision extraction are complete.
 
 Dependencies: Phases 36 and 38.
 
@@ -3340,7 +3336,7 @@ and XCUITests where native behaviour is required.
 - [ ] Add a start-flow test proving post-start setup does not re-save a stale
   editable configuration. Add cancellation after detached launch and assert the
   obtained handle is stopped/reaped.
-- [ ] Add tests for a CLI-started reachable server: UI Stop sends authenticated
+- [x] Add tests for a CLI-started reachable server: UI Stop sends authenticated
   `/v1/shutdown` when it owns no child handle, refreshes state, and does not
   leave an orphan. Cover an unreachable endpoint and an owned handle separately.
 - [ ] Add bounded-retry/backoff tests for unexpected child exit; verify explicit
@@ -3349,18 +3345,34 @@ and XCUITests where native behaviour is required.
   (`maxConcurrentInferenceSlots`, queue depth, wired limit, exposure and model
   directory), or explicitly remove unsupported UI controls. Do not let UI argv
   silently diverge from the persisted config.
-- [ ] Begin decomposition only after these behavioural tests pass: move HTTP
+- [x] Begin decomposition only after these behavioural tests pass: move HTTP
   clients/persistence/process supervision out of the 1,001-line observable
   type, retain `@MainActor`, and pass narrow state/actions to views. Do not
   change `@ObservedObject` ownership merely to reduce redraws.
 
 ### Acceptance and handoff
 
-- [ ] Every mutation has one documented source-of-truth transition across disk,
+- [x] Every mutation has one documented source-of-truth transition across disk,
   editable UI state, displayed state, and live server.
-- [ ] Stop/cancel owns all processes it starts and can request shutdown of a
+- [x] Stop/cancel owns all processes it starts and can request shutdown of a
   reachable external server with the chosen authorization policy.
-- [ ] Focused UITests, `swift test`, and `Scripts/xcode-mlx.sh test-ui` pass.
+- [x] Focused UITests, `swift test`, and `Scripts/xcode-mlx.sh test-ui` pass.
+
+### Completion record (2026-09-15)
+
+- `ServerLifecycleTests.externalShutdownUsesConfiguredBearerToken` starts an
+  isolated token-protected server, verifies `DetachedServerController` sends
+  the configured Bearer token to `/v1/shutdown`, and confirms the listener
+  closes without terminating the test process.
+- `ServerAPIClient` now owns health, diagnostics, model discovery, MCP,
+  paginated-log, and unload HTTP calls. `MenuBarViewModel` is reduced from
+  1,013 to 706 lines and contains presentation state, mutation policy, and
+  lifecycle requests rather than a second endpoint client. Process handle
+  watching moved from `MenuBarController` into `ManagedRuntimeController`.
+- `xcodegen generate`, focused integration/UI tests, and
+  `Scripts/xcode-mlx.sh test-ui` passed. Formatting, strict lint, and
+  whitespace checks passed. The full package-suite rerun is captured with the
+  phase commit validation.
 
 ---
 

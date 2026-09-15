@@ -1,4 +1,5 @@
 import Foundation
+import LLMServerCLI
 import LLMServerModels
 import ServerCore
 import Testing
@@ -46,6 +47,31 @@ struct ServerLifecycleTests {
 
         try await server.stop()
         #expect(await !(server.isRunning))
+    }
+
+    @Test("external shutdown sends bearer authentication and closes the listener")
+    func externalShutdownUsesConfiguredBearerToken() async throws {
+        let config = ServerConfig(
+            port: 0,
+            authToken: "test-shutdown-token",
+            trustLoopback: false
+        )
+        let server = LLMServer(
+            config: config,
+            modelService: IntegrationModelService(),
+            persist: { _ in },
+            processTerminator: {}
+        )
+        let port = try await server.start()
+
+        #expect(await DetachedServerController.requestShutdown(config: config.with(port: port)))
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < deadline, await server.isRunning {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(await !(server.isRunning))
+        try await server.stop()
     }
 
     private static func awaitLiveness(port: Int) async throws {

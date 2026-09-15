@@ -29,7 +29,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             quitMenuBarAction: { quitMenuBarBox.action?() },
             quitAllAction: { quitAllBox.action?() },
             diagnosticsProvider: { config in
-                await MenuBarViewModel.loadRuntimeDiagnostics(config: config, includeModels: false)
+                await ServerAPIClient.loadRuntimeDiagnostics(config: config, includeModels: false)
             },
             configMutator: { (config: ServerConfig) in
                 guard let url = config.localURL(path: "/settings") else {
@@ -271,38 +271,6 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
 
 private final class ActionBox {
     var action: (() -> Void)?
-}
-
-private actor ManagedRuntimeController {
-    private var handle: DetachedServerHandle?
-    private var watchTask: Task<Void, Never>?
-
-    func install(_ handle: DetachedServerHandle, onUnexpectedTermination: @escaping @Sendable (Int32?) -> Void) {
-        watchTask?.cancel()
-        self.handle = handle
-        watchTask = Task { [weak self] in
-            await handle.waitForTermination()
-            guard let self else { return }
-            let wasUnexpected = await consumeHandleIfPresent()
-            if wasUnexpected {
-                onUnexpectedTermination(handle.terminationStatus)
-            }
-        }
-    }
-
-    func stop() async {
-        watchTask?.cancel()
-        watchTask = nil
-        guard let h = handle else { return }
-        handle = nil
-        await h.stop()
-    }
-
-    private func consumeHandleIfPresent() -> Bool {
-        guard handle != nil else { return false }
-        handle = nil
-        return true
-    }
 }
 
 enum LoginItemError: LocalizedError {

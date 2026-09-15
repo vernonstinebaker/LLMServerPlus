@@ -1,5 +1,5 @@
 import Foundation
-import Inference
+@testable import Inference
 import LLMServerModels
 import MCP
 import Testing
@@ -752,6 +752,25 @@ struct MCPServiceTests {
             ],
             body: bodyData
         )
+    }
+
+    @Test("repeated proxy requests reuse one SDK server until stopProxyServer")
+    func proxyServerLifecycleRetainsOneServer() async {
+        let manager = MCPServiceManager(configuredServers: [])
+        let requestBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
+
+        _ = await manager.handleProxyRequest(method: "POST", path: "/", headers: [:], body: requestBody)
+        _ = await manager.handleProxyRequest(method: "POST", path: "/", headers: [:], body: requestBody)
+        #expect(await manager.proxyCreations == 1, "each proxy request must reuse the retained server")
+
+        await manager.stopProxyServer()
+        _ = await manager.handleProxyRequest(method: "POST", path: "/", headers: [:], body: requestBody)
+        #expect(
+            await manager.proxyCreations == 2,
+            "stopProxyServer must retire the runtime so the next request rebuilds it"
+        )
+
+        await manager.stopProxyServer()
     }
 }
 

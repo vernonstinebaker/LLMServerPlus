@@ -399,7 +399,13 @@ public struct ServerConfig: Codable, Sendable {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         let data = try encoder.encode(self)
-        try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+        let fileURL = URL(fileURLWithPath: path)
+        try data.write(to: fileURL, options: .atomic)
+        // The config stores provider keys and auth tokens; keep it owner-only.
+        try FileManager.default.setAttributes(
+            [.posixPermissions: 0o600],
+            ofItemAtPath: fileURL.path
+        )
     }
 
     public func validateDiskCacheConfiguration(

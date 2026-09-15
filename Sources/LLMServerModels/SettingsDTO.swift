@@ -4,6 +4,10 @@ public struct SettingsDTO: Codable {
     public var port: Int
     public var modelsDirectory: String
     public var authToken: String?
+    /// Presence indicator for the redacted `authToken`: responses never carry
+    /// the token itself. Requests treat `nil`/omitted as "keep existing" and
+    /// an explicit empty string as "clear".
+    public var hasAuthToken: Bool
     public var allowedOrigins: [String]
     public var trustLoopback: Bool
     public var listenHost: String
@@ -34,7 +38,8 @@ public struct SettingsDTO: Codable {
     public var distributedInference: DistributedInferenceConfig
 
     private enum CodingKeys: String, CodingKey {
-        case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
+        case port, modelsDirectory, authToken, hasAuthToken = "has_auth_token", allowedOrigins, trustLoopback,
+             listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
              maxPrefixCachesPerModel, maxPrefixKeyTokens, enableDiskCache, diskCacheDirectory, diskCacheMaxGB,
@@ -48,7 +53,8 @@ public struct SettingsDTO: Codable {
     public init(from config: ServerConfig) {
         port = config.port
         modelsDirectory = config.modelsDirectory
-        authToken = config.authToken
+        authToken = nil
+        hasAuthToken = config.authToken?.isEmpty == false
         allowedOrigins = config.allowedOrigins
         trustLoopback = config.trustLoopback
         listenHost = config.listenHost
@@ -84,6 +90,7 @@ public struct SettingsDTO: Codable {
         port = try c.decode(Int.self, forKey: .port)
         modelsDirectory = try c.decode(String.self, forKey: .modelsDirectory)
         authToken = try c.decodeIfPresent(String.self, forKey: .authToken)
+        hasAuthToken = try c.decodeIfPresent(Bool.self, forKey: .hasAuthToken) ?? false
         allowedOrigins = try c.decode([String].self, forKey: .allowedOrigins)
         trustLoopback = try c.decode(Bool.self, forKey: .trustLoopback)
         listenHost = try c.decode(String.self, forKey: .listenHost)
@@ -130,10 +137,18 @@ public struct SettingsDTO: Codable {
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
-        config.with(
+        let effectiveAuthToken: String?? = switch authToken {
+        case nil:
+            nil
+        case .some(""):
+            .some(nil)
+        case let .some(value):
+            .some(value)
+        }
+        return config.with(
             port: port,
             modelsDirectory: modelsDirectory,
-            authToken: authToken,
+            authToken: effectiveAuthToken,
             allowedOrigins: allowedOrigins,
             trustLoopback: trustLoopback,
             listenHost: listenHost,

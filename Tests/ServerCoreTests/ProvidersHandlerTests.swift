@@ -1,5 +1,6 @@
 import Foundation
 import LLMServerModels
+import Providers
 @testable import ServerCore
 import Testing
 
@@ -172,6 +173,7 @@ struct ProvidersHandlerTests {
         )
         let request = ProvidersHandler.probeRequest(for: provider)
         #expect(request?.url?.absoluteString == "https://api.z.ai/api/coding/paas/v4/models")
+        #expect(request?.url?.absoluteString != "https://api.z.ai/api/coding/paas/v4/v1/models")
         #expect(request?.httpMethod == "GET")
 
         let trailingSlash = RemoteProviderConfig(
@@ -182,6 +184,27 @@ struct ProvidersHandlerTests {
             ProvidersHandler.probeRequest(for: trailingSlash)?.url?.absoluteString
                 == "https://api.z.ai/api/coding/paas/v4/models"
         )
+    }
+
+    @Test(
+        "OpenAI-compatible health probe URL matches listModels",
+        arguments: [
+            ("z.AI", "https://api.z.ai/api/coding/paas/v4"),
+            ("z.AI", "https://api.z.ai/api/coding/paas/v4/"),
+            ("DeepSeek", "https://api.deepseek.com"),
+            ("Openrouter", "https://openrouter.ai/api/v1"),
+            ("Openrouter", "https://openrouter.ai/api/v1/"),
+            ("MiniMax", "https://api.minimaxi.com/v1")
+        ]
+    )
+    func openAICompatibleProbeMatchesListModelsURL(name: String, baseURL: String) async throws {
+        let listingURL = try await capturedListModelsURL(name: name, baseURL: baseURL)
+        let probeURL = try #require(
+            ProvidersHandler.probeRequest(
+                for: RemoteProviderConfig(name: name, baseURL: baseURL)
+            )?.url?.absoluteString
+        )
+        #expect(probeURL == listingURL)
     }
 
     @Test("probeSessionConfiguration limits health-check connection pressure")
@@ -318,9 +341,62 @@ struct ProvidersHandlerTests {
     }
 }
 
+private extension ProvidersHandlerTests {
+    func capturedListModelsURL(name: String, baseURL: String) async throws -> String {
+        let captured = CapturedURL()
+        let transport = ListingURLCaptureTransport(captured: captured)
+        let provider = OpenAIProvider(
+            baseURL: baseURL,
+            apiKey: "test-key",
+            name: name,
+            transport: transport,
+            modelListTransport: transport
+        )
+        _ = try await provider.listModels()
+        return try #require(await captured.get())
+    }
+}
+
 private actor ConfigSpy {
     private(set) var received: ServerConfig?
     func record(_ config: ServerConfig) {
         received = config
+    }
+}
+
+private actor CapturedURL {
+    private var value: String?
+
+    func set(_ value: String?) {
+        self.value = value
+    }
+
+    func get() -> String? {
+        value
+    }
+}
+
+private struct ListingURLCaptureTransport: HTTPTransport {
+    let captured: CapturedURL
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        await captured.set(request.url?.absoluteString)
+        guard
+            let url = request.url,
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: nil
+            ) else
+        {
+            throw ProviderError.requestFailed("missing url")
+        }
+        let body = try JSONCoding.encode(OpenAIModels.ModelsResponse(data: []))
+        return (body, response)
+    }
+
+    func byteStream(for _: URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse) {
+        throw ProviderError.notImplemented
     }
 }

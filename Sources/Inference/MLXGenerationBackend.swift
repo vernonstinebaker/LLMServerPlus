@@ -156,9 +156,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         maxConcurrentInferenceSlots == 1 || compiledDecodeMultiSlotEnabled
     }
 
-    /// Phase 30 characterization: MTP and thinking budgets bypass the
-    /// BatchEngine via `generateDirect`; plain AR and the block-diffusion
-    /// strategies (DFlash/DDTree) ride the BatchEngine at any slot count.
+    /// MTP, block-diffusion strategies, and thinking budgets bypass the
+    /// BatchEngine path via `generateDirect`. Block diffusion must use the
+    /// strategy-aware `MLXLMCommon.generate` overload: a plain TokenIterator
+    /// would otherwise discard its draft strategy.
     /// DFlash 2 refuses reasoning budgets and thinking (the reference falls
     /// back to ordinary decoding): nil routes the request down the plain
     /// path, which handles both losslessly.
@@ -219,7 +220,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             return true
         }
         switch draftStrategy {
-        case .mtp, .dflash2: return true
+        case .mtp, .dflash, .ddtree, .dflash2: return true
         default: return false
         }
     }
@@ -235,7 +236,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         toolsSpec: [[String: any Sendable]]?,
         thinkingContext: [String: any Sendable]?
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        let engine = await getOrCreateBatchEngine(for: modelName, container: container)
         let runtime = await getConfig()
         let batchStopSeqs = effectiveStopSequences(stopSequences, tools: tools)
         var genParams = runtime.makeParameters(
@@ -274,7 +274,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             Self.routesToDirectGeneration(
                 draftStrategy: parameters.draftStrategy,
                 thinkingBudgetTokens: parameters.thinkingBudgetTokens
-            )
+            ) || !tools.isEmpty
         {
             return try await generateDirect(
                 modelPath: modelPath,
@@ -290,50 +290,21 @@ public actor MLXGenerationBackend: GenerationBackend {
             )
         }
 
-        nonisolated(unsafe) let capturedMessages = messages
-        let capturedToolsSpec = toolsSpec
-        let capturedThinkingContext = thinkingContext
-        let capturedGenParams = genParams
-
         // Session-carried prefix reuse (historical Phase 32) is disabled for
         // production requests: the carried route never improved turn-2 TTFT
-        // and its cache/ledger relation is not proven safe. Every request
-        // prefills fresh caches; the vMLX CacheCoordinator prefix cache inside
-        // the BatchEngine remains the only prefix reuse path. See PLAN.md
-        // Phase 39 for the re-enable criteria.
-        let (preparedInput, languageModel) = try await container.perform { context -> (
-            MLXLMCommon.LMInput,
-            any LanguageModel
-        ) in
-            let fullInput = MLXLMCommon.UserInput(
-                chat: capturedMessages,
-                processing: .init(),
-                tools: capturedToolsSpec,
-                additionalContext: capturedThinkingContext
-            )
-            let input = try await context.processor.prepare(input: fullInput)
-            return (input, context.model)
-        }
-
-        let caches = try languageModel.newCache(parameters: genParams)
-
-        let iterator = try MLXLMCommon.TokenIterator(
-            input: preparedInput,
-            model: languageModel,
-            cache: caches,
-            state: nil,
-            parameters: genParams
+        // and its cache/ledger relation is not proven safe. The vMLX
+        // CacheCoordinator inside the BatchEngine remains the only prefix reuse
+        // path. `prepare` transfers the non-Sendable input into the engine.
+        nonisolated(unsafe) let fullInput = MLXLMCommon.UserInput(
+            chat: messages,
+            processing: .init(),
+            tools: toolsSpec,
+            additionalContext: thinkingContext
         )
-
-        let (genStream, generationTask) = await MLXLMCommon.generateTask(
-            promptTokenCount: preparedInput.text.tokens.size,
-            modelConfiguration: container.configuration,
-            tokenizer: container.tokenizer,
-            iterator: iterator,
-            tools: capturedToolsSpec
-        )
-
-        return streamRuntimeEvents(from: genStream, generationTask: generationTask)
+        let input = try await container.prepare(input: fullInput)
+        let engine = await getOrCreateBatchEngine(for: modelName, container: container)
+        let stream = await engine.generate(input: input, parameters: genParams)
+        return streamRuntimeEvents(from: stream)
     }
 
     private func generateDirect(
@@ -361,7 +332,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 name: modelName,
                 targetPath: modelPath
             )
-            drafterModel = try await drafterContainer.perform { UncheckedMTPDrafter(model: $0.model) }.model
+            drafterModel = await drafterContainer.perform { UncheckedMTPDrafter(model: $0.model) }.model
         } else {
             drafterModel = nil
         }
@@ -518,6 +489,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let task = Task {
+            await self.markGenerationStarted(for: modelName)
             do {
                 try await MLXInferenceStream.withDefaultStream { @Sendable in
                     let source = try await self.runGeneration(
@@ -537,6 +509,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             } catch {
                 continuation.finish(throwing: error)
             }
+            await self.markGenerationFinished(for: modelName)
         }
         continuation.onTermination = { @Sendable _ in task.cancel() }
         return stream
@@ -555,9 +528,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             throw CancellationError()
         }
 
-        markGenerationStarted(for: modelName)
-        defer { markGenerationFinished(for: modelName) }
-
         let entry = try await loadContainer(modelPath: modelPath, name: modelName)
         let mlxMessages = mapOpenAIChatToMLX(messages)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
@@ -570,7 +540,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             container: entry.container,
             modelPath: modelPath
         )
-        prefixCacheTracker.recordLookup(
+        _ = prefixCacheTracker.recordLookup(
             modelName: modelName,
             sessionId: resolvedParameters.sessionId,
             cacheHint: resolvedParameters.cacheHint
@@ -610,12 +580,14 @@ public actor MLXGenerationBackend: GenerationBackend {
                         break
                     }
                 }
-                await self.commitPrefixCache(
-                    modelName: modelName,
-                    sessionId: sessionId,
-                    cacheHint: cacheHint,
-                    maxPrefixCachesPerModel: policy.maxPrefixCachesPerModel
-                )
+                if !Task.isCancelled {
+                    self.commitPrefixCache(
+                        modelName: modelName,
+                        sessionId: sessionId,
+                        cacheHint: cacheHint,
+                        maxPrefixCachesPerModel: policy.maxPrefixCachesPerModel
+                    )
+                }
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
@@ -989,7 +961,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             sessionId: String?,
             cacheHint: String?
         ) {
-            prefixCacheTracker.recordLookup(
+            _ = prefixCacheTracker.recordLookup(
                 modelName: modelName,
                 sessionId: sessionId,
                 cacheHint: cacheHint
@@ -1007,7 +979,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             sessionId: String?,
             cacheHint: String?
         ) {
-            prefixCacheTracker.recordLookup(
+            _ = prefixCacheTracker.recordLookup(
                 modelName: modelName,
                 sessionId: sessionId,
                 cacheHint: cacheHint

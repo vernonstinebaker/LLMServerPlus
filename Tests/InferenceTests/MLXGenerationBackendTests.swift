@@ -157,7 +157,7 @@ struct MLXGenerationBackendTests {
         #expect(await !defaultMultiSlot._testShouldEnableCompiledBatchDecode())
     }
 
-    @Test("phase 30 characterization: plain AR and DFlash/DDTree ride BatchEngine; MTP and thinking budgets go direct")
+    @Test("plain AR uses BatchEngine while speculative and thinking strategies use direct dispatch")
     func batchEngineRoutingCharacterization() {
         // Plain AR — no strategy, no thinking budget — takes the BatchEngine
         // path at any slot count (the engine is created with
@@ -174,16 +174,17 @@ struct MLXGenerationBackendTests {
                 thinkingBudgetTokens: nil
             )
         )
-        // Block-diffusion speculative strategies attach a draft strategy and
-        // stay on the BatchEngine path.
+        // Block-diffusion strategies require the strategy-aware direct
+        // generation overload. The BatchEngine setup path constructs a plain
+        // TokenIterator and would otherwise discard their draft strategy.
         #expect(
-            !MLXGenerationBackend.routesToDirectGeneration(
+            MLXGenerationBackend.routesToDirectGeneration(
                 draftStrategy: .dflash(blockSize: 4),
                 thinkingBudgetTokens: nil
             )
         )
         #expect(
-            !MLXGenerationBackend.routesToDirectGeneration(
+            MLXGenerationBackend.routesToDirectGeneration(
                 draftStrategy: .ddtree(branchingBudget: 8, blockSize: 4),
                 thinkingBudgetTokens: nil
             )

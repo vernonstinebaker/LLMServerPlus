@@ -311,7 +311,7 @@ struct LLMServerReloadTests {
             persist: { _ in },
             diskLoader: { nil }
         )
-        let boundPort = try await server.start()
+        _ = try await server.start()
 
         do {
             try await server.reloadFromDisk()

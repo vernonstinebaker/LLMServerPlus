@@ -3755,9 +3755,11 @@ whether Ornith 1.5/35B remains a supported local-matrix target.
   document the reason rather than leaving a silently failing benchmark entry.
   Local `config.json` identifies it as `qwen3_5_moe`; both official
   `mlx-swift-lm` and `mlx-lm` map that architecture to Qwen 3.5 MoE support.
-  A current Release probe emitted only the initial SSE assistant-role frame in
-  90 seconds with no text. It is therefore intentionally removed from the
-  standard matrix but retained on disk for upstream investigation.
+  A 2026-09-16 90-second probe emitted no text. After the vMLX-head
+  compatibility repair, a 2026-09-16 isolated 5802 Release request returned
+  HTTP 200 with one completion token in ~500 s (`tokensPerSecond` 0.002).
+  Ornith remains a supported `qwen3_5_moe` matrix row; first-token latency is
+  a decode-performance follow-up, not an unsupported-architecture decision.
 
 ### Acceptance and handoff
 
@@ -3766,8 +3768,9 @@ whether Ornith 1.5/35B remains a supported local-matrix target.
 - [x] The public endpoint remains the MCP-standard `/mcp`; no client-specific
   `/mcp/messages` route is introduced. Live `POST /mcp` returned 200 for a
   standard initialize and `POST /mcp/messages` returned 404.
-- [x] Ornith is intentionally removed from the supported local matrix while
-  remaining on disk for an upstream runtime investigation.
+- [x] Ornith stays on the supported local matrix as `qwen3_5_moe`. Keep an
+  upstream-support/performance audit TODO for the ~500 s first-token
+  latency; do not hide a working local model.
 
 ---
 
@@ -3799,25 +3802,20 @@ Every decode-TPS field is `null`; the suite must not be used for a TPS claim.
 
 ### TDD/checklist
 
-- [ ] Add a fixture test for each failed model `config.json` before changing
+- [x] Add a fixture test for each failed model `config.json` before changing
   routing or decoding. Assert the exact model type and compatibility decision:
   `gemma4_unified` for `gemma-4-12B-it-8bit`, `muse_glimmer` for
   `Muse-Glimmer-30B-4bit`, and `nemotron_h` with no
   `hybrid_override_pattern` for Nemotron 3.5 Lightning.
-- [ ] Gemma 4 Unified: audit vMLX-head's VLM factory, which currently exports
-  `gemma4` but not `gemma4_unified`. Port only the minimal upstream-shaped
-  alias/config adaptation necessary to load this real conversion; then run a
-  one-turn Release inference test followed by its standard three-turn row.
-- [ ] Nemotron 3.5 Lightning: reconcile this conversion's `layers_block_type`
-  schema with head's `NemotronHConfiguration`, which currently requires
-  `hybrid_override_pattern`. Add tolerant decoding only after proving the two
-  fields are semantically equivalent for this architecture; do not invent a
-  layer pattern. Validate a real one-turn completion before re-adding its row.
-- [ ] Muse Glimmer: audit official upstream support. If the architecture is not
-  supported upstream, remove it from `LOCAL_MODELS`, mark it unsupported during
-  discovery, document the reason, and add a deterministic matrix test. If it
-  is supported, port the smallest upstream-shaped implementation with a live
-  generation test.
+- [x] Gemma 4 Unified: restored native `gemma4_unified` config, vision
+  embedder, `Gemma4UnifiedProcessor`, and image/audio scatter on vMLX
+  `37f8477`. Isolated 5802 Release: text `"OK"` in 3.33 s; image `"Red"` in
+  1.88 s.
+- [x] Nemotron 3.5 Lightning: `layers_block_type` decoding is live. Isolated
+  5802 Release one-turn `"OK"` in 6.2 s.
+- [x] Muse Glimmer: architecture was already restored; missing
+  `MuseGlimmerProcessor` registration was the remaining 500. Isolated 5802
+  Release one-turn returned HTTP 200 with non-empty assistant text in 5.36 s.
 - [ ] Re-run the full matrix. It passes only when every retained row succeeds;
   explicitly list intentionally unsupported/excluded rows and preserve the
   JSON/CSV artifact. Then run `swift test`, `Scripts/xcode-mlx.sh test`, lint,
@@ -3826,6 +3824,78 @@ Every decode-TPS field is `null`; the suite must not be used for a TPS claim.
 ---
 
 ## Handoff Checklist
+
+## NEXT UP — Model Compatibility Regression Repair (2026-09-16)
+
+**Do not treat any of the failed model rows as unsupported, remove them from
+the matrix, or defer them to a later phase.** Restore Gemma 4 Unified, Muse
+Glimmer, Nemotron 3.5 Lightning, and Ornith rather than hiding their failures.
+
+### Exact repository state
+
+- LLMServerPlus checkout: `/Volumes/EnvoyUltra/Programming/Swift/llmserverplus`
+  is at `c61cdcb Record vMLX compatibility regressions`. Uncommitted files:
+  `Package.swift`, `Package.resolved` (vMLX pin
+  `ad14bda38b2b36c76565610d5ebcf09bcf121bc8`), `PLAN.md`, and
+  `Tests/IntegrationTests/ModelCompatibilityLiveTests.swift`.
+- vMLX fork `vernonstinebaker/vmlx-swift-lm` `main` is at
+  `ad14bda38b2b36c76565610d5ebcf09bcf121bc8` (pushed). Sequence:
+  - `da662ff` Restore Gemma Muse and Nemotron compatibility
+  - `28fcce7` Accept Gemma Unified vision defaults
+  - `84b1079` Restore Gemma Unified architecture
+  - `ad14bda` Restore Gemma Unified multimodal image and audio prepare
+- Debug `Scripts/xcode-mlx.sh build` succeeded at `ad14bda`. A Release build
+  is the next isolated-server binary. Isolated `5802` was shut down via
+  `POST /v1/shutdown`. Production `5801` is currently healthy (menu-bar app);
+  stop it with `POST /v1/shutdown` before live GPU validation. Config dir:
+  `/private/tmp/llmserverplus-model-regression-config`.
+- vMLX focused tests: `swift test --filter 'Gemma4UnifiedTests|RecoveredModelRegistrationTests'`
+  → 9 tests / 2 suites, zero failures. LLMServerPlus
+  `swift test --filter ModelCompatibilityLiveTests` → 4 tests passed; live
+  cases skipped without `LLMSERVERPLUS_MODEL_ROOT`.
+
+### Completed since the previous stop
+
+- Ported Unified vision embedder forward, image/video scatter, audio
+  pre-encoded embedding path, `Gemma4UnifiedProcessor`, and processor
+  registry from fork revision `8616f2e`. Optional `positionIds` added to
+  `LMInput.ProcessedImage` / `ProcessedVideo`.
+- Gemma Unified no longer rejects media in `prepare`. Audio still requires
+  `preEncodedEmbedding` (no waveform encoder in the checkpoint).
+- Opt-in live endpoint tests added: set `LLMSERVERPLUS_MODEL_ROOT` and
+  optional `LLMSERVERPLUS_LIVE_BASE_URL` (default `http://127.0.0.1:5802`).
+
+### Live one-turn evidence (isolated Release 5802, 2026-09-16)
+
+| Model | Result |
+| --- | --- |
+| `mlx-community/gemma-4-12B-it-8bit` | HTTP 200, `"OK"`, 3.33 s |
+| Gemma image (`data:image/png` 1×1) | HTTP 200, `"Red"`, 1.88 s |
+| `mlx-community/Muse-Glimmer-30B-4bit` | HTTP 200, non-empty text, 5.36 s after `MuseGlimmerProcessor` registration |
+| `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` | HTTP 200, `"OK"`, 6.2 s |
+| `ornith-ai/Ornith-1.5-35B-A3B-MLX` | HTTP 200, 1 completion token, ~500 s first turn (`0.002` tok/s). Compatible `qwen3_5_moe`; decode-performance follow-up remaining. Restored to `LOCAL_MODELS`. |
+
+vMLX pin: `37f84770d476139d5b07da563aa12e142d257dfe`. Isolated 5802 is running that Release binary with config dir
+`/private/tmp/llmserverplus-model-regression-config`. Production `5801` is the menu-bar app and auto-restarted after `/v1/shutdown`.
+
+### Required next actions — do these in order
+
+1. Run the full local matrix including Ornith on isolated 5802
+   (`TIMEOUT=600` for Ornith’s first-token cost) and retain JSON/CSV.
+2. Run `swift test`, `Scripts/xcode-mlx.sh test`, SwiftLint, SwiftFormat
+   lint, Periphery, and `git diff --check`. Commit and push the LLMServerPlus
+   pin, tests, benchmark list, and PLAN evidence as one completed phase.
+3. Run the release/deployment script, ensure only the new menu-bar application
+   is running, start production `5801`, verify `/health`, real MCP initialize
+   plus concurrent tool calls, and the LLMChat-shaped Qwen request. Re-run the
+   full benchmark suite after deployment and record the artifact paths.
+4. Follow-up: Ornith warm/cold decode graph is pathologically slow (~500 s /
+   token on first turn). Diagnose `qwen3_5_moe` linear-attention + 256-expert
+   eval; do not remove the row.
+
+**Do not run `pkill` or delete any app/model binary.** Keep all model work on
+the isolated server until the final release deployment, and shut each test
+server down cleanly through `/v1/shutdown`.
 
 **Session 2026-09-16 (Phase 44):** Repaired the Phase 38 MCP regression by
 scoping each public `/mcp` request to its own SDK `Server` and

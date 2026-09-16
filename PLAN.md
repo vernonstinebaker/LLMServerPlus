@@ -302,8 +302,9 @@ product decision before starting.
 | **42** | **Complete** | **Review** | Align public documentation, shipped capabilities, and CI tooling | API/docs/CI/Periphery/SwiftLint |
 | **43** | **Complete** | **Review** | Full regression, live validation, and release-readiness closeout | Gate + isolated 5802 E2E + full local bench 2026-09-15 |
 | **44** | **Complete** | **Regression** | Restore stateless MCP client initialization and OpenCode remote compatibility | Committed 2026-09-16 |
-| **45** | **In Progress** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
-| **46** | **In Progress** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
+| **45** | **Complete (server safety)** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
+| **46** | **Complete** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
+| **47** | **In Progress** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3674,7 +3675,7 @@ request so every fresh client can initialize and reconnect.
 
 ## Phase 45: Production-Shaped LLMChat Latency Regression Gate
 
-Status: **In Progress**
+Status: **Complete (server-side safety repair)**
 
 Goal: keep the reproducible isolated matrix, but prevent it from being treated
 as evidence that LLMChat's large-context streaming requests meet the app's
@@ -3710,8 +3711,9 @@ timeout behavior.
   by SSE keepalive frames.
 - [x] The repository has deterministic regression tests for the stream/client
   contract and KV-limit rejection, plus a reproducible live Qwen command.
-- [ ] Full quality/live/release gates, deployment validation, commit, and push
-  are recorded before marking the phase complete.
+- [x] Full quality/live/release gates, deployment validation, commit, and push
+  are recorded. Commit `f2a5651` is pushed to `orangepi/main`; the installed
+  signed Release bundle reports build `ede468f`.
 
 ### Follow-up outside this repository
 
@@ -3727,7 +3729,7 @@ request shares the same token count.
 
 ## Phase 46: Shared MCP Concurrency and Ornith Compatibility Decision
 
-Status: **In Progress**
+Status: **Complete**
 
 Goal: prove that independent MCP clients can safely share the public
 Streamable-HTTP endpoint in parallel, and make an evidence-based decision on
@@ -3742,8 +3744,10 @@ whether Ornith 1.5/35B remains a supported local-matrix target.
 - [x] Add concurrent tool-call coverage against an upstream fixture with a
   measurable overlap/independence assertion; do not count merely serialized
   requests as parallel behavior.
-- [ ] Run the concurrent suite against the newly deployed app on
-  port 5801 before considering the MCP repair complete.
+- [x] Run the concurrent suite against the newly deployed app on
+  port 5801 before considering the MCP repair complete. On 2026-09-16, eight
+  simultaneous standards-compliant clients each received JSON-RPC results for
+  `initialize` and `tools/list` without `Mcp-Session-Id`.
 - [x] Audit `ornith-ai/Ornith-1.5-35B-A3B-MLX` against the supported upstream
   vMLX architecture/model-type surface. Record the exact config/model type,
   upstream support evidence, and a minimal live compatibility result. If it is
@@ -3757,12 +3761,67 @@ whether Ornith 1.5/35B remains a supported local-matrix target.
 
 ### Acceptance and handoff
 
-- [ ] No public MCP client can poison another client by initialize, terminate,
+- [x] No public MCP client can poison another client by initialize, terminate,
   reconnect, or concurrent tool traffic.
-- [ ] The public endpoint remains the MCP-standard `/mcp`; no client-specific
-  `/mcp/messages` route is introduced.
+- [x] The public endpoint remains the MCP-standard `/mcp`; no client-specific
+  `/mcp/messages` route is introduced. Live `POST /mcp` returned 200 for a
+  standard initialize and `POST /mcp/messages` returned 404.
 - [x] Ornith is intentionally removed from the supported local matrix while
   remaining on disk for an upstream runtime investigation.
+
+---
+
+## Phase 47: vMLX-Head Compatibility Regression Closure
+
+Status: **In Progress**
+
+Goal: resolve every failure in the current full local matrix that was introduced
+by moving from the reconciliation fork to vMLX head, or remove a genuinely
+unsupported architecture from the matrix and discovery surface with explicit
+evidence. Do not report the 2026-09-16 matrix as a clean pass: eight of eleven
+selected models completed, but three failed before the first token.
+
+### Reproduction baseline
+
+Run the exact Release command on a stopped-production, isolated 5802 server:
+
+```bash
+LLMSP_BASE=http://127.0.0.1:5802 \
+OUT_PREFIX=results/YYYY-MM-DD-vmlx-head-full-local-matrix \
+PAUSE=3 TIMEOUT=300 Scripts/benchmark/run_bench.sh
+```
+
+The 2026-09-16 artifact is
+`results/2026-09-16-vmlx-head-full-local-matrix-c1.results.json` at commit
+`ede468f`. Successful rows: GLM 4.7 Flash, Nemotron 3 Nano, Phi 4 mini,
+Phi 4 reasoning plus, Gemma 4 31B, Qwen 3.6, Qwen 3.8, and Ternary Bonsai.
+Every decode-TPS field is `null`; the suite must not be used for a TPS claim.
+
+### TDD/checklist
+
+- [ ] Add a fixture test for each failed model `config.json` before changing
+  routing or decoding. Assert the exact model type and compatibility decision:
+  `gemma4_unified` for `gemma-4-12B-it-8bit`, `muse_glimmer` for
+  `Muse-Glimmer-30B-4bit`, and `nemotron_h` with no
+  `hybrid_override_pattern` for Nemotron 3.5 Lightning.
+- [ ] Gemma 4 Unified: audit vMLX-head's VLM factory, which currently exports
+  `gemma4` but not `gemma4_unified`. Port only the minimal upstream-shaped
+  alias/config adaptation necessary to load this real conversion; then run a
+  one-turn Release inference test followed by its standard three-turn row.
+- [ ] Nemotron 3.5 Lightning: reconcile this conversion's `layers_block_type`
+  schema with head's `NemotronHConfiguration`, which currently requires
+  `hybrid_override_pattern`. Add tolerant decoding only after proving the two
+  fields are semantically equivalent for this architecture; do not invent a
+  layer pattern. Validate a real one-turn completion before re-adding its row.
+- [ ] Muse Glimmer: audit official upstream support. If the architecture is not
+  supported upstream, remove it from `LOCAL_MODELS`, mark it unsupported during
+  discovery, document the reason, and add a deterministic matrix test. If it
+  is supported, port the smallest upstream-shaped implementation with a live
+  generation test.
+- [ ] Re-run the full matrix. It passes only when every retained row succeeds;
+  explicitly list intentionally unsupported/excluded rows and preserve the
+  JSON/CSV artifact. Then run `swift test`, `Scripts/xcode-mlx.sh test`, lint,
+  format, Periphery, build, deploy, live `/mcp` check, commit, and push.
 
 ---
 

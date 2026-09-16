@@ -1,8 +1,9 @@
 # LLMServerPlus Product Hardening Plan
 
 This is the active, resumable implementation plan for LLMServerPlus after
-v0.6.1. It replaces the completed modernization roadmap. The completed MLX
-dependency reconciliation, exact current/rollback pins, external upstream
+v0.6.1. It replaces the completed modernization roadmap. Current pins are
+in **Status** and `Package.swift`. The 2026-09-13 MLX reconciliation
+record, rollback pair (`9e80b75` + mlx-swift `0.31.6`), external upstream
 watch items, and evidence history remain in
 [`docs/mlx-upstream-migration-plan.md`](docs/mlx-upstream-migration-plan.md).
 
@@ -20,26 +21,42 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-09-16 (vMLX HEAD migration and MCP/long-context regression work in progress).
+Last audited: 2026-09-16 (pickup-ready rewrite after Phase 48 MTP audit).
 
-Current branch: `main`.
+Current branch: `main`, tracking `orangepi/main`. Last product commit:
+`802a516` (`v0.8.1-4-g802a516`, MTP-loader keep). This pickup rewrite is
+docs only.
 
-Current runtime pair:
+Current runtime pair (`Package.swift` / `Package.resolved`):
 
 - MLX-Swift: `ml-explore/mlx-swift` pinned at exact revision
   `ea8a179690170ca891a97bc0473198ab1ecda5f4`.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
   `104332b5a0356a4de1dd727de719e1821545571e` on
-  `llmserverplus/2026-09-upstream-sync` (official-shaped: mlx-swift-lm
-  through 2026-09-11 plus BatchEngine/DFlash). **Do not pin fork `main` /
-  vMLX HEAD.** That line dropped `gemma4_unified`, `muse_glimmer`, MTP
-  drafter APIs, and thinking budgets. Official `ml-explore/mlx-swift-lm`
-  (`c6446cf`, 2026-09-15) already ships Gemma Unified + Muse Glimmer +
-  processors; it does **not** ship BatchEngine/DFlash, so it is not a
-  drop-in. Nemotron Lightning's `layers_block_type` is a small documented
-  delta on the 104332b line (official NemotronH still requires
-  `hybrid_override_pattern` only). Rollback of the 2026-09-16 HEAD jump
-  restores those APIs. Keep MCP/long-context server fixes.
+  **`llmserverplus/dflash2-foundation`**. That is the current pin. Remote
+  `llmserverplus/2026-09-upstream-sync` is still `8616f2e` and is **not**
+  what `main` pins. **Do not pin that sync branch. Do not pin fork
+  `main` / vMLX HEAD.** The HEAD jump dropped `gemma4_unified`,
+  `muse_glimmer`, MTP drafter APIs, and thinking budgets; Phase 47 rolled
+  back to `104332b` and restored those rows. Official
+  `ml-explore/mlx-swift-lm` (`c6446cf`, 2026-09-15) already ships Gemma
+  Unified + Muse Glimmer + processors; it does **not** ship
+  BatchEngine/DFlash, so it is not a drop-in. Nemotron Lightning's
+  `layers_block_type` is a small documented delta on the 104332b line
+  (official NemotronH still requires `hybrid_override_pattern` only).
+  **Never delete or force-push** `llmserverplus/2026-09-upstream-sync` or
+  `llmserverplus/dflash2-foundation`.
+
+Production vs HEAD:
+
+- Deployed `/Applications` menu-bar app is **v0.8.1** / `e1f3628`. Port
+  **5801** is the production instance; do not `pkill` it.
+- HEAD is four commits past that tag (Phase 47 closeout notes, mlx-serve
+  compare, Phase 48 NEXT UP, MTP-loader keep). Do not retag or redeploy
+  unless asked.
+- Isolated **5802/5803** are free as of this audit. Another agent has used
+  5802 in this checkout; prefer **5803+** with a separate config dir for
+  isolated work. Shut test instances with `POST /v1/shutdown`.
 
 Recent validation:
 
@@ -51,21 +68,21 @@ Recent validation:
   (2026-09-13): port monorepo features (DFlash2, compiled-decode promotion)
   by targeted cherry-pick onto our line; never pin to the monorepo, which
   vendors its own mlx/mlx-c/mlx-swift. vMLX PR #8 was closed unmerged
-  2026-09-13; its content is integrated via
-  `llmserverplus/2026-09-upstream-sync`.
+  2026-09-13; its content entered through the 2026-09-13 merge, then the
+  DFlash2 foundation line now pinned as `104332b`.
 - 2026-08-22 mlx.fast / Yukon Qwen 3.8 native-MTP audit: the server already
   serves Qwen 3.8 MTP. Phases 25–28 are complete: persisted draft depth,
   BF16 sidecar preference, vMLX telemetry on `/v1/diagnostics/runtime`, and
   a decode-only bench (`2026-08-22-decode`: serial 13.8 vs MTP 21.5 tok/s
   median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
-**Active workstream:** Review Remediation Track (Phases 35–43) is
-**complete**. Remaining mlx-serve items are Watch only: Phase 32
-(prefix-aware prefill) and Phase 34 (NAX metallib). The mlx-serve work is
-historical: Phase 30 is complete, Phase 32 must not be expanded until
-upstream exposes prefix-aware prefill, and Phase 34 remains a watch item.
-Previous tracks: mlx.fast Qwen 3.8 speculative track Phases 25–29 complete,
-JIT track Phases 18–24 complete.
+**Active workstream:** Phase **48** (upstream convergence) is **in
+progress**. Review 35–43 and regression 44–47 are complete. Remaining
+mlx-serve items are Watch only: Phase 32 (prefix-aware prefill) and Phase
+34 (NAX metallib). LLMChat timeout / slot-starvation **server** work is
+Phases **49–52** (queued). Do not implement 49–52 inside Phase 48. Client
+compaction stays in the LLMChat plan (Phase 45 follow-up). Previous
+tracks: mlx.fast 25–29 complete, JIT 18–24 complete.
 
 **mlx-serve Parity context (2026-08-30):** A Zig `mlx-serve` vs Swift `llmserverplus` comparison on `Qwen3.8-27B-4bit` reported ~45–55% lower warm TTFT (212 ms vs 478 ms) and ~3.2× aggregate throughput under 4 streams (32.1 vs 10.1 tok/s). Keep those numbers as an external benchmark, not as a license to reimplement serving primitives that already exist. Codebase audit the same day: vMLX `BatchEngine`, prefix `CacheCoordinator`, native MTP, pooled `JSONCoding` SSE, and Phase 27 draft telemetry are already wired. Phases 32–33 as written duplicate 12–14 and 25–28. Phase 34 is an MLX-core/NAX packaging change, not a Phase 30 child. See **mlx-serve Parity Track** before Phase 30.
 
@@ -306,6 +323,10 @@ product decision before starting.
 | **46** | **Complete** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
 | **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
 | **48** | **In progress** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
+| **49** | **Queued** | **Ops** | Request-log client identity (peer, UA, body bytes, stream) | Phase 41 |
+| **50** | **Queued** | **Ops** | Cancel generation on client disconnect | Phase 40 |
+| **51** | **Queued** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
+| **52** | **Queued** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3893,42 +3914,37 @@ External state: vMLX pin `104332b`; mlx-swift `ea8a1796` (3 commits behind
 upstream `2bebe4e9`; bump blocked until the fork's `Package.swift` moves —
 SwiftPM rejects two revision pins); upstream `ml-explore/mlx-swift-lm` at
 `c6446cf`.
-Next action: none in this session. Phase 48 is the next phase; it is recorded
-under NEXT UP below and belongs to this repository, not to LLMChat.
+Next action: none in this session. Pick **Phase 48** (pins/shims) or
+**Phase 49/50** (timeout/slot starvation). Do not resume the archived
+Phase 47 handoff.
 Blocker: another agent (Cursor worker) launches servers on 5802 in this same
 checkout; use 5803+ for isolated work until that is resolved.
 
 ## NEXT UP — Phase 48, Upstream Convergence Cleanup
 
-Phase 48 is LLMServerPlus work and is **not** part of the LLMChat track.
+Phase 48 is LLMServerPlus pin/shim work and is **not** the LLMChat timeout
+track. Timeout/slot-starvation server work is Phases **49–52** below. Pick
+**one** track per session.
 
-1. **`StandaloneMTPDrafterLoader` — keep.** Factory `_load` exists on
-   `104332b`, but `qwenMTPSanitizeWeights` drops unprefixed
-   `mlx-community/Qwen3.8-27B-MTP-4bit` sidecar keys. Header-key gate in
-   `StandaloneMTPDrafterLoaderTests`. Exit: factory/sanitize prefixes those
-   keys, then delete the loader.
-2. **Blocked:** bump `mlx-swift` to `2bebe4e9` after the vMLX `104332b` line
-   pins the same revision (SwiftPM cannot resolve two mlx-swift revisions).
-   Then rebase the fork's sync line onto current upstream `main`, and re-audit
-   remaining local shims.
+1. **`StandaloneMTPDrafterLoader` — keep (done 2026-09-16, `802a516`).**
+   Factory `_load` exists on `104332b`, but `qwenMTPSanitizeWeights` drops
+   unprefixed `mlx-community/Qwen3.8-27B-MTP-4bit` sidecar keys. Header-key
+   gate in `StandaloneMTPDrafterLoaderTests`. Exit (later): factory/sanitize
+   prefixes those keys, then delete the loader.
+2. **Blocked on this repo until the fork moves:** bump `mlx-swift` from
+   `ea8a1796` to `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852`. SwiftPM rejects
+   two mlx-swift revisions. Order: (a) bump the pin in vMLX
+   `llmserverplus/dflash2-foundation` `Package.swift`, (b) bump this package,
+   (c) full gate. Do **not** rebase `2026-09-upstream-sync` for this — that
+   branch is the frozen `8616f2e` line.
+3. After the mlx-swift pair matches, rebase/advance
+   `llmserverplus/dflash2-foundation` onto current upstream
+   `ml-explore/mlx-swift-lm` `main`, then re-audit remaining local shims.
+   Keep BatchEngine, CacheCoordinator, DFlash/DDTree, and the Nemotron
+   Lightning `layers_block_type` fix as the documented divergences.
 
-**Also queued here from the 2026-09-16 LLMChat timeout investigation** (server
-side of that incident; the client side lives in LLMChat's plan). These are
-LLMServerPlus work and should be planned as their own phases, not done from the
-LLMChat checkout:
-
-- Add client identity (peer address, `User-Agent`, body bytes, `stream` flag) to
-  request-log entries. Attribution of oversized prompts is impossible today
-  because the log records none of these.
-- Cancel generation when the client disconnects. `OpenAIHandler.streamDefault`
-  polls `isChannelActive` and calls `group.cancelAll()`, but `makeStream` is
-  awaited *before* the task group, so cancellation never reaches the producer;
-  the non-streaming path has no check at all. Measured: an abandoned request
-  completed 25 minutes later. This is the amplifier behind slot starvation.
-- Bound prompt work and queue wait (`maxPromptTokens`, `maxQueueWaitMs`) instead
-  of prefilling for 20–30 minutes.
-- Refuse or LRU-evict model loads that would exceed a residency budget derived
-  from installed RAM and `localWiredLimitMB`, so slots cannot force swap.
+**Do not start Phases 49–52 from this NEXT UP.** If the session is timeout
+work, skip to Phase 49 (or 50 if the goal is slot starvation).
 
 ---
 
@@ -3997,9 +4013,11 @@ carry (tool-calling infrastructure, `ToolSchemaValidator`,
 - [ ] Bump `mlx-swift` from `ea8a1796` to `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852`.
       Blocked: vMLX `104332b` still requires `ea8a1796`. Bump the fork pin
       first, then this package, then re-run the full gate.
-- [ ] Rebase/advance the fork's `2026-09-upstream-sync` line onto current
-      upstream `main` so the tool-calling and VLM work upstream has shipped is
-      carried again; re-run the full matrix afterwards.
+- [ ] Rebase/advance `llmserverplus/dflash2-foundation` onto current
+      upstream `ml-explore/mlx-swift-lm` `main` so the tool-calling and VLM
+      work upstream has shipped is carried again; re-run the full matrix
+      afterwards. Do not move `2026-09-upstream-sync` (`8616f2e`); that
+      branch is frozen.
 - [ ] Re-check every remaining local compat shim against upstream and delete any
       that upstream now covers, recording the upstream commit that replaced each.
 - [ ] Keep `BatchEngine`, `CacheCoordinator`, DFlash/DDTree, and the Nemotron
@@ -4014,18 +4032,147 @@ carry (tool-calling infrastructure, `ToolSchemaValidator`,
 
 ---
 
+## Phase 49: Request-Log Client Identity
+
+Status: **Queued** — do not mix into Phase 48.
+
+Goal: attribute oversized and long-running requests. `RequestLogEntry`
+today records method, path, status, duration, model, token counts, finish
+reason, and queue wait. It has **no** peer address, `User-Agent`, body
+byte count, or `stream` flag (`Sources/LLMServerModels/RequestLogEntry.swift`).
+
+Source: 2026-09-16 LLMChat timeout investigation. Client compaction remains
+in the LLMChat plan.
+
+### TDD/checklist
+
+- [ ] Extend `RequestLogEntry` (+ encode/decode tests) with peer, user
+      agent, body bytes, and stream. Do not log conversation text.
+- [ ] Record those fields on OpenAI and Anthropic completion routes.
+- [ ] Prove a large synthetic body is attributable from `/v1/logs` without
+      reading the prompt.
+
+### Acceptance
+
+- [ ] Oversized-prompt incidents can be attributed to a client identity
+      from the request log.
+
+---
+
+## Phase 50: Cancel Generation On Client Disconnect
+
+Status: **Queued** — highest operational severity of 49–52. Do not mix
+into Phase 48.
+
+Goal: drop GPU/slot work when the HTTP client goes away. Measured: an
+abandoned request completed 25 minutes later and starved slots.
+
+Evidence (still true at `802a516`): `OpenAIHandler.streamDefault` awaits
+`makeStream` **before** `withTaskGroup`. The group polls `isChannelActive`
+and calls `group.cancelAll()`, which does not cancel the already-created
+stream producer. The non-streaming path has no disconnect check.
+`HTTPConnectionReuseTests.closeCancelsRunningAndDropsQueued` covers queue
+drop / handler return on a mock backend; it is **not** proof that live
+generation stops.
+
+### TDD/checklist
+
+- [ ] Failing test: start a streaming (and a non-streaming) generation,
+      close the client channel, assert the backend cancel/stop is invoked
+      and the slot is released. Mock inference is enough for CI.
+- [ ] Restructure so the producer is owned by a cancellable task (do not
+      await `makeStream` outside that task).
+- [ ] Non-streaming path must observe disconnect the same way.
+- [ ] Keep SSE keepalive from holding a deadline open after cancel.
+
+### Acceptance
+
+- [ ] Disconnect releases the inference slot without waiting for natural
+      completion. Re-run the focused cancellation suite plus
+      `HTTPConnectionReuseTests`.
+
+---
+
+## Phase 51: Bound Prompt Tokens And Queue Wait
+
+Status: **Queued** — do not mix into Phase 48.
+
+Goal: reject or time out work that would prefill for 20–30 minutes.
+`maxPromptTokens` and `maxQueueWaitMs` do not exist on `ServerConfig`.
+Phase 45 already rejects native prefill above the automatic KV limit
+(34,456 vs 32,768 tokens → explicit error in 1.53 s). This phase bounds
+**admitted** prompt size and **queue wait**, not KV-limit crashes.
+
+Source: 2026-09-16 LLMChat timeout investigation. Do not raise the KV
+limit to paper over client oversize (Phase 45 follow-up).
+
+### TDD/checklist
+
+- [ ] Config + DTO round-trip for `maxPromptTokens` and `maxQueueWaitMs`
+      (defaults, persistence, PATCH).
+- [ ] Request above `maxPromptTokens` returns a typed 4xx before prefill.
+- [ ] Queue wait above `maxQueueWaitMs` fails the waiting request without
+      starting generation; running work is unaffected.
+- [ ] API.md + settings UI for the new knobs.
+
+### Acceptance
+
+- [ ] A 200 kB / ~45k-token synthetic LLMChat-shaped request is rejected
+      or bounded by config instead of occupying a slot for tens of minutes.
+
+---
+
+## Phase 52: Model Residency Budget Versus Wired Limit
+
+Status: **Queued** — do not mix into Phase 48.
+
+Goal: refuse or LRU-evict loads that would exceed a residency budget
+derived from installed RAM and `localWiredLimitMB`, so concurrent slots
+cannot force swap. `maxCachedModels` and `modelIdleTimeoutSeconds`
+already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
+35B (~65 GB unquantized on a 64 GB host) is the documented failure mode
+(Phase 46/47 host-capacity exclusion).
+
+### TDD/checklist
+
+- [ ] Define the budget function from RAM + `localWiredLimitMB` with unit
+      tests (under, at, over; nil wired limit).
+- [ ] Load path refuses or evicts before swap-bound decode; error is
+      explicit.
+- [ ] Existing `maxCachedModels` / idle-timeout behavior stays intact when
+      the budget is not exceeded.
+
+### Acceptance
+
+- [ ] A load that cannot reside without swap is refused or evicted with a
+      recorded reason. Ornith remains a documented exclusion until a
+      quantized checkpoint exists.
+
+---
+
 ## Handoff Checklist
 
-## NEXT UP — Model Compatibility Regression Repair (2026-09-16)
+## Current pickup (2026-09-16)
 
-**Do not treat any of the failed model rows as unsupported, remove them from
-the matrix, or defer them to a later phase.** Restore Gemma 4 Unified, Muse
-Glimmer, and Nemotron 3.5 Lightning rather than hiding their failures — all
-three are restored and pass 3/3. **Ornith is settled separately:** it is a
-supported `qwen3_5_moe` architecture whose published checkpoint is a ~65 GB
-unquantized bfloat16 model that cannot fit this host's 64 GB of RAM. It is
-removed from the matrix as a documented host-capacity exclusion, not as a
-hidden compatibility failure (see the Ornith decision below).
+- **Phase 48 next:** vMLX `dflash2-foundation` mlx-swift pin to
+  `2bebe4e9`, then this package, then rebase that fork branch onto
+  upstream `mlx-swift-lm` main, then shim audit. Loader stays.
+- **Timeout track next:** Phase 49 (logs) or Phase 50 (disconnect cancel)
+  if the session is LLMChat/slot-starvation. Client tokenizer compaction
+  is **not** this repo.
+- **Do not** resume the archived Phase 47 handoff (`c61cdcb` / `ad14bda`)
+  below. That WIP is historical.
+
+## Historical — Phase 47 Model Compatibility Handoff (2026-09-16, complete)
+
+**Do not treat this as NEXT UP.** Gemma 4 Unified, Muse Glimmer, and
+Nemotron 3.5 Lightning are restored (3/3). Ornith is a documented
+host-capacity exclusion. Phase 47 closed at `e1f3628` / v0.8.1. The
+checkout `c61cdcb` and pin `ad14bda` below are historical WIP, not
+current `main` (`802a516` / `104332b` on `dflash2-foundation`).
+
+The original in-progress instructions follow as an archive. Do not
+check out `c61cdcb` or pin `ad14bda`.
 
 ### Exact repository state
 
@@ -4123,32 +4270,22 @@ The recurring MLX bundle metadata warning was unchanged. Next: complete Phase
 45's long-context LLMChat regression gate, then rebuild/deploy and run live
 end-to-end and benchmark validation.
 
-**Session 2026-09-16 (Phase 45, in progress):** Audited the macOS and iOS
-LLMChat request paths without copying user conversation data. They share the
-same OpenAI-compatible client timeout defaults (30 s request / 300 s resource),
-but macOS can attach project context and MCP/workspace tool schemas that iOS
-cannot; compaction uses an estimate that excludes serialized tool/wrapper
-overhead. The production server logged a 146,893-token Qwen request despite a
-42,757-token UI estimate. Added a CI-safe OpenAI endpoint test with a synthetic
-roughly 200 KB conversation context, tool schema, one-second client timeout,
-first-data assertion, and SSE error assertion; the existing real-route
-`HTTPConnectionReuseTests.closeCancelsRunningAndDropsQueued` provides the
-cancellation assertion. Added `llmchat-long-context` to the benchmark harness:
-it selects Qwen 3.8, uses a synthetic roughly 45k-token three-turn context,
-defaults to 128 output tokens and a 30-second timeout only when callers do not
-override them, and retains prompt tokens/TTFT/total/error fields. Deterministic
-gates passed: focused OpenAI, MCP, and cancellation suites; Python benchmark
-test; build; full `swift test` (316 / 36 after one unrelated TIME_WAIT port
-probe flake passed on focused rerun); SwiftLint; SwiftFormat; Periphery; and
-diff check. Remaining: run the profile and full standard matrix on a stopped-
-production, isolated 5802 release server; collect artifacts; rebuild/redeploy;
-repeat live MCP and LLMChat-shaped checks; then mark Phase 45 complete and
-commit/push the final evidence. The subsequent vMLX-head Release run reproduced
-the native prefill crash at 34,456 tokens versus a 32,768 KV limit. The backend
-now rejects that condition before native prefill; the same run returned its
-explicit error in 1.53 seconds and `/health` stayed healthy. This prevents the
-server crash but does not replace the needed macOS LLMChat token-aware
-compaction work described above.
+**Session 2026-09-16 (Phase 45, complete — server safety):** Audited the
+macOS and iOS LLMChat request paths without copying user conversation
+data. They share the same OpenAI-compatible client timeout defaults (30 s
+request / 300 s resource), but macOS can attach project context and
+MCP/workspace tool schemas that iOS cannot; compaction uses an estimate
+that excludes serialized tool/wrapper overhead. The production server
+logged a 146,893-token Qwen request despite a 42,757-token UI estimate.
+Added a CI-safe OpenAI endpoint test with a synthetic roughly 200 KB
+conversation context, tool schema, one-second client timeout, first-data
+assertion, and SSE error assertion. Added `llmchat-long-context` to the
+benchmark harness. Native prefill above the automatic KV limit now
+returns an explicit error in 1.53 s and `/health` stays healthy. Phase
+45 is closed as a server safety repair (`f2a5651`). Remaining **server**
+timeout work is Phases 49–52. Remaining **client** tokenizer compaction
+is the LLMChat plan, not this repo. `HTTPConnectionReuseTests` is queue-
+drop coverage only; live producer cancel is Phase 50.
 
 **Session 2026-09-15 (Phase 43 closeout):** Review track 35–43 complete.
 Isolated 5802 E2E + live matrix + 11-model Release session bench recorded.

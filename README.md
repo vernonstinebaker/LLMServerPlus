@@ -102,9 +102,12 @@ The current known-good local runtime pair is official `ml-explore/mlx-swift`
 pinned at revision `ea8a179690170ca891a97bc0473198ab1ecda5f4` (vendored MLX
 v0.32.2 plus the wired-memory, deadlock, and stream fixes) with
 `vernonstinebaker/vmlx-swift-lm` revision
-`8616f2e86f8a2b3f525eaed0df617f0c71d075eb` (packed-stateful BatchEngine
+`104332b5a0356a4de1dd727de719e1821545571e` on
+`llmserverplus/dflash2-foundation` (packed-stateful BatchEngine
 decode; 1.75× multi-stream C/A on Qwen 3.8-27B-4bit, plus mlx-swift-lm main
-through 2026-09-11). Rollback pin: `9e80b75d51707b4db0b532d5116bab88306dfa7c`
+through 2026-09-11 and the DFlash 2 eager path). Frozen historical line:
+`8616f2e86f8a2b3f525eaed0df617f0c71d075eb` on
+`llmserverplus/2026-09-upstream-sync`. Rollback pin: `9e80b75d51707b4db0b532d5116bab88306dfa7c`
 with mlx-swift `0.31.6`. The osaurus-ai/vmlx-swift-lm upstream went inactive;
 vMLX PR #8 was closed unmerged 2026-09-13 with its content already
 integrated. See `docs/mlx-upstream-migration-plan.md` for the rollback pair

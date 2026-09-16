@@ -1,4 +1,4 @@
-public struct BackpressureHeaders {
+public struct BackpressureHeaders: Sendable {
     public let headers: [(String, String)]
     public let queueDepth: Int
     public let activeSlots: Int

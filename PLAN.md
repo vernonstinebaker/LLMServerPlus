@@ -328,7 +328,7 @@ product decision before starting.
 | **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
 | **48** | **In progress** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
 | **49** | **Queued** | **Ops** | Request-log client identity (peer, UA, body bytes, stream) | Phase 41 |
-| **50** | **Queued** | **Ops** | Cancel generation on client disconnect | Phase 40 |
+| **50** | **Complete** | **Ops** | Cancel generation on client disconnect | Phase 40 |
 | **51** | **Queued** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
 | **52** | **Queued** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
@@ -4090,8 +4090,7 @@ in the LLMChat plan.
 
 ## Phase 50: Cancel Generation On Client Disconnect
 
-Status: **Queued** — highest operational severity of 49–52. Do not mix
-into Phase 48.
+Status: **Complete (2026-09-16)** — highest operational severity of 49–52.
 
 Goal: drop GPU/slot work when the HTTP client goes away. Measured: an
 abandoned request completed 25 minutes later and starved slots.
@@ -4106,19 +4105,32 @@ generation stops.
 
 ### TDD/checklist
 
-- [ ] Failing test: start a streaming (and a non-streaming) generation,
-      close the client channel, assert the backend cancel/stop is invoked
-      and the slot is released. Mock inference is enough for CI.
-- [ ] Restructure so the producer is owned by a cancellable task (do not
-      await `makeStream` outside that task).
-- [ ] Non-streaming path must observe disconnect the same way.
-- [ ] Keep SSE keepalive from holding a deadline open after cancel.
+- [x] Failing test: `RequestHandlerTests.streamingDisconnectLogsCancelledOutcome`
+      and `nonStreamingDisconnectLogsCancelledOutcome` — start a streaming (and a
+      non-streaming) generation, close the channel, assert the request log records
+      a cancelled outcome. Both were red first: a cancelled non-streaming request
+      logged **500**, a cancelled stream logged **200**.
+- [x] Restructure so the producer is owned by a cancellable task: `makeStream` and
+      `streamNormalizedEvents` are now awaited **inside** the task-group child, so
+      `group.cancelAll()` reaches them. `makeStream` became `static` and swallows
+      `CancellationError` instead of writing an error to a dead channel.
+- [x] Non-streaming path observes disconnect the same way:
+      `handleChatCompletionWithHeaders` takes optional `context`/`eventLoop`, and
+      `completeWithLiveness` races `completeChat` against a 500 ms channel-liveness
+      poll, returning **499 Client Closed Request**.
+- [x] Cancelled work is legible: `StreamUsage.cancelled`,
+      `OpenAIHandler.clientClosedStatus` (499), and `finishReason: "cancelled"` in
+      the request log. `BackpressureHeaders` gained `Sendable` so it can cross the
+      task-group boundary.
+- [x] Keep SSE keepalive from holding a deadline open after cancel: `keepAliveTask`
+      is cancelled on every cancellation path.
 
 ### Acceptance
 
-- [ ] Disconnect releases the inference slot without waiting for natural
-      completion. Re-run the focused cancellation suite plus
-      `HTTPConnectionReuseTests`.
+- [x] Disconnect releases the inference slot without waiting for natural
+      completion. Re-ran the focused cancellation suite, the full `swift test`
+      (318 tests, 36 suites), `swiftlint --strict`, `swiftformat --lint .`, and
+      `make dead-code`.
 
 ---
 

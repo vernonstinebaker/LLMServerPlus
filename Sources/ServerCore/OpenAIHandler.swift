@@ -9,7 +9,26 @@ public struct OpenAIHandler {
         public let promptTokens: Int?
         public let completionTokens: Int?
         public let queueWaitMs: Double?
+        /// True when the client went away before the response finished.
+        public let cancelled: Bool
+
+        public init(
+            promptTokens: Int? = nil,
+            completionTokens: Int? = nil,
+            queueWaitMs: Double? = nil,
+            cancelled: Bool = false
+        ) {
+            self.promptTokens = promptTokens
+            self.completionTokens = completionTokens
+            self.queueWaitMs = queueWaitMs
+            self.cancelled = cancelled
+        }
     }
+
+    private static let zeroUsage = StreamUsage()
+
+    /// 499: the client closed the connection before the response was finished.
+    static let clientClosedStatus = HTTPResponseStatus(statusCode: 499, reasonPhrase: "Client Closed Request")
 
     private let modelService: any ModelService
     private let localModelLister: @Sendable () async -> [ModelInfo]
@@ -40,7 +59,9 @@ public struct OpenAIHandler {
 
     public func handleChatCompletionWithHeaders(
         body: Data?,
-        priority: RequestPriority = .normal
+        priority: RequestPriority = .normal,
+        context: NIOLoopBound<ChannelHandlerContext>? = nil,
+        eventLoop: EventLoop? = nil
     ) async -> (status: HTTPResponseStatus, json: String, headers: [(String, String)]) {
         guard let body else {
             return (.badRequest, errorJSON("Missing request body"), [])
@@ -52,12 +73,20 @@ public struct OpenAIHandler {
 
         let bp = await modelService.backpressureHeaders()
 
+        let service = modelService
         do {
-            let response = try await modelService.completeChat(request: request, priority: priority)
+            let response = try await Self.completeWithLiveness(
+                context: context,
+                eventLoop: eventLoop
+            ) {
+                try await service.completeChat(request: request, priority: priority)
+            }
             guard let json = try? JSONCoding.encodeString(response) else {
                 return (.internalServerError, errorJSON("Failed to encode response"), bp.headers)
             }
             return (.ok, json, bp.headers)
+        } catch is CancellationError {
+            return (Self.clientClosedStatus, errorJSON("Client closed the request"), bp.headers)
         } catch SchedulerError.queueFull {
             return (
                 .tooManyRequests,
@@ -68,6 +97,49 @@ public struct OpenAIHandler {
             return (.badRequest, errorJSON(errorMessage(error)), bp.headers)
         } catch {
             return (.internalServerError, errorJSON(errorMessage(error)), bp.headers)
+        }
+    }
+
+    /// Runs `operation` while polling the channel, so a client that goes away stops
+    /// the work instead of leaving it to finish against a dead socket.
+    private static func completeWithLiveness<T: Sendable>(
+        context: NIOLoopBound<ChannelHandlerContext>?,
+        eventLoop: EventLoop?,
+        operation: @escaping @Sendable () async throws -> T
+    ) async throws -> T {
+        guard let context, let eventLoop else {
+            return try await operation()
+        }
+        let isChannelActive = channelLiveness(context: context, eventLoop: eventLoop)
+        return try await withThrowingTaskGroup(of: T.self) { group in
+            group.addTask { try await operation() }
+            group.addTask {
+                try await Self.awaitDisconnect(isChannelActive: isChannelActive)
+                throw CancellationError()
+            }
+            guard let result = try await group.next() else { throw CancellationError() }
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private static func channelLiveness(
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop
+    ) -> @Sendable () async -> Bool {
+        {
+            await (try? eventLoop.submit { context.value.channel.isActive }.get()) ?? false
+        }
+    }
+
+    private static func awaitDisconnect(
+        isChannelActive: @escaping @Sendable () async -> Bool
+    ) async throws {
+        while !Task.isCancelled {
+            try await Task.sleep(nanoseconds: 500_000_000)
+            if await !isChannelActive() {
+                return
+            }
         }
     }
 
@@ -125,9 +197,7 @@ public struct OpenAIHandler {
 
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)
         let writer = SSEStream.BufferedWriter(context: context, eventLoop: eventLoop)
-        let isChannelActive: @Sendable () async -> Bool = {
-            await (try? eventLoop.submit { context.value.channel.isActive }.get()) ?? false
-        }
+        let isChannelActive = Self.channelLiveness(context: context, eventLoop: eventLoop)
 
         let keepAliveTask = Task {
             while !Task.isCancelled {
@@ -171,15 +241,21 @@ public struct OpenAIHandler {
         isChannelActive: @escaping @Sendable () async -> Bool,
         bp: BackpressureHeaders
     ) async -> StreamUsage {
-        guard
-            let stream = await makeStream(
-                request: request, priority: priority, keepAliveTask: keepAliveTask,
-                bp: bp, context: context, eventLoop: eventLoop
-            ) else { return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil) }
+        let service = modelService
 
         return await withTaskGroup(of: StreamUsage.self) { group in
             group.addTask {
-                await Self.drainDefaultStream(
+                guard
+                    let stream = await Self.makeStream(
+                        service: service,
+                        request: request,
+                        priority: priority,
+                        keepAliveTask: keepAliveTask,
+                        bp: bp,
+                        context: context,
+                        eventLoop: eventLoop
+                    ) else { return Self.zeroUsage }
+                return await Self.drainDefaultStream(
                     stream,
                     writer: writer,
                     keepAliveTask: keepAliveTask,
@@ -188,16 +264,10 @@ public struct OpenAIHandler {
                 )
             }
             group.addTask {
-                while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    guard !Task.isCancelled else { break }
-                    if await !isChannelActive() {
-                        break
-                    }
-                }
-                return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
+                try? await Self.awaitDisconnect(isChannelActive: isChannelActive)
+                return StreamUsage(cancelled: true)
             }
-            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
+            let result = await group.next() ?? Self.zeroUsage
             group.cancelAll()
             return result
         }
@@ -229,6 +299,12 @@ public struct OpenAIHandler {
             writer.writeDone()
         } catch is CancellationError {
             writer.flush()
+            return StreamUsage(
+                promptTokens: promptTokens,
+                completionTokens: completionTokens ?? outputTokens,
+                queueWaitMs: queueWaitMs,
+                cancelled: true
+            )
         } catch {
             keepAliveTask.cancel()
             writer.flush()
@@ -238,11 +314,13 @@ public struct OpenAIHandler {
         return StreamUsage(
             promptTokens: promptTokens,
             completionTokens: completionTokens ?? outputTokens,
-            queueWaitMs: queueWaitMs
+            queueWaitMs: queueWaitMs,
+            cancelled: Task.isCancelled
         )
     }
 
-    private func makeStream(
+    private static func makeStream(
+        service: any ModelService,
         request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority,
         keepAliveTask: Task<Void, Never>,
@@ -251,7 +329,10 @@ public struct OpenAIHandler {
         eventLoop: EventLoop
     ) async -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>? {
         do {
-            return try await modelService.streamChat(request: request, priority: priority)
+            return try await service.streamChat(request: request, priority: priority)
+        } catch is CancellationError {
+            keepAliveTask.cancel()
+            return nil
         } catch SchedulerError.queueFull {
             keepAliveTask.cancel()
             SSEStream.writeError(
@@ -299,25 +380,28 @@ public struct OpenAIHandler {
         keepAliveTask: Task<Void, Never>,
         isChannelActive: @escaping @Sendable () async -> Bool
     ) async -> StreamUsage {
-        let eventStream: AsyncThrowingStream<NormalizedStreamEvent, Error>
-        do {
-            eventStream = try await modelService.streamNormalizedEvents(request: request, priority: priority)
-        } catch {
-            keepAliveTask.cancel()
-            SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
-        }
-
         let id = "chatcmpl-\(UUID().uuidString.prefix(8))"
         let created = Int64(Date().timeIntervalSince1970)
         let model = request.model
+        let service = modelService
 
         return await withTaskGroup(of: StreamUsage.self) { group in
             let toChunk: @Sendable (NormalizedStreamEvent) -> OpenAIModels.ChatCompletionChunk = {
                 Self.normalizedEventToChunk($0, id: id, created: created, model: model)
             }
             group.addTask {
+                let eventStream: AsyncThrowingStream<NormalizedStreamEvent, Error>
+                do {
+                    eventStream = try await service.streamNormalizedEvents(request: request, priority: priority)
+                } catch is CancellationError {
+                    keepAliveTask.cancel()
+                    return Self.zeroUsage
+                } catch {
+                    keepAliveTask.cancel()
+                    SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
+                    SSEStream.writeDone(context: context, eventLoop: eventLoop)
+                    return Self.zeroUsage
+                }
                 var promptTokens: Int?
                 var completionTokens: Int?
                 do {
@@ -335,23 +419,26 @@ public struct OpenAIHandler {
                     writer.writeDone()
                 } catch is CancellationError {
                     writer.flush()
+                    return StreamUsage(
+                        promptTokens: promptTokens,
+                        completionTokens: completionTokens,
+                        cancelled: true
+                    )
                 } catch {
                     keepAliveTask.cancel()
                     writer.flush()
                     SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
                     SSEStream.writeDone(context: context, eventLoop: eventLoop)
                 }
-                return StreamUsage(promptTokens: promptTokens, completionTokens: completionTokens, queueWaitMs: nil)
+                return StreamUsage(
+                    promptTokens: promptTokens,
+                    completionTokens: completionTokens,
+                    cancelled: Task.isCancelled
+                )
             }
             group.addTask {
-                while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 500_000_000)
-                    guard !Task.isCancelled else { break }
-                    if await !isChannelActive() {
-                        break
-                    }
-                }
-                return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
+                try? await Self.awaitDisconnect(isChannelActive: isChannelActive)
+                return StreamUsage(cancelled: true)
             }
             let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
             group.cancelAll()

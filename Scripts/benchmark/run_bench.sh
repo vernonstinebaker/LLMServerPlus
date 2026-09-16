@@ -18,11 +18,11 @@ set -euo pipefail
 #   CONCURRENCY (default 1 — number of simultaneous sessions per model)
 #   OUT_PREFIX (default ./results/llmserverplus-<suite>-session-benchmark)
 #   BENCHMARK_SUITE (default local; local or remote)
-#   BENCHMARK_PRESET (optional agent; composes agent-serving defaults)
+#   BENCHMARK_PRESET (optional agent or llmchat-long-context; composes defaults)
 #   MODELS (optional comma-separated model ids; overrides the selected suite)
 #   PROMPTS_FILE (optional file with exactly three prompts)
 #   SYSTEM_PROMPT_FILE (optional file containing a system prompt)
-#   PROMPT_PROFILE (default default; valid: default, large-system)
+#   PROMPT_PROFILE (default default; valid: default, large-system, llmchat-long-context)
 #   INCLUDE_REASONING (default 1; set to 0 for legacy content-only accounting)
 #   STATELESS (default 0)
 #   PASSES (default 1)
@@ -44,6 +44,8 @@ if [[ $# -gt 0 ]]; then
 fi
 
 LLMSP_BASE=${LLMSP_BASE:-"http://127.0.0.1:5801"}
+MAXTOK_WAS_SET=${MAXTOK+x}
+TIMEOUT_WAS_SET=${TIMEOUT+x}
 MAXTOK=${MAXTOK:-300}
 PAUSE=${PAUSE:-3}
 TIMEOUT=${TIMEOUT:-300}
@@ -81,8 +83,21 @@ if [[ -n "${BENCHMARK_PRESET}" ]]; then
         OUT_PREFIX="${ROOT_DIR}/results/llmserverplus-agent-preset-benchmark"
       fi
       ;;
+    llmchat-long-context)
+      MODELS="mlx-community/Qwen3.8-27B-4bit"
+      PROMPT_PROFILE="llmchat-long-context"
+      if [[ -z "${MAXTOK_WAS_SET}" ]]; then
+        MAXTOK=128
+      fi
+      if [[ -z "${TIMEOUT_WAS_SET}" ]]; then
+        TIMEOUT=30
+      fi
+      if [[ "${OUT_PREFIX}" == "${ROOT_DIR}/results/llmserverplus-${BENCHMARK_SUITE}-session-benchmark" ]]; then
+        OUT_PREFIX="${ROOT_DIR}/results/llmserverplus-llmchat-long-context-benchmark"
+      fi
+      ;;
     *)
-      printf 'BENCHMARK_PRESET must be agent when set, got: %s\n' "${BENCHMARK_PRESET}" >&2
+      printf 'BENCHMARK_PRESET must be agent or llmchat-long-context when set, got: %s\n' "${BENCHMARK_PRESET}" >&2
       exit 2
       ;;
   esac

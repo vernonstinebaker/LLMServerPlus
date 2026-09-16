@@ -87,6 +87,31 @@ This benchmark focuses on local LLM serving over an OpenAI-compatible API on mac
 """
 
 
+def llmchat_long_context_system_prompt() -> str:
+    header = """You are serving a long-context streaming regression benchmark for LLMServerPlus.
+
+Preserve the prior technical record while answering the final user request directly.
+Do not restate the record unless it is needed for the answer.
+
+"""
+    target_characters = 180_000
+    segments = []
+    character_count = 0
+    index = 0
+    while character_count < target_characters:
+        segment = (
+            "Conversation record {index:05d}: The client compared local inference latency, "
+            "streaming reliability, prompt prefill, context accounting, model routing, tool schemas, "
+            "and session behavior. Preserve the stated constraints, decisions, and unresolved questions.\n".format(
+                index=index
+            )
+        )
+        segments.append(segment)
+        character_count += len(segment)
+        index += 1
+    return header + "".join(segments)
+
+
 PROMPT_PROFILES: Dict[str, Dict[str, Any]] = {
     "default": {
         "id": "default",
@@ -98,6 +123,12 @@ PROMPT_PROFILES: Dict[str, Dict[str, Any]] = {
         "id": "large-system",
         "description": "Three-turn session benchmark with a long backend-style system prompt.",
         "system_prompt": LARGE_SYSTEM_PROMPT,
+        "prompts": DEFAULT_PROMPTS,
+    },
+    "llmchat-long-context": {
+        "id": "llmchat-long-context",
+        "description": "Three-turn session benchmark with a synthetic roughly 45k-token LLMChat-scale system context.",
+        "system_prompt": llmchat_long_context_system_prompt(),
         "prompts": DEFAULT_PROMPTS,
     },
 }

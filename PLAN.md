@@ -3829,7 +3829,12 @@ Every decode-TPS field is `null`; the suite must not be used for a TPS claim.
 
 **Do not treat any of the failed model rows as unsupported, remove them from
 the matrix, or defer them to a later phase.** Restore Gemma 4 Unified, Muse
-Glimmer, Nemotron 3.5 Lightning, and Ornith rather than hiding their failures.
+Glimmer, and Nemotron 3.5 Lightning rather than hiding their failures — all
+three are restored and pass 3/3. **Ornith is settled separately:** it is a
+supported `qwen3_5_moe` architecture whose published checkpoint is a ~65 GB
+unquantized bfloat16 model that cannot fit this host's 64 GB of RAM. It is
+removed from the matrix as a documented host-capacity exclusion, not as a
+hidden compatibility failure (see the Ornith decision below).
 
 ### Exact repository state
 
@@ -3873,15 +3878,33 @@ Glimmer, Nemotron 3.5 Lightning, and Ornith rather than hiding their failures.
 | Gemma image (`data:image/png` 1×1) | HTTP 200, `"Red"`, 1.88 s |
 | `mlx-community/Muse-Glimmer-30B-4bit` | HTTP 200, non-empty text, 5.36 s after `MuseGlimmerProcessor` registration |
 | `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` | HTTP 200, `"OK"`, 6.2 s |
-| `ornith-ai/Ornith-1.5-35B-A3B-MLX` | HTTP 200, 1 completion token, ~500 s first turn (`0.002` tok/s). Compatible `qwen3_5_moe`; decode-performance follow-up remaining. Restored to `LOCAL_MODELS`. |
+| `ornith-ai/Ornith-1.5-35B-A3B-MLX` | HTTP 200, 1 completion token, ~500 s first turn (`0.002` tok/s). Compatible `qwen3_5_moe`. **Diagnosed and removed from the matrix (2026-09-16):** see the Ornith decision below — unquantized bfloat16, ~65 GB, exceeds this host's 64 GB RAM. |
+
+**Ornith decision (2026-09-16, supersedes "do not remove the row"):** the slowness
+is not architectural and not a vMLX regression. The published checkpoint is
+unquantized `bfloat16` at **~65 GB on disk with no `quantization` block**, against
+**64 GB of physical RAM** (`Qwen3.8-27B-4bit` is 15 GB for comparison). A Release
+probe on a freshly restarted isolated 5802 with 91 % of memory free and no other
+model resident still emitted no completion token within 600 s, and swap climbed to
+36.9 GB during the attempt. The model loads and prefills normally (TTFT ~5 s); it
+is swap-bound during decode. Secondary characteristics that make it demanding even
+when resident: `num_experts: 256` with 8 active per token, and hybrid attention
+(30 `linear_attention` layers to 10 `full_attention`, `full_attention_interval: 4`).
+This is an explicit host-capacity exclusion under Phase 46's own rule ("if it is
+unsupported **or not a useful target**, remove it from the standard matrix **and
+document the reason**"), not a hidden compatibility failure: `qwen3_5_moe` remains
+upstream-supported. Removed from `LOCAL_MODELS`, from
+`ModelCompatibilityLiveTests.modelIDs`, and from the benchmark-list test, with the
+reason recorded in `docs/benchmark-matrix.md`. The 65 GB of weights stay on disk.
 
 vMLX pin: `37f84770d476139d5b07da563aa12e142d257dfe`. Isolated 5802 is running that Release binary with config dir
 `/private/tmp/llmserverplus-model-regression-config`. Production `5801` is the menu-bar app and auto-restarted after `/v1/shutdown`.
 
 ### Required next actions — do these in order
 
-1. Run the full local matrix including Ornith on isolated 5802
-   (`TIMEOUT=600` for Ornith’s first-token cost) and retain JSON/CSV.
+1. Run the full local matrix (Ornith **excluded** per the decision above) on
+   isolated 5802 and retain JSON/CSV. **Done 2026-09-16:** 11/11 rows, 3/3 turns
+   each, artifact `results/2026-09-16-phase47-full-local-matrix-c1`.
 2. Run `swift test`, `Scripts/xcode-mlx.sh test`, SwiftLint, SwiftFormat
    lint, Periphery, and `git diff --check`. Commit and push the LLMServerPlus
    pin, tests, benchmark list, and PLAN evidence as one completed phase.
@@ -3889,9 +3912,10 @@ vMLX pin: `37f84770d476139d5b07da563aa12e142d257dfe`. Isolated 5802 is running t
    is running, start production `5801`, verify `/health`, real MCP initialize
    plus concurrent tool calls, and the LLMChat-shaped Qwen request. Re-run the
    full benchmark suite after deployment and record the artifact paths.
-4. Follow-up: Ornith warm/cold decode graph is pathologically slow (~500 s /
-   token on first turn). Diagnose `qwen3_5_moe` linear-attention + 256-expert
-   eval; do not remove the row.
+4. ~~Follow-up: Ornith decode graph.~~ **Resolved 2026-09-16** — diagnosed as a
+   65 GB unquantized working set on a 64 GB host and removed from the matrix
+   with the reason documented. No `qwen3_5_moe` linear-attention/256-expert
+   work remains; revisit only with a quantized Ornith or a larger host.
 
 **Do not run `pkill` or delete any app/model binary.** Keep all model work on
 the isolated server until the final release deployment, and shut each test

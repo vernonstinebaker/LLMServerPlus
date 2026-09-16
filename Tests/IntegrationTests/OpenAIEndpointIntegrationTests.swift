@@ -193,6 +193,40 @@ struct OpenAIEndpointIntegrationTests {
         #expect(body.contains("[DONE]"))
     }
 
+    @Test("normalized streaming reports usage in the terminal chunk")
+    func normalizedStreamingReportsUsage() async throws {
+        let service = EndpointModelService(
+            models: [],
+            normalizedEvents: [
+                .content("stream ok"),
+                .finish(reason: "stop"),
+                .usage(promptTokens: 4096, completionTokens: 128)
+            ]
+        )
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "mlx-community/test-model",
+            messages: [.init(role: "user", content: .text("Hi"))],
+            stream: true,
+            includeReasoning: true
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let body = try #require(String(data: data, encoding: .utf8))
+
+        #expect(http.statusCode == 200)
+        #expect(body.contains("stream ok"))
+        #expect(body.contains(#""prompt_tokens":4096"#))
+        #expect(body.contains(#""completion_tokens":128"#))
+    }
+
     @Test("LLMChat-shaped large-context stream returns headers and first data before client timeout")
     func llmChatShapedStreamingReturnsPromptly() async throws {
         let service = EndpointModelService(
@@ -563,6 +597,7 @@ private actor EndpointModelService: ModelService {
     let models: [ModelInfo]
     let runtimeDiagnostics: LocalRuntimeDiagnostics
     let streamBehavior: EndpointStreamBehavior
+    let normalizedEvents: [NormalizedStreamEvent]?
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
     private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
@@ -575,11 +610,13 @@ private actor EndpointModelService: ModelService {
             streamMode: .scopedNewStream,
             appliedWiredLimitMB: nil
         ),
-        streamBehavior: EndpointStreamBehavior = .immediate
+        streamBehavior: EndpointStreamBehavior = .immediate,
+        normalizedEvents: [NormalizedStreamEvent]? = nil
     ) {
         self.models = models
         self.runtimeDiagnostics = runtimeDiagnostics
         self.streamBehavior = streamBehavior
+        self.normalizedEvents = normalizedEvents
     }
 
     func listModels() async -> [ModelInfo] {
@@ -674,6 +711,27 @@ private actor EndpointModelService: ModelService {
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
         try await streamChat(request: request, priority: .normal)
+    }
+
+    func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
+        try await streamNormalizedEvents(request: request, priority: .normal)
+    }
+
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        lastRequest = request
+        lastPriority = priority
+        let events = normalizedEvents ?? [.content("stream ok"), .finish(reason: "stop")]
+        return AsyncThrowingStream { continuation in
+            for event in events {
+                continuation.yield(event)
+            }
+            continuation.finish()
+        }
     }
 
     func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {

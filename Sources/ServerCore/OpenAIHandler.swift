@@ -326,7 +326,6 @@ public struct OpenAIHandler {
                         if case let .usage(p, c, _, _) = event {
                             promptTokens = p
                             completionTokens = c
-                            continue
                         }
                         let chunk = toChunk(event)
                         guard let json = try? JSONCoding.encodeString(chunk) else { break }
@@ -394,10 +393,19 @@ public struct OpenAIHandler {
                 id: id, created: created, model: model,
                 choices: [.init(index: 0, delta: .init(), finishReason: reason ?? "stop")]
             )
-        case .usage:
+        case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
             OpenAIModels.ChatCompletionChunk(
                 id: id, created: created, model: model,
-                choices: []
+                choices: [],
+                usage: .init(
+                    promptTokens: promptTokens,
+                    completionTokens: completionTokens,
+                    totalTokens: promptTokens + completionTokens,
+                    xLoopDetected: loopDetected ? true : nil,
+                    promptTokensDetails: cachedTokens > 0
+                        ? .init(cachedTokens: cachedTokens)
+                        : nil
+                )
             )
         }
     }

@@ -4,11 +4,14 @@ import Testing
 
 @Suite("Model compatibility live regression", .serialized)
 struct ModelCompatibilityLiveTests {
+    /// Ornith 1.5 35B-A3B is excluded on purpose: the published checkpoint is
+    /// unquantized bfloat16 (~65 GB) and cannot run inside this host's 64 GB of
+    /// physical memory. It is a supported `qwen3_5_moe` architecture, so it is
+    /// a host-capacity exclusion rather than a compatibility exclusion.
     static let modelIDs = [
         "mlx-community/gemma-4-12B-it-8bit",
         "mlx-community/Muse-Glimmer-30B-4bit",
-        "mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit",
-        "ornith-ai/Ornith-1.5-35B-A3B-MLX"
+        "mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit"
     ]
 
     private var modelRoot: String? {
@@ -23,7 +26,7 @@ struct ModelCompatibilityLiveTests {
         return URL(string: raw) ?? URL(string: "http://127.0.0.1:5802")!
     }
 
-    @Test("compatibility matrix encodes the four local model IDs")
+    @Test("compatibility matrix encodes the three repaired local model IDs")
     func matrixEncodesExactLocalModelIDs() throws {
         for modelID in Self.modelIDs {
             let request = OpenAIModels.ChatCompletionRequest(

@@ -18,6 +18,38 @@ LLMServerPlus is a focused macOS application that serves local MLX models and pr
 
 **Audit the codebase first.** Before writing an implementation plan or phased upgrade document, search the codebase for every feature you intend to add. Use `grep`, `glob`, and file reads to verify whether each feature already exists, has existing tests, or is already wired end-to-end. Library changelogs and "new feature" lists are not feature gaps — they describe what the library added, not what this project is missing. Only plan work for features that are actually absent. If a feature already exists, note it as "already implemented" and move on — do not create implementation phases for it.
 
+## Upstream Preference (required)
+
+Prefer upstream code over locally maintained work, and prefer upstream default
+branches over old pins. Before writing or keeping any local workaround, shim,
+fork patch, or reimplementation, verify upstream does not already provide it.
+
+1. **Check upstream before building local.** Before writing code that
+   compensates for a dependency gap, fetch the upstream default branch and diff
+   it against the pin:
+   `git -C <checkout> fetch <upstream> && git -C <checkout> log --oneline <pin>..<upstream>/<branch>`.
+   Capabilities that were missing months ago are frequently shipped now.
+2. **Keep pins close to upstream.** Divergence is allowed only when it buys
+   something upstream lacks. Record exactly what, and re-check the divergence on
+   every pin move. The vMLX fork exists solely for BatchEngine, CacheCoordinator,
+   and DFlash/DDTree; everything else should come from upstream.
+3. **Delete local work upstream has absorbed.** Local code that exists only
+   because upstream lacked a capability is debt, not an asset. On any dependency
+   bump, diff the old and new upstream trees and remove the corresponding local
+   workaround, compat shim, or reimplementation together with its tests. Leave a
+   dated note naming the upstream commit that replaced it.
+4. **Never delete local code just to silence a failure.** Removing a workaround
+   is correct only when upstream genuinely covers the behaviour — prove it with a
+   test or a live probe first, and say so in the commit message.
+5. **Record every surviving divergence.** Each remaining fork patch or local
+   shim needs a stated reason and an exit condition, in `PLAN.md` or `docs/`.
+   Prefer upstream-shaped ports: file-for-file with upstream naming, adaptations
+   confined to marked compat shims.
+
+Worked example (2026-09-16): `StandaloneMTPDrafterLoader` and the `traits: []`
+opt-out were both local accommodations for dependency gaps. Check upstream before
+reintroducing either.
+
 ## Definition of Done
 
 A task is **not done** until all of the following are true:
@@ -161,7 +193,7 @@ The current local inference dependencies are:
 
 - MLX-Swift: official `ml-explore/mlx-swift` pinned at exact revision `ea8a179690170ca891a97bc0473198ab1ecda5f4` (upstream `main`: merged PR #450 with vendored MLX v0.32.2, plus the wired-memory ticket-lifecycle fix #471, the compiled-function deadlock/compiler-cache race fix #461, and the `StreamOrDevice.stream(_:)` fix #463). No tagged release contains these yet (latest tag `0.31.6`); bump the revision pin when a release lands.
 - vMLX: `vernonstinebaker/vmlx-swift-lm` at `8616f2e86f8a2b3f525eaed0df617f0c71d075eb` on `llmserverplus/2026-09-upstream-sync` = the `1a0d059` packed-stateful-decode line + `ml-explore/mlx-swift-lm` main through 2026-09-11 (RotatingKVCache wrap-aware trim, cooperative-worker fix, compiled-decode compile state, Gemma 4 VLM softcapping, LoRA metadata discovery) + the MLX advance cherry-picked from vMLX PR #8. **The remote fork branch `llmserverplus/2026-09-upstream-sync` must never be deleted or force-pushed — `main` pins its `8616f2e` revision.** Distributed/shim targets stay dropped; batch-execution serialization from PR #8 was intentionally not taken. It keeps the required BatchEngine, CacheCoordinator, and DFlash/DDTree delta, `qwen3_5`-family MTP speculative decoding (used by Qwen 3.6 and 3.8), protocol-aware thinking budgets, rejected tool-call events, tied-embedding sanitization, and video `UserInput`. Official DFlash exists for Qwen 3.5 and 3.6. Qwen 3.8 DFlash 2 is ported (Phase 29, in progress): requestable via `draft_strategy: dflash2`, but NOT production-ready — the lossless gate (greedy output == plain decode) has not passed yet; see PLAN Phase 29. Native Qwen 3.8 MTP remains the supported speculative path. Rollback pin: `9e80b75d51707b4db0b532d5116bab88306dfa7c` with mlx-swift `0.31.6` (the pre-migration pair).
-- LLMServerPlus opts out of vMLX's default-enabled `FoundationModelsIntegration` trait (`Package.swift` `traits: []`); the deferred `MLXFoundationModels` target (Foundation Models backend) is not built. Re-enable only if that work is reactivated and the fork compiles against the then-current FoundationModels API.
+- `FoundationModelsIntegration`: the fork declares that trait default-on, but LLMServerPlus depends only on `MLXLLM`, `MLXVLM`, `MLXLMCommon`, `MLXEmbedders`, and `MLXHuggingFace`, so the gated `MLXFoundationModels` target is never built and needs no opt-out. **Do not add `traits: []` to the vMLX dependency** — SwiftPM rejects it on this line with `Disabled default traits ... that declares no traits. ... fatalError`, which breaks every build (fixed 2026-09-16, `e1f3628`). Revisit only if the Foundation Models backend work (deferred Phase 9/10) is reactivated.
 
 Migration status (closed 2026-09-13, merge `19702c4`): the MLX-Swift PR #450 gate was met 2026-09-01; vMLX PR #8 was re-pointed at official mlx-swift, then closed without merge on 2026-09-13 — the `osaurus-ai/vmlx-swift-lm` repository has been inactive since May 2026 and is **no longer tracked**. All PR #8 content entered this project through the reconciliation branch and is validated by the full gate battery (`swift test` + `Scripts/xcode-mlx.sh test`, 302/302 + 10/10 live including `MetalStreamOwnershipTests`).
 

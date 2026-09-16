@@ -304,7 +304,8 @@ product decision before starting.
 | **44** | **Complete** | **Regression** | Restore stateless MCP client initialization and OpenCode remote compatibility | Committed 2026-09-16 |
 | **45** | **Complete (server safety)** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
 | **46** | **Complete** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
-| **47** | **In Progress** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
+| **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
+| **48** | **In Progress** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3776,7 +3777,7 @@ whether Ornith 1.5/35B remains a supported local-matrix target.
 
 ## Phase 47: vMLX-Head Compatibility Regression Closure
 
-Status: **In Progress**
+Status: **Complete** (2026-09-16, `e1f3628`, released as v0.8.1)
 
 Goal: resolve every failure in the current full local matrix that was introduced
 by moving from the reconciliation fork to vMLX head, or remove a genuinely
@@ -3816,10 +3817,147 @@ Every decode-TPS field is `null`; the suite must not be used for a TPS claim.
 - [x] Muse Glimmer: architecture was already restored; missing
   `MuseGlimmerProcessor` registration was the remaining 500. Isolated 5802
   Release one-turn returned HTTP 200 with non-empty assistant text in 5.36 s.
-- [ ] Re-run the full matrix. It passes only when every retained row succeeds;
+- [x] Re-run the full matrix. It passes only when every retained row succeeds;
   explicitly list intentionally unsupported/excluded rows and preserve the
   JSON/CSV artifact. Then run `swift test`, `Scripts/xcode-mlx.sh test`, lint,
   format, Periphery, build, deploy, live `/mcp` check, commit, and push.
+
+### Phase 47 resolution (2026-09-16)
+
+Three regressions were found and fixed, and one row was removed as a documented
+host-capacity exclusion.
+
+1. **Build was broken at HEAD.** `7bf9d4b` added `traits: []` to the vMLX
+   dependency. SwiftPM rejects that on this line with
+   `Disabled default traits ... that declares no traits. ... fatalError`, so no
+   build could run. Removed. The `FoundationModelsIntegration` opt-out it encoded
+   was unnecessary anyway: LLMServerPlus depends only on `MLXLLM`, `MLXVLM`,
+   `MLXLMCommon`, `MLXEmbedders`, and `MLXHuggingFace`, and the gated
+   `MLXFoundationModels` target is absent from the Release products. `AGENTS.md`
+   now records this so the opt-out is not blindly re-added.
+2. **Streaming responses never carried `usage`.** `OpenAIHandler.streamNormalized`
+   matched the backend's `.usage` event, recorded it for its own log line, then
+   `continue`d without writing a chunk; `normalizedEventToChunk` also mapped
+   `.usage` to a chunk with no usage payload. Consequences: every benchmark row
+   reported `decode_toks_per_s = n/a`, so the release's TPS claim was
+   unverifiable, and clients such as LLMChat persisted zero tokens for every
+   message. The terminal chunk now carries usage (plus `prompt_tokens_details`
+   and `x_loop_detected` when they apply). Verified by a new endpoint test and by
+   a live LLMChat-shaped request returning `prompt_tokens: 58,
+   completion_tokens: 33`.
+3. **Model compatibility restored and proven.** Full local matrix, isolated
+   Release 5802 at the rolled-back pin `104332b`: **11/11 rows, 3/3 turns each**,
+   including the three rows that failed at `ede468f`
+   (`gemma-4-12B-it-8bit`, `Muse-Glimmer-30B-4bit`,
+   `Nemotron-3.5-Lightning-30B-A3B-4bit`). The rollback to the official-shaped
+   pin did not re-break them. Post-deployment re-run on isolated 5803
+   (`results/2026-09-16-v081-full-local-matrix-c1`, v0.8.1): **11/11 rows, 3/3
+   turns, and every row now reports decode tok/s** — GLM 15.5, Nemotron Nano 7.3,
+   Phi-4 mini 29.2, Phi-4 reasoning plus 12.5, Gemma 4 12B 8.7, Gemma 4 31B 8.2,
+   Muse Glimmer 9.7, Nemotron 3.5 Lightning 18.8, Qwen 3.6 11.1, Qwen 3.8 10.7,
+   Ternary Bonsai 62.0. Treat these as single-run figures on a host that was not
+   fully idle; they are evidence that TPS is measurable again, not a new
+   performance baseline.
+4. **Ornith removed as a documented exclusion** — see the Ornith decision in the
+   handoff section. ~65 GB unquantized bfloat16 against 64 GB of RAM.
+
+Excluded rows, stated explicitly: Ornith (host capacity, not compatibility).
+Every other previously-failing row now succeeds.
+
+Validation: `swift test` (317 tests / 36 suites),
+`Scripts/xcode-mlx.sh test` (10/10 live including `LiveInferenceIntegrationTests`),
+`swiftlint --strict` (0 violations), `swiftformat --lint .` (clean),
+`Scripts/periphery-isolated.sh` (exit 0), `git diff --check` (clean), Python
+benchmark tests (3/3). Deployed as v0.8.1 (`e1f3628`) to
+`/Applications/LLMServerPlusUI.app` with the 0.8.0 bundle backed up; production
+5801 verified `/health`, 8/8 concurrent MCP `initialize`, and a live
+LLMChat-shaped Qwen request. Release is ad-hoc signed — no Developer ID
+certificate is present in this keychain, so notarization was not possible.
+
+### 2026-09-16 — Agent session
+
+Status: Complete
+Decisions: approved removing `traits: []`; approved always emitting the terminal
+usage chunk (clients may ignore chunks with an empty `choices` array); approved
+removing Ornith as a host-capacity exclusion under Phase 46's documented-removal
+rule; rejected notarizing (no Developer ID available).
+Changed files: `Package.swift`, `Sources/ServerCore/OpenAIHandler.swift`,
+`Tests/IntegrationTests/OpenAIEndpointIntegrationTests.swift`,
+`Tests/IntegrationTests/ModelCompatibilityLiveTests.swift`,
+`Scripts/benchmark/run_bench.sh`, `Scripts/benchmark/test_benchmark_models.py`,
+`API.md`, `docs/benchmark-matrix.md`, `AGENTS.md`, `PLAN.md`.
+Live server: isolated 5803 with config dir
+`/private/tmp/llmserverplus-model-regression-config`; production 5801 running the
+deployed v0.8.1 build.
+External state: vMLX pin `104332b`; mlx-swift `ea8a1796` (3 commits behind
+upstream `2bebe4e9`); upstream `ml-explore/mlx-swift-lm` at `c6446cf`.
+Next action: Phase 48 (upstream convergence cleanup).
+Blocker: another agent (Cursor worker) launches servers on 5802 in this same
+checkout; use 5803+ for isolated work until that is resolved.
+
+---
+
+## Phase 48: Upstream Convergence Cleanup
+
+Status: **In Progress**
+
+Goal: remove locally developed work that upstream now covers, and move the
+dependency pins back toward upstream default branches. Driven by the
+**Upstream Preference** rule now in `AGENTS.md`.
+
+### Audit performed 2026-09-16
+
+Against upstream `ml-explore/mlx-swift-lm` `c6446cf` (2026-09-15) and
+`ml-explore/mlx-swift` `2bebe4e9` (2026-09-14):
+
+| Capability | upstream `c6446cf` | pinned fork `104332b` |
+| --- | --- | --- |
+| `gemma4_unified` | yes (11 files) | yes (11) |
+| `muse_glimmer` | yes (5) | yes (5) |
+| `nemotron_h` | yes (4) | yes (4) |
+| `qwen3_5_moe` | yes (14) | yes (14) |
+| `layers_block_type` | 1 file | 3 files (fork adds the Lightning decode fix + MTP sanitize + tests) |
+| `MTPDrafter` | yes (18) | yes (18) |
+| `BatchEngine` | **no (0)** | yes (2) |
+
+The fork's merge-base with upstream is `604fae7` (2026-09-11) and the diff is
+102 files, +5,932/−7,239 — the deletions are mostly upstream additions we do not
+carry (tool-calling infrastructure, `ToolSchemaValidator`,
+`ToolCallProcessorStreaming`, `XMLFunctionParser`). **The fork is justified by
+`BatchEngine` alone** (plus DFlash/DDTree and the Nemotron Lightning fix).
+`mlx-swift` is only 3 commits behind upstream.
+
+### TDD/checklist
+
+- [ ] **`StandaloneMTPDrafterLoader` (top candidate for deletion).**
+      `Sources/Inference/StandaloneMTPDrafterLoader.swift` reimplements, almost
+      line for line, upstream's `MTPDrafterModelFactory._load`: read
+      `config.json`, decode `BaseConfiguration`, create the model through the
+      type registry, load weights with `perLayerQuantization`, then build
+      `ModelConfiguration(directory:tokenizerSource:nil,defaultPrompt:"")` and
+      wrap it in `MTPDrafterContainer`. It was added by `7bf9d4b` because the
+      rolled-back pin was believed to lack MTP drafter APIs; it does not.
+      Differences to reconcile before deleting: the local `makeDrafter(...)` model
+      construction and `loadPrefixedWeights` (which prefixes `mtp.` keys).
+      Gate: load the real `mlx-community/Qwen3.8-27B-MTP-4bit` sidecar through
+      `MTPDrafterModelFactory` alone and confirm an equivalent container, then
+      delete the loader and its tests.
+- [ ] Bump `mlx-swift` from `ea8a1796` to a current upstream revision (only 3
+      commits behind) and re-run the full gate.
+- [ ] Rebase/advance the fork's `2026-09-upstream-sync` line onto current
+      upstream `main` so the tool-calling and VLM work upstream has shipped is
+      carried again; re-run the full matrix afterwards.
+- [ ] Re-check every remaining local compat shim against upstream and delete any
+      that upstream now covers, recording the upstream commit that replaced each.
+- [ ] Keep `BatchEngine`, `CacheCoordinator`, DFlash/DDTree, and the Nemotron
+      Lightning fix as the only documented fork divergences, each with an exit
+      condition.
+
+### Acceptance and handoff
+
+- [ ] No local code duplicates an upstream capability; every surviving
+      divergence is listed with a reason and an exit condition.
+- [ ] Full gate green and full local matrix re-run after any pin move.
 
 ---
 

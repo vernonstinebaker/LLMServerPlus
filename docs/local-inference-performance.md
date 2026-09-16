@@ -205,6 +205,84 @@ Conclusion:
 
 - treat specific low-level claims as unverified at the app layer until they show up as repeatable benchmark wins in this repo.
 
+## Third-Party Comparison: mlx-serve 26.9.3 (2026-09-16)
+
+Head-to-head against mlx-serve 26.9.3 (Zig, single prebuilt binary, no install)
+on `mlx-community/Qwen3.8-27B-4bit`, same host (M4 Pro, 64 GB), same harness
+(`Scripts/benchmark/benchmark_models.py`, profile `default`, `max_tokens` 300,
+concurrency 1, session-reuse). Artifacts: `results/2026-09-16-mlxserve-compare-*`.
+
+mlx-serve serves the same weights under the same model id and tolerates the
+harness's non-standard `session_id` / `include_reasoning` fields, so the existing
+harness drives it unmodified through `--base-url`.
+
+### Outcome
+
+- Warm TTFT (turns 2-3): mlx-serve `3846-3885 ms` vs `llmserverplus`
+  `4638-4793 ms` — mlx-serve about 18% lower
+- Decode throughput: parity. Per-turn decode excluding TTFT, `61.9-70.7` vs
+  `61.0-74.8` chars/s — ranges overlap
+- Total on equal-length turns (1-2): mlx-serve `22.8-25.3 s` vs `26.2-31.3 s`
+  (about 8-18% lower)
+- Not replacement-grade: the gap sits inside `llmserverplus`'s own stored spread
+  for this model (`27244-33515 ms` on identical config)
+
+The pooled-total comparison reads `-29%`, but that is mostly an artifact. On
+turn 3 mlx-serve emits ~470 chars while `llmserverplus` emits ~1430 (its turns
+hit the 300-token cap). Compare only turns 1-2, where output length is within
+about 10%.
+
+### Where the gap actually comes from
+
+Warm TTFT versus prompt length, `max_tokens=1`, prefix cache defeated with
+unique prompt openings, per-size shape warmup discarded:
+
+| prompt tokens | mlx-serve | llmserverplus | ratio |
+|---:|---:|---:|---:|
+| 231 | 2911 ms | 3241 ms | 1.11 |
+| 836 | 8359 ms | 8871 ms | 1.06 |
+| 3146 | 28219 ms | 30985 ms | 1.10 |
+| 9416 | 84987 ms | 102505 ms | 1.21 |
+
+Linear fit: mlx-serve `8.94 ms/token` (112 tok/s), `llmserverplus`
+`10.87 ms/token` (92 tok/s). Slope ratio `1.22`; intercept is ~0 and comparable.
+
+The gap is prefill throughput, not fixed per-request overhead.
+
+### Ruled out
+
+- Prefix-cache reach (`maxPrefixKeyTokens: 512`). Defeating the prefix cache did
+  not close the gap — it persisted and scaled with prompt tokens.
+- Tokenize / chat-template caching. Same reasoning: a caching difference would
+  appear as a constant offset, not a slope.
+- PLD. mlx-serve's `--no-pld` is indistinguishable from its shipping defaults
+  (`70.6` vs `71.5` chars/s).
+
+### Not available on the other side
+
+mlx-serve reports `mtp_available: false` for this checkpoint. Its `--drafter`
+covers DFlash and Gemma-assistant only; native MTP needs an in-model-dir
+`mtp.safetensors` sidecar with `mtp.*`-prefixed keys, while the standalone
+`mlx-community/Qwen3.8-27B-MTP-4bit` ships unprefixed keys (`fc.weight`,
+`layers.0.*`). No mlx-serve arm corresponds to our MTP baseline.
+
+### Suggested order of investigation
+
+1. Long-context correctness: `2026-09-16-phase45-qwen-long-context-{guarded,head}`
+   both report `0/1` sessions succeeded. Likely a bigger available win than a
+   20% prefill gap.
+2. Prefill chunking in vMLX. mlx-serve defaults `--prefill-chunk 8192`; the gap
+   is 6-11% below that boundary and 21% above it (9416 tokens). Suggestive only
+   (n=4, noisy at 836 tokens), but it is the one engine-level knob that is cheap
+   to test and directly A/B-able with the same sweep.
+3. Whatever survives chunking is 4-bit matmul/attention prefill efficiency —
+   upstream `mlx-swift`, cherry-pick territory under the quarry-do-not-pin
+   policy in `AGENTS.md`.
+
+Caveats: n=3-4 per point; chars/s used as a token proxy because mlx-serve does
+not return `usage` in SSE without `stream_options`; both engines prefill at only
+about 8x their decode rate, so there is headroom on both sides.
+
 ## Bottom Line
 
 The benchmark-backed outcome remains narrower than the broad dependency-level claims.

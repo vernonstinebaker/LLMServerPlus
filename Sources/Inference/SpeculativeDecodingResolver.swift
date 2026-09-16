@@ -149,15 +149,69 @@ public struct SpeculativeDecodingResolver {
     }
 
     private func resolveMTP(
-        targetModelID _: String,
-        blockSize _: Int,
-        modelsDirectory _: String,
+        targetModelID: String,
+        blockSize: Int,
+        modelsDirectory: String,
         profile: SpeculativeDecodingProfile,
-        adapterModelID _: String? = nil,
-        cachedListing _: [ModelInfo]? = nil,
-        configuredDrafter _: String? = nil
+        adapterModelID: String? = nil,
+        cachedListing: [ModelInfo]? = nil,
+        configuredDrafter: String? = nil
     ) -> SpeculativeDecodingResolution {
-        fallback(profile: profile, reason: "MTP is unavailable in the current vMLX runtime")
+        guard
+            let targetURL = modelURL(for: targetModelID, in: modelsDirectory),
+            discovery.isValidModel(at: targetURL) else
+        {
+            return fallback(profile: profile, reason: "target model is unavailable for speculative decoding")
+        }
+        if discovery.mtpHiddenLayerCount(at: targetURL) > 0 {
+            return .init(
+                profile: profile,
+                strategy: .mtp(blockSize: blockSize),
+                drafterPath: targetURL.path
+            )
+        }
+        if let adapterModelID {
+            guard
+                let adapterURL = modelURL(for: adapterModelID, in: modelsDirectory),
+                discovery.isValidModel(at: adapterURL),
+                discovery.isMTPDrafter(at: adapterURL) else
+            {
+                return fallback(profile: profile, reason: "request MTP adapter is missing or invalid")
+            }
+            return .init(
+                profile: profile,
+                strategy: .mtp(blockSize: blockSize),
+                drafterPath: adapterURL.path
+            )
+        }
+        if
+            let configuredDrafter,
+            let configuredURL = mtpURL(for: configuredDrafter, in: modelsDirectory)
+        {
+            return .init(
+                profile: profile,
+                strategy: .mtp(blockSize: blockSize),
+                drafterPath: configuredURL.path
+            )
+        }
+        if
+            let adapterID = discovery.draftModelCandidates(
+                for: targetModelID,
+                at: modelsDirectory,
+                listing: cachedListing
+            ).first(where: { candidate in
+                guard let url = modelURL(for: candidate, in: modelsDirectory) else { return false }
+                return discovery.isMTPDrafter(at: url)
+            }),
+            let adapterURL = modelURL(for: adapterID, in: modelsDirectory)
+        {
+            return .init(
+                profile: profile,
+                strategy: .mtp(blockSize: blockSize),
+                drafterPath: adapterURL.path
+            )
+        }
+        return fallback(profile: profile, reason: "target model does not declare MTP layers")
     }
 
     private func resolve(
@@ -222,6 +276,19 @@ public struct SpeculativeDecodingResolver {
         case .mtp: .mtp(blockSize: blockSize)
         case .off: nil
         }
+    }
+
+    private func mtpURL(for drafter: String, in modelsDirectory: String) -> URL? {
+        let candidates = [
+            drafterURL(drafter, isModelID: false, in: modelsDirectory),
+            modelURL(for: drafter, in: modelsDirectory)
+        ]
+        for url in candidates.compactMap(\.self) {
+            if discovery.isValidModel(at: url), discovery.isMTPDrafter(at: url) {
+                return url
+            }
+        }
+        return nil
     }
 
     private func modelURL(for modelID: String, in modelsDirectory: String) -> URL? {

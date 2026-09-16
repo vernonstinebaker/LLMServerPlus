@@ -27,19 +27,19 @@ Current branch: `main`.
 Current runtime pair:
 
 - MLX-Swift: `ml-explore/mlx-swift` pinned at exact revision
-  `ea8a179690170ca891a97bc0473198ab1ecda5f4` (official main: PR #450 with
-  vendored MLX core `v0.32.2`, plus #461 deadlock/compiler-cache race fix,
-  #463 `StreamOrDevice` fix, #471 wired-memory cancellation fix). No tagged
-  release contains these yet (latest remains `0.31.6`).
+  `ea8a179690170ca891a97bc0473198ab1ecda5f4`.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `ad4768913e3e2cdfa1ed514b390899340a9aaf1e` on fork `main` (2026-09-16).
-  Rollback remains `9e80b75d51707b4db0b532d5116bab88306dfa7c` with MLX-Swift
-  `0.31.6`. The update removes the former MTP and thinking-budget runtime APIs
-  plus speculative acceptance telemetry. LLMServerPlus therefore accepts
-  legacy MTP requests only as a diagnosed plain-decoding fallback, rejects
-  `thinking_budget` rather than silently ignoring it, and reports unavailable
-  acceptance fields as `nil`. DFlash/DDTree and ordinary tool/reasoning calls
-  use the new high-level vMLX generation API.
+  `104332b5a0356a4de1dd727de719e1821545571e` on
+  `llmserverplus/2026-09-upstream-sync` (official-shaped: mlx-swift-lm
+  through 2026-09-11 plus BatchEngine/DFlash). **Do not pin fork `main` /
+  vMLX HEAD.** That line dropped `gemma4_unified`, `muse_glimmer`, MTP
+  drafter APIs, and thinking budgets. Official `ml-explore/mlx-swift-lm`
+  (`c6446cf`, 2026-09-15) already ships Gemma Unified + Muse Glimmer +
+  processors; it does **not** ship BatchEngine/DFlash, so it is not a
+  drop-in. Nemotron Lightning's `layers_block_type` is a small documented
+  delta on the 104332b line (official NemotronH still requires
+  `hybrid_override_pattern` only). Rollback of the 2026-09-16 HEAD jump
+  restores those APIs. Keep MCP/long-context server fixes.
 
 Recent validation:
 

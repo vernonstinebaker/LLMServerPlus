@@ -14,7 +14,7 @@ struct DFlashV1DDTreeLiveValidationTests {
         _ backend: MLXGenerationBackend, modelPath: String, modelName: String,
         messages: [OpenAIModels.ChatMessage], parameters: GenerationParameters
     ) async throws -> String {
-        let stream = backend.generate(
+        let stream = try await backend.generate(
             requestId: "v1-validation",
             modelPath: modelPath,
             modelName: modelName,

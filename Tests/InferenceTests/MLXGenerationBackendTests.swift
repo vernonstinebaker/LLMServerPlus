@@ -157,66 +157,65 @@ struct MLXGenerationBackendTests {
         #expect(await !defaultMultiSlot._testShouldEnableCompiledBatchDecode())
     }
 
-    @Test("plain AR uses BatchEngine while speculative strategies use direct dispatch")
+    @Test("plain AR uses BatchEngine while speculative and thinking strategies use direct dispatch")
     func batchEngineRoutingCharacterization() {
         // Plain AR — no strategy, no thinking budget — takes the BatchEngine
         // path at any slot count (the engine is created with
         // maxBatchSize = maxConcurrentInferenceSlots).
         #expect(
-            !MLXGenerationBackend.routesToDirectGeneration(draftStrategy: nil)
+            !MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: nil,
+                thinkingBudgetTokens: nil
+            )
         )
         #expect(
             !MLXGenerationBackend.routesToDirectGeneration(
-                draftStrategy: .autoregressive(numDraftTokens: 4)
+                draftStrategy: .autoregressive(numDraftTokens: 4),
+                thinkingBudgetTokens: nil
             )
         )
         // Block-diffusion strategies require the strategy-aware direct
         // generation overload. The BatchEngine setup path constructs a plain
         // TokenIterator and would otherwise discard their draft strategy.
         #expect(
-            MLXGenerationBackend.routesToDirectGeneration(draftStrategy: .dflash(blockSize: 4))
+            MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .dflash(blockSize: 4),
+                thinkingBudgetTokens: nil
+            )
         )
         #expect(
             MLXGenerationBackend.routesToDirectGeneration(
-                draftStrategy: .ddtree(branchingBudget: 8, blockSize: 4)
+                draftStrategy: .ddtree(branchingBudget: 8, blockSize: 4),
+                thinkingBudgetTokens: nil
             )
         )
         // DFlash 2 owns the target's cache across a verify cycle (like MTP)
         // and is exclusive: it bypasses the BatchEngine via generateDirect.
         #expect(
             MLXGenerationBackend.routesToDirectGeneration(
-                draftStrategy: .dflash2(drafterPath: "/tmp/drafter", blockSize: 8)
+                draftStrategy: .dflash2(drafterPath: "/tmp/drafter", blockSize: 8),
+                thinkingBudgetTokens: nil
+            )
+        )
+        // MTP and thinking budgets bypass the BatchEngine via generateDirect.
+        #expect(
+            MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .mtp(blockSize: 4),
+                thinkingBudgetTokens: nil
             )
         )
         #expect(
-            !MLXGenerationBackend.routesToDirectGeneration(draftStrategy: .mtp(blockSize: 4))
+            MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: nil,
+                thinkingBudgetTokens: 512
+            )
         )
-    }
-
-    @Test("thinking budget is rejected before model loading when runtime cannot enforce it")
-    func thinkingBudgetFailsBeforeModelLoading() async {
-        let backend = MLXGenerationBackend()
-        let stream = backend.generate(
-            requestId: "thinking-budget",
-            modelPath: "/nonexistent/model",
-            modelName: "no-model",
-            messages: [],
-            parameters: GenerationParameters(
-                temperature: nil,
-                maxTokens: 10,
-                thinkingBudgetTokens: 32
-            ),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+        #expect(
+            MLXGenerationBackend.routesToDirectGeneration(
+                draftStrategy: .mtp(blockSize: 4),
+                thinkingBudgetTokens: 512
+            )
         )
-
-        do {
-            for try await _ in stream {}
-            Issue.record("Expected an unsupported thinking-budget error")
-        } catch {
-            #expect(error.localizedDescription == "thinking_budget is unavailable with the current vMLX runtime")
-        }
     }
 
     @Test("prompt above the configured KV cache limit is rejected before native prefill")
@@ -292,7 +291,7 @@ struct MLXGenerationBackendTests {
             let modelName = "dflash2-smoke-target"
             try await backend.preloadModel(at: modelPath, name: modelName)
             defer { Task { await backend.unloadModel(name: modelName) } }
-            let stream = backend.generate(
+            let stream = try await backend.generate(
                 requestId: "dflash2-smoke",
                 modelPath: modelPath,
                 modelName: modelName,

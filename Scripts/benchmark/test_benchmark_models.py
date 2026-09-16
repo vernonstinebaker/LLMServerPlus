@@ -45,11 +45,11 @@ class BenchmarkModelsTests(unittest.TestCase):
         self.assertEqual(result.error, "total request timeout after 0.1s")
         self.assertLess(result.total_ms, 500)
 
-    def test_default_local_matrix_excludes_unvalidated_ornith(self) -> None:
+    def test_default_local_matrix_includes_repaired_ornith(self) -> None:
         launcher = SCRIPT.with_name("run_bench.sh").read_text()
 
         local_models = next(line for line in launcher.splitlines() if line.startswith("LOCAL_MODELS="))
-        self.assertNotIn("ornith-ai/Ornith-1.5-35B-A3B-MLX", local_models)
+        self.assertIn("ornith-ai/Ornith-1.5-35B-A3B-MLX", local_models)
 
 
 class EndlessKeepaliveClient:

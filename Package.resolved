@@ -185,7 +185,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
       "state" : {
-        "revision" : "ad4768913e3e2cdfa1ed514b390899340a9aaf1e"
+        "revision" : "37f84770d476139d5b07da563aa12e142d257dfe"
       }
     },
     {

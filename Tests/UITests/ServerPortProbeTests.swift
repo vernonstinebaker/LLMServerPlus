@@ -3,6 +3,7 @@ import Foundation
 import LLMServerCLI
 import Testing
 
+@Suite(.serialized)
 struct ServerPortProbeTests {
     @Test("invalid port returns invalidAddress")
     func invalidPort() {

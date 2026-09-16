@@ -1,3 +1,4 @@
+import asyncio
 import importlib.util
 import pathlib
 import sys
@@ -24,3 +25,49 @@ class BenchmarkModelsTests(unittest.TestCase):
         self.assertIsNotNone(system_prompt)
         self.assertGreaterEqual(len(system_prompt), 180_000)
         self.assertEqual(prompts, benchmark_models.DEFAULT_PROMPTS)
+
+    def test_total_timeout_is_enforced_when_sse_keepalives_continue(self) -> None:
+        result, _ = asyncio.run(
+            benchmark_models.run_turn(
+                EndlessKeepaliveClient(),
+                benchmark_models.ServerSpec(base_url="http://127.0.0.1:5802", model="test-model"),
+                [{"role": "user", "content": "test"}],
+                "timeout-regression",
+                1,
+                0,
+                1,
+                0.05,
+            )
+        )
+
+        self.assertFalse(result.success)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.error, "total request timeout after 0.1s")
+        self.assertLess(result.total_ms, 500)
+
+    def test_default_local_matrix_excludes_unvalidated_ornith(self) -> None:
+        launcher = SCRIPT.with_name("run_bench.sh").read_text()
+
+        local_models = next(line for line in launcher.splitlines() if line.startswith("LOCAL_MODELS="))
+        self.assertNotIn("ornith-ai/Ornith-1.5-35B-A3B-MLX", local_models)
+
+
+class EndlessKeepaliveClient:
+    def stream(self, *args: object, **kwargs: object) -> "EndlessKeepaliveResponse":
+        return EndlessKeepaliveResponse()
+
+
+class EndlessKeepaliveResponse:
+    status_code = 200
+    headers = {"content-type": "text/event-stream"}
+
+    async def __aenter__(self) -> "EndlessKeepaliveResponse":
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    async def aiter_lines(self):
+        while True:
+            await asyncio.sleep(0.01)
+            yield ": keep-alive"

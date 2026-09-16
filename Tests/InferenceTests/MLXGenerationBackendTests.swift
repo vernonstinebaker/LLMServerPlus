@@ -219,6 +219,23 @@ struct MLXGenerationBackendTests {
         }
     }
 
+    @Test("prompt above the configured KV cache limit is rejected before native prefill")
+    func promptAboveKVCacheLimitIsRejected() {
+        do {
+            try MLXGenerationBackend.validatePromptTokenCount(16385, maxKVSize: 16384)
+            Issue.record("Expected a prompt limit error")
+        } catch {
+            #expect(error.localizedDescription.contains("16385 tokens"))
+            #expect(error.localizedDescription.contains("16384"))
+        }
+        #expect(throws: Never.self) {
+            try MLXGenerationBackend.validatePromptTokenCount(16384, maxKVSize: 16384)
+        }
+        #expect(throws: Never.self) {
+            try MLXGenerationBackend.validatePromptTokenCount(262_144, maxKVSize: nil)
+        }
+    }
+
     @Test("no idle eviction task is created for a model when timeout is zero")
     func noIdleEvictionTaskWhenTimeoutZero() async {
         let backend = MLXGenerationBackend(idleTimeoutSeconds: 0)

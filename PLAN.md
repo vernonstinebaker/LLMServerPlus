@@ -20,7 +20,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-09-15 (code-review remediation plan added from `REVIEW.md`).
+Last audited: 2026-09-16 (vMLX HEAD migration and MCP/long-context regression work in progress).
 
 Current branch: `main`.
 
@@ -32,12 +32,14 @@ Current runtime pair:
   #463 `StreamOrDevice` fix, #471 wired-memory cancellation fix). No tagged
   release contains these yet (latest remains `0.31.6`).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `8616f2e86f8a2b3f525eaed0df617f0c71d075eb` on
-  `llmserverplus/2026-09-upstream-sync` (= the `1a0d059` packing line +
-  mlx-swift-lm main through 2026-09-11 + the MLX advance cherry-picked
-  from vMLX PR #8). Rollback: `9e80b75d51707b4db0b532d5116bab88306dfa7c`
-  with mlx-swift `0.31.6`. Merged to `main` 2026-09-13 (merge `19702c4`);
-  the remote fork branch must never be deleted or force-pushed.
+  `ad4768913e3e2cdfa1ed514b390899340a9aaf1e` on fork `main` (2026-09-16).
+  Rollback remains `9e80b75d51707b4db0b532d5116bab88306dfa7c` with MLX-Swift
+  `0.31.6`. The update removes the former MTP and thinking-budget runtime APIs
+  plus speculative acceptance telemetry. LLMServerPlus therefore accepts
+  legacy MTP requests only as a diagnosed plain-decoding fallback, rejects
+  `thinking_budget` rather than silently ignoring it, and reports unavailable
+  acceptance fields as `nil`. DFlash/DDTree and ordinary tool/reasoning calls
+  use the new high-level vMLX generation API.
 
 Recent validation:
 
@@ -156,20 +158,17 @@ Do not replan these as missing:
   configuration, request history, runtime/memory/model diagnostics, and start/
   stop controls through `MenuBarViewModel`.
 - Runtime profiles, KV-cache controls, prefix cache policy **config fields**,
-  DFlash/DDTree/MTP, request priority, model capabilities, and benchmark
+  DFlash/DDTree, request priority, model capabilities, and benchmark
   scripts are implemented. **Prefix cache policy is wired to vMLX**
   (Phase 12). **Cache counters are authoritative** via LLMServerPlus instrumentation
   (Phase 13). **Disk tier cache is opt-in** via `enableDiskCache` (Phase 14).
-- Qwen 3.8 native MTP is wired: in-checkpoint `mtp.*` heads, split
-  `qwen3_5_mtp` sidecars via `StandaloneMTPDrafterLoader`, `auto`/`mtp`
-  profiles, request `draft_strategy` / `block_size` / `draft_model`. Official
-  pair documented as `mlx-community/Qwen3.8-27B-4bit` +
-  `mlx-community/Qwen3.8-27B-MTP-4bit`. Persisted `speculativeBlockSize`
-  (1–8, default 4) is wired (Phase 25). Discovery prefers `{stem}-MTP-bf16`
-  over same-quant MTP when unmapped (Phase 26). `GET /v1/diagnostics/runtime`
-  exposes `lastGenerationStats` and `speculativeBlockSize` (Phase 27).
-  Decode-only HTTP harness is `Scripts/benchmark/run_decode_bench.sh`
-  (Phase 28).
+- The active vMLX head has no MTP runtime. Legacy `auto`/`mtp` profiles and
+  `draft_strategy: "mtp"` retain request compatibility but fall back to
+  ordinary decoding with a diagnostic. MTP sidecar discovery remains historical
+  metadata only; it is not an active performance path. DFlash/DDTree remain
+  active via the high-level vMLX strategy API. `GET /v1/diagnostics/runtime`
+  exposes `lastGenerationStats` and `speculativeBlockSize`; speculative
+  acceptance fields are unavailable until the upstream API restores them.
 - `ModelDiscovery` already reads local `config.json` context limits, detects
   standard tokenizer files, model capabilities, and safetensor presence.
 - MCP supports stdio and streamable HTTP, per-server enablement, connection
@@ -227,9 +226,9 @@ Known gaps confirmed during the audit:
   serializes; against slots=3 it runs three BatchEngine streams and queues
   the fourth. Do not explain mlx-serve’s 10.1 tok/s figure as “slots=1”
   until that run’s config is recorded in `docs/benchmark-matrix.md`.
-- MTP and thinking-budget requests skip `BatchEngine` and use
-  `MLXGenerationBackend.generateDirect` (`MLXLMCommon.generate` + MTP drafter).
-  Continuous-batching work must not assume Qwen 3.8 MTP is on the batch path.
+- DFlash/DDTree and tool traffic use the direct strategy-aware vMLX generation
+  path. MTP is a diagnosed plain-decoding fallback and `thinking_budget` is
+  explicitly rejected because the active runtime cannot enforce it.
 
 ## Operating Rules
 
@@ -303,7 +302,8 @@ product decision before starting.
 | **42** | **Complete** | **Review** | Align public documentation, shipped capabilities, and CI tooling | API/docs/CI/Periphery/SwiftLint |
 | **43** | **Complete** | **Review** | Full regression, live validation, and release-readiness closeout | Gate + isolated 5802 E2E + full local bench 2026-09-15 |
 | **44** | **Complete** | **Regression** | Restore stateless MCP client initialization and OpenCode remote compatibility | Committed 2026-09-16 |
-| **45** | **Not Started** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
+| **45** | **In Progress** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
+| **46** | **In Progress** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3695,20 +3695,74 @@ timeout behavior.
   queue wait, selected speculative strategy, and client timeout outcome.
   Do not overwrite the existing short-session matrix or claim a token/s value
   when the harness did not measure one.
-- [ ] Run it against an isolated port/config after the Phase 44 deployment,
+- [x] Run it against an isolated port/config after the Phase 44 deployment,
   compare against the standard matrix, and document any production config
-  difference. If the live result remains unacceptable, leave this phase open
-  with a concrete root-cause reproduction rather than shipping a timeout
-  workaround.
+  difference. The 2026-09-16 Release run received 34,456 prompt tokens against
+  the automatic 32,768-token KV limit. Before the guard it crashed native MLX;
+  it now returns the explicit compact-or-raise-limit error in 1.53 s and the
+  server remains healthy. This is a safety repair, not evidence that the macOS
+  client can send an oversized transcript successfully.
 
 ### Acceptance and handoff
 
-- [ ] Benchmark reports distinguish short-session throughput from long-context
-  client-observed latency.
-- [ ] The repository has a deterministic regression test for the stream/client
-  contract and a reproducible live command for the Qwen long-context case.
+- [x] Benchmark reports distinguish short-session throughput from long-context
+  client-observed latency; a total deadline cannot be kept alive indefinitely
+  by SSE keepalive frames.
+- [x] The repository has deterministic regression tests for the stream/client
+  contract and KV-limit rejection, plus a reproducible live Qwen command.
 - [ ] Full quality/live/release gates, deployment validation, commit, and push
   are recorded before marking the phase complete.
+
+### Follow-up outside this repository
+
+The macOS LLMChat client must compact its fully serialized request (including
+project and tool schemas) using the model tokenizer before sending it. Do not
+raise the server's automatic KV limit blindly: the observed production request
+was 146,893 tokens and can exceed both the configured memory budget and the
+safe local context window. iOS can appear healthier because it does not attach
+the macOS-only project/MCP/workspace decoration; that is not evidence that its
+request shares the same token count.
+
+---
+
+## Phase 46: Shared MCP Concurrency and Ornith Compatibility Decision
+
+Status: **In Progress**
+
+Goal: prove that independent MCP clients can safely share the public
+Streamable-HTTP endpoint in parallel, and make an evidence-based decision on
+whether Ornith 1.5/35B remains a supported local-matrix target.
+
+### TDD/checklist
+
+- [x] Add a real HTTP integration test that concurrently initializes at least
+  eight independent remote clients, then concurrently issues a standards-
+  compliant operation from each. It must fail on shared SDK initialization or
+  session state, and preserve JSON-RPC results for every client.
+- [x] Add concurrent tool-call coverage against an upstream fixture with a
+  measurable overlap/independence assertion; do not count merely serialized
+  requests as parallel behavior.
+- [ ] Run the concurrent suite against the newly deployed app on
+  port 5801 before considering the MCP repair complete.
+- [x] Audit `ornith-ai/Ornith-1.5-35B-A3B-MLX` against the supported upstream
+  vMLX architecture/model-type surface. Record the exact config/model type,
+  upstream support evidence, and a minimal live compatibility result. If it is
+  unsupported or not a useful target, remove it from the standard matrix and
+  document the reason rather than leaving a silently failing benchmark entry.
+  Local `config.json` identifies it as `qwen3_5_moe`; both official
+  `mlx-swift-lm` and `mlx-lm` map that architecture to Qwen 3.5 MoE support.
+  A current Release probe emitted only the initial SSE assistant-role frame in
+  90 seconds with no text. It is therefore intentionally removed from the
+  standard matrix but retained on disk for upstream investigation.
+
+### Acceptance and handoff
+
+- [ ] No public MCP client can poison another client by initialize, terminate,
+  reconnect, or concurrent tool traffic.
+- [ ] The public endpoint remains the MCP-standard `/mcp`; no client-specific
+  `/mcp/messages` route is introduced.
+- [x] Ornith is intentionally removed from the supported local matrix while
+  remaining on disk for an upstream runtime investigation.
 
 ---
 
@@ -3745,7 +3799,12 @@ probe flake passed on focused rerun); SwiftLint; SwiftFormat; Periphery; and
 diff check. Remaining: run the profile and full standard matrix on a stopped-
 production, isolated 5802 release server; collect artifacts; rebuild/redeploy;
 repeat live MCP and LLMChat-shaped checks; then mark Phase 45 complete and
-commit/push the final evidence.
+commit/push the final evidence. The subsequent vMLX-head Release run reproduced
+the native prefill crash at 34,456 tokens versus a 32,768 KV limit. The backend
+now rejects that condition before native prefill; the same run returned its
+explicit error in 1.53 seconds and `/health` stayed healthy. This prevents the
+server crash but does not replace the needed macOS LLMChat token-aware
+compaction work described above.
 
 **Session 2026-09-15 (Phase 43 closeout):** Review track 35–43 complete.
 Isolated 5802 E2E + live matrix + 11-model Release session bench recorded.

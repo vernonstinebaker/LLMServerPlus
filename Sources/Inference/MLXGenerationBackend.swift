@@ -11,11 +11,14 @@ import Tokenizers
 public actor MLXGenerationBackend: GenerationBackend {
     private enum BackendError: LocalizedError {
         case thinkingBudgetUnsupported
+        case promptExceedsKVCacheLimit(tokenCount: Int, limit: Int)
 
         var errorDescription: String? {
             switch self {
             case .thinkingBudgetUnsupported:
                 "thinking_budget is unavailable with the current vMLX runtime"
+            case let .promptExceedsKVCacheLimit(tokenCount, limit):
+                "prompt has \(tokenCount) tokens but the configured local KV cache limit is \(limit); compact the conversation or raise the local cache limit"
             }
         }
     }
@@ -222,6 +225,11 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
     }
 
+    static func validatePromptTokenCount(_ tokenCount: Int, maxKVSize: Int?) throws {
+        guard let maxKVSize, tokenCount > maxKVSize else { return }
+        throw BackendError.promptExceedsKVCacheLimit(tokenCount: tokenCount, limit: maxKVSize)
+    }
+
     private func generateWithBatchEngine(
         modelPath: String,
         modelName: String,
@@ -289,6 +297,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             additionalContext: thinkingContext
         )
         let input = try await container.prepare(input: fullInput)
+        try Self.validatePromptTokenCount(input.text.tokens.size, maxKVSize: genParams.maxKVSize)
         let engine = await getOrCreateBatchEngine(for: modelName, container: container)
         let stream = await engine.generate(input: input, parameters: genParams)
         return streamRuntimeEvents(from: stream)
@@ -311,6 +320,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             additionalContext: capturedThinkingContext
         )
         let input = try await container.prepare(input: fullInput)
+        try Self.validatePromptTokenCount(input.text.tokens.size, maxKVSize: genParams.maxKVSize)
         let genStream = try await container.generate(input: input, parameters: genParams)
 
         return streamRuntimeEvents(from: genStream)

@@ -478,7 +478,7 @@ async def run_turn(
             server.endpoint(),
             json=payload,
             headers=headers,
-            timeout=timeout_seconds,
+            timeout=timeout_seconds + 1,
         ) as response:
             status_code = response.status_code
             first_token_emitted = False
@@ -546,7 +546,15 @@ async def run_turn(
 
             stream_error: Optional[str] = None
 
-            async for line in response.aiter_lines():
+            line_iterator = response.aiter_lines().__aiter__()
+            while True:
+                remaining_seconds = timeout_seconds - (time.perf_counter() - t0)
+                if remaining_seconds <= 0:
+                    raise asyncio.TimeoutError
+                try:
+                    line = await asyncio.wait_for(line_iterator.__anext__(), timeout=remaining_seconds)
+                except StopAsyncIteration:
+                    break
                 if not line:
                     continue
 
@@ -628,6 +636,31 @@ async def run_turn(
             ),
             output,
         )
+    except asyncio.TimeoutError:
+        total_ms = (time.perf_counter() - t0) * 1000.0
+        return (
+            TurnResult(
+                model=server.model,
+                turn=turn,
+                session_id=session_id,
+                concurrency_slot=concurrency_slot,
+                success=False,
+                status_code=status_code,
+                ttft_ms=ttft_ms,
+                content_ttft_ms=content_ttft_ms,
+                reasoning_ttft_ms=reasoning_ttft_ms,
+                total_ms=total_ms,
+                output_chars=0,
+                content_chars=0,
+                reasoning_chars=0,
+                output_bytes=0,
+                prompt_tokens=prompt_tokens,
+                completion_tokens=completion_tokens,
+                include_reasoning=include_reasoning,
+                error=f"total request timeout after {timeout_seconds:.1f}s",
+            ),
+            "",
+        )
     except Exception as exc:
         total_ms = (time.perf_counter() - t0) * 1000.0
         return (
@@ -649,7 +682,7 @@ async def run_turn(
                 prompt_tokens=prompt_tokens,
                 completion_tokens=completion_tokens,
                 include_reasoning=include_reasoning,
-                error=str(exc),
+                error=str(exc) or f"request failed after {timeout_seconds:.1f}s ({type(exc).__name__})",
             ),
             "",
         )

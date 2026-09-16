@@ -305,7 +305,7 @@ product decision before starting.
 | **45** | **Complete (server safety)** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
 | **46** | **Complete** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
 | **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
-| **48** | **Next up** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
+| **48** | **In progress** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3890,35 +3890,27 @@ Live server: isolated 5803 with config dir
 `/private/tmp/llmserverplus-model-regression-config`; production 5801 running the
 deployed v0.8.1 build.
 External state: vMLX pin `104332b`; mlx-swift `ea8a1796` (3 commits behind
-upstream `2bebe4e9`); upstream `ml-explore/mlx-swift-lm` at `c6446cf`.
+upstream `2bebe4e9`; bump blocked until the fork's `Package.swift` moves —
+SwiftPM rejects two revision pins); upstream `ml-explore/mlx-swift-lm` at
+`c6446cf`.
 Next action: none in this session. Phase 48 is the next phase; it is recorded
 under NEXT UP below and belongs to this repository, not to LLMChat.
 Blocker: another agent (Cursor worker) launches servers on 5802 in this same
 checkout; use 5803+ for isolated work until that is resolved.
 
-## NEXT UP — Phase 48, Upstream Convergence Cleanup (investigate first)
+## NEXT UP — Phase 48, Upstream Convergence Cleanup
 
-Phase 48 is LLMServerPlus work and is **not** part of the LLMChat track. Start
-here on the next LLMServerPlus session. Investigate before editing:
+Phase 48 is LLMServerPlus work and is **not** part of the LLMChat track.
 
-1. **`StandaloneMTPDrafterLoader` — is it redundant?** Highest-value item.
-   Compare `Sources/Inference/StandaloneMTPDrafterLoader.swift` against upstream
-   `MTPDrafterModelFactory._load` (present in both the pinned fork and
-   `ml-explore/mlx-swift-lm` `c6446cf`): both read `config.json`, decode
-   `BaseConfiguration`, create the model via the type registry, load weights with
-   `perLayerQuantization`, then build
-   `ModelConfiguration(directory:tokenizerSource:nil,defaultPrompt:"")` and wrap
-   it in `MTPDrafterContainer`. The local copy was added by `7bf9d4b` on the
-   belief that the rolled-back pin lacked MTP drafter APIs; it does not.
-   Two real differences to reconcile before deleting: the local
-   `makeDrafter(configData:targetDirectory:)` construction and
-   `loadPrefixedWeights` (which prefixes `mtp.` keys). Gate: load the real
-   `mlx-community/Qwen3.8-27B-MTP-4bit` sidecar through
-   `MTPDrafterModelFactory` alone and confirm an equivalent container, then
-   delete the loader and its tests. Do not delete on inspection alone.
-2. Then the remainder of the Phase 48 checklist: advance `mlx-swift`, rebase the
-   fork's sync line onto current upstream `main`, and re-audit every surviving
-   local shim.
+1. **`StandaloneMTPDrafterLoader` — keep.** Factory `_load` exists on
+   `104332b`, but `qwenMTPSanitizeWeights` drops unprefixed
+   `mlx-community/Qwen3.8-27B-MTP-4bit` sidecar keys. Header-key gate in
+   `StandaloneMTPDrafterLoaderTests`. Exit: factory/sanitize prefixes those
+   keys, then delete the loader.
+2. **Blocked:** bump `mlx-swift` to `2bebe4e9` after the vMLX `104332b` line
+   pins the same revision (SwiftPM cannot resolve two mlx-swift revisions).
+   Then rebase the fork's sync line onto current upstream `main`, and re-audit
+   remaining local shims.
 
 **Also queued here from the 2026-09-16 LLMChat timeout investigation** (server
 side of that incident; the client side lives in LLMChat's plan). These are
@@ -3942,11 +3934,35 @@ LLMChat checkout:
 
 ## Phase 48: Upstream Convergence Cleanup
 
-Status: **Not started — next up**
+Status: **In progress** — `StandaloneMTPDrafterLoader` stays (unprefixed
+sidecar keys); mlx-swift bump next.
 
 Goal: remove locally developed work that upstream now covers, and move the
 dependency pins back toward upstream default branches. Driven by the
 **Upstream Preference** rule now in `AGENTS.md`.
+
+### Investigation 2026-09-16: `StandaloneMTPDrafterLoader` is not redundant
+
+`MTPDrafterModelFactory._load` exists on pin `104332b` and matches the local
+loader's *shape* (config → type registry → `loadWeights` →
+`MTPDrafterContainer`). It cannot load the shipping
+`mlx-community/Qwen3.8-27B-MTP-4bit` sidecar.
+
+That checkpoint's `model.safetensors` keys are unprefixed (`fc.weight`,
+`layers.0.*`; 0 `mtp.*` keys). Factory `loadWeights` then
+`qwenMTPSanitizeWeights` **filters to** `key.hasPrefix("mtp.")`, so the
+sidecar would sanitize to an empty dict and fail `verify: [.all]`. The local
+loader prefixes keys first (`mtp.fc.weight`, …), which is the behaviour the
+factory lacks. Official-shaped `QwenMTP.swift` does the same filter with no
+unprefixed fallback.
+
+Do **not** delete `StandaloneMTPDrafterLoader` until either the factory
+prefixes unprefixed sidecar keys or the mlx-community sidecar ships `mtp.*`
+keys. Exit: upstream/fork `qwenMTPSanitizeWeights` (or equivalent) prefixes
+unprefixed keys; then delete the loader and its tests, naming that commit.
+
+Live factory-only load of the sidecar is expected to fail for this reason; the
+header-key test in `StandaloneMTPDrafterLoaderTests` is the gate.
 
 ### Audit performed 2026-09-16
 
@@ -3972,21 +3988,15 @@ carry (tool-calling infrastructure, `ToolSchemaValidator`,
 
 ### TDD/checklist
 
-- [ ] **`StandaloneMTPDrafterLoader` (top candidate for deletion).**
-      `Sources/Inference/StandaloneMTPDrafterLoader.swift` reimplements, almost
-      line for line, upstream's `MTPDrafterModelFactory._load`: read
-      `config.json`, decode `BaseConfiguration`, create the model through the
-      type registry, load weights with `perLayerQuantization`, then build
-      `ModelConfiguration(directory:tokenizerSource:nil,defaultPrompt:"")` and
-      wrap it in `MTPDrafterContainer`. It was added by `7bf9d4b` because the
-      rolled-back pin was believed to lack MTP drafter APIs; it does not.
-      Differences to reconcile before deleting: the local `makeDrafter(...)` model
-      construction and `loadPrefixedWeights` (which prefixes `mtp.` keys).
-      Gate: load the real `mlx-community/Qwen3.8-27B-MTP-4bit` sidecar through
-      `MTPDrafterModelFactory` alone and confirm an equivalent container, then
-      delete the loader and its tests.
-- [ ] Bump `mlx-swift` from `ea8a1796` to a current upstream revision (only 3
-      commits behind) and re-run the full gate.
+- [x] **`StandaloneMTPDrafterLoader` (top candidate for deletion).**
+      Investigated 2026-09-16: **keep**. Factory `_load` is present but
+      `qwenMTPSanitizeWeights` drops the unprefixed mlx-community Qwen 3.8
+      MTP sidecar keys. Header-key gate in
+      `StandaloneMTPDrafterLoaderTests`. Exit: factory/sanitize prefixes
+      unprefixed keys, then delete the loader.
+- [ ] Bump `mlx-swift` from `ea8a1796` to `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852`.
+      Blocked: vMLX `104332b` still requires `ea8a1796`. Bump the fork pin
+      first, then this package, then re-run the full gate.
 - [ ] Rebase/advance the fork's `2026-09-upstream-sync` line onto current
       upstream `main` so the tool-calling and VLM work upstream has shipped is
       carried again; re-run the full matrix afterwards.

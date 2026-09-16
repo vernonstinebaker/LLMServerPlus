@@ -24,15 +24,19 @@ The product remains a focused macOS local-model server and management app:
 Last audited: 2026-09-16 (pickup-ready rewrite after Phase 48 MTP audit).
 
 Current branch: `main`, tracking `orangepi/main`. Last product commit:
-`802a516` (`v0.8.1-4-g802a516`, MTP-loader keep). This pickup rewrite is
-docs only.
+`802a516` (`v0.8.1-4-g802a516`, MTP-loader keep). 2026-09-16 pin move:
+`69a2948` (mlx-swift `2bebe4e9` + vMLX `d7e370c`; docs and WIP-free).
+Another session has uncommitted Phase 50 WIP in `ServerCore`
+(cancel-on-disconnect) in this checkout — do not sweep those files into
+other commits.
 
 Current runtime pair (`Package.swift` / `Package.resolved`):
 
 - MLX-Swift: `ml-explore/mlx-swift` pinned at exact revision
-  `ea8a179690170ca891a97bc0473198ab1ecda5f4`.
+  `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852` (2026-09-14; adds `countNonzero`,
+  fixes convolve padRight for even kernels in same mode; Cmlx unchanged).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `104332b5a0356a4de1dd727de719e1821545571e` on
+  `d7e370c6fc770574ad2ed22e7a07cea69f249d84` on
   **`llmserverplus/dflash2-foundation`**. That is the current pin. Remote
   `llmserverplus/2026-09-upstream-sync` is still `8616f2e` and is **not**
   what `main` pins. **Do not pin that sync branch. Do not pin fork
@@ -3950,8 +3954,10 @@ work, skip to Phase 49 (or 50 if the goal is slot starvation).
 
 ## Phase 48: Upstream Convergence Cleanup
 
-Status: **In progress** — `StandaloneMTPDrafterLoader` stays (unprefixed
-sidecar keys); mlx-swift bump next.
+Status: **In progress** — mlx-swift bump landed 2026-09-16 (fork `d7e370c`
+pushed, package `69a2948`); `StandaloneMTPDrafterLoader` stays (unprefixed
+sidecar keys). Next: advance `dflash2-foundation` onto upstream
+`mlx-swift-lm` `main`, then shim audit, live gate, and full matrix.
 
 Goal: remove locally developed work that upstream now covers, and move the
 dependency pins back toward upstream default branches. Driven by the
@@ -4010,9 +4016,32 @@ carry (tool-calling infrastructure, `ToolSchemaValidator`,
       MTP sidecar keys. Header-key gate in
       `StandaloneMTPDrafterLoaderTests`. Exit: factory/sanitize prefixes
       unprefixed keys, then delete the loader.
-- [ ] Bump `mlx-swift` from `ea8a1796` to `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852`.
-      Blocked: vMLX `104332b` still requires `ea8a1796`. Bump the fork pin
-      first, then this package, then re-run the full gate.
+- [x] **Bump `mlx-swift` from `ea8a1796` to `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852`.**
+      Done 2026-09-16. Fork first (`d7e370c` on
+      `llmserverplus/dflash2-foundation`, pushed): pins mlx-swift `2bebe4e9`
+      and repairs the fork's `MLXLMTests` compile breakage that predates the
+      bump (missing `try` on throwing `newCache(parameters:)` call sites from
+      `7c89cba` and the MTP iterator tests, two non-throwing Swift Testing
+      funcs using `try #require`, `CompiledBatchDecodeTests` missing
+      `throws`, and the `MLXEmbedders` `ModelContainer` typealias ambiguity in
+      `RerankerTests`). Upstream delta: `countNonzero` (#479), convolve
+      padRight fix for even kernels in same mode (#467), doc typo (#473);
+      vendored Cmlx unchanged, so binaries are effectively equivalent.
+      Then this package (`69a2948`). Evidence: fork gate is `xcodebuild test
+      -scheme mlx-swift-lm-Package -destination 'platform=macOS'
+      -skipPackagePluginValidation` in the `vmlx-reconcile` worktree (plain
+      `swift test` does not assemble there — three targets die without
+      summaries). Full-package xcodebuild differs from the old-pin baseline
+      only by known issues: `BatchRuntimeTests`
+      "Continuation state stacks and splits on the batch axis" fails at BOTH
+      pins (`splitAlongBatch` returns nil — pre-existing fork logic bug, open),
+      and KVCacheTests safetensors round-trip tests fail intermittently
+      (random subset per run, `io.cpp` read error on external-volume
+      DerivedData; reproduced at the old pin too — environmental flake).
+      Package gates: `swift build` clean; `swift test` 318/318 in 36 suites;
+      `swiftlint --strict` 0 violations; `swiftformat --lint` clean;
+      `git diff --check` clean. Live Xcode gate deferred — checkout shared
+      with an active Phase 50 session.
 - [ ] Rebase/advance `llmserverplus/dflash2-foundation` onto current
       upstream `ml-explore/mlx-swift-lm` `main` so the tool-calling and VLM
       work upstream has shipped is carried again; re-run the full matrix
@@ -4152,14 +4181,21 @@ already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
 
 ## Handoff Checklist
 
-## Current pickup (2026-09-16)
+## Current pickup (2026-09-16, post-bump)
 
-- **Phase 48 next:** vMLX `dflash2-foundation` mlx-swift pin to
-  `2bebe4e9`, then this package, then rebase that fork branch onto
-  upstream `mlx-swift-lm` main, then shim audit. Loader stays.
+- **Phase 48 next:** advance vMLX `dflash2-foundation` (now `d7e370c`,
+  mlx-swift `2bebe4e9`, pushed) onto upstream `mlx-swift-lm` `main`
+  (`c6446cf`+), then the shim audit, then the live Xcode gate and full
+  local matrix re-run before moving this package's vMLX pin to the merge
+  commit. Merge on the branch (no force-push, no history rewrite). Loader
+  stays. Fork test gate is xcodebuild, not `swift test` (see Phase 48 note).
 - **Timeout track next:** Phase 49 (logs) or Phase 50 (disconnect cancel)
   if the session is LLMChat/slot-starvation. Client tokenizer compaction
-  is **not** this repo.
+  is **not** this repo. **A Phase 50 session has uncommitted WIP in
+  `ServerCore` (`OpenAIHandler`/`RequestHandler`/`BackpressureHeaders`/
+  `RequestHandlerTests`) as of 2026-09-16 evening — one track per session:
+  do not run pin work and this WIP in the same checkout at once, and do
+  not sweep those files into other commits.**
 - **Do not** resume the archived Phase 47 handoff (`c61cdcb` / `ad14bda`)
   below. That WIP is historical.
 

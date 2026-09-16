@@ -343,9 +343,9 @@ The server does not parse or mutate Python benchmark artifacts and exposes no un
 
 #### Speculative decoding
 
-Local chat requests may set `draft_strategy` to `"dflash"`, `"ddtree"`, or `"mtp"`. DFlash and DDTree need either `draft_model` (a model ID under the configured models directory) or `drafter_path` (a path below that directory). Split MTP sidecars may use the same fields; in-checkpoint MTP does not. `block_size` defaults to `4`; `branching_budget` defaults to `16` for DDTree.
+Local chat requests may set `draft_strategy` to `"dflash"` or `"ddtree"`. They need either `draft_model` (a model ID under the configured models directory) or `drafter_path` (a path below that directory). `block_size` defaults to `4`; `branching_budget` defaults to `16` for DDTree.
 
-`"mtp"` uses Multi-Token Prediction heads. Those heads may ship in the target checkpoint (`qwen3_5` architecture bundles that declare `mtp_num_hidden_layers` and retain `mtp.*` weights) or as a split mlx-community sidecar (`model_type: qwen3_5_mtp`, named `{stem}-MTP-{quant}` next to `{stem}-{quant}`). In-checkpoint heads do not need a separate drafter; a sidecar is selected automatically when the 4-bit conversion dropped `mtp.*` tensors. Vision targets are eligible. The official Qwen 3.8 pair is `mlx-community/Qwen3.8-27B-4bit` plus `mlx-community/Qwen3.8-27B-MTP-4bit`. The `auto` speculative-decoding profile prefers in-checkpoint MTP, then a discovered MTP sidecar, otherwise DFlash discovery. Official DFlash exists for Qwen 3.6. Qwen 3.8 DFlash 2 (`incoai/Qwen3.8-27B-DFlash2`) exists upstream but is not loaded until the vMLX-gated follow-up in PLAN Phase 29. Persisted `speculativeBlockSize` (default `4`, max `16`) is the profile draft width; request `block_size` overrides it.
+The current pinned vMLX runtime does not provide MTP. `"mtp"` is accepted only for backward-compatible request parsing and safely falls back to ordinary decoding with a runtime diagnostic; the same applies to the persisted MTP profile. `"dflash2"` is mapped to the runtime's DFlash implementation. Persisted `speculativeBlockSize` (default `4`, max `16`) is the profile draft width; request `block_size` overrides it.
 
 Request draft fields override the persisted settings profile and mapping. Drafters outside the models root, incomplete model directories, non-text DFlash/DDTree drafters, missing MTP layers, and model-type mismatches are never passed to the runtime; the request safely uses autoregressive decoding and reports a fallback reason through runtime diagnostics.
 
@@ -353,7 +353,7 @@ Decode-only throughput (median tok/s after TTFT) is measured with `Scripts/bench
 
 #### Thinking budget (`thinking_budget`)
 
-Local chat requests may set `"thinking_budget": <token count>` to cap model-selected reasoning tokens. Protocol tokens that enter or leave a thinking span are not charged to the budget. The overall `max_tokens` limit must still leave room for the forced protocol transition and at least one answer token. Models whose reasoning protocol does not declare a safe budget transition reject the request rather than guessing a close sequence.
+`thinking_budget` is currently unavailable for local MLX models and requests that include it are rejected. The pinned vMLX runtime no longer exposes a safe reasoning-budget control; the server will not accept a cap it cannot enforce. `include_reasoning` remains supported.
 
 #### Video inputs (`video_url`)
 

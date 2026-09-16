@@ -61,8 +61,8 @@ struct SpeculativeDecodingResolverTests {
         #expect(candidates.contains("mlx-community/Qwen3.8-27B-draft") == false)
     }
 
-    @Test("profile mtp uses persisted defaultBlockSize when request has no block_size")
-    func profileMTPUsesDefaultBlockSize() throws {
+    @Test("profile mtp falls back safely when the runtime lacks MTP")
+    func profileMTPFallsBackSafely() throws {
         let fm = FileManager.default
         let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
         try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
@@ -93,11 +93,13 @@ struct SpeculativeDecodingResolverTests {
             draftModelPaths: [:],
             defaultBlockSize: 8
         )
-        #expect(resolution.strategy == .mtp(blockSize: 8))
+        #expect(resolution.strategy == nil)
+        #expect(resolution.drafterPath == nil)
+        #expect(resolution.fallbackReason == "MTP is unavailable in the current vMLX runtime")
     }
 
-    @Test("request block_size overrides persisted default and clamps")
-    func requestBlockSizeOverridesDefault() throws {
+    @Test("MTP request falls back safely regardless of block size")
+    func mtpRequestFallsBackSafely() throws {
         let fm = FileManager.default
         let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
         try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
@@ -130,11 +132,13 @@ struct SpeculativeDecodingResolverTests {
             draftModelPaths: [:],
             defaultBlockSize: 2
         )
-        #expect(resolution.strategy == .mtp(blockSize: 16))
+        #expect(resolution.strategy == nil)
+        #expect(resolution.drafterPath == nil)
+        #expect(resolution.fallbackReason == "MTP is unavailable in the current vMLX runtime")
     }
 
-    @Test("profile mtp prefers an on-disk BF16 MTP sidecar over same-quant MTP")
-    func profileMTPPrefersBF16Sidecar() throws {
+    @Test("profile mtp ignores an on-disk MTP sidecar when unavailable")
+    func profileMTPIgnoresSidecarWhenUnavailable() throws {
         let fm = FileManager.default
         let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
         try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
@@ -149,7 +153,7 @@ struct SpeculativeDecodingResolverTests {
             id: "mlx-community/Qwen3.8-27B-MTP-4bit",
             config: #"{"model_type":"qwen3_5_mtp","text_config":{"mtp_num_hidden_layers":1}}"#
         )
-        let bf16Path = try writeModel(
+        _ = try writeModel(
             root: tempDir,
             id: "mlx-community/Qwen3.8-27B-MTP-bf16",
             config: #"{"model_type":"qwen3_5_mtp","text_config":{"mtp_num_hidden_layers":1}}"#
@@ -164,12 +168,13 @@ struct SpeculativeDecodingResolverTests {
             profile: .mtp,
             draftModelPaths: [:]
         )
-        #expect(resolution.strategy == .mtp(blockSize: 4))
-        #expect(resolution.drafterPath == bf16Path)
+        #expect(resolution.strategy == nil)
+        #expect(resolution.drafterPath == nil)
+        #expect(resolution.fallbackReason == "MTP is unavailable in the current vMLX runtime")
     }
 
-    @Test("configured draftModelPaths still wins over a BF16 MTP sidecar")
-    func draftModelPathsWinsOverBF16Sidecar() throws {
+    @Test("profile mtp ignores configured MTP paths when unavailable")
+    func profileMTPIgnoresConfiguredPathWhenUnavailable() throws {
         let fm = FileManager.default
         let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
         try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
@@ -201,7 +206,9 @@ struct SpeculativeDecodingResolverTests {
                 "mlx-community/Qwen3.8-27B-4bit": mappedPath
             ]
         )
-        #expect(resolution.drafterPath == mappedPath)
+        #expect(resolution.strategy == nil)
+        #expect(resolution.drafterPath == nil)
+        #expect(resolution.fallbackReason == "MTP is unavailable in the current vMLX runtime")
     }
 
     @discardableResult

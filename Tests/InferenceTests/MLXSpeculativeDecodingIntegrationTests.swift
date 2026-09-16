@@ -19,16 +19,6 @@ struct MLXSpeculativeDecodingIntegrationTests {
             ?? "/Volumes/EnvoyUltra/models/z-lab/Qwen3.6-27B-DFlash"
     }
 
-    private var mtpTargetModelPath: String {
-        ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MTP_TARGET_MODEL_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/mlx-community/Qwen3.8-27B-4bit"
-    }
-
-    private var mtpDrafterModelPath: String {
-        ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MTP_DRAFTER_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/mlx-community/Qwen3.8-27B-MTP-4bit"
-    }
-
     @Test("DFlash and DDTree generate through MLXGenerationBackend", .timeLimit(.minutes(10)))
     func dflashAndDDTreeGenerate() async throws {
         guard runtimeTestsEnabled else {
@@ -68,67 +58,6 @@ struct MLXSpeculativeDecodingIntegrationTests {
                     return false
                 })
             }
-        } catch {
-            await backend.unloadModel(name: modelName)
-            throw error
-        }
-        await backend.unloadModel(name: modelName)
-    }
-
-    @Test("split MTP sidecar generates through MLXGenerationBackend", .timeLimit(.minutes(10)))
-    func splitMTPSidecarGenerates() async throws {
-        guard runtimeTestsEnabled else {
-            return
-        }
-        guard FileManager.default.fileExists(atPath: mtpTargetModelPath) else {
-            return
-        }
-        guard FileManager.default.fileExists(atPath: mtpDrafterModelPath) else {
-            return
-        }
-
-        let mlxTestLock = lockSerializedMLXTest()
-        defer { mlxTestLock.unlock() }
-
-        let backend = MLXGenerationBackend()
-        let modelName = "mtp-target"
-        let strategy = DraftStrategy.mtp(blockSize: 4)
-        let parameters = GenerationParameters(
-            temperature: 0,
-            maxTokens: 8,
-            topPOverride: nil,
-            topKOverride: nil,
-            minPOverride: nil,
-            repetitionPenalty: nil,
-            presencePenalty: nil,
-            frequencyPenalty: nil,
-            draftModelPath: mtpDrafterModelPath,
-            draftStrategy: strategy
-        )
-
-        do {
-            let stream = backend.generate(
-                requestId: "speculative-mtp",
-                modelPath: mtpTargetModelPath,
-                modelName: modelName,
-                messages: [.init(role: "user", content: .text("Reply with OK."))],
-                parameters: parameters,
-                stopSequences: [],
-                tools: [],
-                toolChoice: nil
-            )
-            var events: [ModelRuntimeEvent] = []
-            for try await event in stream {
-                events.append(event)
-            }
-            #expect(await backend._testLastAppliedDraftStrategy() == strategy)
-            #expect(!events.isEmpty)
-            #expect(events.contains { event in
-                if case let .tokens(text) = event {
-                    return !text.isEmpty
-                }
-                return false
-            })
         } catch {
             await backend.unloadModel(name: modelName)
             throw error

@@ -8,7 +8,6 @@ struct VMLXSmokeTests {
 
         #expect(parameters.enableCompiledBatchDecode == false)
         #expect(parameters.compiledBatchBuckets == [1, 2, 4])
-        #expect(parameters.kvCache == nil)
         #expect(parameters.draftStrategy == nil)
     }
 }

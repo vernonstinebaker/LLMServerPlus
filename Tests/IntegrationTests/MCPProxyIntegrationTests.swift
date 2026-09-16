@@ -57,6 +57,7 @@ struct MCPProxyIntegrationTests {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("2025-11-25", forHTTPHeaderField: "MCP-Protocol-Version")
         if let authorization {
             request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
@@ -95,6 +96,23 @@ struct MCPProxyIntegrationTests {
                 "clientInfo": ["name": "remote-test", "version": "1.0"]
             ] as [String: Any]
         ]
+    }
+
+    private func toolCallBody(id: String, name: String) -> [String: Any] {
+        [
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "tools/call",
+            "params": [
+                "name": name,
+                "arguments": [:] as [String: Any]
+            ] as [String: Any]
+        ]
+    }
+
+    private func toolText(in data: Data) -> String? {
+        let payload = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        return ((payload?["result"] as? [String: Any])?["content"] as? [[String: Any]])?.first?["text"] as? String
     }
 
     // MARK: - Tests
@@ -157,6 +175,66 @@ struct MCPProxyIntegrationTests {
             #expect(payload?["error"] == nil)
             let result = payload?["result"] as? [String: Any]
             #expect(result?["protocolVersion"] as? String == "2025-11-25")
+        }
+    }
+
+    @Test("concurrent independent remote clients initialize and list tools")
+    func concurrentRemoteClientsInitializeAndListTools() async throws {
+        let service = MCPServiceManager(configuredServers: [])
+        let (server, port) = try await makeServer(mcpService: service)
+        defer { _ = makeServerStopTask(server) }
+
+        let initializationResponses = try await withThrowingTaskGroup(
+            of: (Data, HTTPURLResponse).self,
+            returning: [(Data, HTTPURLResponse)].self
+        ) { group in
+            for clientIndex in 0 ..< 8 {
+                group.addTask {
+                    try await mcpPost(
+                        port: port,
+                        path: "/mcp",
+                        body: initializeBody(id: "concurrent-client-\(clientIndex)"),
+                        session: URLSession(configuration: .ephemeral)
+                    )
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+
+        for (data, response) in initializationResponses {
+            #expect(response.statusCode == 200)
+            let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            #expect(payload?["error"] == nil)
+            #expect((payload?["result"] as? [String: Any])?["protocolVersion"] as? String == "2025-11-25")
+        }
+
+        let listResponses = try await withThrowingTaskGroup(
+            of: (Data, HTTPURLResponse).self,
+            returning: [(Data, HTTPURLResponse)].self
+        ) { group in
+            for clientIndex in 0 ..< 8 {
+                group.addTask {
+                    try await mcpPost(
+                        port: port,
+                        path: "/mcp",
+                        body: [
+                            "jsonrpc": "2.0",
+                            "id": "concurrent-list-\(clientIndex)",
+                            "method": "tools/list",
+                            "params": [:] as [String: Any]
+                        ],
+                        session: URLSession(configuration: .ephemeral)
+                    )
+                }
+            }
+            return try await group.reduce(into: []) { $0.append($1) }
+        }
+
+        for (data, response) in listResponses {
+            #expect(response.statusCode == 200)
+            let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            #expect(payload?["error"] == nil)
+            #expect((payload?["result"] as? [String: Any])?["tools"] is [Any])
         }
     }
 
@@ -400,6 +478,51 @@ struct MCPProxyIntegrationTests {
         )?.first?["text"] as? String
         #expect(firstText == "rich: hello")
         #expect(secondText == "HELLO")
+    }
+
+    @Test("independent remote tool calls overlap at a concurrent upstream")
+    func independentRemoteToolCallsOverlapAtConcurrentUpstream() async throws {
+        let scriptURL = try makeConcurrentSlowSTDIOProxyScript(sleepSeconds: 0.4)
+        defer { try? FileManager.default.removeItem(at: scriptURL) }
+
+        let manager = MCPServiceManager(configuredServers: [
+            MCPServerConfig(
+                name: "concurrent-slow",
+                transport: .stdio,
+                command: scriptURL.path,
+                autoConnect: true,
+                toolCallTimeoutSeconds: 2
+            )
+        ])
+        let (server, port) = try await makeServer(mcpService: manager)
+        defer {
+            _ = makeServerStopTask(server)
+            _ = makeProxyStopTask(manager)
+        }
+
+        let tools = try await manager.listTools()
+        #expect(tools.tools.map(\.name) == ["concurrent_slow_wait"])
+        let status = try await manager.status()
+        #expect(status.servers.first?.lastError == nil)
+
+        let clock = ContinuousClock()
+        let start = clock.now
+        async let first = mcpPost(port: port, path: "/mcp", body: toolCallBody(
+            id: "slow-first",
+            name: "concurrent_slow_wait"
+        ))
+        async let second = mcpPost(port: port, path: "/mcp", body: toolCallBody(
+            id: "slow-second",
+            name: "concurrent_slow_wait"
+        ))
+        let ((firstData, firstResponse), (secondData, secondResponse)) = try await (first, second)
+        let elapsed = start.duration(to: clock.now)
+
+        #expect(firstResponse.statusCode == 200)
+        #expect(secondResponse.statusCode == 200)
+        #expect(elapsed < .milliseconds(700))
+        #expect(toolText(in: firstData) == "finished")
+        #expect(toolText(in: secondData) == "finished")
     }
 
     @Test("POST /mcp tool call timeout returns error result")
@@ -897,6 +1020,57 @@ private func makeSlowSTDIOProxyScript(sleepSeconds: Double) throws -> URL {
         "      'content' => [{ 'type' => 'text', 'text' => 'finished' }],",
         "      'isError' => false,",
         "    })",
+        "  end",
+        "end"
+    ].joined(separator: "\n")
+    try script.write(to: scriptURL, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
+    return scriptURL
+}
+
+private func makeConcurrentSlowSTDIOProxyScript(sleepSeconds: Double) throws -> URL {
+    let scriptURL = FileManager.default.temporaryDirectory
+        .appendingPathComponent("mcp-concurrent-slow-proxy-\(UUID().uuidString).rb")
+    let script = [
+        "#!/usr/bin/env ruby",
+        "require 'json'",
+        "",
+        "$stdout.sync = true",
+        "$stdout_mutex = Mutex.new",
+        "",
+        "def send_result(id, result)",
+        "  $stdout_mutex.synchronize { puts JSON.dump({ 'jsonrpc' => '2.0', 'id' => id, 'result' => result }) }",
+        "end",
+        "",
+        "STDIN.each_line do |line|",
+        "  message = JSON.parse(line)",
+        "",
+        "  case message['method']",
+        "  when 'initialize'",
+        "    send_result(message['id'], {",
+        "      'protocolVersion' => '2025-11-25',",
+        "      'capabilities' => { 'tools' => {} },",
+        "      'serverInfo' => { 'name' => 'concurrent-slow-proxy', 'version' => '1.0.0' },",
+        "    })",
+        "  when 'notifications/initialized'",
+        "    next",
+        "  when 'tools/list'",
+        "    send_result(message['id'], {",
+        "      'tools' => [{",
+        "        'name' => 'wait',",
+        "        'description' => 'Sleeps on a separate worker before responding',",
+        "        'inputSchema' => { 'type' => 'object' },",
+        "      }],",
+        "    })",
+        "  when 'tools/call'",
+        "    request_id = message['id']",
+        "    Thread.new do",
+        "      sleep \(sleepSeconds)",
+        "      send_result(request_id, {",
+        "        'content' => [{ 'type' => 'text', 'text' => 'finished' }],",
+        "        'isError' => false,",
+        "      })",
+        "    end",
         "  end",
         "end"
     ].joined(separator: "\n")

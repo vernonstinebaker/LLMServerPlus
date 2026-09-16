@@ -9,11 +9,13 @@ resulting JSON and CSV artifacts with the benchmark date in `results/`.
 These are the supported local compatibility targets that remain on disk. The
 unavailable DeepSeek-R1 32B, `gemma-4-12B-it-bf16`, `Qwen3.6-27B-8bit`, and
 retired `AtomicChat/ornith-9b-MLX-8bit` are intentionally excluded. Om*
-voice/merged fine-tunes are not benchmark targets. The current Ornith matrix
-id is `ornith-ai/Ornith-1.5-35B-A3B-MLX` (`qwen3_5_moe`); historical tables
-below still record the old 9B id for the runs that used it.
+voice/merged fine-tunes are not benchmark targets. `ornith-ai/Ornith-1.5-35B-A3B-MLX`
+is also excluded from the default matrix: it declares the upstream-supported
+`qwen3_5_moe` architecture, but a current Release probe emitted only the SSE
+assistant-role frame in 90 seconds and no text. Keep the model on disk for
+future upstream investigation; do not let it make the standard suite appear
+unreliable. Historical tables below still record the retired 9B id.
 
-- `ornith-ai/Ornith-1.5-35B-A3B-MLX`
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit`
 - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`

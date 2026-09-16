@@ -9,6 +9,17 @@ import MLXVLM
 import Tokenizers
 
 public actor MLXGenerationBackend: GenerationBackend {
+    private enum BackendError: LocalizedError {
+        case thinkingBudgetUnsupported
+
+        var errorDescription: String? {
+            switch self {
+            case .thinkingBudgetUnsupported:
+                "thinking_budget is unavailable with the current vMLX runtime"
+            }
+        }
+    }
+
     public nonisolated let identifier: GenerationBackendIdentifier = .mlx
     public nonisolated let streamMode: MLXStreamMode
 
@@ -19,8 +30,6 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     private var modelCache: [String: ModelEntry] = [:]
     private var batchEngines: [String: BatchEngine] = [:]
-    private var mtpDrafters: [String: MTPDrafterContainer] = [:]
-    private var didRegisterMTPTypes = false
     private var loadingTasks: [String: Task<ModelEntry, Error>] = [:]
     private var cachedConfig: RuntimeConfig?
     private var lastUsedAt: [String: Date] = [:]
@@ -81,7 +90,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
         batchEngines.removeValue(forKey: name)
-        mtpDrafters.removeValue(forKey: name)
         cachedConfig = nil
         purgeGPU()
     }
@@ -92,7 +100,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         names.formUnion(modelCache.keys)
         names.formUnion(loadingTasks.keys)
         names.formUnion(batchEngines.keys)
-        names.formUnion(mtpDrafters.keys)
         if let name {
             names.remove(name)
         }
@@ -117,9 +124,6 @@ public actor MLXGenerationBackend: GenerationBackend {
                 enginesToShutdown.append(engine)
             }
             batchEngines.removeValue(forKey: modelName)
-        }
-        for modelName in Array(mtpDrafters.keys) where modelName != name {
-            mtpDrafters.removeValue(forKey: modelName)
         }
         for engine in enginesToShutdown {
             await engine.shutdown()
@@ -156,7 +160,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         maxConcurrentInferenceSlots == 1 || compiledDecodeMultiSlotEnabled
     }
 
-    /// MTP, block-diffusion strategies, and thinking budgets bypass the
+    /// Block-diffusion strategies bypass the
     /// BatchEngine path via `generateDirect`. Block diffusion must use the
     /// strategy-aware `MLXLMCommon.generate` overload: a plain TokenIterator
     /// would otherwise discard its draft strategy.
@@ -164,24 +168,21 @@ public actor MLXGenerationBackend: GenerationBackend {
     /// back to ordinary decoding): nil routes the request down the plain
     /// path, which handles both losslessly.
     private static func dflash2StrategyOrPlain(
-        _ strategy: DraftStrategy,
         drafterPath: String,
         blockSize: Int,
         parameters: GenerationParameters
     ) -> MLXLMCommon.DraftStrategy? {
         guard parameters.enableThinking != true, parameters.thinkingBudgetTokens == nil else { return nil }
-        return .dflash2(drafterPath: URL(fileURLWithPath: drafterPath), blockSize: blockSize)
+        // vmlx HEAD folded the dflash2 experiment into .dflash.
+        return .dflash(drafterPath: URL(fileURLWithPath: drafterPath), blockSize: blockSize)
     }
 
     /// Maps the request-level draft strategy onto the engine-level strategy.
-    /// Returns the mapped strategy plus the MTP block size when present.
     /// DFlash 2 refuses thinking/budgets (nil = plain path); DFlash/DDTree
     /// require a drafter path to be useful.
     private static func mappedDraftStrategy(
-        parameters: GenerationParameters,
-        genParams: GenerateParameters
-    ) -> (MLXLMCommon.DraftStrategy?, Int?) {
-        var mtpBlockSize: Int?
+        parameters: GenerationParameters
+    ) -> MLXLMCommon.DraftStrategy? {
         var mapped: MLXLMCommon.DraftStrategy?
         if let strategy = parameters.draftStrategy {
             switch strategy {
@@ -200,28 +201,24 @@ public actor MLXGenerationBackend: GenerationBackend {
                 }
             case let .dflash2(drafterPath, blockSize):
                 mapped = Self.dflash2StrategyOrPlain(
-                    strategy, drafterPath: drafterPath, blockSize: blockSize,
+                    drafterPath: drafterPath, blockSize: blockSize,
                     parameters: parameters
                 )
-            case let .mtp(blockSize):
-                mtpBlockSize = blockSize
+            case .mtp:
+                break
             case .autoregressive:
                 break
             }
         }
-        return (mapped, mtpBlockSize)
+        return mapped
     }
 
-    static func routesToDirectGeneration(
-        draftStrategy: DraftStrategy?,
-        thinkingBudgetTokens: Int?
-    ) -> Bool {
-        if thinkingBudgetTokens != nil {
-            return true
-        }
+    static func routesToDirectGeneration(draftStrategy: DraftStrategy?) -> Bool {
         switch draftStrategy {
-        case .mtp, .dflash, .ddtree, .dflash2: return true
-        default: return false
+        case .dflash, .ddtree, .dflash2:
+            true
+        default:
+            false
         }
     }
 
@@ -262,31 +259,21 @@ public actor MLXGenerationBackend: GenerationBackend {
             genParams.enableCompiledBatchDecode = false
         }
 
-        let (mappedStrategy, mtpBlockSize) = Self.mappedDraftStrategy(
-            parameters: parameters, genParams: genParams
-        )
+        let mappedStrategy = Self.mappedDraftStrategy(parameters: parameters)
         genParams.draftStrategy = mappedStrategy
         #if DEBUG || ENABLE_TESTING
             lastAppliedDraftStrategy = parameters.draftStrategy
         #endif
 
         if
-            Self.routesToDirectGeneration(
-                draftStrategy: parameters.draftStrategy,
-                thinkingBudgetTokens: parameters.thinkingBudgetTokens
-            ) || !tools.isEmpty
+            Self.routesToDirectGeneration(draftStrategy: parameters.draftStrategy) || !tools.isEmpty
         {
             return try await generateDirect(
-                modelPath: modelPath,
-                modelName: modelName,
                 container: container,
                 messages: messages,
                 genParams: genParams,
                 toolsSpec: toolsSpec,
-                thinkingContext: thinkingContext,
-                mtpBlockSize: mtpBlockSize,
-                thinkingBudgetTokens: parameters.thinkingBudgetTokens,
-                draftModelPath: parameters.draftModelPath
+                thinkingContext: thinkingContext
             )
         }
 
@@ -308,99 +295,23 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     private func generateDirect(
-        modelPath: String,
-        modelName: String,
         container: ModelContainer,
         messages: [MLXLMCommon.Chat.Message],
         genParams: GenerateParameters,
         toolsSpec: [[String: any Sendable]]?,
-        thinkingContext: [String: any Sendable]?,
-        mtpBlockSize: Int?,
-        thinkingBudgetTokens: Int?,
-        draftModelPath: String?
+        thinkingContext: [String: any Sendable]?
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         nonisolated(unsafe) let capturedMessages = messages
         let capturedToolsSpec = toolsSpec
         let capturedThinkingContext = thinkingContext
-        let capturedGenParams = genParams
-        let capturedBudget = thinkingBudgetTokens
-        let drafterModel: (any MTPDrafterModel)?
-        if mtpBlockSize != nil {
-            let drafterPath = draftModelPath ?? modelPath
-            let drafterContainer = try await loadMTPDrafter(
-                modelPath: drafterPath,
-                name: modelName,
-                targetPath: modelPath
-            )
-            drafterModel = await drafterContainer.perform { UncheckedMTPDrafter(model: $0.model) }.model
-        } else {
-            drafterModel = nil
-        }
-        nonisolated(unsafe) let capturedDrafter = drafterModel
-        let capturedMTPBlockSize = mtpBlockSize
-
-        let genStream: AsyncStream<Generation> = try await container.perform { context in
-            let fullInput = MLXLMCommon.UserInput(
-                chat: capturedMessages,
-                processing: .init(),
-                tools: capturedToolsSpec,
-                additionalContext: capturedThinkingContext
-            )
-            let lmInput = try await context.processor.prepare(input: fullInput)
-            var components = GenerationComponents()
-            if let budget = capturedBudget {
-                guard let reasoning = context.configuration.reasoningConfig else {
-                    throw ThinkingBudgetError.unsupportedReasoningProtocol
-                }
-                components = try components.applyingThinkingBudget(
-                    ThinkingBudgetConfiguration(maximumTokenCount: budget),
-                    reasoning: reasoning,
-                    tokenizer: context.tokenizer
-                )
-            }
-            if let drafter = capturedDrafter, let blockSize = capturedMTPBlockSize {
-                return try MLXLMCommon.generate(
-                    input: lmInput,
-                    parameters: capturedGenParams,
-                    context: context,
-                    mtpDrafter: drafter,
-                    blockSize: blockSize,
-                    components: components
-                )
-            }
-            if capturedGenParams.draftStrategy?.usesBlockDiffusion == true {
-                // Route through the dispatching generate overload — the one
-                // that constructs SpecDecStrategyTokenIterator for block
-                // diffusion. The default (input:parameters:context:components:
-                // tools:) overload builds a plain TokenIterator and would
-                // silently ignore the draft strategy.
-                // DFlash 2 runs under the fresh-cache reprefill contract:
-                // usesFullReprefill requires no typed KV configuration AND no
-                // legacy overrides (maxKVSize is auto-derived from wired
-                // headroom and would otherwise silently downgrade the turn to
-                // plain decode). Context-length capping is forfeited for the
-                // turn; maxTokens still bounds it.
-                var specParams = capturedGenParams
-                specParams.kvCache = nil
-                specParams.maxKVSize = nil
-                return try MLXLMCommon.generate(
-                    input: lmInput,
-                    cache: nil,
-                    state: nil,
-                    parameters: specParams,
-                    context: context,
-                    components: components,
-                    tools: capturedToolsSpec
-                )
-            }
-            return try MLXLMCommon.generate(
-                input: lmInput,
-                parameters: capturedGenParams,
-                context: context,
-                components: components,
-                tools: capturedToolsSpec
-            )
-        }
+        nonisolated(unsafe) let fullInput = MLXLMCommon.UserInput(
+            chat: capturedMessages,
+            processing: .init(),
+            tools: capturedToolsSpec,
+            additionalContext: capturedThinkingContext
+        )
+        let input = try await container.prepare(input: fullInput)
+        let genStream = try await container.generate(input: input, parameters: genParams)
 
         return streamRuntimeEvents(from: genStream)
     }
@@ -426,8 +337,6 @@ public actor MLXGenerationBackend: GenerationBackend {
                         .data(withJSONObject: tc.function.arguments.mapValues { $0.anyValue })
                     let argsJSON = argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
                     continuation.yield(.toolInvocation(name: tc.function.name, argsJSON: argsJSON))
-                case .rejectedToolCall:
-                    break
                 case let .info(info):
                     continuation.yield(.usage(
                         promptTokens: info.promptTokenCount,
@@ -445,36 +354,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             generationTask?.cancel()
         }
         return output
-    }
-
-    private func loadMTPDrafter(
-        modelPath: String,
-        name: String,
-        targetPath: String
-    ) async throws -> MTPDrafterContainer {
-        if let existing = mtpDrafters[name] {
-            return existing
-        }
-        let drafterURL = URL(fileURLWithPath: modelPath)
-        let container: MTPDrafterContainer
-        if ModelDiscovery().isMTPDrafter(at: drafterURL) {
-            container = try StandaloneMTPDrafterLoader.loadContainer(
-                from: drafterURL,
-                targetDirectory: URL(fileURLWithPath: targetPath)
-            )
-        } else {
-            if !didRegisterMTPTypes {
-                await Qwen35TextMTPRegistration.register()
-                await Qwen35VLMMTPRegistration.register()
-                didRegisterMTPTypes = true
-            }
-            container = try await MTPDrafterModelFactory.shared.loadContainer(
-                from: drafterURL,
-                using: #huggingFaceTokenizerLoader()
-            )
-        }
-        mtpDrafters[name] = container
-        return container
     }
 
     public nonisolated func generate(
@@ -526,6 +405,9 @@ public actor MLXGenerationBackend: GenerationBackend {
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         if Task.isCancelled {
             throw CancellationError()
+        }
+        if parameters.thinkingBudgetTokens != nil {
+            throw BackendError.thinkingBudgetUnsupported
         }
 
         let entry = try await loadContainer(modelPath: modelPath, name: modelName)
@@ -670,7 +552,6 @@ public actor MLXGenerationBackend: GenerationBackend {
                     enginesToShutdown.append(engine)
                 }
                 batchEngines.removeValue(forKey: modelName)
-                mtpDrafters.removeValue(forKey: modelName)
                 idleEvictionTasks[modelName]?.cancel()
                 idleEvictionTasks.removeValue(forKey: modelName)
                 lastUsedAt.removeValue(forKey: modelName)
@@ -738,7 +619,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             try? await Task.sleep(nanoseconds: 150_000_000)
         }
         batchEngines.removeValue(forKey: name)
-        mtpDrafters.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)
         idleEvictionTasks.removeValue(forKey: name)
         cachedConfig = nil
@@ -896,10 +776,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             let lmInput = try await context.processor.prepare(input: fullInput)
             return lmInput.text.tokens.asArray(Int.self)
         }
-    }
-
-    private struct UncheckedMTPDrafter: @unchecked Sendable {
-        let model: any MTPDrafterModel
     }
 
     static func loadContainerForURL(_ url: URL, isVLM: Bool) async throws -> ModelContainer {

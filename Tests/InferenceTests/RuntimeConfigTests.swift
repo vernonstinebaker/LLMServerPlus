@@ -72,7 +72,7 @@ struct RuntimeConfigTests {
         #expect(parameters.topP == 0.9)
         #expect(parameters.topK == 27)
         #expect(parameters.minP == 0.12)
-        #expect(parameters.prefill.stepSize == 1024)
+        #expect(parameters.prefillStepSize == 1024)
         #expect(parameters.repetitionPenalty == 1.1)
         #expect(parameters.enableCompiledBatchDecode)
     }

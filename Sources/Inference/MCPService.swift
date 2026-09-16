@@ -98,19 +98,6 @@ public final actor MCPServiceManager: MCPService {
     private var connections: [UUID: ClientConnection] = [:]
     private var connectionAttempts: [UUID: ConnectionAttempt] = [:]
     private var toolsByName: [String: RegisteredTool] = [:]
-    private var proxyRuntime: ProxyRuntime?
-    /// Test seam: number of SDK proxy servers created by this manager.
-    private(set) var proxyCreations = 0
-
-    /// The single retained proxy server, its transport, and the task that owns
-    /// the SDK server's lifetime. Created once by ``startProxyServer()``, torn
-    /// down by ``stopProxyServer()`` — never per request.
-    private struct ProxyRuntime {
-        let server: Server
-        let transport: StatelessHTTPServerTransport
-        let ownerTask: Task<Void, Never>
-    }
-
     /// Loopback-only Host patterns — the swift-sdk's `OriginValidator.localhost()`
     /// defaults — used when no explicit allowlist is provided.
     static let loopbackMCPAllowedHosts: [String] = ["127.0.0.1:*", "localhost:*", "[::1]:*"]
@@ -196,13 +183,14 @@ public final actor MCPServiceManager: MCPService {
         }
     }
 
-    /// Contract: POST-only stateless MCP over Streamable-HTTP. The swift-sdk's
-    /// `StatelessHTTPServerTransport` (json-only Accept) rejects SSE/GET
-    /// negotiation with 405/406 responses, which is the documented behavior —
-    /// clients that require SSE streams are incompatible by design.
-    public func startProxyServer() async throws {
-        guard proxyRuntime == nil else { return }
-        let transport = Self.makeTransport(allowedHosts: mcpAllowedHosts)
+    public func startProxyServer() async throws {}
+
+    public func stopProxyServer() async {
+        await disconnectAllConnections()
+        states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
+    }
+
+    private func makeProxyServer() async -> Server {
         let server = Server(
             name: "LLMServerPlus MCP Proxy",
             version: "0.1.0",
@@ -235,27 +223,7 @@ public final actor MCPServiceManager: MCPService {
             }
         }
 
-        let ownerTask = Task.detached(priority: .userInitiated) { [server] in
-            do {
-                try await server.start(transport: transport)
-            } catch {
-                print("Failed to start MCP proxy server: \(error)")
-                return
-            }
-            await server.waitUntilCompleted()
-        }
-        proxyCreations += 1
-        proxyRuntime = ProxyRuntime(server: server, transport: transport, ownerTask: ownerTask)
-    }
-
-    public func stopProxyServer() async {
-        if let runtime = proxyRuntime {
-            runtime.ownerTask.cancel()
-            await runtime.server.stop()
-        }
-        proxyRuntime = nil
-        await disconnectAllConnections()
-        states = Dictionary(uniqueKeysWithValues: configuredServers.map { ($0.id, MCPServerState(id: $0.id)) })
+        return server
     }
 
     /// Builds the Streamable-HTTP transport for the MCP proxy, with a Host header
@@ -309,14 +277,6 @@ public final actor MCPServiceManager: MCPService {
         headers: [String: String],
         body: Data?
     ) async -> HTTPResponse? {
-        if proxyRuntime == nil {
-            try? await startProxyServer()
-        }
-        guard let runtime = proxyRuntime else { return nil }
-
-        // The stateless transport validates json-only Accept negotiation.
-        // Only normalize when the client did not offer JSON; a client that
-        // already includes application/json keeps its original header.
         var normalizedHeaders = headers
         let acceptKey = normalizedHeaders.keys.first { $0.caseInsensitiveCompare("accept") == .orderedSame }
         let offered = acceptKey.flatMap { normalizedHeaders[$0] } ?? ""
@@ -324,7 +284,24 @@ public final actor MCPServiceManager: MCPService {
             normalizedHeaders["Accept"] = "application/json"
         }
         let request = HTTPRequest(method: method, headers: normalizedHeaders, body: body, path: path)
-        return await runtime.transport.handleRequest(request)
+        let transport = Self.makeTransport(allowedHosts: mcpAllowedHosts)
+        let server = await makeProxyServer()
+
+        do {
+            try await server.start(transport: transport)
+        } catch {
+            return nil
+        }
+
+        return await withTaskCancellationHandler(operation: {
+            let response = await transport.handleRequest(request)
+            await server.stop()
+            return response
+        }, onCancel: {
+            Task {
+                await server.stop()
+            }
+        })
     }
 
     private func disconnectAllConnections() async {

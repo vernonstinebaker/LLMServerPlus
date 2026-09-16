@@ -754,21 +754,17 @@ struct MCPServiceTests {
         )
     }
 
-    @Test("repeated proxy requests reuse one SDK server until stopProxyServer")
-    func proxyServerLifecycleRetainsOneServer() async {
+    @Test("independent proxy clients can each initialize a stateless transport")
+    func independentProxyClientsCanEachInitialize() async throws {
         let manager = MCPServiceManager(configuredServers: [])
-        let requestBody = Data(#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#.utf8)
 
-        _ = await manager.handleProxyRequest(method: "POST", path: "/", headers: [:], body: requestBody)
-        _ = await manager.handleProxyRequest(method: "POST", path: "/", headers: [:], body: requestBody)
-        #expect(await manager.proxyCreations == 1, "each proxy request must reuse the retained server")
+        let first = try #require(await postInitialize(via: manager, host: "127.0.0.1:5801"))
+        let second = try #require(await postInitialize(via: manager, host: "127.0.0.1:5801"))
 
-        await manager.stopProxyServer()
-        _ = await manager.handleProxyRequest(method: "POST", path: "/", headers: [:], body: requestBody)
-        #expect(
-            await manager.proxyCreations == 2,
-            "stopProxyServer must retire the runtime so the next request rebuilds it"
-        )
+        #expect(first.statusCode == 200)
+        #expect(second.statusCode == 200)
+        #expect(String(data: first.bodyData ?? Data(), encoding: .utf8)?.contains("LLMServerPlus MCP Proxy") == true)
+        #expect(String(data: second.bodyData ?? Data(), encoding: .utf8)?.contains("LLMServerPlus MCP Proxy") == true)
 
         await manager.stopProxyServer()
     }

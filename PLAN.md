@@ -302,6 +302,8 @@ product decision before starting.
 | **41** | **Complete** | **Review** | Bound observability and normalize HTTP/UI update lifetimes | Paged logs, HTTP/1.1 reuse, lifecycle polling |
 | **42** | **Complete** | **Review** | Align public documentation, shipped capabilities, and CI tooling | API/docs/CI/Periphery/SwiftLint |
 | **43** | **Complete** | **Review** | Full regression, live validation, and release-readiness closeout | Gate + isolated 5802 E2E + full local bench 2026-09-15 |
+| **44** | **Complete** | **Regression** | Restore stateless MCP client initialization and OpenCode remote compatibility | Committed 2026-09-16 |
+| **45** | **Not Started** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3625,7 +3627,103 @@ metallib. The Review track has no remaining implementation phase.
 
 ---
 
+## Phase 44: MCP Stateless-Reconnect Regression Repair
+
+Status: **Complete** (2026-09-16; committed)
+
+Incident: the Phase 38 retained `Server` instance made the public `/mcp`
+endpoint retain a single SDK initialization state. A second independent client
+received JSON-RPC `Invalid Request: Server is already initialized`, despite
+the documented stateless request/response contract. OpenCode's unchanged
+`type: "remote"`, `/mcp` configuration consequently became unavailable.
+
+Goal: retain only the shared MCP tool registry/upstream connections; isolate
+the SDK `Server` and `StatelessHTTPServerTransport` state per logical HTTP
+request so every fresh client can initialize and reconnect.
+
+### TDD checklist
+
+- [x] Add a red `MCPServiceManager` test that sends two independent valid
+  `initialize` requests and asserts both receive results, never an
+  `already initialized` JSON-RPC error.
+- [x] Add a red endpoint-level integration test using a real
+  `MCPServiceManager` behind `LLMServer`: mimic a remote client GET/SSE probe,
+  then two independent `POST /mcp` initialize requests. Assert the GET remains
+  an explicit 405/`Allow: POST`, both POSTs are successful JSON-RPC results,
+  and the server remains healthy.
+- [x] Replace the Phase 38 daemon-lifetime SDK server with bounded
+  per-request server/transport ownership. `startProxyServer()` must not create
+  a stateful public session; `stopProxyServer()` still retires upstream MCP
+  connections and any in-flight proxy work safely.
+- [x] Preserve the existing Host/CORS/auth/Accept validation and rich tool
+  result behavior. Add a concurrency/reconnect case if SDK lifecycle tests
+  reveal shared state crossing requests.
+- [x] Run focused Inference and ServerCore/Integration tests, `swift build`,
+  `swift test`, lint, format, and diff checks. Commit and push this phase
+  before deployment.
+
+### Acceptance and handoff
+
+- [x] A fresh remote MCP client may always initialize after any prior client.
+- [x] The real endpoint test covers the exact OpenCode remote URL contract;
+  test names make a future singleton-server regression fail loudly.
+- [x] No detached or retained SDK task outlives its request without a defined
+  owner and cancellation path.
+
+---
+
+## Phase 45: Production-Shaped LLMChat Latency Regression Gate
+
+Status: **Not Started**
+
+Goal: keep the reproducible isolated matrix, but prevent it from being treated
+as evidence that LLMChat's large-context streaming requests meet the app's
+timeout behavior.
+
+### TDD/checklist
+
+- [ ] Audit the exact macOS LLMChat request shape (model, provider profile,
+  messages, tools, project context, compaction, and timeout) without copying
+  conversation content or secrets into artifacts. Record its measured token
+  count and whether iOS differs in persisted settings or request decoration.
+- [ ] Add a deterministic endpoint/integration test that exercises an
+  LLMChat-shaped streaming request through the OpenAI-compatible route and
+  verifies first bytes, cancellation, and error propagation; keep model work
+  mocked so it is CI-safe.
+- [ ] Extend the live benchmark procedure with a separate explicit
+  long-context Qwen case: capture prompt tokens, TTFT, total duration,
+  queue wait, selected speculative strategy, and client timeout outcome.
+  Do not overwrite the existing short-session matrix or claim a token/s value
+  when the harness did not measure one.
+- [ ] Run it against an isolated port/config after the Phase 44 deployment,
+  compare against the standard matrix, and document any production config
+  difference. If the live result remains unacceptable, leave this phase open
+  with a concrete root-cause reproduction rather than shipping a timeout
+  workaround.
+
+### Acceptance and handoff
+
+- [ ] Benchmark reports distinguish short-session throughput from long-context
+  client-observed latency.
+- [ ] The repository has a deterministic regression test for the stream/client
+  contract and a reproducible live command for the Qwen long-context case.
+- [ ] Full quality/live/release gates, deployment validation, commit, and push
+  are recorded before marking the phase complete.
+
+---
+
 ## Handoff Checklist
+
+**Session 2026-09-16 (Phase 44):** Repaired the Phase 38 MCP regression by
+scoping each public `/mcp` request to its own SDK `Server` and
+`StatelessHTTPServerTransport`. The red service and real HTTP reconnect tests
+now prove that separate clients can initialize independently; GET remains the
+documented `405` / `Allow: POST`. Validation before commit: focused MCP tests,
+`swift build`, `swift test` (316 tests / 36 suites), `swiftlint --strict`,
+`swiftformat --lint .`, `Scripts/periphery-isolated.sh`, and `git diff --check`.
+The recurring MLX bundle metadata warning was unchanged. Next: complete Phase
+45's long-context LLMChat regression gate, then rebuild/deploy and run live
+end-to-end and benchmark validation.
 
 **Session 2026-09-15 (Phase 43 closeout):** Review track 35–43 complete.
 Isolated 5802 E2E + live matrix + 11-model Release session bench recorded.

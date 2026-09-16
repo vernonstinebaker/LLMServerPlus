@@ -56,8 +56,7 @@ struct MCPProxyIntegrationTests {
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)\(path)")))
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        // Stateless transport requires only application/json
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
         if let authorization {
             request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }

@@ -3674,7 +3674,7 @@ request so every fresh client can initialize and reconnect.
 
 ## Phase 45: Production-Shaped LLMChat Latency Regression Gate
 
-Status: **Not Started**
+Status: **In Progress**
 
 Goal: keep the reproducible isolated matrix, but prevent it from being treated
 as evidence that LLMChat's large-context streaming requests meet the app's
@@ -3682,15 +3682,15 @@ timeout behavior.
 
 ### TDD/checklist
 
-- [ ] Audit the exact macOS LLMChat request shape (model, provider profile,
+- [x] Audit the exact macOS LLMChat request shape (model, provider profile,
   messages, tools, project context, compaction, and timeout) without copying
   conversation content or secrets into artifacts. Record its measured token
   count and whether iOS differs in persisted settings or request decoration.
-- [ ] Add a deterministic endpoint/integration test that exercises an
+- [x] Add a deterministic endpoint/integration test that exercises an
   LLMChat-shaped streaming request through the OpenAI-compatible route and
   verifies first bytes, cancellation, and error propagation; keep model work
   mocked so it is CI-safe.
-- [ ] Extend the live benchmark procedure with a separate explicit
+- [x] Extend the live benchmark procedure with a separate explicit
   long-context Qwen case: capture prompt tokens, TTFT, total duration,
   queue wait, selected speculative strategy, and client timeout outcome.
   Do not overwrite the existing short-session matrix or claim a token/s value
@@ -3724,6 +3724,28 @@ documented `405` / `Allow: POST`. Validation before commit: focused MCP tests,
 The recurring MLX bundle metadata warning was unchanged. Next: complete Phase
 45's long-context LLMChat regression gate, then rebuild/deploy and run live
 end-to-end and benchmark validation.
+
+**Session 2026-09-16 (Phase 45, in progress):** Audited the macOS and iOS
+LLMChat request paths without copying user conversation data. They share the
+same OpenAI-compatible client timeout defaults (30 s request / 300 s resource),
+but macOS can attach project context and MCP/workspace tool schemas that iOS
+cannot; compaction uses an estimate that excludes serialized tool/wrapper
+overhead. The production server logged a 146,893-token Qwen request despite a
+42,757-token UI estimate. Added a CI-safe OpenAI endpoint test with a synthetic
+roughly 200 KB conversation context, tool schema, one-second client timeout,
+first-data assertion, and SSE error assertion; the existing real-route
+`HTTPConnectionReuseTests.closeCancelsRunningAndDropsQueued` provides the
+cancellation assertion. Added `llmchat-long-context` to the benchmark harness:
+it selects Qwen 3.8, uses a synthetic roughly 45k-token three-turn context,
+defaults to 128 output tokens and a 30-second timeout only when callers do not
+override them, and retains prompt tokens/TTFT/total/error fields. Deterministic
+gates passed: focused OpenAI, MCP, and cancellation suites; Python benchmark
+test; build; full `swift test` (316 / 36 after one unrelated TIME_WAIT port
+probe flake passed on focused rerun); SwiftLint; SwiftFormat; Periphery; and
+diff check. Remaining: run the profile and full standard matrix on a stopped-
+production, isolated 5802 release server; collect artifacts; rebuild/redeploy;
+repeat live MCP and LLMChat-shaped checks; then mark Phase 45 complete and
+commit/push the final evidence.
 
 **Session 2026-09-15 (Phase 43 closeout):** Review track 35–43 complete.
 Isolated 5802 E2E + live matrix + 11-model Release session bench recorded.

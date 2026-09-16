@@ -193,6 +193,94 @@ struct OpenAIEndpointIntegrationTests {
         #expect(body.contains("[DONE]"))
     }
 
+    @Test("LLMChat-shaped large-context stream returns headers and first data before client timeout")
+    func llmChatShapedStreamingReturnsPromptly() async throws {
+        let service = EndpointModelService(
+            models: [],
+            streamBehavior: .delayedFirstChunk(.milliseconds(200))
+        )
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let conversationRecord = String(
+            repeating: "Prior conversation record preserves tool and project context. ",
+            count: 3500
+        )
+        let requestBody = try JSONSerialization.data(withJSONObject: [
+            "model": "mlx-community/Qwen3.8-27B-4bit",
+            "stream": true,
+            "include_reasoning": false,
+            "session_id": "llmchat-long-context-regression",
+            "messages": [
+                ["role": "system", "content": conversationRecord],
+                ["role": "user", "content": "Summarize the benchmark result."]
+            ],
+            "tools": [[
+                "type": "function",
+                "function": [
+                    "name": "workspace_search",
+                    "description": "Search the current project workspace.",
+                    "parameters": [
+                        "type": "object",
+                        "properties": ["query": ["type": "string"]],
+                        "required": ["query"]
+                    ]
+                ]
+            ]]
+        ])
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.timeoutInterval = 1
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = requestBody
+
+        let started = ContinuousClock.now
+        let (bytes, response) = try await URLSession(configuration: .ephemeral).bytes(for: request)
+        let headerLatency = started.duration(to: .now)
+        let http = try #require(response as? HTTPURLResponse)
+        var firstLineBytes: [UInt8] = []
+        for try await byte in bytes {
+            if byte == 0x0A {
+                break
+            }
+            firstLineBytes.append(byte)
+        }
+        let firstLine = String(bytes: firstLineBytes, encoding: .utf8) ?? ""
+        let forwarded = await service.lastRequest
+
+        #expect(http.statusCode == 200)
+        #expect(http.value(forHTTPHeaderField: "Content-Type")?.contains("text/event-stream") == true)
+        #expect(headerLatency < .seconds(1))
+        #expect(firstLine.contains("data:"))
+        #expect(forwarded?.sessionId == "llmchat-long-context-regression")
+        #expect(forwarded?.messages.count == 2)
+        #expect(forwarded?.tools?.count == 1)
+    }
+
+    @Test("LLMChat-shaped stream forwards model errors as SSE and terminates")
+    func llmChatShapedStreamingForwardsErrors() async throws {
+        let service = EndpointModelService(models: [], streamBehavior: .failure("synthetic stream failure"))
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data("""
+        {"model":"mlx-community/Qwen3.8-27B-4bit","stream":true,"session_id":"llmchat-error-regression","messages":[{"role":"system","content":"Synthetic long-context regression."},{"role":"user","content":"Continue."}]}
+        """.utf8)
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let body = try #require(String(data: data, encoding: .utf8))
+
+        #expect(http.statusCode == 200)
+        #expect(body.contains("synthetic stream failure"))
+        #expect(body.contains("[DONE]"))
+    }
+
     @Test("chat completions streaming endpoint forwards X-Request-Priority")
     func chatCompletionsStreamingForwardsPriorityHeader() async throws {
         let service = EndpointModelService(models: [])
@@ -465,21 +553,33 @@ struct OpenAIEndpointIntegrationTests {
     }
 }
 
+private enum EndpointStreamBehavior: Sendable {
+    case immediate
+    case delayedFirstChunk(Duration)
+    case failure(String)
+}
+
 private actor EndpointModelService: ModelService {
     let models: [ModelInfo]
     let runtimeDiagnostics: LocalRuntimeDiagnostics
+    let streamBehavior: EndpointStreamBehavior
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
     private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
     private(set) var lastEmbeddingPriority: RequestPriority?
 
-    init(models: [ModelInfo], runtimeDiagnostics: LocalRuntimeDiagnostics = .init(
-        backendIdentifier: "mlx",
-        streamMode: .scopedNewStream,
-        appliedWiredLimitMB: nil
-    )) {
+    init(
+        models: [ModelInfo],
+        runtimeDiagnostics: LocalRuntimeDiagnostics = .init(
+            backendIdentifier: "mlx",
+            streamMode: .scopedNewStream,
+            appliedWiredLimitMB: nil
+        ),
+        streamBehavior: EndpointStreamBehavior = .immediate
+    ) {
         self.models = models
         self.runtimeDiagnostics = runtimeDiagnostics
+        self.streamBehavior = streamBehavior
     }
 
     func listModels() async -> [ModelInfo] {
@@ -533,26 +633,40 @@ private actor EndpointModelService: ModelService {
     ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         lastRequest = request
         lastPriority = priority
+        let behavior = streamBehavior
         return AsyncThrowingStream { continuation in
-            continuation.yield(OpenAIModels.ChatCompletionChunk(
-                id: "chunk-1",
-                created: 0,
-                model: request.model,
-                choices: [.init(index: 0, delta: .init(role: "assistant"))]
-            ))
-            continuation.yield(OpenAIModels.ChatCompletionChunk(
-                id: "chunk-1",
-                created: 0,
-                model: request.model,
-                choices: [.init(index: 0, delta: .init(content: "stream ok"))]
-            ))
-            continuation.yield(OpenAIModels.ChatCompletionChunk(
-                id: "chunk-1",
-                created: 0,
-                model: request.model,
-                choices: [.init(index: 0, delta: .init(), finishReason: "stop")]
-            ))
-            continuation.finish()
+            Task {
+                if case let .delayedFirstChunk(delay) = behavior {
+                    try? await Task.sleep(for: delay)
+                }
+                if case let .failure(message) = behavior {
+                    continuation.finish(throwing: NSError(
+                        domain: "EndpointModelService",
+                        code: 1,
+                        userInfo: [NSLocalizedDescriptionKey: message]
+                    ))
+                    return
+                }
+                continuation.yield(OpenAIModels.ChatCompletionChunk(
+                    id: "chunk-1",
+                    created: 0,
+                    model: request.model,
+                    choices: [.init(index: 0, delta: .init(role: "assistant"))]
+                ))
+                continuation.yield(OpenAIModels.ChatCompletionChunk(
+                    id: "chunk-1",
+                    created: 0,
+                    model: request.model,
+                    choices: [.init(index: 0, delta: .init(content: "stream ok"))]
+                ))
+                continuation.yield(OpenAIModels.ChatCompletionChunk(
+                    id: "chunk-1",
+                    created: 0,
+                    model: request.model,
+                    choices: [.init(index: 0, delta: .init(), finishReason: "stop")]
+                ))
+                continuation.finish()
+            }
         }
     }
 

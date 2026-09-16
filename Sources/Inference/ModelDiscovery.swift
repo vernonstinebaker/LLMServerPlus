@@ -254,8 +254,8 @@ public struct ModelDiscovery {
             ) else { return false }
 
         for fileURL in contents where fileURL.pathExtension == "safetensors" {
-            let resolved = fileURL.resolvingSymlinksInPath()
             if
+                let resolved = try? fileURL.resolvingSymlinksInPath(),
                 let attrs = try? fm.attributesOfItem(atPath: resolved.path),
                 let size = attrs[.size] as? NSNumber,
                 size.int64Value > 0
@@ -269,6 +269,13 @@ public struct ModelDiscovery {
     private func modelTypeValidationReason(at url: URL, config: [String: Any]) -> String? {
         guard let rawType = config["model_type"] as? String else { return nil }
         let modelType = rawType.lowercased()
+
+        let isVLM = isVisionModel(at: url)
+        let isEmbedding = isEmbeddingModel(
+            modelType: modelType,
+            architectures: (config["architectures"] as? [String] ?? []).map { $0.lowercased() },
+            id: url.lastPathComponent.lowercased()
+        )
 
         let knownTypes: Set<String> = knownLLMTypes
             .union(knownVLMTypes)

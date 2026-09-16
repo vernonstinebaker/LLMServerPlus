@@ -6,7 +6,7 @@ import Testing
 struct VMLXSurfaceAuditTests {
     @Test("vmlx package exports MLXEmbedders and embedding model configuration presets")
     func exportsEmbeddersProduct() {
-        let config = MLXEmbedders.ModelConfiguration.bge_small
+        let config = EmbedderRegistry.bge_small
         #expect(!config.name.isEmpty)
     }
 

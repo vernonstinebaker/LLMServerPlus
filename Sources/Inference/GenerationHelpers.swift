@@ -44,7 +44,7 @@ public func computeWeightsSizeBytes(at url: URL) -> Int64 {
 
     var total: Int64 = 0
     for fileURL in contents where fileURL.pathExtension.lowercased() == "safetensors" {
-        let resolved = fileURL.resolvingSymlinksInPath()
+        let resolved = (try? fileURL.resolvingSymlinksInPath()) ?? fileURL
         if
             let attributes = try? fileManager.attributesOfItem(atPath: resolved.path),
             let size = attributes[.size] as? NSNumber

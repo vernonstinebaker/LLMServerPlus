@@ -261,8 +261,8 @@ struct MLXServiceTests {
         #expect(generation?.thinkingBudgetTokens == 96)
     }
 
-    @Test("draft_strategy=mtp falls back to plain decoding when unavailable")
-    func draftStrategyMTPFallsBackSafely() async throws {
+    @Test("draftStrategy is propagated from request when draft_strategy=mtp")
+    func draftStrategyMTPPropagated() async throws {
         let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3_5","mtp_num_hidden_layers":1}"#)
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
 
@@ -277,12 +277,12 @@ struct MLXServiceTests {
         ))
 
         let generation = await runtime.lastGeneration
-        #expect(generation?.draftStrategy == nil)
-        #expect(generation?.draftModelPath == nil)
+        #expect(generation?.draftStrategy == .mtp(blockSize: 6))
+        #expect(generation?.draftModelPath != nil)
     }
 
-    @Test("MTP profile falls back to plain decoding when unavailable")
-    func profileMTPFallsBackSafely() async throws {
+    @Test("profile mtp uses speculativeBlockSize when request has no block_size")
+    func profileMTPUsesSpeculativeBlockSize() async throws {
         let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3_5","mtp_num_hidden_layers":1}"#)
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
 
@@ -300,7 +300,7 @@ struct MLXServiceTests {
         ))
 
         let generation = await runtime.lastGeneration
-        #expect(generation?.draftStrategy == nil)
+        #expect(generation?.draftStrategy == .mtp(blockSize: 8))
     }
 
     @Test("MLXService accepts maxConcurrentInferenceSlots parameter")

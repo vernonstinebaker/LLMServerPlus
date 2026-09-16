@@ -50,7 +50,8 @@ struct MCPProxyIntegrationTests {
         path: String,
         body: [String: Any],
         sessionID: String? = nil,
-        authorization: String? = nil
+        authorization: String? = nil,
+        session: URLSession = .shared
     ) async throws -> (Data, HTTPURLResponse) {
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)\(path)")))
         request.httpMethod = "POST"
@@ -64,7 +65,7 @@ struct MCPProxyIntegrationTests {
             request.setValue(sid, forHTTPHeaderField: "MCP-Session-Id")
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
-        let (data, resp) = try await URLSession.shared.data(for: request)
+        let (data, resp) = try await session.data(for: request)
         return try (data, #require(resp as? HTTPURLResponse))
     }
 
@@ -82,6 +83,19 @@ struct MCPProxyIntegrationTests {
         }
         let (data, resp) = try await URLSession.shared.data(for: request)
         return try (data, #require(resp as? HTTPURLResponse))
+    }
+
+    private func initializeBody(id: String) -> [String: Any] {
+        [
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "initialize",
+            "params": [
+                "protocolVersion": "2025-11-25",
+                "capabilities": [:] as [String: Any],
+                "clientInfo": ["name": "remote-test", "version": "1.0"]
+            ] as [String: Any]
+        ]
     }
 
     // MARK: - Tests
@@ -111,6 +125,40 @@ struct MCPProxyIntegrationTests {
         let serverInfo = result?["serverInfo"] as? [String: Any]
         #expect(serverInfo?["name"] as? String == "LLMServerPlus MCP Proxy")
         #expect(result?["protocolVersion"] as? String == "2025-11-25")
+    }
+
+    @Test("OpenCode-style remote reconnects can initialize independently")
+    func remoteReconnectsCanInitializeIndependently() async throws {
+        let service = MCPServiceManager(configuredServers: [])
+        let (server, port) = try await makeServer(mcpService: service)
+        defer { _ = makeServerStopTask(server) }
+
+        let (_, probe) = try await mcpGet(port: port, path: "/mcp")
+        #expect(probe.statusCode == 405)
+        #expect(probe.value(forHTTPHeaderField: "Allow") == "POST")
+
+        let firstClient = URLSession(configuration: .ephemeral)
+        let secondClient = URLSession(configuration: .ephemeral)
+        let first = try await mcpPost(
+            port: port,
+            path: "/mcp",
+            body: initializeBody(id: "first-client"),
+            session: firstClient
+        )
+        let second = try await mcpPost(
+            port: port,
+            path: "/mcp",
+            body: initializeBody(id: "second-client"),
+            session: secondClient
+        )
+
+        for (data, response) in [first, second] {
+            #expect(response.statusCode == 200)
+            let payload = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            #expect(payload?["error"] == nil)
+            let result = payload?["result"] as? [String: Any]
+            #expect(result?["protocolVersion"] as? String == "2025-11-25")
+        }
     }
 
     @Test("POST /mcp tools/list returns registered tools")

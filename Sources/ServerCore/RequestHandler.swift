@@ -846,6 +846,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.promptTokens = streamUsage.promptTokens
             log.completionTokens = streamUsage.completionTokens
             log.queueWaitMs = streamUsage.queueWaitMs
+            if streamUsage.cancelled {
+                log.status = OpenAIHandler.clientClosedStatus
+                log.finishReason = "cancelled"
+            }
             if let ct = streamUsage.completionTokens, ct > 0 {
                 let d = Date().timeIntervalSince(requestStart)
                 if d > 0 {
@@ -856,9 +860,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         } else {
             let (status, json, extraHeaders) = await openAIHandler.handleChatCompletionWithHeaders(
                 body: bodyData,
-                priority: priority
+                priority: priority,
+                context: ctxBound,
+                eventLoop: loop
             )
             log.status = status
+            if status.code == OpenAIHandler.clientClosedStatus.code {
+                log.finishReason = "cancelled"
+            }
             if
                 let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(
                     OpenAIModels.ChatCompletionResponse.self,

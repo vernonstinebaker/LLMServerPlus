@@ -334,6 +334,69 @@ struct RequestHandlerTests {
         #expect(try await pollStatus(channel: fresh) == .ok)
     }
 
+    @Test("streaming disconnect records a cancelled outcome in the request log")
+    func streamingDisconnectLogsCancelledOutcome() async throws {
+        let logStore = RequestLogStore(logFileURL: nil)
+        let modelService = SlowStreamingModelService()
+        let channel = try await makeChannel(modelService: modelService, logStore: logStore)
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            stream: true
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Accept", "text/event-stream")],
+            body: body
+        )
+        try await Task.sleep(nanoseconds: 100_000_000)
+        try await channel.close().get()
+
+        let entry = try await waitForLoggedEntry(logStore)
+        #expect(entry.statusCode == 499, "Expected a cancelled outcome, got \(entry.statusCode)")
+        #expect(entry.finishReason == "cancelled")
+    }
+
+    @Test("non-streaming disconnect records a cancelled outcome in the request log")
+    func nonStreamingDisconnectLogsCancelledOutcome() async throws {
+        let logStore = RequestLogStore(logFileURL: nil)
+        let modelService = BlockingChatModelService()
+        let channel = try await makeChannel(modelService: modelService, logStore: logStore)
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json")],
+            body: body
+        )
+        try await modelService.waitUntilStarted()
+        try await channel.close().get()
+
+        let entry = try await waitForLoggedEntry(logStore)
+        #expect(entry.statusCode == 499, "Expected a cancelled outcome, got \(entry.statusCode)")
+        #expect(entry.finishReason == "cancelled")
+    }
+
+    private func waitForLoggedEntry(_ store: RequestLogStore) async throws -> RequestLogEntry {
+        let deadline = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < deadline {
+            let entries = await store.allEntries()
+            if let entry = entries.last {
+                return entry
+            }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        throw TestFailure("no request was logged")
+    }
+
     @Test("channel inactive cancels in-flight streaming request promptly")
     func channelInactiveCancelsStreamingRequest() async throws {
         let modelService = SlowStreamingModelService()
@@ -385,7 +448,8 @@ private func makeChannel(
     modelService: (any ModelService)? = nil,
     localModelLister: (@Sendable () async -> [ModelInfo])? = nil,
     diagnosticModelLister: (@Sendable () async -> [ModelInfo])? = nil,
-    config: ServerConfig? = nil
+    config: ServerConfig? = nil,
+    logStore: RequestLogStore? = nil
 ) async throws -> NIOAsyncTestingChannel {
     let resolved: any ModelService = modelService ?? StubModelService()
     let loop = NIOAsyncTestingEventLoop()
@@ -396,6 +460,7 @@ private func makeChannel(
             config: effectiveConfig,
             eventLoop: loop,
             mcpService: nil,
+            logStore: logStore,
             localModelLister: localModelLister,
             diagnosticModelLister: diagnosticModelLister
         )
@@ -655,5 +720,92 @@ private actor SlowStreamingModelService: ModelService {
     private func removeStream(id: UUID) {
         continuations[id] = nil
         activeRequestCount = max(0, activeRequestCount - 1)
+    }
+}
+
+private struct TestFailure: Error {
+    let message: String
+    init(_ message: String) {
+        self.message = message
+    }
+}
+
+private actor BlockingChatModelService: ModelService {
+    private(set) var started = false
+    private var waiter: CheckedContinuation<Void, Never>?
+
+    func listModels() async -> [ModelInfo] {
+        []
+    }
+
+    func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        OpenAIModels.EmbeddingResponse(
+            data: [],
+            model: request.model,
+            usage: .init(promptTokens: 0, completionTokens: 0, totalTokens: 0)
+        )
+    }
+
+    func queueDepth() async -> Int {
+        0
+    }
+
+    func activeSlotCount() async -> Int {
+        0
+    }
+
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
+        started = true
+        waiter?.resume()
+        waiter = nil
+        while !Task.isCancelled {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw CancellationError()
+    }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request, priority: .normal)
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        throw StubError.notImplemented
+    }
+
+    func streamChat(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+    {
+        throw StubError.notImplemented
+    }
+
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        throw StubError.notImplemented
+    }
+
+    func streamNormalizedEvents(request: OpenAIModels
+        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
+    {
+        throw StubError.notImplemented
+    }
+
+    func waitUntilStarted() async {
+        if started {
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiter = continuation
+        }
     }
 }

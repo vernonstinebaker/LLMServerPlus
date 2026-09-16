@@ -305,7 +305,7 @@ product decision before starting.
 | **45** | **Complete (server safety)** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
 | **46** | **Complete** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
 | **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
-| **48** | **In Progress** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
+| **48** | **Next up** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3891,15 +3891,58 @@ Live server: isolated 5803 with config dir
 deployed v0.8.1 build.
 External state: vMLX pin `104332b`; mlx-swift `ea8a1796` (3 commits behind
 upstream `2bebe4e9`); upstream `ml-explore/mlx-swift-lm` at `c6446cf`.
-Next action: Phase 48 (upstream convergence cleanup).
+Next action: none in this session. Phase 48 is the next phase; it is recorded
+under NEXT UP below and belongs to this repository, not to LLMChat.
 Blocker: another agent (Cursor worker) launches servers on 5802 in this same
 checkout; use 5803+ for isolated work until that is resolved.
+
+## NEXT UP — Phase 48, Upstream Convergence Cleanup (investigate first)
+
+Phase 48 is LLMServerPlus work and is **not** part of the LLMChat track. Start
+here on the next LLMServerPlus session. Investigate before editing:
+
+1. **`StandaloneMTPDrafterLoader` — is it redundant?** Highest-value item.
+   Compare `Sources/Inference/StandaloneMTPDrafterLoader.swift` against upstream
+   `MTPDrafterModelFactory._load` (present in both the pinned fork and
+   `ml-explore/mlx-swift-lm` `c6446cf`): both read `config.json`, decode
+   `BaseConfiguration`, create the model via the type registry, load weights with
+   `perLayerQuantization`, then build
+   `ModelConfiguration(directory:tokenizerSource:nil,defaultPrompt:"")` and wrap
+   it in `MTPDrafterContainer`. The local copy was added by `7bf9d4b` on the
+   belief that the rolled-back pin lacked MTP drafter APIs; it does not.
+   Two real differences to reconcile before deleting: the local
+   `makeDrafter(configData:targetDirectory:)` construction and
+   `loadPrefixedWeights` (which prefixes `mtp.` keys). Gate: load the real
+   `mlx-community/Qwen3.8-27B-MTP-4bit` sidecar through
+   `MTPDrafterModelFactory` alone and confirm an equivalent container, then
+   delete the loader and its tests. Do not delete on inspection alone.
+2. Then the remainder of the Phase 48 checklist: advance `mlx-swift`, rebase the
+   fork's sync line onto current upstream `main`, and re-audit every surviving
+   local shim.
+
+**Also queued here from the 2026-09-16 LLMChat timeout investigation** (server
+side of that incident; the client side lives in LLMChat's plan). These are
+LLMServerPlus work and should be planned as their own phases, not done from the
+LLMChat checkout:
+
+- Add client identity (peer address, `User-Agent`, body bytes, `stream` flag) to
+  request-log entries. Attribution of oversized prompts is impossible today
+  because the log records none of these.
+- Cancel generation when the client disconnects. `OpenAIHandler.streamDefault`
+  polls `isChannelActive` and calls `group.cancelAll()`, but `makeStream` is
+  awaited *before* the task group, so cancellation never reaches the producer;
+  the non-streaming path has no check at all. Measured: an abandoned request
+  completed 25 minutes later. This is the amplifier behind slot starvation.
+- Bound prompt work and queue wait (`maxPromptTokens`, `maxQueueWaitMs`) instead
+  of prefilling for 20–30 minutes.
+- Refuse or LRU-evict model loads that would exceed a residency budget derived
+  from installed RAM and `localWiredLimitMB`, so slots cannot force swap.
 
 ---
 
 ## Phase 48: Upstream Convergence Cleanup
 
-Status: **In Progress**
+Status: **Not started — next up**
 
 Goal: remove locally developed work that upstream now covers, and move the
 dependency pins back toward upstream default branches. Driven by the

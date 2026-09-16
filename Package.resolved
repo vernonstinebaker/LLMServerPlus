@@ -1,5 +1,5 @@
 {
-  "originHash" : "b68c9a1c27aec818dcb725415ed5bdd9597a13445e89a4392edf26237ebe71b2",
+  "originHash" : "002a63f79b6c075a38a554bc35a59ff94c11af6881d11c0420c2351aafbe27af",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -15,7 +15,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/ml-explore/mlx-swift",
       "state" : {
-        "revision" : "ea8a179690170ca891a97bc0473198ab1ecda5f4"
+        "revision" : "2bebe4e9ad127758ebcd76c6ad45a1740d0d2852"
       }
     },
     {
@@ -158,7 +158,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
       "state" : {
-        "revision" : "104332b5a0356a4de1dd727de719e1821545571e"
+        "revision" : "d7e370c6fc770574ad2ed22e7a07cea69f249d84"
       }
     },
     {

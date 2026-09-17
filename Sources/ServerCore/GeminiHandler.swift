@@ -6,6 +6,28 @@ import NIOHTTP1
 import Providers
 
 public struct GeminiHandler {
+    public struct StreamUsage: Sendable {
+        public let promptTokens: Int?
+        public let completionTokens: Int?
+        /// True when the client went away before the response finished.
+        public let cancelled: Bool
+
+        public init(
+            promptTokens: Int? = nil,
+            completionTokens: Int? = nil,
+            cancelled: Bool = false
+        ) {
+            self.promptTokens = promptTokens
+            self.completionTokens = completionTokens
+            self.cancelled = cancelled
+        }
+    }
+
+    private static let zeroUsage = StreamUsage()
+
+    /// 499: the client closed the connection before the response was finished.
+    static let clientClosedStatus = ChannelLiveness.clientClosedStatus
+
     private let modelService: any ModelService
 
     public init(modelService: any ModelService) {
@@ -15,7 +37,9 @@ public struct GeminiHandler {
     public func handleGenerateContent(
         model: String,
         body: Data?,
-        priority: RequestPriority = .normal
+        priority: RequestPriority = .normal,
+        context: NIOLoopBound<ChannelHandlerContext>? = nil,
+        eventLoop: EventLoop? = nil
     ) async -> (
         status: HTTPResponseStatus,
         json: String,
@@ -32,11 +56,19 @@ public struct GeminiHandler {
         let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
 
         let bp = await modelService.backpressureHeaders()
+        let service = modelService
 
         do {
-            let response = try await modelService.completeChat(request: openAIRequest, priority: priority)
+            let response = try await ChannelLiveness.completeWithLiveness(
+                context: context,
+                eventLoop: eventLoop
+            ) {
+                try await service.completeChat(request: openAIRequest, priority: priority)
+            }
             let geminiResponse = GeminiFormatMapper.openAIToGeminiResponse(response)
             return try (.ok, JSONCoding.encodeString(geminiResponse), bp.headers)
+        } catch is CancellationError {
+            return (Self.clientClosedStatus, errorJSON("Client closed the request"), bp.headers)
         } catch SchedulerError.queueFull {
             return (
                 .tooManyRequests,
@@ -50,7 +82,6 @@ public struct GeminiHandler {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     public func handleStreamGenerateContent(
         model: String,
         body: Data?,
@@ -58,7 +89,7 @@ public struct GeminiHandler {
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
         corsHeaders: [(String, String)]
-    ) async -> (promptTokens: Int?, completionTokens: Int?) {
+    ) async -> StreamUsage {
         guard
             let body,
             let request = try? JSONCoding.decode(GeminiModels.GenerateContentRequest.self, from: body) else
@@ -66,7 +97,7 @@ public struct GeminiHandler {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (nil, nil)
+            return Self.zeroUsage
         }
 
         let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
@@ -74,12 +105,42 @@ public struct GeminiHandler {
         let bp = await modelService.backpressureHeaders()
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)
 
-        do {
-            let stream = try await modelService.streamChat(request: openAIRequest, priority: priority)
-            var promptTokens: Int?
-            var completionTokens: Int?
-            var outputTokens = 0
+        let isChannelActive = ChannelLiveness.liveness(context: context, eventLoop: eventLoop)
+        let service = modelService
 
+        return await withTaskGroup(of: StreamUsage.self) { group in
+            group.addTask {
+                guard
+                    let stream = try? await service.streamChat(request: openAIRequest, priority: priority) else { return Self.zeroUsage }
+                return await Self.drainGeminiStream(
+                    stream,
+                    bp: bp,
+                    context: context,
+                    eventLoop: eventLoop
+                )
+            }
+            group.addTask {
+                try? await ChannelLiveness.awaitDisconnect(isChannelActive: isChannelActive)
+                return StreamUsage(cancelled: true)
+            }
+            let result = await group.next() ?? Self.zeroUsage
+            group.cancelAll()
+            return result
+        }
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity
+    private static func drainGeminiStream(
+        _ stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>,
+        bp: BackpressureHeaders,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop
+    ) async -> StreamUsage {
+        var promptTokens: Int?
+        var completionTokens: Int?
+        var outputTokens = 0
+
+        do {
             for try await chunk in stream {
                 if let usage = chunk.usage {
                     promptTokens = usage.promptTokens
@@ -96,7 +157,11 @@ public struct GeminiHandler {
                         )
                         guard SSEStream.writeChunk(streamChunk, context: context, eventLoop: eventLoop) else {
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return (promptTokens, completionTokens ?? outputTokens)
+                            return StreamUsage(
+                                promptTokens: promptTokens,
+                                completionTokens: completionTokens ?? outputTokens,
+                                cancelled: Task.isCancelled
+                            )
                         }
                         outputTokens += 1
                     }
@@ -115,7 +180,11 @@ public struct GeminiHandler {
                         )
                         guard SSEStream.writeChunk(streamChunk, context: context, eventLoop: eventLoop) else {
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return (promptTokens, completionTokens ?? outputTokens)
+                            return StreamUsage(
+                                promptTokens: promptTokens,
+                                completionTokens: completionTokens ?? outputTokens,
+                                cancelled: Task.isCancelled
+                            )
                         }
                     }
                     if choice.finishReason != nil {
@@ -127,10 +196,17 @@ public struct GeminiHandler {
                         )
                         guard SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop) else {
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return (promptTokens, completionTokens ?? outputTokens)
+                            return StreamUsage(
+                                promptTokens: promptTokens,
+                                completionTokens: completionTokens ?? outputTokens,
+                                cancelled: Task.isCancelled
+                            )
                         }
                         SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                        return (promptTokens, completionTokens ?? outputTokens)
+                        return StreamUsage(
+                            promptTokens: promptTokens,
+                            completionTokens: completionTokens ?? outputTokens
+                        )
                     }
                 }
             }
@@ -143,10 +219,23 @@ public struct GeminiHandler {
             )
             guard SSEStream.writeChunk(finalChunk, context: context, eventLoop: eventLoop) else {
                 SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                return (promptTokens, completionTokens ?? outputTokens)
+                return StreamUsage(
+                    promptTokens: promptTokens,
+                    completionTokens: completionTokens ?? outputTokens,
+                    cancelled: Task.isCancelled
+                )
             }
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (promptTokens, completionTokens ?? outputTokens)
+            return StreamUsage(
+                promptTokens: promptTokens,
+                completionTokens: completionTokens ?? outputTokens
+            )
+        } catch is CancellationError {
+            return StreamUsage(
+                promptTokens: promptTokens,
+                completionTokens: completionTokens ?? outputTokens,
+                cancelled: true
+            )
         } catch SchedulerError.queueFull {
             SSEStream.writeError(
                 "Server queue is full. Retry after \(bp.retryAfterSeconds) seconds.",
@@ -154,11 +243,11 @@ public struct GeminiHandler {
                 eventLoop: eventLoop
             )
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (nil, nil)
+            return Self.zeroUsage
         } catch {
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (nil, nil)
+            return Self.zeroUsage
         }
     }
 

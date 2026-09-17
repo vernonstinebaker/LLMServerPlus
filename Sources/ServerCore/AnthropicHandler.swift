@@ -6,6 +6,28 @@ import NIOHTTP1
 import Providers
 
 public struct AnthropicHandler {
+    public struct StreamUsage: Sendable {
+        public let promptTokens: Int?
+        public let completionTokens: Int?
+        /// True when the client went away before the response finished.
+        public let cancelled: Bool
+
+        public init(
+            promptTokens: Int? = nil,
+            completionTokens: Int? = nil,
+            cancelled: Bool = false
+        ) {
+            self.promptTokens = promptTokens
+            self.completionTokens = completionTokens
+            self.cancelled = cancelled
+        }
+    }
+
+    private static let zeroUsage = StreamUsage()
+
+    /// 499: the client closed the connection before the response was finished.
+    static let clientClosedStatus = ChannelLiveness.clientClosedStatus
+
     private let modelService: any ModelService
 
     public init(modelService: any ModelService) {
@@ -14,7 +36,9 @@ public struct AnthropicHandler {
 
     public func handleMessages(
         body: Data?,
-        priority: RequestPriority = .normal
+        priority: RequestPriority = .normal,
+        context: NIOLoopBound<ChannelHandlerContext>? = nil,
+        eventLoop: EventLoop? = nil
     ) async -> (
         status: HTTPResponseStatus,
         json: String,
@@ -31,11 +55,19 @@ public struct AnthropicHandler {
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
 
         let bp = await modelService.backpressureHeaders()
+        let service = modelService
 
         do {
-            let response = try await modelService.completeChat(request: openAIRequest, priority: priority)
+            let response = try await ChannelLiveness.completeWithLiveness(
+                context: context,
+                eventLoop: eventLoop
+            ) {
+                try await service.completeChat(request: openAIRequest, priority: priority)
+            }
             let anthropicResponse = AnthropicFormatMapper.openAIResponseToAnthropic(response, request: request)
             return try (.ok, JSONCoding.encodeString(anthropicResponse), bp.headers)
+        } catch is CancellationError {
+            return (Self.clientClosedStatus, errorJSON("Client closed the request"), bp.headers)
         } catch SchedulerError.queueFull {
             return (
                 .tooManyRequests,
@@ -49,14 +81,13 @@ public struct AnthropicHandler {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     public func handleMessagesStream(
         body: Data?,
         priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
         corsHeaders: [(String, String)]
-    ) async -> (promptTokens: Int?, completionTokens: Int?) {
+    ) async -> StreamUsage {
         guard
             let body,
             let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else
@@ -64,7 +95,7 @@ public struct AnthropicHandler {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (nil, nil)
+            return Self.zeroUsage
         }
 
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
@@ -86,7 +117,7 @@ public struct AnthropicHandler {
             ), context: context, eventLoop: eventLoop) else
         {
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (nil, nil)
+            return Self.zeroUsage
         }
 
         guard
@@ -97,7 +128,7 @@ public struct AnthropicHandler {
             ), context: context, eventLoop: eventLoop) else
         {
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (nil, nil)
+            return Self.zeroUsage
         }
 
         let keepAliveTask = Task {
@@ -107,16 +138,106 @@ public struct AnthropicHandler {
                 SSEStream.writeComment("keep-alive", context: context, eventLoop: eventLoop)
             }
         }
+        return await streamMessages(
+            request: openAIRequest,
+            priority: priority,
+            bp: bp,
+            context: context,
+            eventLoop: eventLoop,
+            keepAliveTask: keepAliveTask
+        )
+    }
+
+    private func streamMessages(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority,
+        bp: BackpressureHeaders,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        keepAliveTask: Task<Void, Never>
+    ) async -> StreamUsage {
+        let isChannelActive = ChannelLiveness.liveness(context: context, eventLoop: eventLoop)
+        let service = modelService
+
+        return await withTaskGroup(of: StreamUsage.self) { group in
+            group.addTask {
+                defer { keepAliveTask.cancel() }
+                guard
+                    let stream = await Self.makeAnthropicStream(
+                        service: service,
+                        request: request,
+                        priority: priority,
+                        bp: bp,
+                        context: context,
+                        eventLoop: eventLoop,
+                        keepAliveTask: keepAliveTask
+                    ) else { return Self.zeroUsage }
+                return await Self.drainAnthropicStream(
+                    stream,
+                    bp: bp,
+                    context: context,
+                    eventLoop: eventLoop,
+                    keepAliveTask: keepAliveTask
+                )
+            }
+            group.addTask {
+                try? await ChannelLiveness.awaitDisconnect(isChannelActive: isChannelActive)
+                return StreamUsage(cancelled: true)
+            }
+            let result = await group.next() ?? Self.zeroUsage
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private static func makeAnthropicStream(
+        service: any ModelService,
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority,
+        bp: BackpressureHeaders,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        keepAliveTask: Task<Void, Never>
+    ) async -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>? {
+        do {
+            return try await service.streamChat(request: request, priority: priority)
+        } catch is CancellationError {
+            keepAliveTask.cancel()
+            return nil
+        } catch SchedulerError.queueFull {
+            keepAliveTask.cancel()
+            SSEStream.writeError(
+                "Server queue is full. Retry after \(bp.retryAfterSeconds) seconds.",
+                context: context,
+                eventLoop: eventLoop
+            )
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return nil
+        } catch {
+            keepAliveTask.cancel()
+            SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
+            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            return nil
+        }
+    }
+
+    // swiftlint:disable:next cyclomatic_complexity
+    private static func drainAnthropicStream(
+        _ stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>,
+        bp: BackpressureHeaders,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        keepAliveTask: Task<Void, Never>
+    ) async -> StreamUsage {
+        defer { keepAliveTask.cancel() }
+        var promptTokens: Int?
+        var completionTokens: Int?
+        var outputTokens = 0
+        var textBlockClosed = false
 
         do {
-            let stream = try await modelService.streamChat(request: openAIRequest, priority: priority)
-            keepAliveTask.cancel()
-            var promptTokens: Int?
-            var completionTokens: Int?
-            var outputTokens = 0
-            var textBlockClosed = false
-
             for try await chunk in stream {
+                keepAliveTask.cancel()
                 if let usage = chunk.usage {
                     promptTokens = usage.promptTokens
                     completionTokens = usage.completionTokens
@@ -134,9 +255,12 @@ public struct AnthropicHandler {
                                 )
                             ), context: context, eventLoop: eventLoop) else
                         {
-                            keepAliveTask.cancel()
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return (promptTokens, completionTokens ?? outputTokens)
+                            return StreamUsage(
+                                promptTokens: promptTokens,
+                                completionTokens: completionTokens ?? outputTokens,
+                                cancelled: Task.isCancelled
+                            )
                         }
                         outputTokens += 1
                     }
@@ -148,9 +272,12 @@ public struct AnthropicHandler {
                                     type: "content_block_stop", index: 0
                                 ), context: context, eventLoop: eventLoop) else
                             {
-                                keepAliveTask.cancel()
                                 SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                                return (promptTokens, completionTokens ?? outputTokens)
+                                return StreamUsage(
+                                    promptTokens: promptTokens,
+                                    completionTokens: completionTokens ?? outputTokens,
+                                    cancelled: Task.isCancelled
+                                )
                             }
                             textBlockClosed = true
                         }
@@ -175,9 +302,12 @@ public struct AnthropicHandler {
                                     type: "content_block_stop", index: blockIndex
                                 ), context: context, eventLoop: eventLoop) else
                             {
-                                keepAliveTask.cancel()
                                 SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                                return (promptTokens, completionTokens ?? outputTokens)
+                                return StreamUsage(
+                                    promptTokens: promptTokens,
+                                    completionTokens: completionTokens ?? outputTokens,
+                                    cancelled: Task.isCancelled
+                                )
                             }
                         }
                         guard
@@ -187,13 +317,19 @@ public struct AnthropicHandler {
                                 usage: .init(inputTokens: 0, outputTokens: outputTokens)
                             ), context: context, eventLoop: eventLoop) else
                         {
-                            keepAliveTask.cancel()
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return (promptTokens, completionTokens ?? outputTokens)
+                            return StreamUsage(
+                                promptTokens: promptTokens,
+                                completionTokens: completionTokens ?? outputTokens,
+                                cancelled: Task.isCancelled
+                            )
                         }
                         SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
                         SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                        return (promptTokens, completionTokens ?? outputTokens)
+                        return StreamUsage(
+                            promptTokens: promptTokens,
+                            completionTokens: completionTokens ?? outputTokens
+                        )
                     }
 
                     if choice.finishReason != nil {
@@ -203,9 +339,12 @@ public struct AnthropicHandler {
                                     type: "content_block_stop", index: 0
                                 ), context: context, eventLoop: eventLoop) else
                             {
-                                keepAliveTask.cancel()
                                 SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                                return (promptTokens, completionTokens ?? outputTokens)
+                                return StreamUsage(
+                                    promptTokens: promptTokens,
+                                    completionTokens: completionTokens ?? outputTokens,
+                                    cancelled: Task.isCancelled
+                                )
                             }
                             textBlockClosed = true
                         }
@@ -217,13 +356,19 @@ public struct AnthropicHandler {
                                 usage: .init(inputTokens: 0, outputTokens: outputTokens)
                             ), context: context, eventLoop: eventLoop) else
                         {
-                            keepAliveTask.cancel()
                             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                            return (promptTokens, completionTokens ?? outputTokens)
+                            return StreamUsage(
+                                promptTokens: promptTokens,
+                                completionTokens: completionTokens ?? outputTokens,
+                                cancelled: Task.isCancelled
+                            )
                         }
                         SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
                         SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                        return (promptTokens, completionTokens ?? outputTokens)
+                        return StreamUsage(
+                            promptTokens: promptTokens,
+                            completionTokens: completionTokens ?? outputTokens
+                        )
                     }
                 }
             }
@@ -235,26 +380,38 @@ public struct AnthropicHandler {
                     ), context: context, eventLoop: eventLoop) else
                 {
                     SSEStream.writeDone(context: context, eventLoop: eventLoop)
-                    return (promptTokens, completionTokens ?? outputTokens)
+                    return StreamUsage(
+                        promptTokens: promptTokens,
+                        completionTokens: completionTokens ?? outputTokens,
+                        cancelled: Task.isCancelled
+                    )
                 }
             }
             SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (promptTokens, completionTokens ?? outputTokens)
+        } catch is CancellationError {
+            return StreamUsage(
+                promptTokens: promptTokens,
+                completionTokens: completionTokens ?? outputTokens,
+                cancelled: true
+            )
         } catch SchedulerError.queueFull {
-            keepAliveTask.cancel()
             SSEStream.writeError(
                 "Server queue is full. Retry after \(bp.retryAfterSeconds) seconds.",
                 context: context,
                 eventLoop: eventLoop
             )
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (nil, nil)
+            return Self.zeroUsage
         } catch {
             SSEStream.writeError(error.localizedDescription, context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return (nil, nil)
+            return Self.zeroUsage
         }
+        return StreamUsage(
+            promptTokens: promptTokens,
+            completionTokens: completionTokens ?? outputTokens
+        )
     }
 
     private func errorJSON(_ message: String) -> String {

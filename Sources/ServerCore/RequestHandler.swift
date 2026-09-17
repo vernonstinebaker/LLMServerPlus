@@ -736,10 +736,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(
                 model: model,
                 body: bodyData,
-                priority: priority
+                priority: priority,
+                context: ctxBound,
+                eventLoop: loop
             )
             log.status = status
-            if
+            if status.code == GeminiHandler.clientClosedStatus.code {
+                log.finishReason = "cancelled"
+            } else if
                 let data = json.data(using: .utf8),
                 let resp = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: data)
             {
@@ -779,6 +783,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             )
             log.promptTokens = usage.promptTokens
             log.completionTokens = usage.completionTokens
+            if usage.cancelled {
+                log.status = GeminiHandler.clientClosedStatus
+                log.finishReason = "cancelled"
+            }
             if let ct = usage.completionTokens, ct > 0 {
                 let d = Date().timeIntervalSince(requestStart)
                 if d > 0 {
@@ -923,6 +931,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             )
             log.promptTokens = usage.promptTokens
             log.completionTokens = usage.completionTokens
+            if usage.cancelled {
+                log.status = AnthropicHandler.clientClosedStatus
+                log.finishReason = "cancelled"
+            }
             if let ct = usage.completionTokens, ct > 0 {
                 let d = Date().timeIntervalSince(requestStart)
                 if d > 0 {
@@ -933,9 +945,14 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         } else {
             let (status, json, extraHeaders) = await anthropicHandler.handleMessages(
                 body: bodyData,
-                priority: priority
+                priority: priority,
+                context: ctxBound,
+                eventLoop: loop
             )
             log.status = status
+            if status.code == AnthropicHandler.clientClosedStatus.code {
+                log.finishReason = "cancelled"
+            }
             if
                 let data = json.data(using: .utf8), let resp = try? JSONCoding.decode(
                     AnthropicModels.MessagesResponse.self,

@@ -83,6 +83,7 @@ public actor GenerationSessionManager {
         var toolInvocations: [ServiceToolInvocation] = []
         var queueWaitMs: Double?
         var generationStats: GenerationRuntimeStats?
+        var rejectedToolCalls = 0
         let events = try await scheduleGeneration(
             modelPath: modelPath,
             modelName: modelName,
@@ -108,6 +109,8 @@ public actor GenerationSessionManager {
                 loopDetected = loop
             case let .toolInvocation(name, argsJSON):
                 toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
+            case .rejectedToolCall:
+                rejectedToolCalls += 1
             case let .tokenLogprobs(data):
                 logprobs.append(data)
             case let .generationStats(stats):
@@ -120,7 +123,11 @@ public actor GenerationSessionManager {
                 toolName: firstInvocation.toolName,
                 jsonArguments: firstInvocation.jsonArguments,
                 toolCallId: firstInvocation.toolCallId,
-                toolInvocations: toolInvocations
+                toolInvocations: toolInvocations,
+                promptTokens: promptTokens,
+                completionTokens: completionTokens,
+                cachedTokens: cachedTokens,
+                queueWaitMs: queueWaitMs
             )
         }
 
@@ -133,7 +140,8 @@ public actor GenerationSessionManager {
             loopDetected: loopDetected,
             logprobs: logprobs,
             queueWaitMs: queueWaitMs,
-            generationStats: generationStats
+            generationStats: generationStats,
+            rejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil
         )
     }
 
@@ -189,6 +197,8 @@ public actor GenerationSessionManager {
                         case let .toolInvocation(name, argsJSON):
                             let invocation = ServiceToolInvocation(toolName: name, jsonArguments: argsJSON)
                             toolInvocations.append(invocation)
+                        case .rejectedToolCall:
+                            break
                         case .scheduling, .reasoning, .usage, .tokenLogprobs, .generationStats:
                             break
                         }

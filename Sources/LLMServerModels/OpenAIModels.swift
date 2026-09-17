@@ -623,6 +623,7 @@ public enum OpenAIModels {
         public let totalTokens: Int
         public let xLoopDetected: Bool?
         public let xQueueWaitMs: Double?
+        public let xRejectedToolCalls: Int?
         public let promptTokensDetails: PromptTokensDetails?
 
         private enum CodingKeys: String, CodingKey {
@@ -631,6 +632,7 @@ public enum OpenAIModels {
             case totalTokens = "total_tokens"
             case xLoopDetected = "x_loop_detected"
             case xQueueWaitMs = "x_queue_wait_ms"
+            case xRejectedToolCalls = "x_rejected_tool_calls"
             case promptTokensDetails = "prompt_tokens_details"
         }
 
@@ -640,6 +642,7 @@ public enum OpenAIModels {
             totalTokens: Int,
             xLoopDetected: Bool? = nil,
             xQueueWaitMs: Double? = nil,
+            xRejectedToolCalls: Int? = nil,
             promptTokensDetails: PromptTokensDetails? = nil
         ) {
             self.promptTokens = promptTokens
@@ -647,6 +650,7 @@ public enum OpenAIModels {
             self.totalTokens = totalTokens
             self.xLoopDetected = xLoopDetected
             self.xQueueWaitMs = xQueueWaitMs
+            self.xRejectedToolCalls = xRejectedToolCalls
             self.promptTokensDetails = promptTokensDetails
         }
 

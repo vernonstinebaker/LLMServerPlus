@@ -333,6 +333,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             )
         } catch let invocation as ServiceToolInvocation {
             let toolCalls = toolCalls(from: invocation)
+            let promptTokens = invocation.promptTokens ?? 0
+            let completionTokens = invocation.completionTokens ?? 0
             return OpenAIModels.ChatCompletionResponse(
                 id: "chatcmpl-\(UUID().uuidString.prefix(8))",
                 created: Int64(Date().timeIntervalSince1970),
@@ -346,7 +348,15 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     ),
                     finishReason: "tool_calls"
                 )],
-                usage: OpenAIModels.Usage(promptTokens: 0, completionTokens: 0, totalTokens: 0)
+                usage: OpenAIModels.Usage(
+                    promptTokens: promptTokens,
+                    completionTokens: completionTokens,
+                    totalTokens: promptTokens + completionTokens,
+                    xQueueWaitMs: invocation.queueWaitMs,
+                    promptTokensDetails: (invocation.cachedTokens ?? 0) > 0
+                        ? .init(cachedTokens: invocation.cachedTokens ?? 0)
+                        : nil
+                )
             )
         }
     }
@@ -673,6 +683,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         var toolInvocations: [ServiceToolInvocation] = []
         var pendingLogprobs: [TokenLogprobData] = []
         var queueWaitMs: Double?
+        var rejectedToolCalls = 0
         var recordedTTFT = false
         let streamStartedAt = Date()
         do {
@@ -691,6 +702,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                         toolInvocations: &toolInvocations,
                         pendingLogprobs: &pendingLogprobs,
                         queueWaitMs: &queueWaitMs,
+                        rejectedToolCalls: &rejectedToolCalls,
                         streamStartedAt: streamStartedAt,
                         recordedTTFT: &recordedTTFT
                     ) else
@@ -738,6 +750,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         toolInvocations: inout [ServiceToolInvocation],
         pendingLogprobs: inout [TokenLogprobData],
         queueWaitMs: inout Double?,
+        rejectedToolCalls: inout Int,
         streamStartedAt: Date,
         recordedTTFT: inout Bool
     ) -> Bool {
@@ -762,6 +775,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
         case let .toolInvocation(name, argsJSON):
             toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
             return false
+        case let .rejectedToolCall(reason, toolName):
+            rejectedToolCalls += 1
+            return true
         case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
             let usage = OpenAIModels.Usage(
                 promptTokens: promptTokens,
@@ -769,6 +785,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 totalTokens: promptTokens + completionTokens,
                 xLoopDetected: loopDetected ? true : nil,
                 xQueueWaitMs: queueWaitMs,
+                xRejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil,
                 promptTokensDetails: cachedTokens > 0 ? .init(cachedTokens: cachedTokens) : nil
             )
             return yieldChatChunk(

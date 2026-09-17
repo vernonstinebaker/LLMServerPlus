@@ -209,17 +209,31 @@ public struct ServiceToolInvocation: Error, Sendable {
     public let jsonArguments: String
     public let toolCallId: String?
     public let toolInvocations: [ServiceToolInvocation]?
+    /// Usage accumulated before the tool-call turn, so the structured
+    /// tool_calls response can report real token counts.
+    public let promptTokens: Int?
+    public let completionTokens: Int?
+    public let cachedTokens: Int?
+    public let queueWaitMs: Double?
 
     public init(
         toolName: String,
         jsonArguments: String,
         toolCallId: String? = nil,
-        toolInvocations: [ServiceToolInvocation]? = nil
+        toolInvocations: [ServiceToolInvocation]? = nil,
+        promptTokens: Int? = nil,
+        completionTokens: Int? = nil,
+        cachedTokens: Int? = nil,
+        queueWaitMs: Double? = nil
     ) {
         self.toolName = toolName
         self.jsonArguments = jsonArguments
         self.toolCallId = toolCallId
         self.toolInvocations = toolInvocations
+        self.promptTokens = promptTokens
+        self.completionTokens = completionTokens
+        self.cachedTokens = cachedTokens
+        self.queueWaitMs = queueWaitMs
     }
 }
 
@@ -243,6 +257,7 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
     case tokens(String)
     case reasoning(String)
     case toolInvocation(name: String, argsJSON: String)
+    case rejectedToolCall(reason: String, toolName: String?)
     case usage(promptTokens: Int, completionTokens: Int, cachedTokens: Int = 0, loopDetected: Bool = false)
     case tokenLogprobs(TokenLogprobData)
     case generationStats(GenerationRuntimeStats)
@@ -257,6 +272,8 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
             .reasoning(text)
         case let .toolInvocation(name, argsJSON):
             .toolInvocation(name: name, argsJSON: argsJSON)
+        case let .rejectedToolCall(reason, toolName):
+            .rejectedToolCall(reason: reason, toolName: toolName)
         case let .usage(p, c, cached, loopDetected):
             .usage(promptTokens: p, completionTokens: c, cachedTokens: cached, loopDetected: loopDetected)
         case .tokenLogprobs, .generationStats:
@@ -275,6 +292,8 @@ public struct UsageResult: Sendable {
     public let logprobs: [TokenLogprobData]
     public let queueWaitMs: Double?
     public let generationStats: GenerationRuntimeStats?
+    /// Tool-call-shaped emissions the runtime refused to execute.
+    public let rejectedToolCalls: Int?
 
     public init(
         text: String,
@@ -285,7 +304,8 @@ public struct UsageResult: Sendable {
         loopDetected: Bool = false,
         logprobs: [TokenLogprobData] = [],
         queueWaitMs: Double? = nil,
-        generationStats: GenerationRuntimeStats? = nil
+        generationStats: GenerationRuntimeStats? = nil,
+        rejectedToolCalls: Int? = nil
     ) {
         self.text = text
         self.reasoningText = reasoningText
@@ -296,6 +316,7 @@ public struct UsageResult: Sendable {
         self.logprobs = logprobs
         self.queueWaitMs = queueWaitMs
         self.generationStats = generationStats
+        self.rejectedToolCalls = rejectedToolCalls
     }
 }
 

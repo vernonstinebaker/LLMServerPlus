@@ -16,7 +16,9 @@ struct RequestLogEntryTests {
             peerAddress: "127.0.0.1:54321",
             userAgent: "LLMChat/1.0",
             bodyBytes: 204_800,
-            stream: true
+            stream: true,
+            rejectedToolCalls: 2,
+            recoveredToolCalls: 1
         )
 
         let data = try JSONEncoder().encode(entry)
@@ -26,6 +28,8 @@ struct RequestLogEntryTests {
         #expect(decoded.userAgent == "LLMChat/1.0")
         #expect(decoded.bodyBytes == 204_800)
         #expect(decoded.stream == true)
+        #expect(decoded.rejectedToolCalls == 2)
+        #expect(decoded.recoveredToolCalls == 1)
     }
 
     @Test("entries written before the identity fields decode with nils")
@@ -40,5 +44,7 @@ struct RequestLogEntryTests {
         #expect(decoded.userAgent == nil)
         #expect(decoded.bodyBytes == nil)
         #expect(decoded.stream == nil)
+        #expect(decoded.rejectedToolCalls == nil)
+        #expect(decoded.recoveredToolCalls == nil)
     }
 }

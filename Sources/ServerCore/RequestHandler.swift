@@ -300,6 +300,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var userAgent: String?
         var bodyBytes: Int?
         var stream: Bool?
+        var rejectedToolCalls: Int?
         var shouldLog: Bool = true
         var isInference: Bool = false
     }
@@ -350,7 +351,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     peerAddress: logContext.peerAddress,
                     userAgent: logContext.userAgent,
                     bodyBytes: logContext.bodyBytes,
-                    stream: logContext.stream
+                    stream: logContext.stream,
+                    rejectedToolCalls: logContext.rejectedToolCalls
                 )
                 await store.append(entry)
                 if let inferenceStore = self.inferenceLogStore, logContext.isInference {
@@ -871,6 +873,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             log.promptTokens = streamUsage.promptTokens
             log.completionTokens = streamUsage.completionTokens
             log.queueWaitMs = streamUsage.queueWaitMs
+            log.rejectedToolCalls = streamUsage.rejectedToolCalls.flatMap { $0 > 0 ? $0 : nil }
             if streamUsage.cancelled {
                 log.status = OpenAIHandler.clientClosedStatus
                 log.finishReason = "cancelled"
@@ -904,6 +907,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 log.completionTokens = resp.usage?.completionTokens
                 log.finishReason = resp.choices.first?.finishReason
                 log.queueWaitMs = resp.usage?.xQueueWaitMs
+                log.rejectedToolCalls = resp.usage?.xRejectedToolCalls.flatMap { $0 > 0 ? $0 : nil }
                 if let ct = resp.usage?.completionTokens, ct > 0 {
                     let d = Date().timeIntervalSince(requestStart)
                     if d > 0 {

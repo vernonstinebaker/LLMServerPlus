@@ -544,6 +544,28 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 
 `maxCachedModels`: Maximum number of MLX models kept loaded in memory at once (default `2`). When exceeded, the least-recently-used cached model is evicted before loading a new one.
 
+## Tool-call emission contract (local models)
+
+A tool-call-shaped emission from a local model is **never silently dropped
+and never downgraded to plain prose without a signal**:
+
+- Calls the runtime accepts are delivered as structured `tool_calls`
+  (OpenAI routes) or `tool_use` blocks (Anthropic route) with
+  `finish_reason: "tool_calls"` / `stop_reason: "tool_use"`. This holds even
+  when the model names a function you did not declare: the call is surfaced
+  and the client applies policy.
+- Calls the runtime refuses (malformed framing, incomplete output, missing
+  name, invalid arguments, parser budget) are counted, not discarded
+  silently. The count is exposed as `usage.x_rejected_tool_calls`
+  (streaming: on the final usage chunk) and as `rejectedToolCalls` in
+  `GET /v1/log` entries.
+
+Supported dialect detection and recovery live in the model runtime
+(`ToolCallFormat`: json, lfm2, xml_function, qwen3_5, glm4, gemma, gemma4,
+kimi_k2, minimax_m2, atem, mistral, llama3, gpt_oss). Clients that want tool
+execution must still send the request `tools` array; a model that emits tool
+syntax during a no-tools request streams it as ordinary content.
+
 `maxPromptTokens`: Optional admission bound for local chat requests (default `null` = unlimited). When set, a request whose rendered prompt exceeds this many token count is rejected with **413 Payload Too Large** after the chat template is applied but before prefill begins. The error body names both the actual token count and the limit. Applies to the local MLX inference path; proxied remote providers are unaffected.
 
 `maxQueueWaitMs`: Optional queue-wait bound (default `null` = unlimited). When set, a request that has waited longer than this many milliseconds while all inference slots were busy fails with **429 Too Many Requests** instead of starting; requests already running are unaffected.

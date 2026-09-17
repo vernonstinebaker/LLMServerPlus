@@ -21,6 +21,10 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
     public let bodyBytes: Int?
     /// True when the client requested a streamed response.
     public let stream: Bool?
+    /// Tool-call-shaped emissions the runtime refused to execute this request.
+    public let rejectedToolCalls: Int?
+    /// Tool-call-shaped emissions recovered into structured calls this request.
+    public let recoveredToolCalls: Int?
 
     public init(
         id: String = UUID().uuidString,
@@ -38,7 +42,9 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
         peerAddress: String? = nil,
         userAgent: String? = nil,
         bodyBytes: Int? = nil,
-        stream: Bool? = nil
+        stream: Bool? = nil,
+        rejectedToolCalls: Int? = nil,
+        recoveredToolCalls: Int? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -56,6 +62,8 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
         self.userAgent = userAgent
         self.bodyBytes = bodyBytes
         self.stream = stream
+        self.rejectedToolCalls = rejectedToolCalls
+        self.recoveredToolCalls = recoveredToolCalls
     }
 }
 

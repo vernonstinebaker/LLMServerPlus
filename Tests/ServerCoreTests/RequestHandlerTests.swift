@@ -358,6 +358,8 @@ struct RequestHandlerTests {
         let entry = try await waitForLoggedEntry(logStore)
         #expect(entry.statusCode == 499, "Expected a cancelled outcome, got \(entry.statusCode)")
         #expect(entry.finishReason == "cancelled")
+        #expect(await modelService.cancelledStreamObserved, "Backend stream never saw termination")
+        #expect(await modelService.activeSlotCount() == 0, "Slot must be released after disconnect")
     }
 
     @Test("non-streaming disconnect records a cancelled outcome in the request log")
@@ -383,6 +385,117 @@ struct RequestHandlerTests {
         let entry = try await waitForLoggedEntry(logStore)
         #expect(entry.statusCode == 499, "Expected a cancelled outcome, got \(entry.statusCode)")
         #expect(entry.finishReason == "cancelled")
+        #expect(await modelService.cancelObserved, "Backend work never observed cancellation")
+        #expect(await modelService.activeSlotCount() == 0, "Slot must be released after disconnect")
+    }
+
+    @Test("anthropic non-streaming disconnect records a cancelled outcome in the request log")
+    func anthropicNonStreamingDisconnectLogsCancelledOutcome() async throws {
+        let logStore = RequestLogStore(logFileURL: nil)
+        let modelService = BlockingChatModelService()
+        let channel = try await makeChannel(modelService: modelService, logStore: logStore)
+        let body = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "test-model",
+            maxTokens: 16,
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/messages",
+            headers: [("Content-Type", "application/json")],
+            body: body
+        )
+        try await modelService.waitUntilStarted()
+        try await channel.close().get()
+
+        let entry = try await waitForLoggedEntry(logStore)
+        #expect(entry.statusCode == 499, "Expected a cancelled outcome, got \(entry.statusCode)")
+        #expect(entry.finishReason == "cancelled")
+        #expect(await modelService.cancelObserved, "Backend work never observed cancellation")
+        #expect(await modelService.activeSlotCount() == 0, "Slot must be released after disconnect")
+    }
+
+    @Test("anthropic streaming disconnect records a cancelled outcome in the request log")
+    func anthropicStreamingDisconnectLogsCancelledOutcome() async throws {
+        let logStore = RequestLogStore(logFileURL: nil)
+        let modelService = SlowStreamingModelService()
+        let channel = try await makeChannel(modelService: modelService, logStore: logStore)
+        let body = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "test-model",
+            maxTokens: 16,
+            messages: [.init(role: "user", content: .text("hi"))],
+            stream: true
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/messages",
+            headers: [("Content-Type", "application/json"), ("Accept", "text/event-stream")],
+            body: body
+        )
+        try await Task.sleep(nanoseconds: 100_000_000)
+        try await channel.close().get()
+
+        let entry = try await waitForLoggedEntry(logStore)
+        #expect(entry.statusCode == 499, "Expected a cancelled outcome, got \(entry.statusCode)")
+        #expect(entry.finishReason == "cancelled")
+        #expect(await modelService.cancelledStreamObserved, "Backend stream never saw termination")
+        #expect(await modelService.activeSlotCount() == 0, "Slot must be released after disconnect")
+    }
+
+    @Test("gemini non-streaming disconnect records a cancelled outcome in the request log")
+    func geminiNonStreamingDisconnectLogsCancelledOutcome() async throws {
+        let logStore = RequestLogStore(logFileURL: nil)
+        let modelService = BlockingChatModelService()
+        let channel = try await makeChannel(modelService: modelService, logStore: logStore)
+        let body = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "hi")])]
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1beta/models/gemini-pro:generateContent",
+            headers: [("Content-Type", "application/json")],
+            body: body
+        )
+        try await modelService.waitUntilStarted()
+        try await channel.close().get()
+
+        let entry = try await waitForLoggedEntry(logStore)
+        #expect(entry.statusCode == 499, "Expected a cancelled outcome, got \(entry.statusCode)")
+        #expect(entry.finishReason == "cancelled")
+        #expect(await modelService.cancelObserved, "Backend work never observed cancellation")
+        #expect(await modelService.activeSlotCount() == 0, "Slot must be released after disconnect")
+    }
+
+    @Test("gemini streaming disconnect records a cancelled outcome in the request log")
+    func geminiStreamingDisconnectLogsCancelledOutcome() async throws {
+        let logStore = RequestLogStore(logFileURL: nil)
+        let modelService = SlowStreamingModelService()
+        let channel = try await makeChannel(modelService: modelService, logStore: logStore)
+        let body = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "hi")])]
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1beta/models/gemini-pro:streamGenerateContent",
+            headers: [("Content-Type", "application/json"), ("Accept", "text/event-stream")],
+            body: body
+        )
+        try await Task.sleep(nanoseconds: 100_000_000)
+        try await channel.close().get()
+
+        let entry = try await waitForLoggedEntry(logStore)
+        #expect(entry.statusCode == 499, "Expected a cancelled outcome, got \(entry.statusCode)")
+        #expect(entry.finishReason == "cancelled")
+        #expect(await modelService.cancelledStreamObserved, "Backend stream never saw termination")
+        #expect(await modelService.activeSlotCount() == 0, "Slot must be released after disconnect")
     }
 
     private func waitForLoggedEntry(_ store: RequestLogStore) async throws -> RequestLogEntry {
@@ -636,6 +749,7 @@ private actor StubRemoteProvider: ProviderService {
 
 private actor SlowStreamingModelService: ModelService {
     private(set) var activeRequestCount: Int = 0
+    private(set) var cancelledStreamObserved = false
     private var continuations: [UUID: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>.Continuation] = [:]
 
     func listModels() async -> [ModelInfo] {
@@ -709,12 +823,21 @@ private actor SlowStreamingModelService: ModelService {
     ) async {
         activeRequestCount += 1
         continuations[id] = continuation
-        continuation.onTermination = { @Sendable _ in
-            Task { await self.removeStream(id: id) }
+        continuation.onTermination = { @Sendable reason in
+            Task {
+                if case .cancelled = reason {
+                    await self.markCancelled()
+                }
+                await self.removeStream(id: id)
+            }
         }
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 1_000_000_000)
         }
+    }
+
+    private func markCancelled() {
+        cancelledStreamObserved = true
     }
 
     private func removeStream(id: UUID) {
@@ -732,6 +855,8 @@ private struct TestFailure: Error {
 
 private actor BlockingChatModelService: ModelService {
     private(set) var started = false
+    private(set) var cancelObserved = false
+    private var activeCount = 0
     private var waiter: CheckedContinuation<Void, Never>?
 
     func listModels() async -> [ModelInfo] {
@@ -754,7 +879,7 @@ private actor BlockingChatModelService: ModelService {
     }
 
     func activeSlotCount() async -> Int {
-        0
+        activeCount
     }
 
     func completeChat(
@@ -762,11 +887,14 @@ private actor BlockingChatModelService: ModelService {
         priority: RequestPriority
     ) async throws -> OpenAIModels.ChatCompletionResponse {
         started = true
+        activeCount += 1
+        defer { activeCount -= 1 }
         waiter?.resume()
         waiter = nil
         while !Task.isCancelled {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
+        cancelObserved = true
         throw CancellationError()
     }
 

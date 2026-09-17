@@ -2,6 +2,7 @@ import Foundation
 import Inference
 import LLMServerModels
 import NIOCore
+import NIOEmbedded
 import NIOHTTP1
 @testable import ServerCore
 import Testing
@@ -483,10 +484,29 @@ struct AnthropicHandlerTests {
 
     // MARK: - handleMessagesStream (streaming)
 
-    @Test("handleMessagesStream returns nil tokens on invalid body")
-    func handleMessagesStreamReturnsNilOnInvalidBody() {
+    private final class ContextAnchorHandler: ChannelInboundHandler {
+        typealias InboundIn = ByteBuffer
+    }
+
+    @Test("handleMessagesStream returns zero usage on invalid body")
+    func handleMessagesStreamReturnsNilOnInvalidBody() async throws {
         let handler = AnthropicHandler(modelService: MockHandlerModelService())
-        _ = handler
+        let loop = EmbeddedEventLoop()
+        let channel = EmbeddedChannel(loop: loop)
+        try channel.pipeline.syncOperations.addHandler(ContextAnchorHandler(), name: "anchor")
+        let context = try channel.pipeline.syncOperations.context(name: "anchor")
+
+        let usage = await handler.handleMessagesStream(
+            body: Data("{}".utf8),
+            context: NIOLoopBound(context, eventLoop: loop),
+            eventLoop: loop,
+            corsHeaders: []
+        )
+
+        #expect(usage.promptTokens == nil)
+        #expect(usage.completionTokens == nil)
+        #expect(!usage.cancelled)
+        _ = try channel.finish()
     }
 }
 

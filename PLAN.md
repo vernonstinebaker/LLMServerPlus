@@ -328,7 +328,7 @@ product decision before starting.
 | **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
 | **48** | **In progress** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
 | **49** | **Queued** | **Ops** | Request-log client identity (peer, UA, body bytes, stream) | Phase 41 |
-| **50** | **Complete** | **Ops** | Cancel generation on client disconnect | Phase 40 |
+| **50** | **Complete** | **Ops** | Cancel generation on client disconnect (all routes) | Phase 40 |
 | **51** | **Queued** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
 | **52** | **Queued** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
@@ -4090,7 +4090,9 @@ in the LLMChat plan.
 
 ## Phase 50: Cancel Generation On Client Disconnect
 
-Status: **Complete (2026-09-16)** — highest operational severity of 49–52.
+Status: **Complete** — OpenAI routes 2026-09-16 (`39dd4f4`); Anthropic and
+Gemini routes 2026-09-17 (reopened after a coverage audit found the same
+abandoned-request bug on `/v1/messages` and the Gemini generation routes).
 
 Goal: drop GPU/slot work when the HTTP client goes away. Measured: an
 abandoned request completed 25 minutes later and starved slots.
@@ -4102,6 +4104,52 @@ stream producer. The non-streaming path has no disconnect check.
 `HTTPConnectionReuseTests.closeCancelsRunningAndDropsQueued` covers queue
 drop / handler return on a mock backend; it is **not** proof that live
 generation stops.
+
+### 2026-09-17 — reopened and completed (all routes)
+
+A coverage audit found the 2026-09-16 fix covered the OpenAI routes only.
+`AnthropicHandler` and `GeminiHandler` had the identical bug — bare
+`completeChat`/`streamChat` awaits, no liveness polling, no producer
+cancellation — and their cancelled requests logged 500 (non-streaming) or
+200 (streaming). The original two tests also asserted only the logged
+outcome, not this phase's own acceptance (backend cancel observed, slot
+released).
+
+Landed (TDD, red-first):
+
+- New shared `Sources/ServerCore/ChannelLiveness.swift` (499 status,
+  liveness closure, disconnect poller, `completeWithLiveness`); the OpenAI
+  handler now delegates to it instead of private copies.
+- Anthropic + Gemini non-streaming routes take optional context/eventLoop
+  and race `completeChat` against the channel-liveness poll;
+  `CancellationError` maps to 499 / `finishReason: "cancelled"`. Gemini's
+  log mapping guards against its 499 error body being decoded as a success
+  response (it would have overwritten finishReason with nil).
+- Anthropic + Gemini streaming routes drain inside a task-group producer
+  child with a disconnect-watcher child, so `group.cancelAll()` reaches the
+  producer; both return a `StreamUsage(cancelled:)` the request handler
+  maps to 499.
+- SSE keepalive: `defer { keepAliveTask.cancel() }` on every drain path.
+  This also fixes an OpenAI-handler leak: a disconnect between
+  `makeStream` and the first chunk left the keepalive task running forever.
+  A behavioral test was attempted and removed — `NIOAsyncTestingChannel`
+  drops post-close writes, so a leaked keepalive is unobservable in the
+  harness (confirmed by reverting the fix; the test stayed green, i.e.
+  vacuous). The property is enforced structurally by the defer.
+
+Tests: 4 new endpoint-level disconnect tests (Anthropic non-streaming/
+streaming, Gemini non-streaming/streaming), each asserting 499 +
+`finishReason: "cancelled"` + mock backend observed cancellation +
+`activeSlotCount() == 0`. The two OpenAI disconnect tests gained the same
+backend/slot assertions. The dead `AnthropicHandlerTests` streaming stub
+now exercises `handleMessagesStream` on an embedded channel. Red evidence
+before the fix: cancelled Anthropic non-streaming logged 500; cancelled
+Anthropic/Gemini streaming logged 200 or nothing.
+
+Gates: `swift build`; `swift test` exit 0 (all targets; ServerCoreTests
+351 -> 355); `swiftlint --strict` 0; `swiftformat --lint` clean; periphery
+clean; `git diff --check` clean. Production 5801 still runs v0.8.1
+without this fix; deploy together with the Phase 48 pin move.
 
 ### TDD/checklist
 
@@ -4212,12 +4260,12 @@ already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
   (upstream now ships an append-only-media cache-reuse path — do not
   re-enable the deleted carried-solo route without its full test battery).
 - **Timeout track next:** Phase **49** (request-log client identity) or
-  Phase **51** (bound prompt tokens / queue wait). Phase **50 is
-  complete** (`39dd4f4`, 2026-09-16): streaming and non-streaming
-  disconnect both cancel the producer and log 499 /
-  `finishReason: "cancelled"`. The fix is **not deployed** — production
-  5801 still runs v0.8.1 / `e1f3628`; retag/redeploy is a separate product
-  decision. Client tokenizer compaction is **not** this repo.
+  Phase **51** (bound prompt tokens / queue wait). Phase **50 is complete
+  on all routes** (OpenAI `39dd4f4` 2026-09-16; Anthropic + Gemini
+  2026-09-17 after a coverage audit found those routes still held slots on
+  disconnect — see the Phase 50 note). Not yet deployed: production 5801
+  runs v0.8.1 / `e1f3628`; deploy together with the Phase 48 pin move.
+  Client tokenizer compaction is **not** this repo.
 - **Do not** resume the archived Phase 47 handoff (`c61cdcb` / `ad14bda`)
   below. That WIP is historical.
 

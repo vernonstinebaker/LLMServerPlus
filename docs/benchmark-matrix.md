@@ -524,6 +524,28 @@ Phi-mini produced 168 ms / 4,122 ms and 174 ms / 4,158 ms. Both scenarios
 completed without errors, but the flat cache counters remain a known
 instrumentation limitation.
 
+
+## Latest Run: 2026-09-17-v0.8.2-full-suite
+
+Release v0.8.2 (`b6abbd9`, mlx-swift `2bebe4e9`, vMLX `e028290` with upstream
+`c6446cf` merged). Host: Apple M4 Pro 64 GB. All local runs on an isolated
+Release server (port 5803, `LLMSERVERPLUS_CONFIG_DIR` isolated,
+`appliedWiredLimitMB: 32768`).
+
+| Suite | Result | Artifact |
+| --- | --- | --- |
+| Local session matrix (11 models x 3 turns) | 33/33 turns ok; every model's mean total faster than `2026-09-16-phase47` (−2.3% to −21.2%) | `2026-09-17-v0.8.2-release-local-matrix-c1` |
+| Decode serial, slots=1 | median **14.05** tok/s (baseline 13.8) | `2026-09-17-v0.8.2-decode-serial-slots1-c1` |
+| Decode MTP sidecar, slots=1, block 4 | median **22.67** tok/s (baseline 21.5; acceptance path healthy) | `2026-09-17-v0.8.2-decode-mtp-slots1-c1` |
+| Decode serial/MTP at slots=3 | 9.83 / 20.84 tok/s — slots=3 lowers single-stream decode; config-sensitive, matches the Phase 16/17 notes | `2026-09-17-v0.8.2-decode-{serial,mtp}-c1` |
+| Agent preset (Qwen3.8 MTP, large-system) | 3/3 ok; total +18.9% vs `2026-08-18-agent-preset` — that baseline predates the 2026-09 reconciliation and pin moves; treat as config-drift, not a gate | `2026-09-17-v0.8.2-agent-preset-c1` |
+| llmchat-long-context | rejection path verified live: 34,456-token prompt refused by the KV-limit guard before prefill (Phase 45 behavior preserved) | `2026-09-17-v0.8.2-llmchat-long-context-c1` |
+| Disk-cache restart | warmup TTFT 5,141 ms / post-restart 5,217 ms (total 30,710 -> 28,539 ms); restore behaves warm. Fixed the script's summary generation (`read` consumed one line of three; empty-string totals) | `2026-09-17-disk-cache-restart-v3-*` |
+| Remote suite | DeepSeek, MiniMax, z.AI: 9/9 turns ok. OpenCode Go models: HTTP 400 from the provider; recorded as skipped | `2026-09-17-v0.8.2-remote-c1` |
+
+No regression against any matched-config baseline. MTP decode improved on
+the merged fork line.
+
 ## Procedure
 
 1. Start an Xcode-built release server on an unused port with the normal local

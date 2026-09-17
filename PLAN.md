@@ -4193,21 +4193,31 @@ already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
 
 ## Handoff Checklist
 
-## Current pickup (2026-09-16, post-bump)
+## Current pickup (2026-09-17)
 
 - **Phase 48 next:** advance vMLX `dflash2-foundation` (now `d7e370c`,
   mlx-swift `2bebe4e9`, pushed) onto upstream `mlx-swift-lm` `main`
-  (`c6446cf`+), then the shim audit, then the live Xcode gate and full
+  (`c6446cf`), then the shim audit, then the live Xcode gate and full
   local matrix re-run before moving this package's vMLX pin to the merge
   commit. Merge on the branch (no force-push, no history rewrite). Loader
   stays. Fork test gate is xcodebuild, not `swift test` (see Phase 48 note).
-- **Timeout track next:** Phase 49 (logs) or Phase 50 (disconnect cancel)
-  if the session is LLMChat/slot-starvation. Client tokenizer compaction
-  is **not** this repo. **A Phase 50 session has uncommitted WIP in
-  `ServerCore` (`OpenAIHandler`/`RequestHandler`/`BackpressureHeaders`/
-  `RequestHandlerTests`) as of 2026-09-16 evening — one track per session:
-  do not run pin work and this WIP in the same checkout at once, and do
-  not sweep those files into other commits.**
+  **Measured 2026-09-17:** upstream is only **3 commits** past the merge
+  base `604fae7` — `a56aee3` bounded cross-dialect tool-call recovery
+  (#548), `3e6ea1e` KV-cache reuse for append-only media turns (#515),
+  `c6446cf` clear the MLX cache on first generated token (#620); 49 files,
+  +7,210/−344, mostly new tool-calling files that auto-merge. Trial merge:
+  **3 conflicts in 6 hunks** — `Evaluate.swift` (3),
+  `Tool/TokenStreamDecoder.swift` (1), `Tool/ToolCallFormat.swift` (2).
+  After the merge, re-check the Phase 39 posture against `3e6ea1e`
+  (upstream now ships an append-only-media cache-reuse path — do not
+  re-enable the deleted carried-solo route without its full test battery).
+- **Timeout track next:** Phase **49** (request-log client identity) or
+  Phase **51** (bound prompt tokens / queue wait). Phase **50 is
+  complete** (`39dd4f4`, 2026-09-16): streaming and non-streaming
+  disconnect both cancel the producer and log 499 /
+  `finishReason: "cancelled"`. The fix is **not deployed** — production
+  5801 still runs v0.8.1 / `e1f3628`; retag/redeploy is a separate product
+  decision. Client tokenizer compaction is **not** this repo.
 - **Do not** resume the archived Phase 47 handoff (`c61cdcb` / `ad14bda`)
   below. That WIP is historical.
 

@@ -339,7 +339,7 @@ product decision before starting.
 | **50** | **Complete** | **Ops** | Cancel generation on client disconnect (all routes) | Phase 40 |
 | **51** | **Complete** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
 | **52** | **Complete** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
-| **53** | **Complete** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | All checklist items closed 2026-09-17 |
+| **53** | **In progress** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | Reopened 2026-09-17 evening: reasoning-span leak |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -4316,9 +4316,34 @@ already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
 
 ## Phase 53: Tool-Call Emission Fidelity And Rejection Transparency
 
-Status: **Complete (2026-09-17)** — rejection channel live end-to-end,
-stop sequences dialect-aware, capabilities resolution-based, usage fixed,
+Status: **In progress** — rejection channel live end-to-end, stop
+sequences dialect-aware, capabilities resolution-based, usage fixed,
 contract documented, fork regression pinned (`206d06e`, `2f47f64`).
+**Reopened 2026-09-17 evening** with a second, distinct leak (below).
+
+### 2026-09-17 evening — REOPENED: reasoning-span passthrough leak
+
+New LLMChat capture (Qwen3.8-27B-4bit, Think enabled): the model rehearsed a
+tool call INSIDE its `<think>` block — `<tool_call><function=exec>...` with a
+malformed closer `</tool_calls>` — and the raw payload rendered in the
+Thinking section. Diagnosis (verified against the fork):
+
+- `TextToolCallRecoveryScanner` deliberately classifies `<think>`/`<thinking>`
+  spans as reasoning and **never promotes or rejects candidates inside them**
+  ("models rehearse and reject candidate calls while reasoning; a call
+  mentioned there is not a committed action and is never promoted"). Explicit
+  protocol attempts inside reasoning therefore pass through as reasoning
+  text — the Phase 53 rejection channel never engages.
+- Upstream-first assessment: the scanner's reasoning-exemption is an
+  intentional upstream design that does not survive contact with this UX —
+  Qwen3.8 routinely rehearses its REAL call inside `<think>`, and when
+  generation ends mid-rehearsal the client shows executable-looking syntax.
+- Fix direction (next session): teach the scanner (fork patch or upstream
+  contribution) that *explicit protocol attempts* (`<tool_call>`/`<function=`
+  openers, malformed closers included) inside reasoning spans are protected
+  or rejected through the existing channel instead of passed through; keep
+  prose mentions inert. Unit tests with this exact payload; then live capture.
+  LLMChat-side suppression remains in LLMChat's plan.
 
 ### Symptom and source
 

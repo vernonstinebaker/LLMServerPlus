@@ -250,7 +250,7 @@ struct ModelDiscoveryTests {
             root: tempDir,
             name: "tool-thinking",
             config: #"{"model_type":"qwen3"}"#,
-            tokenizerConfig: #"{"chat_template":"{% if tools %}<tool_call>{{ reasoning_content }}</tool_call>{% endif %}"}"#
+            tokenizerConfig: #"{"chat_template":"{% if tools %}<tool_call><arg_key>{{ reasoning_content }}</arg_key></tool_call>{% endif %}"}"#
         )
 
         let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir, detail: .full).first)

@@ -128,10 +128,10 @@ public struct ModelDiscovery {
         let toolCalling: Bool
         let thinking: Bool
         if includeTemplateHints {
+            // Dialect resolution (tool_parser_type, then chat-template
+            // signature) decides tool support; substring guesses are gone.
+            toolCalling = ToolCallFormat.resolved(forTokenizerDirectory: url) != nil
             let chatTemplate = templateText(at: url).lowercased()
-            toolCalling = chatTemplate.contains("tool_call")
-                || chatTemplate.contains("tools")
-                || chatTemplate.contains("<function")
             thinking = chatTemplate.contains("reasoning_content")
                 || chatTemplate.contains("enable_thinking")
                 || chatTemplate.contains("<think")

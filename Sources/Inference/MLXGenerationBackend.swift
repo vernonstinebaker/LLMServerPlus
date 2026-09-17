@@ -567,7 +567,11 @@ public actor MLXGenerationBackend: GenerationBackend {
         let entry = try await loadContainer(modelPath: modelPath, name: modelName)
         let mlxMessages = mapOpenAIChatToMLX(messages)
         let toolsSpec = makeTokenizerTools(tools: tools, toolChoice: toolChoice)
-        let stopSeqs = effectiveStopSequences(stopSequences, tools: tools)
+        let stopSeqs = await effectiveStopSequences(
+            stopSequences,
+            tools: tools,
+            toolCallFormat: entry.container.configuration.toolCallFormat
+        )
         let thinkingContext: [String: any Sendable]? = parameters.enableThinking.map { ["enable_thinking": $0] }
         let resolvedParameters = await resolveGenerationParameters(
             parameters,

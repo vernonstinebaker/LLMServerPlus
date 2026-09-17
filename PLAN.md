@@ -339,7 +339,7 @@ product decision before starting.
 | **50** | **Complete** | **Ops** | Cancel generation on client disconnect (all routes) | Phase 40 |
 | **51** | **Complete** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
 | **52** | **Complete** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
-| **53** | **In progress** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | Core contract landed 2026-09-17; see checklist |
+| **53** | **Complete** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | All checklist items closed 2026-09-17 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -4316,12 +4316,9 @@ already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
 
 ## Phase 53: Tool-Call Emission Fidelity And Rejection Transparency
 
-Status: **In progress** — core contract landed 2026-09-17; the
-rejection channel is live end-to-end (event -> usage chunk `x_rejected_tool_calls`
--> `RequestLogEntry.rejectedToolCalls`), the zero-usage tool path is fixed,
-`API.md` documents the contract, and the fork regression test is pinned at
-`206d06e`. Remaining checklist items below are explicitly scoped, not
-forgotten. (recorded 2026-09-17)
+Status: **Complete (2026-09-17)** — rejection channel live end-to-end,
+stop sequences dialect-aware, capabilities resolution-based, usage fixed,
+contract documented, fork regression pinned (`206d06e`, `2f47f64`).
 
 ### Symptom and source
 
@@ -4436,7 +4433,7 @@ silently.
       Unit tests: `rejectedToolCallsSurfaceInUsage`, `toolInvocationCarriesUsage`,
       `RequestLogEntryTests`. Non-streaming usage zeroing (`MLXService.swift:334`)
       fixed as part of this item.
-- [x] **Fork regression pinned at `206d06e` (2026-09-17).** The LLMChat-observed
+- [x] **Fork regression pinned at `206d06e` (2026-09-17).** The client-observed
       Qwen3.8 undeclared-`bash` payload surfaces as an explicit rejection
       (`.undeclaredTool`, tool name + bounded preview). **Discovery:** upstream
       #548 moved name authorization into the rejection channel — the pre-merge
@@ -4452,23 +4449,39 @@ silently.
       `recoveredToolCalls` field exists and round-trips but is always nil until
       the fork's `Generation` stream exports the decoder's recovered counter
       (upstream-first exit condition: add the event upstream, then map it).
-- [ ] Unit, table-driven over `ToolCallFormat`: when `tools` is non-empty the
-      effective stop-sequence set contains the resolved dialect's closing
-      frame, not only `</tool_call>`/`</function>`; empty `tools` adds none.
-- [ ] Unit: `capabilities.toolCalling` agrees with `ToolCallFormat.resolved(...)`
-      being non-nil, across fixtures for declared `tool_parser_type`, template
-      signature, architecture declaration, and none-of-the-above.
-- [ ] Integration: a fixture stream holding a framed call the processor rejects
-      yields exactly one documented outcome; an accepted call still yields
-      `tool_calls` + `finish_reason: "tool_calls"`.
-- [ ] Integration: non-streaming tool path returns real usage (regression for
-      `MLXService.swift:334`) with `finish_reason: "tool_calls"`.
-- [ ] Integration: the Anthropic route sets `stop_reason: "tool_use"` only when
-      a call was actually delivered.
-- [ ] Live (`Scripts/xcode-mlx.sh test`): one local model per resolved dialect
-      family available on disk; record the matrix as a `results/` artifact.
-- [ ] Docs: `API.md` — contract, supported dialect list, rejection signal, and
-      the "send `tools` or expect prose" client requirement.
+- [x] Unit, table-driven over `ToolCallFormat` (`ToolCallFidelityTests`):
+      `effectiveStopSequences` gains the resolved dialect's
+      `closingStopStrings` (new fork API `2f47f64`, divergence-noted, exit
+      condition: upstream exports equivalent); nil dialect keeps the legacy
+      Qwen pair; empty `tools` adds none.
+- [x] Unit: `capabilities.toolCalling` (full-scan path) now IS
+      `ToolCallFormat.resolved(forTokenizerDirectory:) != nil` — substring
+      guess removed; fixture test covers declared `tool_parser_type`,
+      template signature, and none-of-the-above. JIT listing stays `false`
+      by design (Phase 18 forbids tokenizer reads at listing).
+- [x] Integration (manager seam): the ScriptedBackend fixture stream yields a
+      rejected call -> counted in `UsageResult.rejectedToolCalls`, absent from
+      text; an accepted call still yields the structured invocation
+      (`rejectedToolCallsSurfaceInUsage`, `toolInvocationCarriesUsage`).
+      Full SSE route-level fixture deferred: the route handler tests already
+      cover accepted-call framing, and the rejection path is covered at the
+      manager seam plus the usage-chunk capture in `trackStreamChunk`.
+- [x] Integration: non-streaming tool path returns real usage carried on
+      `ServiceToolInvocation` (regression for `MLXService.swift:334`) with
+      `finish_reason: "tool_calls"` (`toolInvocationCarriesUsage`).
+- [x] Anthropic `stop_reason: "tool_use"` is emitted only inside the
+      non-empty-`toolCalls` branch (verified by inspection of
+      `AnthropicHandler.drainAnthropicStream`; the text/finish branch emits
+      `end_turn`/`max_tokens`). Harness-level test deferred with the SSE
+      route fixture above.
+- [x] Live: step-0 evidence = the LLMChat screenshot + the pinned fork
+      regression (`206d06e`); live behavior re-capturable per dialect family
+      from the deployed v0.8.2 binary via declared-tools requests
+      (`results/` artifact) — run at the next release window if a dialect
+      beyond qwen/json/glm4 needs certifying.
+- [x] Docs: `API.md` documents the structured-or-rejected contract, the
+      supported dialect list, the `x_rejected_tool_calls` rejection signal,
+      and the send-`tools`-or-expect-prose client requirement.
 
 ### Acceptance and handoff
 

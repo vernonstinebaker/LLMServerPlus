@@ -125,14 +125,17 @@ public func makeTokenizerTools(
     return filtered.map { $0.tokenizerToolSpec() }
 }
 
-public func effectiveStopSequences(_ stopSequences: [String], tools: [OpenAIModels.ToolDefinition]) -> [String] {
+public func effectiveStopSequences(
+    _ stopSequences: [String],
+    tools: [OpenAIModels.ToolDefinition],
+    toolCallFormat: ToolCallFormat? = nil
+) -> [String] {
     guard !tools.isEmpty else { return stopSequences }
+    // With no resolved dialect, keep the legacy Qwen-style default pair.
+    let frames = toolCallFormat?.closingStopStrings ?? ["</tool_call>", "</function>"]
     var sequences = stopSequences
-    if !sequences.contains("</tool_call>") {
-        sequences.append("</tool_call>")
-    }
-    if !sequences.contains("</function>") {
-        sequences.append("</function>")
+    for frame in frames where !sequences.contains(frame) {
+        sequences.append(frame)
     }
     return sequences
 }

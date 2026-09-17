@@ -113,11 +113,18 @@ if not models:
     print("no models", file=sys.stderr)
     sys.exit(1)
 summary = models[0]
-print(int(summary.get("mean_ttft_ms") or 0))
-print(int(summary.get("mean_total_ms") or 0))
+def as_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return 0
 turns = data.get("turns") or []
-if turns:
-    print(int(turns[0].get("ttft_ms") or 0))
+first_turn_ttft = as_int(turns[0].get("ttft_ms")) if turns else 0
+print(
+    as_int(summary.get("mean_ttft_ms")),
+    as_int(summary.get("mean_total_ms")),
+    first_turn_ttft,
+)
 PY
 }
 

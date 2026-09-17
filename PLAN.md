@@ -57,14 +57,18 @@ Current runtime pair (`Package.swift` / `Package.resolved`):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.1** / `e1f3628`. Port
-  **5801** is the production instance; do not `pkill` it.
-- HEAD is four commits past that tag (Phase 47 closeout notes, mlx-serve
-  compare, Phase 48 NEXT UP, MTP-loader keep). Do not retag or redeploy
-  unless asked.
-- Isolated **5802/5803** are free as of this audit. Another agent has used
-  5802 in this checkout; prefer **5803+** with a separate config dir for
-  isolated work. Shut test instances with `POST /v1/shutdown`.
+- Deployed `/Applications` menu-bar app is **v0.8.2** / `b6abbd9`
+  (deployed 2026-09-17; rollback backup at
+  `/Applications/LLMServerPlusUI.app.v0.8.1.bak`). Port **5801** is the
+  production instance; do not `pkill` it — the app supervises and
+  auto-restarts the server.
+- The tag `v0.8.2` points at the deployment commit. See
+  `docs/releases/v0.8.2.md`.
+- Isolated work: use **5803+** with a separate config dir. Shut test
+  instances with `POST /v1/shutdown`. Release benchmark artifact:
+  `results/2026-09-17-v0.8.2-release-local-matrix-c1` (11/11 models, 0
+  failed turns, all mean totals faster than the 2026-09-16 Phase 47
+  matrix).
 
 Recent validation:
 
@@ -330,7 +334,7 @@ product decision before starting.
 | **45** | **Complete (server safety)** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
 | **46** | **Complete** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
 | **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
-| **48** | **In progress** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
+| **48** | **Complete** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Live gate + v0.8.2 deploy 2026-09-17 |
 | **49** | **Complete** | **Ops** | Request-log client identity (peer, UA, body bytes, stream) | Phase 41 |
 | **50** | **Complete** | **Ops** | Cancel generation on client disconnect (all routes) | Phase 40 |
 | **51** | **Complete** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
@@ -3958,10 +3962,10 @@ work, skip to Phase 49 (or 50 if the goal is slot starvation).
 
 ## Phase 48: Upstream Convergence Cleanup
 
-Status: **In progress** — mlx-swift bump landed 2026-09-16 (fork `d7e370c`
-pushed, package `69a2948`); `StandaloneMTPDrafterLoader` stays (unprefixed
-sidecar keys). Next: advance `dflash2-foundation` onto upstream
-`mlx-swift-lm` `main`, then shim audit, live gate, and full matrix.
+Status: **Complete (2026-09-17)** — merge `2a631ae` + shim deletion
+`e028290` pushed; package pins `e028290`; shim audit closed the
+MLXEmbedders alias; live gate + release benchmark + v0.8.2 deploy done.
+`StandaloneMTPDrafterLoader` stays (documented exit condition).
 
 Goal: remove locally developed work that upstream now covers, and move the
 dependency pins back toward upstream default branches. Driven by the
@@ -4046,6 +4050,12 @@ carry (tool-calling infrastructure, `ToolSchemaValidator`,
       `swiftlint --strict` 0 violations; `swiftformat --lint` clean;
       `git diff --check` clean. Live Xcode gate deferred — checkout shared
       with an active Phase 50 session.
+- [x] **Full gate green and deploy.** 2026-09-17: live Xcode gate
+      (`Scripts/xcode-mlx.sh test`) exit 0 with `MetalStreamOwnershipTests`
+      and `LiveInferenceIntegrationTests` passing; release benchmark
+      `2026-09-17-v0.8.2-release-local-matrix-c1` — 11/11 models, zero
+      failed turns, every mean total faster than the Phase 47 baseline;
+      deployed as v0.8.2 (`docs/releases/v0.8.2.md`).
 - [x] **Advance `llmserverplus/dflash2-foundation` onto upstream
       `ml-explore/mlx-swift-lm` `main`.** Done 2026-09-17: merge `2a631ae`
       carries `c6446cf` (tool-call recovery #548, append-only-media KV

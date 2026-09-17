@@ -62,6 +62,9 @@ public extension GenerationBackend {
 
 public enum SchedulerError: Error, Sendable {
     case queueFull
+    case promptTooLong(tokenCount: Int, limit: Int)
+    case queueWaitExceeded(waitMs: Double, limitMs: Double)
+    case exceedsResidencyBudget(modelBytes: Int64, budgetBytes: Int64)
 }
 
 public enum DraftStrategy: Sendable, Equatable {

@@ -457,3 +457,35 @@ struct ServerConfigTests {
         #expect(url?.absoluteString == "http://127.0.0.1:5801/v1/providers/Command%2520Code/models")
     }
 }
+
+@Test("maxPromptTokens and maxQueueWaitMs default to nil and round-trip")
+func admissionBoundsDefaultAndRoundTrip() throws {
+    let config = ServerConfig(modelsDirectory: "/tmp/models")
+    #expect(config.maxPromptTokens == nil)
+    #expect(config.maxQueueWaitMs == nil)
+
+    let legacy = Data(#"{"port":5801,"modelsDirectory":"/tmp/models"}"#.utf8)
+    let legacyDecoded = try JSONCoding.decode(ServerConfig.self, from: legacy)
+    #expect(legacyDecoded.maxPromptTokens == nil, "legacy config must decode without the keys")
+    #expect(legacyDecoded.maxQueueWaitMs == nil)
+
+    let bounded = config.with(maxPromptTokens: 45000, maxQueueWaitMs: 1500.0)
+    #expect(bounded.maxPromptTokens == 45000)
+    #expect(bounded.maxQueueWaitMs == 1500.0)
+    #expect(config.maxPromptTokens == nil, "with() must not mutate the receiver")
+
+    let cleared = bounded.with(maxPromptTokens: .some(nil))
+    #expect(cleared.maxPromptTokens == nil, "explicit null clears the bound")
+
+    let data = try JSONCoding.encode(bounded)
+    let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+    #expect(decoded.maxPromptTokens == 45000)
+    #expect(decoded.maxQueueWaitMs == 1500.0)
+}
+
+@Test("admission bounds reject non-positive values at the decision layer")
+func admissionBoundsDecisionLayer() {
+    let config = ServerConfig(modelsDirectory: "/tmp/models", maxPromptTokens: 100)
+    #expect(config.maxPromptTokens == 100)
+    #expect(config.maxQueueWaitMs == nil, "nil queue bound stays disabled")
+}

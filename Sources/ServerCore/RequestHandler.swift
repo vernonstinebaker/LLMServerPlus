@@ -115,6 +115,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         let route: Router.Route
         let closeAfter: Bool
         let requestStart: Date
+        let peerAddress: String?
         let ctxBound: NIOLoopBound<ChannelHandlerContext>
         let loop: EventLoop
     }
@@ -277,6 +278,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 route: route,
                 closeAfter: closeAfter,
                 requestStart: Date(),
+                peerAddress: context.channel.remoteAddress?.description,
                 ctxBound: NIOLoopBound(context, eventLoop: loop),
                 loop: loop
             )
@@ -294,6 +296,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         var tokensPerSecond: Double?
         var finishReason: String?
         var queueWaitMs: Double?
+        var peerAddress: String?
+        var userAgent: String?
+        var bodyBytes: Int?
+        var stream: Bool?
         var shouldLog: Bool = true
         var isInference: Bool = false
     }
@@ -316,8 +322,9 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         let path = work.path
         let requestStart = work.requestStart
         let method = head.method.rawValue
+        let peerAddress = work.peerAddress
         let task = Task {
-            let logContext = await self.dispatchRoute(
+            var logContext = await self.dispatchRoute(
                 route: route,
                 head: head,
                 bodyData: bodyData,
@@ -327,6 +334,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 closeAfter: closeAfter
             )
 
+            logContext.peerAddress = peerAddress
             if let store = self.logStore, logContext.shouldLog {
                 let entry = RequestLogEntry(
                     method: method,
@@ -338,7 +346,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                     completionTokens: logContext.completionTokens,
                     tokensPerSecond: logContext.tokensPerSecond,
                     finishReason: logContext.finishReason,
-                    queueWaitMs: logContext.queueWaitMs
+                    queueWaitMs: logContext.queueWaitMs,
+                    peerAddress: logContext.peerAddress,
+                    userAgent: logContext.userAgent,
+                    bodyBytes: logContext.bodyBytes,
+                    stream: logContext.stream
                 )
                 await store.append(entry)
                 if let inferenceStore = self.inferenceLogStore, logContext.isInference {
@@ -365,6 +377,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     ) async -> LogContext {
         var log = LogContext()
         let requestStart = Date()
+        log.userAgent = head.headers.first(name: "User-Agent")
+        log.bodyBytes = bodyData?.count
 
         if
             await handleSystemRoutes(
@@ -732,6 +746,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case let .geminiGenerateContent(model):
             log.isInference = true
             log.model = model
+            log.stream = false
             let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
             let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(
                 model: model,
@@ -772,6 +787,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         case let .geminiStreamGenerateContent(model):
             log.isInference = true
             log.model = model
+            log.stream = true
             let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
             let usage = await geminiHandler.handleStreamGenerateContent(
                 model: model,
@@ -847,6 +863,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
         let chatReq = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: $0) }
         log.model = chatReq?.model
+        log.stream = chatReq?.stream ?? false
         if chatReq?.stream == true {
             let streamUsage = await openAIHandler.handleChatCompletionStream(
                 body: bodyData, priority: priority, context: ctxBound, eventLoop: loop, corsHeaders: cors
@@ -921,6 +938,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         let priority = RequestPriority(headerValue: head.headers.first(name: "X-Request-Priority") ?? "normal")
         let req = bodyData.flatMap { try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0) }
         log.model = req?.model
+        log.stream = req?.stream ?? false
         if req?.stream == true {
             let usage = await anthropicHandler.handleMessagesStream(
                 body: bodyData,

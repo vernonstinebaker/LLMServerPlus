@@ -13,6 +13,14 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
     public let tokensPerSecond: Double?
     public let finishReason: String?
     public let queueWaitMs: Double?
+    /// Remote socket address of the client, when the connection provided one.
+    public let peerAddress: String?
+    /// Client `User-Agent` header, when sent.
+    public let userAgent: String?
+    /// Received request body size in bytes. Never the body contents.
+    public let bodyBytes: Int?
+    /// True when the client requested a streamed response.
+    public let stream: Bool?
 
     public init(
         id: String = UUID().uuidString,
@@ -26,7 +34,11 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
         completionTokens: Int? = nil,
         tokensPerSecond: Double? = nil,
         finishReason: String? = nil,
-        queueWaitMs: Double? = nil
+        queueWaitMs: Double? = nil,
+        peerAddress: String? = nil,
+        userAgent: String? = nil,
+        bodyBytes: Int? = nil,
+        stream: Bool? = nil
     ) {
         self.id = id
         self.timestamp = timestamp
@@ -40,6 +52,10 @@ public struct RequestLogEntry: Codable, Sendable, Identifiable {
         self.tokensPerSecond = tokensPerSecond
         self.finishReason = finishReason
         self.queueWaitMs = queueWaitMs
+        self.peerAddress = peerAddress
+        self.userAgent = userAgent
+        self.bodyBytes = bodyBytes
+        self.stream = stream
     }
 }
 

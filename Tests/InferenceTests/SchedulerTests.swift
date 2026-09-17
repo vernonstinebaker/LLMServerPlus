@@ -914,3 +914,62 @@ struct SchedulerEphemeralSessionTests {
         try? await t.value
     }
 }
+
+@Test("queued request past maxQueueWaitMs fails without starting generation")
+func queueWaitExceededFailsWithoutStarting() async throws {
+    let backend = ControllableBackend()
+    let runtime = GenerationSessionManager(
+        generationBackend: backend,
+        maxConcurrentSlots: 1,
+        maxQueueDepth: 2,
+        maxQueueWaitMs: 50
+    )
+
+    let first = Task {
+        let stream = try await runtime.streamWithTools(
+            modelPath: "/fake/model", modelName: "test/model",
+            messages: emptyMessages(),
+            generation: .init(temperature: 0.7, maxTokens: 10),
+            stopSequences: [], tools: [], toolChoice: nil
+        )
+        _ = try? await collectAll(stream)
+    }
+    let firstId = await backend.waitForCall()
+
+    let captured = ErrorBox()
+    let second = Task {
+        let stream = try await runtime.streamWithTools(
+            modelPath: "/fake/model", modelName: "test/model",
+            messages: emptyMessages(),
+            generation: .init(temperature: 0.7, maxTokens: 10),
+            stopSequences: [], tools: [], toolChoice: nil
+        )
+        do {
+            _ = try await collectAll(stream)
+        } catch {
+            await errorBox(captured, error)
+        }
+    }
+
+    try await Task.sleep(nanoseconds: 150_000_000)
+    await backend.release(id: firstId)
+    _ = try? await first.value
+    _ = try? await second.value
+
+    let thrown = await captured.error
+    let waited = try #require(thrown as? SchedulerError)
+    guard case .queueWaitExceeded = waited else {
+        Issue.record("Expected queueWaitExceeded, got \(thrown)")
+        return
+    }
+    #expect(await runtime.activeSlotCount() == 0, "expired request must not start generation")
+    #expect(await runtime.pendingQueueDepth() == 0)
+}
+
+private final class ErrorBox: @unchecked Sendable {
+    var error: (any Error)?
+}
+
+private func errorBox(_ box: ErrorBox, _ error: any Error) async {
+    box.error = error
+}

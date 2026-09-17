@@ -498,6 +498,37 @@ struct RequestHandlerTests {
         #expect(await modelService.activeSlotCount() == 0, "Slot must be released after disconnect")
     }
 
+    @Test("a large synthetic body is attributable from /v1/log without reading the prompt")
+    func largeBodyAttributionFromLogEndpoint() async throws {
+        let logStore = RequestLogStore(logFileURL: nil)
+        let channel = try await makeChannel(modelService: StubModelService(), logStore: logStore)
+        let prompt = String(repeating: "x", count: 200_000)
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text(prompt))]
+        ))
+
+        try await sendRequest(
+            channel: channel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("User-Agent", "LLMChat/2.3")],
+            body: body
+        )
+        _ = try await pollStatus(channel: channel)
+        while try await (channel.readOutbound(as: HTTPServerResponsePart.self)) != nil {}
+        _ = try await waitForLoggedEntry(logStore)
+
+        try await sendRequest(channel: channel, method: .GET, uri: "/v1/log")
+        let logBody = try await pollBody(channel: channel)
+
+        #expect(logBody.contains("\"userAgent\":\"LLMChat/2.3\""))
+        #expect(logBody.contains("\"bodyBytes\":\(body.count)"))
+        #expect(logBody.contains("127.0.0.1"))
+        #expect(logBody.contains("\"stream\":false"))
+        #expect(!logBody.contains(String(repeating: "x", count: 64)), "prompt text leaked into the log")
+    }
+
     private func waitForLoggedEntry(_ store: RequestLogStore) async throws -> RequestLogEntry {
         let deadline = ContinuousClock.now + .seconds(3)
         while ContinuousClock.now < deadline {

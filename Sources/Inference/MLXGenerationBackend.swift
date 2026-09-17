@@ -11,6 +11,8 @@ import Tokenizers
 public actor MLXGenerationBackend: GenerationBackend {
     public nonisolated let identifier: GenerationBackendIdentifier = .mlx
     public nonisolated let streamMode: MLXStreamMode
+    private let maxPromptTokens: Int?
+    private let residencyBudget: ModelResidencyBudget?
 
     enum BackendError: LocalizedError {
         case promptExceedsKVCacheLimit(tokenCount: Int, limit: Int)
@@ -23,7 +25,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
     }
 
-    static func validatePromptTokenCount(_ tokenCount: Int, maxKVSize: Int?) throws {
+    static func validatePromptTokenCount(_ tokenCount: Int, maxKVSize: Int?, maxPromptTokens: Int? = nil) throws {
+        if let maxPromptTokens, tokenCount > maxPromptTokens {
+            throw SchedulerError.promptTooLong(tokenCount: tokenCount, limit: maxPromptTokens)
+        }
         guard let maxKVSize, tokenCount > maxKVSize else { return }
         throw BackendError.promptExceedsKVCacheLimit(tokenCount: tokenCount, limit: maxKVSize)
     }
@@ -63,7 +68,9 @@ public actor MLXGenerationBackend: GenerationBackend {
         kvCachePolicy: KVCachePolicy = .auto,
         prefixCachePolicy: PrefixCachePolicy = .init(),
         runtimeOverrides: RuntimeConfig.Overrides = .init(),
-        streamMode: MLXStreamMode = .scopedNewStream
+        streamMode: MLXStreamMode = .scopedNewStream,
+        maxPromptTokens: Int? = nil,
+        residencyBudget: ModelResidencyBudget? = nil
     ) {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
@@ -82,6 +89,8 @@ public actor MLXGenerationBackend: GenerationBackend {
             streamMode: effectiveStreamMode
         )
         self.streamMode = effectiveStreamMode
+        self.maxPromptTokens = maxPromptTokens
+        self.residencyBudget = residencyBudget
     }
 
     public func unloadModel(name: String) async {
@@ -318,7 +327,9 @@ public actor MLXGenerationBackend: GenerationBackend {
             additionalContext: thinkingContext
         )
         let input = try await container.prepare(input: fullInput)
-        try Self.validatePromptTokenCount(input.text.tokens.size, maxKVSize: genParams.maxKVSize)
+        try Self.validatePromptTokenCount(
+            input.text.tokens.size, maxKVSize: genParams.maxKVSize, maxPromptTokens: maxPromptTokens
+        )
         let engine = await getOrCreateBatchEngine(for: modelName, container: container)
         let stream = await engine.generate(input: input, parameters: genParams)
         return streamRuntimeEvents(from: stream)
@@ -364,7 +375,11 @@ public actor MLXGenerationBackend: GenerationBackend {
                 additionalContext: capturedThinkingContext
             )
             let lmInput = try await context.processor.prepare(input: fullInput)
-            try Self.validatePromptTokenCount(lmInput.text.tokens.size, maxKVSize: capturedGenParams.maxKVSize)
+            try Self.validatePromptTokenCount(
+                lmInput.text.tokens.size,
+                maxKVSize: capturedGenParams.maxKVSize,
+                maxPromptTokens: maxPromptTokens
+            )
             var components = GenerationComponents()
             if let budget = capturedBudget {
                 guard let reasoning = context.configuration.reasoningConfig else {
@@ -644,6 +659,8 @@ public actor MLXGenerationBackend: GenerationBackend {
             return try await loadingTask.value
         }
 
+        try await enforceResidencyBudget(candidatePath: modelPath)
+
         let policy = prefixCachePolicy
         let task = Task<ModelEntry, Error> {
             try await MLXInferenceStream.withDefaultStream { @Sendable in
@@ -702,6 +719,50 @@ public actor MLXGenerationBackend: GenerationBackend {
             cachedConfig = nil
             purgeGPU()
         }
+    }
+
+    /// Refuses a load that would push total resident weights past the budget,
+    /// evicting LRU models first. Runs before any weight I/O for the candidate.
+    private func enforceResidencyBudget(candidatePath: String) async throws {
+        guard let budget = residencyBudget else { return }
+        let candidateBytes = computeWeightsSizeBytes(at: URL(fileURLWithPath: candidatePath))
+        switch budget.admit(candidateBytes: candidateBytes, residentBytes: totalWeightsBytes()) {
+        case .fits:
+            return
+        case let .fitsAfterEvicting(needed):
+            var remaining = needed
+            let victims = modelCache
+                .sorted { (lastUsedAt[$0.key] ?? .distantPast) < (lastUsedAt[$1.key] ?? .distantPast) }
+                .map(\.key)
+            for victim in victims where remaining > 0 {
+                remaining -= modelCache[victim]?.weightsSizeBytes ?? 0
+                await evictCachedModel(victim)
+            }
+            if candidateBytes + totalWeightsBytes() > budget.limitBytes {
+                throw SchedulerError.exceedsResidencyBudget(
+                    modelBytes: candidateBytes, budgetBytes: budget.limitBytes
+                )
+            }
+        case .exceeds:
+            throw SchedulerError.exceedsResidencyBudget(
+                modelBytes: candidateBytes, budgetBytes: budget.limitBytes
+            )
+        }
+    }
+
+    private func evictCachedModel(_ modelName: String) async {
+        clearCacheCoordinator(for: modelName)
+        modelCache.removeValue(forKey: modelName)
+        if let engine = batchEngines[modelName] {
+            await engine.shutdown()
+        }
+        batchEngines.removeValue(forKey: modelName)
+        mtpDrafters.removeValue(forKey: modelName)
+        idleEvictionTasks[modelName]?.cancel()
+        idleEvictionTasks.removeValue(forKey: modelName)
+        lastUsedAt.removeValue(forKey: modelName)
+        cachedConfig = nil
+        purgeGPU()
     }
 
     private func purgeGPU() {

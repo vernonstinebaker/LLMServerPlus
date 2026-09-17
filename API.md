@@ -501,6 +501,8 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "maxCachedModels": 1,
   "maxConcurrentInferenceSlots": 1,
   "maxInferenceQueueDepth": 10,
+  "maxPromptTokens": null,
+  "maxQueueWaitMs": null,
   "maxPrefixCachesPerModel": 2,
   "maxPrefixKeyTokens": 512,
   "enableDiskCache": false,
@@ -541,6 +543,12 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
 `modelIdleTimeoutSeconds`: Seconds of inactivity before an unused cached MLX model is unloaded from memory (default `600`). Set to `0` to disable idle eviction. Idle eviction runs per model after the last completed request; active generations prevent eviction. Use `POST /models/unload` to force immediate unload of all cached models when the server is idle.
 
 `maxCachedModels`: Maximum number of MLX models kept loaded in memory at once (default `2`). When exceeded, the least-recently-used cached model is evicted before loading a new one.
+
+`maxPromptTokens`: Optional admission bound for local chat requests (default `null` = unlimited). When set, a request whose rendered prompt exceeds this many token count is rejected with **413 Payload Too Large** after the chat template is applied but before prefill begins. The error body names both the actual token count and the limit. Applies to the local MLX inference path; proxied remote providers are unaffected.
+
+`maxQueueWaitMs`: Optional queue-wait bound (default `null` = unlimited). When set, a request that has waited longer than this many milliseconds while all inference slots were busy fails with **429 Too Many Requests** instead of starting; requests already running are unaffected.
+
+Example: `"maxPromptTokens": 45000, "maxQueueWaitMs": 1500` bounds a request to roughly 45k tokens and 1.5 s of queueing.
 
 `maxPrefixCachesPerModel`: Maximum number of prefix KV-cache entries retained per model (default `2`, minimum `1`). Older entries are evicted LRU when the limit is exceeded.
 

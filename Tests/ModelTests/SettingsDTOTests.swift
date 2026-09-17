@@ -242,3 +242,31 @@ struct SettingsDTOTests {
         #expect(jsonString.contains(#""localWiredLimitMB":null"#))
     }
 }
+
+@Test("admission bounds persist through settings DTO and patch")
+func admissionBoundsSettingsRoundTrip() throws {
+    let config = ServerConfig(maxPromptTokens: 45000, maxQueueWaitMs: 1500.0)
+    let data = try JSONCoding.encode(SettingsDTO(from: config))
+    let decoded = try JSONCoding.decode(SettingsDTO.self, from: data)
+    #expect(decoded.maxPromptTokens == 45000)
+    #expect(decoded.maxQueueWaitMs == 1500.0)
+
+    var patch = SettingsPatchDTO()
+    patch.maxPromptTokens = .some(2000)
+    patch.maxQueueWaitMs = .some(250.0)
+    let applied = patch.apply(to: ServerConfig())
+    #expect(applied.maxPromptTokens == 2000)
+    #expect(applied.maxQueueWaitMs == 250.0)
+
+    var clearPatch = SettingsPatchDTO()
+    clearPatch.maxPromptTokens = .some(nil)
+    let cleared = clearPatch.apply(to: applied)
+    #expect(cleared.maxPromptTokens == nil, "explicit null clears the bound")
+    #expect(cleared.maxQueueWaitMs == 250.0, "absent patch field keeps the stored value")
+
+    let patchData = try JSONCoding.encode(clearPatch)
+    let repatched = try JSONCoding.decode(SettingsPatchDTO.self, from: patchData)
+    let reapplied = repatched.apply(to: applied)
+    #expect(reapplied.maxPromptTokens == nil, "explicit null survives the round-trip")
+    #expect(reapplied.maxQueueWaitMs == 250.0)
+}

@@ -331,10 +331,10 @@ product decision before starting.
 | **46** | **Complete** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
 | **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
 | **48** | **In progress** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Phase 47 |
-| **49** | **Queued** | **Ops** | Request-log client identity (peer, UA, body bytes, stream) | Phase 41 |
+| **49** | **Complete** | **Ops** | Request-log client identity (peer, UA, body bytes, stream) | Phase 41 |
 | **50** | **Complete** | **Ops** | Cancel generation on client disconnect (all routes) | Phase 40 |
-| **51** | **Queued** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
-| **52** | **Queued** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
+| **51** | **Complete** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
+| **52** | **Complete** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -4087,7 +4087,17 @@ carry (tool-calling infrastructure, `ToolSchemaValidator`,
 
 ## Phase 49: Request-Log Client Identity
 
-Status: **Queued** — do not mix into Phase 48.
+Status: **Complete (2026-09-17)**.
+
+2026-09-17: `RequestLogEntry` gained `peerAddress`, `userAgent`,
+`bodyBytes`, and `stream` (all optional, legacy entries decode with nils;
+round-trip covered in `RequestLogEntryTests`). `RequestHandler` captures
+peer at queue time (on the event loop — `NIOLoopBound.value` preconditions
+off-loop access), UA and body byte count in `dispatchRoute`, and the
+stream flag per chat route. The attribution test posts a 200 kB synthetic
+body with a User-Agent, then reads `GET /v1/log` and asserts client
+identity without any prompt text appearing. Never log conversation text.
+
 
 Goal: attribute oversized and long-running requests. `RequestLogEntry`
 today records method, path, status, duration, model, token counts, finish
@@ -4208,7 +4218,24 @@ without this fix; deploy together with the Phase 48 pin move.
 
 ## Phase 51: Bound Prompt Tokens And Queue Wait
 
-Status: **Queued** — do not mix into Phase 48.
+Status: **Complete (2026-09-17)**.
+
+2026-09-17: `ServerConfig.maxPromptTokens` (`Int?`, nil = unlimited) and
+`maxQueueWaitMs` (`Double?`) round-trip through config, SettingsDTO, and
+SettingsPatchDTO (with explicit-null semantics; the `T??` decode helper
+must distinguish absent from null — `decodeIfPresent` promotion to
+`.some(nil)` was a real bug the round-trip test caught). The prompt bound
+is enforced in `MLXGenerationBackend.validatePromptTokenCount` right after
+`container.prepare` and before prefill, throwing
+`SchedulerError.promptTooLong` -> **413**; the queue bound is enforced in
+`GenerationSessionManager.startPendingRequestsIfCapacityAllows`, failing
+the dequeued request with `SchedulerError.queueWaitExceeded` -> **429**
+without starting generation (running work unaffected; unit-tested with
+`ControllableBackend`). `SchedulerError+HTTP.swift` maps admission
+rejections to typed statuses. Bounds thread CLICommandRunner ->
+MLXService -> backend/manager. Settings UI: "Max prompt tokens" and
+"Max queue wait (ms)" fields (empty = unlimited). API.md documents both.
+
 
 Goal: reject or time out work that would prefill for 20–30 minutes.
 `maxPromptTokens` and `maxQueueWaitMs` do not exist on `ServerConfig`.
@@ -4237,7 +4264,21 @@ limit to paper over client oversize (Phase 45 follow-up).
 
 ## Phase 52: Model Residency Budget Versus Wired Limit
 
-Status: **Queued** — do not mix into Phase 48.
+Status: **Complete (2026-09-17)**.
+
+2026-09-17: `ModelResidencyBudget` resolves the ceiling as
+`localWiredLimitMB` when set (the process cannot pin more than it is
+allowed to wire), else 85% of installed RAM (headroom for OS, KV caches,
+activations). `MLXGenerationBackend.loadContainer` enforces it before any
+weight I/O for the candidate: over-budget loads first evict LRU residents
+byte-wise (`evictCachedModel`, shared teardown), then refuse with
+`SchedulerError.exceedsResidencyBudget` -> **503** naming the model size,
+the budget, and the remediation. A cached model re-hit never triggers the
+check. `maxCachedModels` count eviction and idle timeouts are unchanged
+when under budget. Unit tests cover under/at/over, wired-limit and
+unknown-RAM resolution. Estimate is a policy bound, not a resident-memory
+guarantee.
+
 
 Goal: refuse or LRU-evict loads that would exceed a residency budget
 derived from installed RAM and `localWiredLimitMB`, so concurrent slots

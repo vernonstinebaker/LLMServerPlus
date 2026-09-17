@@ -30,6 +30,8 @@ public struct SettingsPatchDTO: Codable {
     public var runtimeProfile: RuntimeProfile?
     public var speculativeDecodingProfile: SpeculativeDecodingProfile?
     public var speculativeBlockSize: Int?
+    public var maxPromptTokens: Int??
+    public var maxQueueWaitMs: Double??
     public var draftModelPaths: [String: String]?
     public var distributedInference: DistributedInferenceConfig?
 
@@ -43,6 +45,7 @@ public struct SettingsPatchDTO: Codable {
              kvCachePolicy,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
              localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, speculativeBlockSize,
+             maxPromptTokens, maxQueueWaitMs,
              draftModelPaths,
              distributedInference
     }
@@ -116,6 +119,8 @@ public struct SettingsPatchDTO: Codable {
         } else {
             speculativeBlockSize = nil
         }
+        maxPromptTokens = try Self.decodeOptional(Int.self, c, key: .maxPromptTokens)
+        maxQueueWaitMs = try Self.decodeOptional(Double.self, c, key: .maxQueueWaitMs)
         draftModelPaths = try c.decodeIfPresent([String: String].self, forKey: .draftModelPaths)
         distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
         if c.contains(.authToken) {
@@ -155,8 +160,24 @@ public struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(runtimeProfile, forKey: .runtimeProfile)
         try c.encodeIfPresent(speculativeDecodingProfile, forKey: .speculativeDecodingProfile)
         try c.encodeIfPresent(speculativeBlockSize, forKey: .speculativeBlockSize)
+        if maxPromptTokens != nil {
+            try encode(maxPromptTokens, into: &c, forKey: .maxPromptTokens)
+        }
+        if maxQueueWaitMs != nil {
+            try encode(maxQueueWaitMs, into: &c, forKey: .maxQueueWaitMs)
+        }
         try c.encodeIfPresent(draftModelPaths, forKey: .draftModelPaths)
         try c.encodeIfPresent(distributedInference, forKey: .distributedInference)
+    }
+
+    private static func decodeOptional<T: Decodable>(
+        _ type: T.Type, _ c: KeyedDecodingContainer<CodingKeys>, key: CodingKeys
+    ) throws -> T?? {
+        guard c.contains(key) else { return nil }
+        if let decoded = try c.decodeIfPresent(T.self, forKey: key) {
+            return .some(.some(decoded))
+        }
+        return .some(nil)
     }
 
     public func apply(to config: ServerConfig) -> ServerConfig {
@@ -201,8 +222,22 @@ public struct SettingsPatchDTO: Codable {
             speculativeDecodingProfile: speculativeDecodingProfile,
             speculativeBlockSize: speculativeBlockSize,
             draftModelPaths: draftModelPaths,
-            distributedInference: distributedInference
+            distributedInference: distributedInference,
+            maxPromptTokens: maxPromptTokens,
+            maxQueueWaitMs: maxQueueWaitMs
         )
+    }
+
+    private func encode(
+        _ value: Double??,
+        into container: inout KeyedEncodingContainer<CodingKeys>,
+        forKey key: CodingKeys
+    ) throws {
+        if let value {
+            try container.encode(value, forKey: key)
+        } else if value != nil {
+            try container.encodeNil(forKey: key)
+        }
     }
 
     private func encode(

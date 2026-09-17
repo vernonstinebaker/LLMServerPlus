@@ -171,7 +171,9 @@ public final class MLXService: ModelService, @unchecked Sendable {
         draftModelPaths: [String: String] = [:],
         prefixCachePolicy: PrefixCachePolicy = .init(),
         appliedWiredLimitMB: Int? = nil,
-        distributedInference: DistributedInferenceConfig = .init()
+        distributedInference: DistributedInferenceConfig = .init(),
+        maxPromptTokens: Int? = nil,
+        maxQueueWaitMs: Double? = nil
     ) {
         self.discovery = discovery
         streamMode = localStreamMode
@@ -203,12 +205,18 @@ public final class MLXService: ModelService, @unchecked Sendable {
                     prefillStep: localPrefillStepSize,
                     streamMode: localStreamMode
                 ),
-                streamMode: localStreamMode
+                streamMode: localStreamMode,
+                maxPromptTokens: maxPromptTokens,
+                residencyBudget: ModelResidencyBudget.resolve(
+                    installedRAMBytes: Int64(ProcessInfo.processInfo.physicalMemory),
+                    wiredLimitMB: appliedWiredLimitMB
+                )
             )
             self.runtime = GenerationSessionManager(
                 generationBackend: backend,
                 maxConcurrentSlots: maxConcurrentInferenceSlots,
-                maxQueueDepth: maxInferenceQueueDepth
+                maxQueueDepth: maxInferenceQueueDepth,
+                maxQueueWaitMs: maxQueueWaitMs
             )
         }
         self.modelsDirectory = modelsDirectory

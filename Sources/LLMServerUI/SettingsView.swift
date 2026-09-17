@@ -483,6 +483,20 @@ public struct SettingsView: View {
         )
     }
 
+    private var maxPromptTokensBinding: Binding<String> {
+        optionalIntBinding(
+            get: { viewModel.editableConfig.maxPromptTokens },
+            set: { viewModel.editableConfig.maxPromptTokens = $0 }
+        )
+    }
+
+    private var maxQueueWaitMsBinding: Binding<String> {
+        optionalDoubleBinding(
+            get: { viewModel.editableConfig.maxQueueWaitMs },
+            set: { viewModel.editableConfig.maxQueueWaitMs = $0 }
+        )
+    }
+
     private var localWiredLimitMBBinding: Binding<String> {
         optionalIntBinding(
             get: { viewModel.editableConfig.localWiredLimitMB },
@@ -541,6 +555,19 @@ public struct SettingsView: View {
             set: { value in
                 let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
                 set(trimmed.isEmpty ? nil : Int(trimmed))
+            }
+        )
+    }
+
+    private func optionalDoubleBinding(
+        get: @escaping () -> Double?,
+        set: @escaping (Double?) -> Void
+    ) -> Binding<String> {
+        Binding(
+            get: { get().map { (value: Double) -> String in String(value) } ?? "" },
+            set: { value in
+                let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                set(trimmed.isEmpty ? nil : Double(trimmed))
             }
         )
     }
@@ -687,6 +714,22 @@ public struct SettingsView: View {
                             Text("\(viewModel.editableConfig.maxInferenceQueueDepth)")
                                 .monospacedDigit()
                         }
+                    }
+                    SettingsField(
+                        label: "Max prompt tokens",
+                        hint: "Reject local chat requests whose prompt exceeds this many tokens, before prefill. Empty disables the bound."
+                    ) {
+                        TextField("unlimited", text: maxPromptTokensBinding)
+                            .monospacedDigit()
+                            .frame(maxWidth: 120)
+                    }
+                    SettingsField(
+                        label: "Max queue wait (ms)",
+                        hint: "Fail a queued request that waited longer than this instead of starting it. Empty disables the bound."
+                    ) {
+                        TextField("unlimited", text: maxQueueWaitMsBinding)
+                            .monospacedDigit()
+                            .frame(maxWidth: 120)
                     }
                     SettingsDivider()
                     SettingsField(

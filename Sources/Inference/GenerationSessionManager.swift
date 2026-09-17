@@ -5,6 +5,7 @@ public actor GenerationSessionManager {
     private let generationBackend: any GenerationBackend
     private let maxConcurrentSlots: Int
     private let maxQueueDepth: Int
+    private let maxQueueWaitMs: Double?
     private var activeTasks: [String: Task<Void, Never>] = [:]
     private var ephemeralSessionIds: [String: String] = [:]
     private var pendingRequests: [PendingRequest] = []
@@ -25,11 +26,13 @@ public actor GenerationSessionManager {
     public init(
         generationBackend: some GenerationBackend,
         maxConcurrentSlots: Int = 1,
-        maxQueueDepth: Int = 10
+        maxQueueDepth: Int = 10,
+        maxQueueWaitMs: Double? = nil
     ) {
         self.generationBackend = generationBackend
         self.maxConcurrentSlots = max(1, maxConcurrentSlots)
         self.maxQueueDepth = maxQueueDepth
+        self.maxQueueWaitMs = maxQueueWaitMs
     }
 
     public func backendIdentifier() -> GenerationBackendIdentifier {
@@ -370,6 +373,12 @@ public actor GenerationSessionManager {
         while activeTasks.count < maxConcurrentSlots, !pendingRequests.isEmpty {
             let pending = pendingRequests.removeFirst()
             let queueWaitMs = Date().timeIntervalSince(pending.enqueuedAt) * 1000
+            if let limit = maxQueueWaitMs, queueWaitMs > limit {
+                pending.continuation.finish(throwing: SchedulerError.queueWaitExceeded(
+                    waitMs: queueWaitMs, limitMs: limit
+                ))
+                continue
+            }
             startGeneration(
                 requestId: pending.requestId,
                 modelPath: pending.modelPath,

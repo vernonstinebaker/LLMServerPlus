@@ -43,6 +43,11 @@ public struct ServerConfig: Codable, Sendable {
     public var runtimeProfile: RuntimeProfile
     public var speculativeDecodingProfile: SpeculativeDecodingProfile
     public var speculativeBlockSize: Int
+    /// Reject chat requests whose rendered prompt exceeds this many tokens before prefill. `nil` disables the bound.
+    public var maxPromptTokens: Int?
+    /// Fail queued requests that waited longer than this many milliseconds instead of starting them. `nil` disables the
+    /// bound.
+    public var maxQueueWaitMs: Double?
     public var draftModelPaths: [String: String]
     public var distributedInference: DistributedInferenceConfig
 
@@ -84,6 +89,8 @@ public struct ServerConfig: Codable, Sendable {
         case speculativeDecodingProfile
         case speculativeBlockSize
         case draftModelPaths
+        case maxPromptTokens
+        case maxQueueWaitMs
         case distributedInference = "distributed_inference"
     }
 
@@ -152,7 +159,9 @@ public struct ServerConfig: Codable, Sendable {
         speculativeDecodingProfile: SpeculativeDecodingProfile = .off,
         speculativeBlockSize: Int = SpeculativeDecodingLimits.defaultBlockSize,
         draftModelPaths: [String: String] = [:],
-        distributedInference: DistributedInferenceConfig = .init()
+        distributedInference: DistributedInferenceConfig = .init(),
+        maxPromptTokens: Int? = nil,
+        maxQueueWaitMs: Double? = nil
     ) {
         self.port = port
         self.modelsDirectory = modelsDirectory ?? Self.defaultModelsDirectory
@@ -188,6 +197,8 @@ public struct ServerConfig: Codable, Sendable {
         self.runtimeProfile = runtimeProfile
         self.speculativeDecodingProfile = speculativeDecodingProfile
         self.speculativeBlockSize = SpeculativeDecodingLimits.clampBlockSize(speculativeBlockSize)
+        self.maxPromptTokens = maxPromptTokens
+        self.maxQueueWaitMs = maxQueueWaitMs
         self.draftModelPaths = draftModelPaths
         self.distributedInference = distributedInference
     }
@@ -228,9 +239,11 @@ public struct ServerConfig: Codable, Sendable {
         speculativeDecodingProfile: SpeculativeDecodingProfile? = nil,
         speculativeBlockSize: Int? = nil,
         draftModelPaths: [String: String]? = nil,
-        distributedInference: DistributedInferenceConfig? = nil
+        distributedInference: DistributedInferenceConfig? = nil,
+        maxPromptTokens: Int?? = nil,
+        maxQueueWaitMs: Double?? = nil
     ) -> ServerConfig {
-        ServerConfig(
+        let base = ServerConfig(
             port: port ?? self.port,
             modelsDirectory: modelsDirectory ?? self.modelsDirectory,
             authToken: authToken ?? self.authToken,
@@ -265,10 +278,14 @@ public struct ServerConfig: Codable, Sendable {
                 ?? self.enableCompiledBatchDecodeMultiSlot,
             runtimeProfile: runtimeProfile ?? self.runtimeProfile,
             speculativeDecodingProfile: speculativeDecodingProfile ?? self.speculativeDecodingProfile,
-            speculativeBlockSize: speculativeBlockSize ?? self.speculativeBlockSize,
-            draftModelPaths: draftModelPaths ?? self.draftModelPaths,
-            distributedInference: distributedInference ?? self.distributedInference
+            speculativeBlockSize: speculativeBlockSize ?? self.speculativeBlockSize
         )
+        var updated = base
+        updated.draftModelPaths = draftModelPaths ?? self.draftModelPaths
+        updated.distributedInference = distributedInference ?? self.distributedInference
+        updated.maxPromptTokens = maxPromptTokens ?? self.maxPromptTokens
+        updated.maxQueueWaitMs = maxQueueWaitMs ?? self.maxQueueWaitMs
+        return updated
     }
 
     public init(from decoder: any Decoder) throws {
@@ -331,6 +348,8 @@ public struct ServerConfig: Codable, Sendable {
                 ?? SpeculativeDecodingLimits.defaultBlockSize
         )
         draftModelPaths = try container.decodeIfPresent([String: String].self, forKey: .draftModelPaths) ?? [:]
+        maxPromptTokens = try container.decodeIfPresent(Int.self, forKey: .maxPromptTokens)
+        maxQueueWaitMs = try container.decodeIfPresent(Double.self, forKey: .maxQueueWaitMs)
         distributedInference = try container.decodeIfPresent(
             DistributedInferenceConfig.self,
             forKey: .distributedInference

@@ -36,6 +36,8 @@ public struct SettingsDTO: Codable {
     public var speculativeBlockSize: Int
     public var draftModelPaths: [String: String]
     public var distributedInference: DistributedInferenceConfig
+    public var maxPromptTokens: Int?
+    public var maxQueueWaitMs: Double?
 
     private enum CodingKeys: String, CodingKey {
         case port, modelsDirectory, authToken, hasAuthToken = "has_auth_token", allowedOrigins, trustLoopback,
@@ -47,7 +49,9 @@ public struct SettingsDTO: Codable {
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
              localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, speculativeBlockSize,
              draftModelPaths,
-             distributedInference
+             distributedInference,
+             maxPromptTokens,
+             maxQueueWaitMs
     }
 
     public init(from config: ServerConfig) {
@@ -83,6 +87,8 @@ public struct SettingsDTO: Codable {
         speculativeBlockSize = config.speculativeBlockSize
         draftModelPaths = config.draftModelPaths
         distributedInference = config.distributedInference
+        maxPromptTokens = config.maxPromptTokens
+        maxQueueWaitMs = config.maxQueueWaitMs
     }
 
     public init(from decoder: Decoder) throws {
@@ -132,6 +138,8 @@ public struct SettingsDTO: Codable {
         )
         draftModelPaths = try c.decodeIfPresent([String: String].self, forKey: .draftModelPaths) ?? defaults
             .draftModelPaths
+        maxPromptTokens = try c.decodeIfPresent(Int.self, forKey: .maxPromptTokens) ?? defaults.maxPromptTokens
+        maxQueueWaitMs = try c.decodeIfPresent(Double.self, forKey: .maxQueueWaitMs) ?? defaults.maxQueueWaitMs
         distributedInference = try c.decodeIfPresent(DistributedInferenceConfig.self, forKey: .distributedInference)
             ?? defaults.distributedInference
     }

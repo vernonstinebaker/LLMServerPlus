@@ -146,7 +146,9 @@ enum CLICommandRunner {
                     draftModelPaths: newConfig.draftModelPaths,
                     prefixCachePolicy: PrefixCachePolicy(config: newConfig),
                     appliedWiredLimitMB: appliedWiredLimitMB,
-                    distributedInference: newConfig.distributedInference
+                    distributedInference: newConfig.distributedInference,
+                    maxPromptTokens: newConfig.maxPromptTokens,
+                    maxQueueWaitMs: newConfig.maxQueueWaitMs
                 )
                 let service: any ModelService = providers.isEmpty
                     ? localService
@@ -227,7 +229,9 @@ enum CLICommandRunner {
             draftModelPaths: config.draftModelPaths,
             prefixCachePolicy: PrefixCachePolicy(config: config),
             appliedWiredLimitMB: appliedWiredLimitMB,
-            distributedInference: config.distributedInference
+            distributedInference: config.distributedInference,
+            maxPromptTokens: config.maxPromptTokens,
+            maxQueueWaitMs: config.maxQueueWaitMs
         )
         let providers = buildProviders(from: config)
         let remoteModelCache = RemoteModelListCache()
@@ -269,7 +273,9 @@ enum CLICommandRunner {
                 draftModelPaths: newConfig.draftModelPaths,
                 prefixCachePolicy: PrefixCachePolicy(config: newConfig),
                 appliedWiredLimitMB: appliedWiredLimitMB,
-                distributedInference: newConfig.distributedInference
+                distributedInference: newConfig.distributedInference,
+                maxPromptTokens: newConfig.maxPromptTokens,
+                maxQueueWaitMs: newConfig.maxQueueWaitMs
             )
             let newProviders = buildProviders(from: newConfig)
             return newProviders.isEmpty
@@ -302,7 +308,9 @@ enum CLICommandRunner {
                     .limitBytes(forMegabytes: newConfig.localWiredLimitMB) == nil
                     ? nil
                     : newConfig.localWiredLimitMB,
-                distributedInference: newConfig.distributedInference
+                distributedInference: newConfig.distributedInference,
+                maxPromptTokens: newConfig.maxPromptTokens,
+                maxQueueWaitMs: newConfig.maxQueueWaitMs
             )
         }
 

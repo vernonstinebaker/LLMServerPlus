@@ -76,6 +76,12 @@ public struct AnthropicHandler {
             )
         } catch let error as RemoteCapabilityError {
             return (.badRequest, errorJSON(error.localizedDescription), bp.headers)
+        } catch let error as SchedulerError where error.admissionStatus != nil {
+            return (
+                error.admissionStatus ?? .internalServerError,
+                errorJSON(error.admissionMessage ?? error.localizedDescription),
+                bp.headers
+            )
         } catch {
             return (.internalServerError, errorJSON(error.localizedDescription), bp.headers)
         }

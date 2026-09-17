@@ -91,9 +91,9 @@ Recent validation:
 **Active workstream:** Phase **48** (upstream convergence) is **in
 progress**. Review 35–43 and regression 44–47 are complete. Remaining
 mlx-serve items are Watch only: Phase 32 (prefix-aware prefill) and Phase
-34 (NAX metallib). LLMChat timeout / slot-starvation **server** work is
-Phases **49–52** (queued). Do not implement 49–52 inside Phase 48. Client
-compaction stays in the LLMChat plan (Phase 45 follow-up). Previous
+34 (NAX metallib). Client timeout / slot-starvation **server** work is
+Phases **49–52** (queued). Do not implement 49–52 inside Phase 48. Client-side
+tokenizer compaction is another app's work (Phase 45 follow-up). Previous
 tracks: mlx.fast 25–29 complete, JIT 18–24 complete.
 
 **mlx-serve Parity context (2026-08-30):** A Zig `mlx-serve` vs Swift `llmserverplus` comparison on `Qwen3.8-27B-4bit` reported ~45–55% lower warm TTFT (212 ms vs 478 ms) and ~3.2× aggregate throughput under 4 streams (32.1 vs 10.1 tok/s). Keep those numbers as an external benchmark, not as a license to reimplement serving primitives that already exist. Codebase audit the same day: vMLX `BatchEngine`, prefix `CacheCoordinator`, native MTP, pooled `JSONCoding` SSE, and Phase 27 draft telemetry are already wired. Phases 32–33 as written duplicate 12–14 and 25–28. Phase 34 is an MLX-core/NAX packaging change, not a Phase 30 child. See **mlx-serve Parity Track** before Phase 30.
@@ -277,7 +277,7 @@ Known gaps confirmed during the audit:
   tests, and updates to `API.md`, `README.md`, and release notes.
 - UI changes require view-model tests plus `Scripts/xcode-mlx.sh test-ui` when
   the affected flow is UI-testable. Native macOS UI tests must not activate the
-  app under test; unlike LLMChat's iOS-simulator UI suite, macOS has no
+  app under test; unlike an iOS-simulator UI suite, macOS has no
   isolated simulator desktop. `test-ui` runs the noninteractive settings/view
   suite; use `test-ui-interactive` only when native accessibility automation
   itself requires verification.
@@ -331,7 +331,7 @@ product decision before starting.
 | **42** | **Complete** | **Review** | Align public documentation, shipped capabilities, and CI tooling | API/docs/CI/Periphery/SwiftLint |
 | **43** | **Complete** | **Review** | Full regression, live validation, and release-readiness closeout | Gate + isolated 5802 E2E + full local bench 2026-09-15 |
 | **44** | **Complete** | **Regression** | Restore stateless MCP client initialization and OpenCode remote compatibility | Committed 2026-09-16 |
-| **45** | **Complete (server safety)** | **Regression** | Validate production-shaped LLMChat long-context latency and timeouts | Phase 44 |
+| **45** | **Complete (server safety)** | **Regression** | Validate production-shaped long-context latency and timeouts | Phase 44 |
 | **46** | **Complete** | **Regression** | Prove shared MCP concurrency and decide Ornith matrix status | Phase 44 |
 | **47** | **Complete** | **Regression** | Restore migration-regressed model compatibility or remove unsupported rows honestly | vMLX head migration |
 | **48** | **Complete** | **Upstream** | Delete local work upstream now covers; advance pins toward upstream | Live gate + v0.8.2 deploy 2026-09-17 |
@@ -339,6 +339,7 @@ product decision before starting.
 | **50** | **Complete** | **Ops** | Cancel generation on client disconnect (all routes) | Phase 40 |
 | **51** | **Complete** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
 | **52** | **Complete** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
+| **53** | **In progress** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | Core contract landed 2026-09-17; see checklist |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -3707,22 +3708,22 @@ request so every fresh client can initialize and reconnect.
 
 ---
 
-## Phase 45: Production-Shaped LLMChat Latency Regression Gate
+## Phase 45: Production-Shaped Client Latency Regression Gate
 
 Status: **Complete (server-side safety repair)**
 
 Goal: keep the reproducible isolated matrix, but prevent it from being treated
-as evidence that LLMChat's large-context streaming requests meet the app's
-timeout behavior.
+as evidence that a production client's large-context streaming requests meet the
+app's timeout behavior.
 
 ### TDD/checklist
 
-- [x] Audit the exact macOS LLMChat request shape (model, provider profile,
+- [x] Audit the exact macOS client request shape (model, provider profile,
   messages, tools, project context, compaction, and timeout) without copying
   conversation content or secrets into artifacts. Record its measured token
   count and whether iOS differs in persisted settings or request decoration.
 - [x] Add a deterministic endpoint/integration test that exercises an
-  LLMChat-shaped streaming request through the OpenAI-compatible route and
+  client-shaped streaming request through the OpenAI-compatible route and
   verifies first bytes, cancellation, and error propagation; keep model work
   mocked so it is CI-safe.
 - [x] Extend the live benchmark procedure with a separate explicit
@@ -3751,7 +3752,7 @@ timeout behavior.
 
 ### Follow-up outside this repository
 
-The macOS LLMChat client must compact its fully serialized request (including
+The macOS client must compact its fully serialized request (including
 project and tool schemas) using the model tokenizer before sending it. Do not
 raise the server's automatic KV limit blindly: the observed production request
 was 146,893 tokens and can exceed both the configured memory budget and the
@@ -3873,10 +3874,10 @@ host-capacity exclusion.
    `continue`d without writing a chunk; `normalizedEventToChunk` also mapped
    `.usage` to a chunk with no usage payload. Consequences: every benchmark row
    reported `decode_toks_per_s = n/a`, so the release's TPS claim was
-   unverifiable, and clients such as LLMChat persisted zero tokens for every
+   unverifiable, and clients persisted zero tokens for every
    message. The terminal chunk now carries usage (plus `prompt_tokens_details`
    and `x_loop_detected` when they apply). Verified by a new endpoint test and by
-   a live LLMChat-shaped request returning `prompt_tokens: 58,
+   a live client-shaped request returning `prompt_tokens: 58,
    completion_tokens: 33`.
 3. **Model compatibility restored and proven.** Full local matrix, isolated
    Release 5802 at the rolled-back pin `104332b`: **11/11 rows, 3/3 turns each**,
@@ -3904,7 +3905,7 @@ Validation: `swift test` (317 tests / 36 suites),
 benchmark tests (3/3). Deployed as v0.8.1 (`e1f3628`) to
 `/Applications/LLMServerPlusUI.app` with the 0.8.0 bundle backed up; production
 5801 verified `/health`, 8/8 concurrent MCP `initialize`, and a live
-LLMChat-shaped Qwen request. Release is ad-hoc signed — no Developer ID
+client-shaped Qwen request. Release is ad-hoc signed — no Developer ID
 certificate is present in this keychain, so notarization was not possible.
 
 ### 2026-09-16 — Agent session
@@ -3934,8 +3935,7 @@ checkout; use 5803+ for isolated work until that is resolved.
 
 ## NEXT UP — Phase 48, Upstream Convergence Cleanup
 
-Phase 48 is LLMServerPlus pin/shim work and is **not** the LLMChat timeout
-track. Timeout/slot-starvation server work is Phases **49–52** below. Pick
+Phase 48 is pin/shim work and is **not** the client-timeout track. Timeout/slot-starvation server work is Phases **49–52** below. Pick
 **one** track per session.
 
 1. **`StandaloneMTPDrafterLoader` — keep (done 2026-09-16, `802a516`).**
@@ -4114,8 +4114,8 @@ today records method, path, status, duration, model, token counts, finish
 reason, and queue wait. It has **no** peer address, `User-Agent`, body
 byte count, or `stream` flag (`Sources/LLMServerModels/RequestLogEntry.swift`).
 
-Source: 2026-09-16 LLMChat timeout investigation. Client compaction remains
-in the LLMChat plan.
+Source: 2026-09-16 client-timeout investigation. Client-side tokenizer
+compaction is another app's work, not this repo's.
 
 ### TDD/checklist
 
@@ -4253,7 +4253,7 @@ Phase 45 already rejects native prefill above the automatic KV limit
 (34,456 vs 32,768 tokens → explicit error in 1.53 s). This phase bounds
 **admitted** prompt size and **queue wait**, not KV-limit crashes.
 
-Source: 2026-09-16 LLMChat timeout investigation. Do not raise the KV
+Source: 2026-09-16 client-timeout investigation. Do not raise the KV
 limit to paper over client oversize (Phase 45 follow-up).
 
 ### TDD/checklist
@@ -4267,7 +4267,7 @@ limit to paper over client oversize (Phase 45 follow-up).
 
 ### Acceptance
 
-- [ ] A 200 kB / ~45k-token synthetic LLMChat-shaped request is rejected
+- [ ] A 200 kB / ~45k-token synthetic client-shaped request is rejected
       or bounded by config instead of occupying a slot for tens of minutes.
 
 ---
@@ -4314,6 +4314,191 @@ already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
 
 ---
 
+## Phase 53: Tool-Call Emission Fidelity And Rejection Transparency
+
+Status: **In progress** — core contract landed 2026-09-17; the
+rejection channel is live end-to-end (event -> usage chunk `x_rejected_tool_calls`
+-> `RequestLogEntry.rejectedToolCalls`), the zero-usage tool path is fixed,
+`API.md` documents the contract, and the fork regression test is pinned at
+`206d06e`. Remaining checklist items below are explicitly scoped, not
+forgotten. (recorded 2026-09-17)
+
+### Symptom and source
+
+A tool call emitted by a local model reaches the client as ordinary message
+text instead of a structured `tool_calls` payload, so the client renders the
+call instead of executing it. Reported 2026-09-17 by a chat client
+(`<tool_call>{"name": …}</tool_call>` / bare `{"name": …, "arguments": …}`
+shown in its transcript). That client's only text-side mitigation,
+`AgentRuntime.looksLikeNarratedToolPlan`, matches English narration ("I'll use
+X", "let me use X", …) and never a structured payload, so nothing recovers it
+client-side. Earlier sessions agreed the server should surface these calls; no
+phase was ever recorded, which is why the work stalled with only the client
+half shipped.
+
+The client-side complement (parse-or-suppress a tool payload in text) belongs to
+the client's own plan. This phase is the server half: never lose a tool call
+silently.
+
+### What already exists (verified 2026-09-17 — do not rebuild)
+
+- vMLX owns dialect detection and recovery: `ToolCallFormat` (json, lfm2,
+  xmlFunction, qwen35, glm4, gemma, gemma4, kimiK2, minimaxM2, atem, mistral,
+  llama3, …), `ToolCallFormatInference` (`tool_parser_type` → chat-template
+  signature → architecture declaration), `ToolCallProcessor` (framing,
+  argument normalization, name authorization, `rejectedToolCallCount`,
+  `recoveredToolCallCount`), and `StandardTokenStreamDecoder`.
+- The server already converts what the processor accepts into structured
+  output on every route: `makeTokenizerTools`
+  (`Sources/Inference/GenerationHelpers.swift:108`),
+  `effectiveStopSequences` (`GenerationHelpers.swift:128`),
+  `.toolCall` → `ModelRuntimeEvent.toolInvocation`
+  (`Sources/Inference/MLXGenerationBackend.swift:457`), streaming
+  `tool_calls` + `finish_reason: "tool_calls"`
+  (`Sources/Inference/MLXService.swift:798`,
+  `Sources/ServerCore/OpenAIHandler.swift:429`), non-streaming `tool_calls` +
+  `finish_reason: "tool_calls"` (`MLXService.swift:334`), and Anthropic
+  `tool_use` blocks (`Sources/ServerCore/AnthropicHandler.swift:274`).
+
+### Gaps this phase closes (verified 2026-09-17)
+
+1. **Rejections are swallowed.** `MLXGenerationBackend.swift:462`
+   (`case .rejectedToolCall: break`) drops every tool-call-shaped emission the
+   processor rejects: no caller-visible event, no diagnostic, no request-log
+   field. A client cannot distinguish "the model answered in prose" from "the
+   model tried to call a tool and we discarded it".
+2. **Counters never leave the decoder.** `rejectedToolCallCount` and
+   `recoveredToolCallCount` are published by `TokenStreamDecoder` but are not
+   plumbed through `ModelRuntimeEvent`, the diagnostics endpoints, or
+   `RequestLogEntry` (`Sources/LLMServerModels/RequestLogEntry.swift`), so
+   dropped and recovered calls are invisible in production.
+3. **Framing keys only off the request's `tools` array.** With `tools` empty,
+   `makeTokenizerTools` returns nil, no `</tool_call>`/`</function>` stop
+   sequences are added, and no processor is constructed — a model whose chat
+   template prompts tool syntax then emits unframed text. Closing frames for
+   every other dialect (`</tool_call|>`, `<|tool_call_end|>`, `</invoke>`, …)
+   are never added at all.
+4. **Capability reporting is a substring guess.**
+   `Sources/Inference/ModelDiscovery.swift:128-140` derives
+   `capabilities.toolCalling` from
+   `chatTemplate.contains("tool_call" | "tools" | "<function")` and hard-codes
+   false when template hints are not loaded, so `/v1/models` can advertise a
+   model as tool-capable (or not) regardless of whether any dialect resolves
+   for it.
+5. **Non-streaming usage is zeroed on the tool path.** `MLXService.swift:334`
+   builds the tool-call response with `promptTokens: 0, completionTokens: 0,
+   totalTokens: 0`, discarding real usage on exactly the turn clients measure.
+6. **The contract is undocumented.** `API.md` states neither the
+   structured-or-rejected contract, nor the supported dialect list, nor what a
+   client should do when a model emits a call the server cannot frame.
+
+### Decisions to record (confirm during step 0, do not pre-empt)
+
+- **Contract:** a tool-call-shaped emission is either delivered as structured
+  `tool_calls` on every route shape (OpenAI streaming, OpenAI non-streaming,
+  Anthropic `/v1/messages`, server-side MCP loop), or reported explicitly as
+  rejected. Never dropped silently; never downgraded to prose without a
+  signal.
+- **Upstream first:** dialect detection, recovery, and argument normalization
+  live in vMLX. Per AGENTS.md (Upstream Preference), diff the pin against
+  upstream before writing any local parser; a local parser is a divergence
+  needing a stated reason and an exit condition.
+- **No new client knobs without evidence.** Tool calling stays opt-in through
+  the request's `tools` array (OpenAI semantics); do not add a "parse anyway"
+  flag unless step 0 proves a case that needs it.
+- **Client-side repair is out of scope here.** It belongs to the client's own
+  plan; do not duplicate its checklist in this file.
+
+### Step 0 — reproduce before changing anything (blocking)
+
+- Serve a tool-capable local model (Qwen3.5/3.8 4-bit first, then one GLM-4.x
+  and one Nemotron row if present in `/Volumes/EnvoyUltra/models`).
+- Send a production-client-shaped streaming request that includes `tools`, and capture
+  the raw SSE plus the `~/.llmserverplus/request-log.jsonl` rows.
+- Per model, record: `finish_reason` (`tool_calls` vs `stop`), whether any
+  `tool_calls` delta was emitted, whether the payload appeared in `content`,
+  temporarily-logged `rejectedToolCallCount` / `recoveredToolCallCount`, and
+  which dialect resolved and from what (`tool_parser_type`, template
+  signature, or architecture).
+- Attach the capture to this phase. If no model reproduces a leak, close the
+  phase as "not reproducible" with the evidence instead of shipping a fix.
+
+### TDD checklist
+
+- [x] **Rejection channel live (2026-09-17).** `ModelRuntimeEvent.rejectedToolCall`
+      and `NormalizedStreamEvent.rejectedToolCall(reason:toolName:)` exist; the
+      backend maps the fork rejection instead of `break`; the manager counts
+      them into `UsageResult.rejectedToolCalls` and carries real usage on the
+      thrown `ServiceToolInvocation`; streaming attaches
+      `usage.x_rejected_tool_calls` to the final usage chunk; normalized route
+      never emits a rejection as content; `RequestLogEntry.rejectedToolCalls`
+      (round-trip tested) is populated on streaming and non-streaming paths.
+      Unit tests: `rejectedToolCallsSurfaceInUsage`, `toolInvocationCarriesUsage`,
+      `RequestLogEntryTests`. Non-streaming usage zeroing (`MLXService.swift:334`)
+      fixed as part of this item.
+- [x] **Fork regression pinned at `206d06e` (2026-09-17).** The LLMChat-observed
+      Qwen3.8 undeclared-`bash` payload surfaces as an explicit rejection
+      (`.undeclaredTool`, tool name + bounded preview). **Discovery:** upstream
+      #548 moved name authorization into the rejection channel — the pre-merge
+      expectation (surfaced as an accepted call) is superseded; the merged
+      contract is exactly what this phase's server half exposes. Under #548 the
+      undeclared-call case is *not* the silent leak: the remaining prose-leak
+      risk is the no-tools/unframed path (item 3 below).
+- [ ] Unit: a fake backend emitting `.rejectedToolCall` produces the documented
+      outcome on each route (no silent drop, no raw payload in `content`).
+- [x] Unit: `rejectedToolCalls` survives the
+      `ModelRuntimeEvent` -> route -> `RequestLogEntry` path, including
+      encode/decode round-trip of the new optional fields (done with item 1).
+      `recoveredToolCalls` field exists and round-trips but is always nil until
+      the fork's `Generation` stream exports the decoder's recovered counter
+      (upstream-first exit condition: add the event upstream, then map it).
+- [ ] Unit, table-driven over `ToolCallFormat`: when `tools` is non-empty the
+      effective stop-sequence set contains the resolved dialect's closing
+      frame, not only `</tool_call>`/`</function>`; empty `tools` adds none.
+- [ ] Unit: `capabilities.toolCalling` agrees with `ToolCallFormat.resolved(...)`
+      being non-nil, across fixtures for declared `tool_parser_type`, template
+      signature, architecture declaration, and none-of-the-above.
+- [ ] Integration: a fixture stream holding a framed call the processor rejects
+      yields exactly one documented outcome; an accepted call still yields
+      `tool_calls` + `finish_reason: "tool_calls"`.
+- [ ] Integration: non-streaming tool path returns real usage (regression for
+      `MLXService.swift:334`) with `finish_reason: "tool_calls"`.
+- [ ] Integration: the Anthropic route sets `stop_reason: "tool_use"` only when
+      a call was actually delivered.
+- [ ] Live (`Scripts/xcode-mlx.sh test`): one local model per resolved dialect
+      family available on disk; record the matrix as a `results/` artifact.
+- [ ] Docs: `API.md` — contract, supported dialect list, rejection signal, and
+      the "send `tools` or expect prose" client requirement.
+
+### Acceptance and handoff
+
+- [ ] No code path discards a tool-call-shaped emission without either
+      structured output or a logged/caller-visible rejection signal.
+- [ ] `/v1/models` `capabilities.tool_calling` matches the resolved dialect for
+      every locally discovered model (spot-check the full local matrix).
+- [ ] The step-0 capture is attached, with the client-shaped request
+      reproducing or disproving the leak.
+- [ ] `swift build`, `swift test`, `Scripts/xcode-mlx.sh test`,
+      `swiftlint --strict`, and `swiftformat --lint` pass; `API.md` updated.
+- [ ] The contract, supported dialects, and rejection signal are documented in
+      `API.md` so any client can rely on them without reading this plan.
+
+### Owned files
+
+`Sources/Inference/GenerationHelpers.swift`,
+`Sources/Inference/MLXGenerationBackend.swift`,
+`Sources/Inference/GenerationTypes.swift`,
+`Sources/Inference/GenerationSessionManager.swift`,
+`Sources/Inference/MLXService.swift`, `Sources/Inference/ModelDiscovery.swift`,
+`Sources/LLMServerModels/ModelCapabilities.swift`,
+`Sources/LLMServerModels/RequestLogEntry.swift`,
+`Sources/ServerCore/OpenAIHandler.swift`,
+`Sources/ServerCore/AnthropicHandler.swift`,
+`Sources/ServerCore/ModelsHandler.swift`,
+`Sources/ServerCore/RequestLogStore.swift`, matching tests, `API.md`, `docs/`.
+
+---
+
 ## Handoff Checklist
 
 ## Current pickup (2026-09-17)
@@ -4336,6 +4521,15 @@ already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
   disconnect — see the Phase 50 note). Not yet deployed: production 5801
   runs v0.8.1 / `e1f3628`; deploy together with the Phase 48 pin move.
   Client tokenizer compaction is **not** this repo.
+- **Queued next (Phase 53):** tool-call emission fidelity. A local model's
+  tool call reaching a client as prose (2026-09-17) is a server-side
+  contract gap: rejected calls are dropped at
+  `MLXGenerationBackend.swift:462`, the decoder's reject/recover counters
+  are never surfaced, framing depends only on the request's `tools` array,
+  and `capabilities.toolCalling` is a chat-template substring guess. Start
+  with Phase 53 step 0 (reproduce and capture) before writing code. The
+  client-side parse-or-suppress item is another app's work, not this
+  repo's.
 - **Do not** resume the archived Phase 47 handoff (`c61cdcb` / `ad14bda`)
   below. That WIP is historical.
 
@@ -4424,7 +4618,7 @@ vMLX pin: `37f84770d476139d5b07da563aa12e142d257dfe`. Isolated 5802 is running t
    pin, tests, benchmark list, and PLAN evidence as one completed phase.
 3. Run the release/deployment script, ensure only the new menu-bar application
    is running, start production `5801`, verify `/health`, real MCP initialize
-   plus concurrent tool calls, and the LLMChat-shaped Qwen request. Re-run the
+   plus concurrent tool calls, and the client-shaped Qwen request. Re-run the
    full benchmark suite after deployment and record the artifact paths.
 4. ~~Follow-up: Ornith decode graph.~~ **Resolved 2026-09-16** — diagnosed as a
    65 GB unquantized working set on a 64 GB host and removed from the matrix
@@ -4443,11 +4637,11 @@ documented `405` / `Allow: POST`. Validation before commit: focused MCP tests,
 `swift build`, `swift test` (316 tests / 36 suites), `swiftlint --strict`,
 `swiftformat --lint .`, `Scripts/periphery-isolated.sh`, and `git diff --check`.
 The recurring MLX bundle metadata warning was unchanged. Next: complete Phase
-45's long-context LLMChat regression gate, then rebuild/deploy and run live
+45's long-context client regression gate, then rebuild/deploy and run live
 end-to-end and benchmark validation.
 
 **Session 2026-09-16 (Phase 45, complete — server safety):** Audited the
-macOS and iOS LLMChat request paths without copying user conversation
+macOS and iOS client request paths without copying user conversation
 data. They share the same OpenAI-compatible client timeout defaults (30 s
 request / 300 s resource), but macOS can attach project context and
 MCP/workspace tool schemas that iOS cannot; compaction uses an estimate
@@ -4460,7 +4654,7 @@ benchmark harness. Native prefill above the automatic KV limit now
 returns an explicit error in 1.53 s and `/health` stays healthy. Phase
 45 is closed as a server safety repair (`f2a5651`). Remaining **server**
 timeout work is Phases 49–52. Remaining **client** tokenizer compaction
-is the LLMChat plan, not this repo. `HTTPConnectionReuseTests` is queue-
+belongs to the client, not this repo. `HTTPConnectionReuseTests` is queue-
 drop coverage only; live producer cancel is Phase 50.
 
 **Session 2026-09-15 (Phase 43 closeout):** Review track 35–43 complete.

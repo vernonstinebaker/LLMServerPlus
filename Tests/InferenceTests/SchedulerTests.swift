@@ -973,3 +973,147 @@ private final class ErrorBox: @unchecked Sendable {
 private func errorBox(_ box: ErrorBox, _ error: any Error) async {
     box.error = error
 }
+
+@Test("rejected tool-call events are counted and never dropped silently")
+func rejectedToolCallsSurfaceInUsage() async throws {
+    final class ScriptedBackend: GenerationBackend, @unchecked Sendable {
+        let events: [ModelRuntimeEvent]
+        init(events: [ModelRuntimeEvent]) {
+            self.events = events
+        }
+
+        var identifier: GenerationBackendIdentifier {
+            .mlx
+        }
+
+        var streamMode: MLXStreamMode {
+            .scopedNewStream
+        }
+
+        nonisolated func generate(
+            requestId: String,
+            modelPath: String,
+            modelName: String,
+            messages: [OpenAIModels.ChatMessage],
+            parameters: GenerationParameters,
+            stopSequences: [String],
+            tools: [OpenAIModels.ToolDefinition],
+            toolChoice: ToolChoiceOption?
+        ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+            let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+            let scripted = events
+            Task {
+                for event in scripted {
+                    continuation.yield(event)
+                }
+                continuation.finish()
+            }
+            return stream
+        }
+
+        func unloadModel(name: String) async {}
+        func unloadAllModels(except: String?) async -> [String] {
+            []
+        }
+
+        func preloadModel(at path: String, name: String) async throws {}
+        func cacheDiagnostics() async -> PrefixCacheStats? {
+            nil
+        }
+
+        func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
+            nil
+        }
+    }
+
+    let backend = ScriptedBackend(events: [
+        .rejectedToolCall(reason: "undeclared_tool", toolName: "bash"),
+        .tokens("working on it"),
+        .usage(promptTokens: 120, completionTokens: 9, cachedTokens: 0, loopDetected: false)
+    ])
+    let runtime = makeRuntime(backend: backend)
+
+    let result = try await runtime.respondWithToolsAndUsage(
+        modelPath: "/fake/model", modelName: "test/model",
+        messages: emptyMessages(),
+        generation: .init(temperature: 0.7, maxTokens: 10),
+        stopSequences: [], tools: [], toolChoice: nil
+    )
+
+    #expect(result.rejectedToolCalls == 1, "the rejection must be counted, not dropped")
+    #expect(result.text == "working on it", "the rejection must never appear as prose")
+    #expect(result.promptTokens == 120)
+}
+
+@Test("a tool-call turn carries real usage on the thrown invocation")
+func toolInvocationCarriesUsage() async throws {
+    final class ScriptedToolBackend: GenerationBackend, @unchecked Sendable {
+        let events: [ModelRuntimeEvent]
+        init(events: [ModelRuntimeEvent]) {
+            self.events = events
+        }
+
+        var identifier: GenerationBackendIdentifier {
+            .mlx
+        }
+
+        var streamMode: MLXStreamMode {
+            .scopedNewStream
+        }
+
+        nonisolated func generate(
+            requestId: String,
+            modelPath: String,
+            modelName: String,
+            messages: [OpenAIModels.ChatMessage],
+            parameters: GenerationParameters,
+            stopSequences: [String],
+            tools: [OpenAIModels.ToolDefinition],
+            toolChoice: ToolChoiceOption?
+        ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+            let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+            let scripted = events
+            Task {
+                for event in scripted {
+                    continuation.yield(event)
+                }
+                continuation.finish()
+            }
+            return stream
+        }
+
+        func unloadModel(name: String) async {}
+        func unloadAllModels(except: String?) async -> [String] {
+            []
+        }
+
+        func preloadModel(at path: String, name: String) async throws {}
+        func cacheDiagnostics() async -> PrefixCacheStats? {
+            nil
+        }
+
+        func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
+            nil
+        }
+    }
+
+    let backend = ScriptedToolBackend(events: [
+        .usage(promptTokens: 340, completionTokens: 21, cachedTokens: 12, loopDetected: false),
+        .toolInvocation(name: "get_weather", argsJSON: #"[{"name":"get_weather","arguments":{"city":"Oslo"}}"#)
+    ])
+    let runtime = makeRuntime(backend: backend)
+
+    do {
+        _ = try await runtime.respondWithToolsAndUsage(
+            modelPath: "/fake/model", modelName: "test/model",
+            messages: emptyMessages(),
+            generation: .init(temperature: 0.7, maxTokens: 10),
+            stopSequences: [], tools: [], toolChoice: nil
+        )
+        Issue.record("expected the tool invocation to throw")
+    } catch let invocation as ServiceToolInvocation {
+        #expect(invocation.promptTokens == 340, "usage must survive the tool turn")
+        #expect(invocation.completionTokens == 21)
+        #expect(invocation.cachedTokens == 12)
+    }
+}

@@ -11,17 +11,20 @@ public struct OpenAIHandler {
         public let queueWaitMs: Double?
         /// True when the client went away before the response finished.
         public let cancelled: Bool
+        public let rejectedToolCalls: Int?
 
         public init(
             promptTokens: Int? = nil,
             completionTokens: Int? = nil,
             queueWaitMs: Double? = nil,
-            cancelled: Bool = false
+            cancelled: Bool = false,
+            rejectedToolCalls: Int? = nil
         ) {
             self.promptTokens = promptTokens
             self.completionTokens = completionTokens
             self.queueWaitMs = queueWaitMs
             self.cancelled = cancelled
+            self.rejectedToolCalls = rejectedToolCalls
         }
     }
 
@@ -248,6 +251,7 @@ public struct OpenAIHandler {
         var completionTokens: Int?
         var outputTokens = 0
         var queueWaitMs: Double?
+        var rejectedToolCalls: Int?
         do {
             for try await chunk in stream {
                 keepAliveTask.cancel()
@@ -255,6 +259,7 @@ public struct OpenAIHandler {
                 promptTokens = delta.promptTokens ?? promptTokens
                 completionTokens = delta.completionTokens ?? completionTokens
                 queueWaitMs = delta.queueWaitMs ?? queueWaitMs
+                rejectedToolCalls = delta.rejectedToolCalls ?? rejectedToolCalls
                 outputTokens += delta.outputDelta
                 guard let json = try? JSONCoding.encodeString(chunk) else { break }
                 writer.writeChunk(json)
@@ -267,7 +272,8 @@ public struct OpenAIHandler {
                 promptTokens: promptTokens,
                 completionTokens: completionTokens ?? outputTokens,
                 queueWaitMs: queueWaitMs,
-                cancelled: true
+                cancelled: true,
+                rejectedToolCalls: rejectedToolCalls
             )
         } catch {
             keepAliveTask.cancel()
@@ -279,7 +285,8 @@ public struct OpenAIHandler {
             promptTokens: promptTokens,
             completionTokens: completionTokens ?? outputTokens,
             queueWaitMs: queueWaitMs,
-            cancelled: Task.isCancelled
+            cancelled: Task.isCancelled,
+            rejectedToolCalls: rejectedToolCalls
         )
     }
 
@@ -318,12 +325,14 @@ public struct OpenAIHandler {
         let completionTokens: Int?
         let outputDelta: Int
         let queueWaitMs: Double?
+        let rejectedToolCalls: Int?
     }
 
     private static func trackStreamChunk(_ chunk: OpenAIModels.ChatCompletionChunk) -> StreamChunkDelta {
         let promptTokens = chunk.usage?.promptTokens
         let completionTokens = chunk.usage?.completionTokens
         let queueWaitMs = chunk.usage?.xQueueWaitMs
+        let rejectedToolCalls = chunk.usage?.xRejectedToolCalls
         let outputDelta = chunk.choices.reduce(0) { sum, choice in
             sum + (choice.delta.content?.isEmpty == false ? 1 : 0)
         }
@@ -331,7 +340,8 @@ public struct OpenAIHandler {
             promptTokens: promptTokens,
             completionTokens: completionTokens,
             outputDelta: outputDelta,
-            queueWaitMs: queueWaitMs
+            queueWaitMs: queueWaitMs,
+            rejectedToolCalls: rejectedToolCalls
         )
     }
 
@@ -367,12 +377,16 @@ public struct OpenAIHandler {
                 }
                 var promptTokens: Int?
                 var completionTokens: Int?
+                var rejectedToolCalls = 0
                 do {
                     for try await event in eventStream {
                         keepAliveTask.cancel()
                         if case let .usage(p, c, _, _) = event {
                             promptTokens = p
                             completionTokens = c
+                        }
+                        if case .rejectedToolCall = event {
+                            rejectedToolCalls += 1
                         }
                         let chunk = toChunk(event)
                         guard let json = try? JSONCoding.encodeString(chunk) else { break }
@@ -385,7 +399,8 @@ public struct OpenAIHandler {
                     return StreamUsage(
                         promptTokens: promptTokens,
                         completionTokens: completionTokens,
-                        cancelled: true
+                        cancelled: true,
+                        rejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil
                     )
                 } catch {
                     keepAliveTask.cancel()
@@ -396,7 +411,8 @@ public struct OpenAIHandler {
                 return StreamUsage(
                     promptTokens: promptTokens,
                     completionTokens: completionTokens,
-                    cancelled: Task.isCancelled
+                    cancelled: Task.isCancelled,
+                    rejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil
                 )
             }
             group.addTask {
@@ -437,6 +453,12 @@ public struct OpenAIHandler {
                     )]),
                     finishReason: "tool_calls"
                 )]
+            )
+        case .rejectedToolCall:
+            // Counted by the caller; never surfaced as content.
+            OpenAIModels.ChatCompletionChunk(
+                id: id, created: created, model: model,
+                choices: [.init(index: 0, delta: .init())]
             )
         case let .finish(reason):
             OpenAIModels.ChatCompletionChunk(

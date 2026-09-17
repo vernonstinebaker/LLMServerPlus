@@ -1741,6 +1741,8 @@ private func applyStubRuntimeEvent(
     switch event {
     case .scheduling, .reasoning:
         break
+    case .rejectedToolCall:
+        break
     case let .tokens(t):
         text += t
     case let .usage(p, c, cached, loop):

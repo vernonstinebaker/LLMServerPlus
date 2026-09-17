@@ -459,8 +459,11 @@ public actor MLXGenerationBackend: GenerationBackend {
                         .data(withJSONObject: tc.function.arguments.mapValues { $0.anyValue })
                     let argsJSON = argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
                     continuation.yield(.toolInvocation(name: tc.function.name, argsJSON: argsJSON))
-                case .rejectedToolCall:
-                    break
+                case let .rejectedToolCall(rejection):
+                    continuation.yield(.rejectedToolCall(
+                        reason: rejection.reason.rawValue,
+                        toolName: rejection.toolName
+                    ))
                 case let .info(info):
                     continuation.yield(.usage(
                         promptTokens: info.promptTokenCount,

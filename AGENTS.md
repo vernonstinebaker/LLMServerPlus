@@ -217,4 +217,4 @@ Apple-published agent skills are installed in `~/.agents/skills/` (exported from
 - **`device-interaction`** — Verify UI on device or simulator — screenshots, UI hierarchy, touch interactions. Use when asked to confirm a UI change actually works.
 - **`modernize-tests`** — Modernize tests — migrate XCTest to Swift Testing and adopt current patterns (`@Suite`, `@Test`, `#expect`).
 - **`audit-xcode-security-settings`** — Audit and enable Xcode security build settings — compiler warnings, static analyzer checkers, Enhanced Security (pointer authentication, memory tagging, typed allocators, checked pointer arithmetic).
-- **`llmchat-mac-settings-ui`** — LLMChat/LLMServerPlus macOS settings-window and detail-screen design system — sidebar, glass surfaces, uppercase section labels, stat cards, swipe-edit rows.
+- **`llmchat-mac-settings-ui`** — macOS settings-window and detail-screen design system — sidebar, glass surfaces, uppercase section labels, stat cards, swipe-edit rows.

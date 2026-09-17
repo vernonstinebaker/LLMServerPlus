@@ -36,8 +36,12 @@ Current runtime pair (`Package.swift` / `Package.resolved`):
   `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852` (2026-09-14; adds `countNonzero`,
   fixes convolve padRight for even kernels in same mode; Cmlx unchanged).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `d7e370c6fc770574ad2ed22e7a07cea69f249d84` on
-  **`llmserverplus/dflash2-foundation`**. That is the current pin. Remote
+  `e028290d417aee49a414d879e3cc0b6d635a63d3` on
+  **`llmserverplus/dflash2-foundation`** (`2a631ae` merges upstream
+  `mlx-swift-lm` `c6446cf`: tool-call recovery #548, append-only-media KV
+  reuse #515, first-token cache clear #620; `e028290` deletes the
+  MLXEmbedders `ModelContainer` compat shim — upstream naming is the
+  contract). That is the current pin. Remote
   `llmserverplus/2026-09-upstream-sync` is still `8616f2e` and is **not**
   what `main` pins. **Do not pin that sync branch. Do not pin fork
   `main` / vMLX HEAD.** The HEAD jump dropped `gemma4_unified`,
@@ -4042,13 +4046,33 @@ carry (tool-calling infrastructure, `ToolSchemaValidator`,
       `swiftlint --strict` 0 violations; `swiftformat --lint` clean;
       `git diff --check` clean. Live Xcode gate deferred — checkout shared
       with an active Phase 50 session.
-- [ ] Rebase/advance `llmserverplus/dflash2-foundation` onto current
-      upstream `ml-explore/mlx-swift-lm` `main` so the tool-calling and VLM
-      work upstream has shipped is carried again; re-run the full matrix
-      afterwards. Do not move `2026-09-upstream-sync` (`8616f2e`); that
-      branch is frozen.
-- [ ] Re-check every remaining local compat shim against upstream and delete any
-      that upstream now covers, recording the upstream commit that replaced each.
+- [x] **Advance `llmserverplus/dflash2-foundation` onto upstream
+      `ml-explore/mlx-swift-lm` `main`.** Done 2026-09-17: merge `2a631ae`
+      carries `c6446cf` (tool-call recovery #548, append-only-media KV
+      reuse #515, first-token cache clear #620). Conflict resolutions are
+      unions (fork's compiled-batch/draft-strategy/reasoning params +
+      upstream's `toolCallPolicy`). Merge-gate known failures, none caused
+      by the merge: `AllowedToolOutputRouterTests
+      ordinaryTagLikeTextRemainsAResponse` and
+      `nearProtocolMarkersSuppressWithoutStrippingOrdinaryTags` fail on
+      **pure upstream `c6446cf` too** (broken there by #548; recorded as
+      upstream's, do not fork-patch), plus the documented KVCacheTests io
+      flake and pre-existing `splitAlongBatch` failure. Exit: upstream
+      fixes #548's near-marker handling.
+      `2026-09-upstream-sync` untouched. Full local matrix re-run still
+      pending — bundle with the live Xcode gate at the deploy window.
+- [x] **Re-check every remaining local compat shim against upstream.**
+      Done 2026-09-17 (`e028290`): deleted `Libraries/MLXEmbedders/Load.swift`
+      — its `ModelContainer` typealias was a local accommodation for
+      upstream's `EmbedderModelContainer` rename, had zero in-package
+      consumers, and was the sole cause of the `ModelContainer` ambiguity in
+      mixed-import tests. LLMServerPlus migrated its three `MLXService`
+      call sites to `EmbedderModelContainer` /
+      `EmbedderModelFactory.shared.loadContainer` in the same move.
+      Post-merge divergence is limited to documented classes: BatchEngine,
+      CacheCoordinator, SpecDec (DFlash/DFlash2/DDTree), Nemotron/Mamba2
+      `layers_block_type`, reasoning-event propagation, Qwen MTP sanitize,
+      and the exact mlx-swift pin.
 - [ ] Keep `BatchEngine`, `CacheCoordinator`, DFlash/DDTree, and the Nemotron
       Lightning fix as the only documented fork divergences, each with an exit
       condition.
@@ -4243,22 +4267,17 @@ already exist; they are count/idle limits, not a RAM budget. Ornith 1.5
 
 ## Current pickup (2026-09-17)
 
-- **Phase 48 next:** advance vMLX `dflash2-foundation` (now `d7e370c`,
-  mlx-swift `2bebe4e9`, pushed) onto upstream `mlx-swift-lm` `main`
-  (`c6446cf`), then the shim audit, then the live Xcode gate and full
-  local matrix re-run before moving this package's vMLX pin to the merge
-  commit. Merge on the branch (no force-push, no history rewrite). Loader
-  stays. Fork test gate is xcodebuild, not `swift test` (see Phase 48 note).
-  **Measured 2026-09-17:** upstream is only **3 commits** past the merge
-  base `604fae7` — `a56aee3` bounded cross-dialect tool-call recovery
-  (#548), `3e6ea1e` KV-cache reuse for append-only media turns (#515),
-  `c6446cf` clear the MLX cache on first generated token (#620); 49 files,
-  +7,210/−344, mostly new tool-calling files that auto-merge. Trial merge:
-  **3 conflicts in 6 hunks** — `Evaluate.swift` (3),
-  `Tool/TokenStreamDecoder.swift` (1), `Tool/ToolCallFormat.swift` (2).
-  After the merge, re-check the Phase 39 posture against `3e6ea1e`
-  (upstream now ships an append-only-media cache-reuse path — do not
-  re-enable the deleted carried-solo route without its full test battery).
+- **Phase 48 remaining (single step):** the live Xcode gate
+  (`Scripts/xcode-mlx.sh test`) and the full local matrix re-run on the
+  new pin, then deploy. Stop production 5801 first (menu-bar app
+  supervises it — pid chain `LLMServerPlusUI.app` -> `llmserverplus`;
+  restore via the app), or bundle with the v0.8.2 release window.
+  Everything else is done: merge `2a631ae` + shim deletion `e028290`
+  pushed; this package pins `e028290` and passes the full package gate.
+  The Phase 39 carried-cache posture was re-checked against upstream
+  `3e6ea1e`: upstream's append-only-media KV reuse is a different
+  mechanism from the deleted carried-solo route; stay on the standard
+  BatchEngine path (Watch item unchanged).
 - **Timeout track next:** Phase **49** (request-log client identity) or
   Phase **51** (bound prompt tokens / queue wait). Phase **50 is complete
   on all routes** (OpenAI `39dd4f4` 2026-09-16; Anthropic + Gemini

@@ -77,7 +77,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     }
 
     private actor EmbeddingRuntime {
-        private var containers: [String: MLXEmbedders.ModelContainer] = [:]
+        private var containers: [String: EmbedderModelContainer] = [:]
 
         func embeddings(
             modelPath: String,
@@ -113,11 +113,11 @@ public final class MLXService: ModelService, @unchecked Sendable {
             }
         }
 
-        private func container(for modelPath: String) async throws -> MLXEmbedders.ModelContainer {
+        private func container(for modelPath: String) async throws -> EmbedderModelContainer {
             if let existing = containers[modelPath] {
                 return existing
             }
-            let loaded = try await MLXEmbedders.loadModelContainer(
+            let loaded = try await EmbedderModelFactory.shared.loadContainer(
                 from: URL(fileURLWithPath: modelPath),
                 using: #huggingFaceTokenizerLoader()
             )

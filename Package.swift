@@ -17,10 +17,10 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
-        .package(url: "https://github.com/ml-explore/mlx-swift", revision: "2bebe4e9ad127758ebcd76c6ad45a1740d0d2852"),
+        .package(url: "https://github.com/ml-explore/mlx-swift", revision: "2b5e8775270c2047f51f05cb3d87cdeea9a125e3"),
         .package(
             url: "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
-            revision: "740955f95dad350fd604e64e56445497d2b7a5c5"
+            revision: "14a57b437738a6c5655b13023417ba6067b8beed"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),

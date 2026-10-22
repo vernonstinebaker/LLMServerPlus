@@ -21,7 +21,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-09-16 (pickup-ready rewrite after Phase 48 MTP audit).
+Last audited: 2026-10-22 (Phase 55 upstream advance; see the Phase 55 section at the end).
 
 Current branch: `main`, tracking `orangepi/main`. Last product commit:
 `802a516` (`v0.8.1-4-g802a516`, MTP-loader keep). 2026-09-16 pin move:
@@ -4750,3 +4750,17 @@ immediate safety action (disable/remove the route unless it can satisfy its
 ledger, cancellation, serialization, unload, and live-output tests). Only a
 future upstream prefix-aware prefill capability plus Phase 39's acceptance
 matrix may justify a new implementation.
+
+---
+
+## Phase 55: Upstream Advance (in progress)
+
+Status: **55.1–55.2 complete (2026-10-22).** Fork pin lane
+`llmserverplus/mlx-swift-0.32.3` merges upstream `bb0d5b0`; the app pins
+`mlx-swift` `0.32.3` (`1960120`) and the fork merge `119574c`. Fork gate is
+green modulo the documented `BatchRuntimeTests.continuationStateStacksAlongBatch`
+baseline. The unprefixed Qwen3.8 MTP sidecar now loads through
+`MTPDrafterModelFactory` (live test `Qwen38MTPFactoryLoadTests`), which
+unblocks deleting `StandaloneMTPDrafterLoader` in 55.3. Remaining: 55.3
+loader deletion, 55.4 Phase 53 rebase, 55.5 usage honesty, 55.6 carried
+prefix cache, 55.7 optional diagnostics, 55.8 gates and benchmark.

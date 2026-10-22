@@ -115,7 +115,7 @@ Public paths exempt from auth: `/health`, `/` (HEAD/GET).
 
 | Header | Description |
 |---|---|
-| `X-Session-ID` | Reuse KV cache across turns. Omit for a stateless (ephemeral) session. |
+| `X-Session-ID` | Reuse the previous turn's KV prefix on plain text requests. The server keeps one carried `ChatSession` per model + session id, bounded by `maxPrefixCachesPerModel`; a diverged transcript or a busy session rebuilds. Omit for a stateless (ephemeral) session. |
 | `X-Request-Priority` | `high`, `normal` (default), or `low`. Affects local inference queue dispatch order. |
 
 ### Response headers (inference)
@@ -418,7 +418,7 @@ The final chunk has `"finish_reason": "stop"` and an empty `delta`. When the bac
 }
 ```
 
-`usage` also carries `prompt_tokens_details.cached_tokens` when prefix-cache hits contributed to the prompt, and `x_loop_detected: true` when the server's n-gram loop detector fired (repeated token window). Both are omitted when they do not apply. `finish_reason` is always `"stop"` regardless. Clients that do not want the extra chunk can ignore any chunk with an empty `choices` array.
+`usage` also carries `prompt_tokens_details.cached_tokens` when a carried session reused part of the prompt; `prompt_tokens` is the full rendered prompt (cached + prefilled), and `cached_tokens` is the authoritative reused count. `x_loop_detected: true` appears when the server's n-gram loop detector fired (repeated token window). Both are omitted when they do not apply. Carried reuse applies to plain text turns; tool calls, speculative decoding, thinking budgets, and media turns rebuild the prefix. `finish_reason` is always `"stop"` regardless. Clients that do not want the extra chunk can ignore any chunk with an empty `choices` array.
 
 Omitting `include_reasoning` or setting it to `false` returns the default OpenAI-compatible stream — reasoning tokens are not surfaced and the output is identical to the standard path.
 

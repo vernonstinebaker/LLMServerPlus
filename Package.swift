@@ -17,10 +17,10 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
-        .package(url: "https://github.com/ml-explore/mlx-swift", revision: "2b5e8775270c2047f51f05cb3d87cdeea9a125e3"),
+        .package(url: "https://github.com/ml-explore/mlx-swift", revision: "19601207e9a0de51e03ee6ec0c3c5f3784275075"),
         .package(
             url: "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
-            revision: "14a57b437738a6c5655b13023417ba6067b8beed"
+            revision: "119574ca460b036a83ab0a99f76e36e4f6746675"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
@@ -135,7 +135,10 @@ let package = Package(
                 "Inference",
                 "LLMServerModels",
                 .product(name: "MLXLMCommon", package: "vmlx-swift-lm"),
-                .product(name: "MLXEmbedders", package: "vmlx-swift-lm")
+                .product(name: "MLXLLM", package: "vmlx-swift-lm"),
+                .product(name: "MLXHuggingFace", package: "vmlx-swift-lm"),
+                .product(name: "MLXEmbedders", package: "vmlx-swift-lm"),
+                .product(name: "Tokenizers", package: "swift-transformers")
             ],
             path: "Tests/InferenceTests"
         ),

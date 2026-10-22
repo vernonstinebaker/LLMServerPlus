@@ -4755,7 +4755,7 @@ matrix may justify a new implementation.
 
 ## Phase 55: Upstream Advance (in progress)
 
-Status: **55.1–55.5 complete (2026-10-22).** Fork pin lane
+Status: **55.1–55.6 complete (2026-10-22) with Phase 32 open on Qwen VLM.** Fork pin lane
 `llmserverplus/mlx-swift-0.32.3` merges upstream `bb0d5b0`; the app pins
 `mlx-swift` `0.32.3` (`1960120`) and the fork merge `119574c`. Fork gate is
 green modulo the documented `BatchRuntimeTests.continuationStateStacksAlongBatch`
@@ -4765,5 +4765,7 @@ unblocks deleting `StandaloneMTPDrafterLoader` in 55.3. 55.3 deleted
 `StandaloneMTPDrafterLoader`; `loadMTPDrafter` now selects the text or
 vision MTP registry by target. 55.4 rebased the Phase 53 WIP and finished the processor-direct
 reasoning-span test; 55.5 reports total prompt tokens plus the reused prefix
-in usage and runtime stats. Remaining: 55.6 carried prefix cache, 55.7
-optional diagnostics, 55.8 gates and benchmark.
+in usage and runtime stats. 55.6 carries one `ChatSession` per model + session id for plain text turns;
+the live Phi-4 test reuses the prefix, while Qwen3.8 VLM text-only turns still
+rebuild (known issue, Phase 32 stays open). Remaining: 55.7 optional
+diagnostics, 55.8 gates and benchmark.

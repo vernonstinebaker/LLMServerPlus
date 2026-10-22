@@ -283,6 +283,9 @@ public actor MLXGenerationBackend: GenerationBackend {
             enableCompiledBatchDecode: shouldEnableCompiledBatchDecode()
         )
         genParams.extraStopStrings = batchStopSeqs
+        // Product decision: an undeclared call is delivered to the client as a
+        // structured tool call. The library default stays reject-undeclared.
+        genParams.toolCallPolicy = ToolCallPolicy(authorization: .surfaceToClient)
         #if DEBUG || ENABLE_TESTING
             lastAppliedDraftStrategy = nil
         #endif

@@ -443,6 +443,16 @@ public actor MLXGenerationBackend: GenerationBackend {
     /// owns both the forwarding task and the upstream generation task: when
     /// the consumer stops or is cancelled, both are cancelled so no
     /// generation outlives its consumer.
+    static func usageCounts(
+        from info: GenerateCompletionInfo
+    ) -> (promptTokens: Int, completionTokens: Int, cachedTokens: Int) {
+        (
+            info.totalPromptTokenCount,
+            info.generationTokenCount,
+            info.cachedPromptTokenCount
+        )
+    }
+
     private func streamRuntimeEvents(
         from genStream: AsyncStream<Generation>,
         generationTask: Task<Void, Never>? = nil
@@ -466,10 +476,11 @@ public actor MLXGenerationBackend: GenerationBackend {
                         toolName: rejection.toolName
                     ))
                 case let .info(info):
+                    let usage = Self.usageCounts(from: info)
                     continuation.yield(.usage(
-                        promptTokens: info.promptTokenCount,
-                        completionTokens: info.generationTokenCount,
-                        cachedTokens: 0,
+                        promptTokens: usage.promptTokens,
+                        completionTokens: usage.completionTokens,
+                        cachedTokens: usage.cachedTokens,
                         loopDetected: false
                     ))
                     continuation.yield(.generationStats(GenerationRuntimeStats(info: info)))

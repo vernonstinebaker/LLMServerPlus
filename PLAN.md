@@ -4755,12 +4755,13 @@ matrix may justify a new implementation.
 
 ## Phase 55: Upstream Advance (in progress)
 
-Status: **55.1–55.2 complete (2026-10-22).** Fork pin lane
+Status: **55.1–55.3 complete (2026-10-22).** Fork pin lane
 `llmserverplus/mlx-swift-0.32.3` merges upstream `bb0d5b0`; the app pins
 `mlx-swift` `0.32.3` (`1960120`) and the fork merge `119574c`. Fork gate is
 green modulo the documented `BatchRuntimeTests.continuationStateStacksAlongBatch`
 baseline. The unprefixed Qwen3.8 MTP sidecar now loads through
 `MTPDrafterModelFactory` (live test `Qwen38MTPFactoryLoadTests`), which
-unblocks deleting `StandaloneMTPDrafterLoader` in 55.3. Remaining: 55.3
-loader deletion, 55.4 Phase 53 rebase, 55.5 usage honesty, 55.6 carried
+unblocks deleting `StandaloneMTPDrafterLoader` in 55.3. 55.3 deleted
+`StandaloneMTPDrafterLoader`; `loadMTPDrafter` now selects the text or
+vision MTP registry by target. Remaining: 55.4 Phase 53 rebase, 55.5 usage honesty, 55.6 carried
 prefix cache, 55.7 optional diagnostics, 55.8 gates and benchmark.

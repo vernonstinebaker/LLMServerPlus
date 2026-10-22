@@ -42,6 +42,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var batchEngines: [String: BatchEngine] = [:]
     private var mtpDrafters: [String: MTPDrafterContainer] = [:]
     private var didRegisterMTPTypes = false
+    private var didRegisterVLMMTPTypes = false
     private var loadingTasks: [String: Task<ModelEntry, Error>] = [:]
     private var cachedConfig: RuntimeConfig?
     private var lastUsedAt: [String: Date] = [:]
@@ -492,16 +493,20 @@ public actor MLXGenerationBackend: GenerationBackend {
             return existing
         }
         let drafterURL = URL(fileURLWithPath: modelPath)
+        let targetIsVision = isVisionModel(at: URL(fileURLWithPath: targetPath))
         let container: MTPDrafterContainer
-        if ModelDiscovery().isMTPDrafter(at: drafterURL) {
-            container = try StandaloneMTPDrafterLoader.loadContainer(
+        if targetIsVision {
+            if !didRegisterVLMMTPTypes {
+                await Qwen35VLMMTPRegistration.register()
+                didRegisterVLMMTPTypes = true
+            }
+            container = try await MTPDrafterModelFactory.visionLanguage.loadContainer(
                 from: drafterURL,
-                targetDirectory: URL(fileURLWithPath: targetPath)
+                using: #huggingFaceTokenizerLoader()
             )
         } else {
             if !didRegisterMTPTypes {
                 await Qwen35TextMTPRegistration.register()
-                await Qwen35VLMMTPRegistration.register()
                 didRegisterMTPTypes = true
             }
             container = try await MTPDrafterModelFactory.shared.loadContainer(

@@ -198,14 +198,16 @@ The current local inference dependencies are:
   (2026-09-30). `0.32.2` is the previous pin; `0.32.3` adds the MLXLogger
   fix (#493) and is the floor required by vMLX upstream `390c5fd`.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `119574ca460b036a83ab0a99f76e36e4f6746675` on pin-lane branch
+  `0227d88e687b3531a3b0d839ee5399f01fedf0b4` on pin-lane branch
   **`llmserverplus/mlx-swift-0.32.3`** (2026-10-22). It merges upstream
   `ml-explore/mlx-swift-lm` `main` `bb0d5b0` (2026-10-20) — Qwen 3.8
   text/VLM/standalone MTP (#545), GDN q/k L2-norm eps (#633), rotating-KV
   exact prefix rewinds (#622), reused-prefix reporting (#644), KV-cache
   memory (#639), generation observability (#640), component-aware
   checkpoint loading (#679), and the tool-call parser fixes (#623/#625/#626)
-  — onto the `14a57b4` pin lane. Kept divergences: BatchEngine,
+  — onto the `14a57b4` pin lane, plus the Phase 53 reasoning-span tool-call
+  surfacing, the text-only Qwen continuation-state marker, and the Qwen3VL
+  text-only mask drop. Kept divergences: BatchEngine,
   CacheCoordinator, SpecDec/DFlash/DDTree, `Generation.reasoning` on the
   public stream, `ToolCallFormat.closingStopStrings`, and the Nemotron
   `layers_block_type` fix. `StandaloneMTPDrafterLoader` was deleted

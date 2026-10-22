@@ -4772,3 +4772,38 @@ surfacing so upstream tool tests stay valid. 55.7 is deferred: local logprobs ne
 `TokenLoopHandler` swap and KV-cache bytes needs a new diagnostics field;
 neither had client evidence this session. Remaining: 55.8 gates and
 benchmark.
+
+### Phase 55.8 performance result (2026-10-23)
+
+Command: `PYTHON_BIN=.venv-bench/bin/python LLMSP_BASE=http://127.0.0.1:5802
+PASSES=1 MAXTOK=300 Scripts/benchmark/run_bench.sh`, isolated Release server on
+5802 with the v0.8.3 settings (c1, `maxCachedModels: 2`, prefix caches 2,
+wired 32768 MB, speculation off). Baseline:
+`results/2026-09-29-v0.8.3-release-local-matrix-c1-c1`; new artifact:
+`results/2026-10-23-v0.9.0-phase55-local-matrix-c1-c1`.
+
+| Model | mean TTFT | mean total | median decode |
+| --- | --- | --- | --- |
+| GLM-4.7-Flash | 2616 → 2370 ms (-9.4%) | 12822 → 9958 ms (-22.3%) | 37.2 → 49.3 (+32.5%) |
+| Nemotron-3-Nano | 2816 → 2733 (-2.9%) | 17804 → 14192 (-20.3%) | 20.6 → 23.4 (+13.6%) |
+| Phi-4-mini-reasoning | 868 → 731 (-15.8%) | 5366 → 4212 (-21.5%) | 65.8 → 86.3 (+31.2%) |
+| Phi-4-reasoning-plus | 3804 → 2800 (-26.4%) | 16103 → 13994 (-13.1%) | 24.1 → 26.9 (+11.3%) |
+| gemma-4-12B | 2019 → 1697 (-15.9%) | 20210 → 18264 (-9.6%) | 16.3 → 18.1 (+10.7%) |
+| gemma-4-31B | 2895 → 2524 (-12.8%) | 29088 → 27181 (-6.6%) | 11.8 → 12.4 (+5.0%) |
+| Muse-Glimmer-30B | 4834 → 4812 (-0.4%) | 27894 → 26049 (-6.6%) | 13.0 → 14.4 (+10.1%) |
+| Nemotron-3.5-Lightning | 2084 → 2130 (+2.2%) | 14727 → 13931 (-5.4%) | 23.7 → 25.4 (+6.8%) |
+| Qwen3.6-27B | 4682 → 4656 (-0.6%) | 27683 → 25932 (-6.3%) | 13.1 → 13.8 (+5.4%) |
+| Qwen3.8-27B | 4941 → 4679 (-5.3%) | 30256 → 25421 (-16.0%) | 11.5 → 14.9 (+29.0%) |
+| Ternary-Bonsai-8B | 1925 → 1702 (-11.6%) | 5293 → 4580 (-13.5%) | 66.0 → 74.9 (+13.5%) |
+
+Eleven of eleven sessions succeed; no model regressed on mean total. GLM turn 3
+dropped 1557 → 875 ms and Phi-4-mini turn 2 dropped 647 → 154 ms, consistent
+with carried-prefix reuse. Qwen3.8 improved on the upstream decode/prefill work
+even though its VLM text-only turns still rebuild, so Phase 32 remains open on
+that row only.
+
+Gates: app `swift test` green (one unrelated `DetachedServerHandleTests`
+process-exit flake, passes in isolation); live `Qwen38MTPFactoryLoadTests` and
+`SessionCacheLiveTests` green (Qwen VLM rebuild recorded as a known issue);
+fork `xcodebuild test` re-run at `0227d88` is the final gate (expect only the
+documented `BatchRuntimeTests.continuationStateStacksAlongBatch` baseline).

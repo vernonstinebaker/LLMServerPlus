@@ -5,12 +5,17 @@ import MLXLMCommon
 import Testing
 import Tokenizers
 
-private let qwen38MTPSidecar = URL(
-    filePath: ProcessInfo.processInfo.environment["LLM_MODELS_DIR"]
-        ?? "/Volumes/EnvoyUltra/models"
-).appending(path: "mlx-community/Qwen3.8-27B-MTP-4bit")
+private let qwen38MTPSidecar: URL = {
+    let modelsDirectory = URL(
+        filePath: ProcessInfo.processInfo.environment["LLM_MODELS_DIR"]
+            ?? "/Volumes/EnvoyUltra/models"
+    )
+    return modelsDirectory.appending(path: "mlx-community/Qwen3.8-27B-MTP-4bit")
+}()
+
 private let qwen38MTPSidecarExists = FileManager.default.fileExists(
-    atPath: qwen38MTPSidecar.path)
+    atPath: qwen38MTPSidecar.path
+)
 private let runtimeTestsEnabled =
     ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1"
 

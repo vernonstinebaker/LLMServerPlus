@@ -4805,5 +4805,6 @@ that row only.
 Gates: app `swift test` green (one unrelated `DetachedServerHandleTests`
 process-exit flake, passes in isolation); live `Qwen38MTPFactoryLoadTests` and
 `SessionCacheLiveTests` green (Qwen VLM rebuild recorded as a known issue);
-fork `xcodebuild test` re-run at `0227d88` is the final gate (expect only the
-documented `BatchRuntimeTests.continuationStateStacksAlongBatch` baseline).
+fork `xcodebuild test` at `0227d88` finished with 1180 tests and exactly one
+failure, the documented `BatchRuntimeTests.continuationStateStacksAlongBatch`
+baseline. The phase is complete.

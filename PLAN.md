@@ -58,12 +58,14 @@ Current runtime pair (`Package.swift` / `Package.resolved`):
 Production vs HEAD:
 
 - Deployed `/Applications` menu-bar app is the **Phase 55 build** from
-  `main` `6763413` (deployed 2026-10-23; the Info.plist version string still
-  reads `0.8.3`). Rollback backup:
-  `/Applications/LLMServerPlusUI.app.v0.8.3-before-phase55.bak`. Port **5801**
-  is the production instance with 3 inference slots; the app supervises and
-  auto-restarts the server. Carried session caches are gated off at 3 slots,
-  so production uses `BatchEngine`.
+  `main` `6becf71`, date-versioned `2026-10-23` (build `6becf71`). Rollback
+  backups: `/Applications/LLMServerPlusUI.app.v0.8.3-before-phase55.bak`
+  (original v0.8.3) and
+  `/Applications/LLMServerPlusUI.app.v0.8.3-before-date-version.bak`
+  (pre-date-version Phase 55 build). Port **5801** is the production instance
+  with 3 inference slots; the app supervises and auto-restarts the server.
+  Carried session caches are gated off at 3 slots, so production uses
+  `BatchEngine`.
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifact:
   `results/2026-09-17-v0.8.2-release-local-matrix-c1` (11/11 models, 0

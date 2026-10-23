@@ -4808,3 +4808,25 @@ process-exit flake, passes in isolation); live `Qwen38MTPFactoryLoadTests` and
 fork `xcodebuild test` at `0227d88` finished with 1180 tests and exactly one
 failure, the documented `BatchRuntimeTests.continuationStateStacksAlongBatch`
 baseline. The phase is complete.
+
+### Phase 55.8 c3 concurrency A/B (2026-10-23)
+
+The c1 matrix used `maxConcurrentInferenceSlots=1`. A c3 A/B against the
+deployed v0.8.3 binary showed that the carried `ChatSession` path does not
+batch: three independent sessions serialize and regress large models badly.
+
+| Model (c3) | v0.8.3 mean total / decode | ungated new | gated new |
+| --- | --- | --- | --- |
+| GLM-4.7-Flash | 20451 ms / 20.0 | 19294 / 21.2 | 20033 / 20.1 |
+| Phi-4-mini | 8320 / 48.5 | 9510 / 41.1 | 8181 / 48.9 |
+| gemma-4-31B | 50077 / 7.5 | 70538 / 4.1 | 43442 / 7.9 |
+| Qwen3.8-27B | 43366 / 8.0 | 79913 / 4.0 | 42382 / 8.4 |
+| Nemotron-3.5-Lightning | 23100 / 15.9 | 35127 / 8.6 | 23291 / 15.2 |
+
+The ungated row is a real regression (Qwen +84% total, gemma +41%, Nemotron
++52%). The fix is policy, not cache code: **carried sessions run only when the
+server is configured for one inference slot**; multi-slot servers stay on
+`BatchEngine`, which batches the three streams. Gated c3 is at parity or
+better on every row (`gemma` −13.2% total, `Qwen3.8` −2.3%, `Phi-4` −1.7%,
+`GLM` −2.0%, `Nemotron` +0.8% within noise). The c1 matrix above remains the
+carried-cache result because that server was started with one slot.

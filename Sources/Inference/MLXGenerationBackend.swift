@@ -332,7 +332,11 @@ public actor MLXGenerationBackend: GenerationBackend {
         let hasMedia = messages.contains {
             !$0.images.isEmpty || !$0.videos.isEmpty || !$0.audios.isEmpty
         }
-        if let sessionId = parameters.sessionId, !sessionId.isEmpty,
+        // ChatSession carries the cache but does not batch. Keep it on
+        // single-slot servers; multi-slot servers stay on BatchEngine, which
+        // is materially faster under concurrency (c3 matrix 2026-10-23).
+        if maxConcurrentInferenceSlots == 1,
+            let sessionId = parameters.sessionId, !sessionId.isEmpty,
             mappedStrategy == nil, mtpBlockSize == nil, !hasMedia
         {
             let key = SessionCache.key(modelName: modelName, sessionId: sessionId)

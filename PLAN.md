@@ -58,7 +58,7 @@ Current runtime pair (`Package.swift` / `Package.resolved`):
 Production vs HEAD:
 
 - Deployed `/Applications` menu-bar app is the **Phase 55 build** from
-  `main` `6becf71`, date-versioned `2026-10-23` (build `6becf71`). Rollback
+  `main` `517f805`, date-versioned `2026-10-23` (build `517f805`). Rollback
   backups: `/Applications/LLMServerPlusUI.app.v0.8.3-before-phase55.bak`
   (original v0.8.3) and
   `/Applications/LLMServerPlusUI.app.v0.8.3-before-date-version.bak`

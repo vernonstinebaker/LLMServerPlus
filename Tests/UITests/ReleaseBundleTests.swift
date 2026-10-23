@@ -54,7 +54,7 @@ struct ReleaseBundleTests {
     }
 
     @Test(
-        "release check_version script validates clean tree and tag",
+        "release check_version script validates clean tree and date version",
         .enabled(if: ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_RELEASE_SCRIPTS"] != nil)
     )
     func checkVersionScript() {

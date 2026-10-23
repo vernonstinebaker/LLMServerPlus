@@ -53,7 +53,7 @@ public struct AboutView: View {
                 VStack(spacing: 6) {
                     Text("LLMServerPlus")
                         .font(.system(size: 20, weight: .bold, design: .rounded))
-                    Text("Version \(appVersion) (\(buildNumber))")
+                    Text("Version \(VersionDisplay.formatted(marketingVersion: appVersion, commit: buildNumber))")
                         .font(.system(size: 13))
                         .foregroundStyle(.secondary)
                 }

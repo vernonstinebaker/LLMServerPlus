@@ -65,9 +65,9 @@ if [[ -n "$DIRTY" ]]; then
     exit 1
 fi
 
-TAG=$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || echo "0.0.0")
+VERSION=$(git -C "$ROOT" log -1 --format=%cs 2>/dev/null || date -u +%Y-%m-%d)
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "unknown")
-printf 'Building release %s (commit %s)\n' "$TAG" "$COMMIT"
+printf 'Building date version %s (commit %s)\n' "$VERSION" "$COMMIT"
 
 # Ensure project is generated
 if [[ ! -d "$PROJECT_PATH" ]]; then
@@ -105,7 +105,7 @@ printf '\n=== Verifying bundle ===\n'
 
 # Create DMG
 printf '\n=== Creating DMG ===\n'
-DMG_NAME="LLMServerPlusUI-${TAG}.dmg"
+DMG_NAME="LLMServerPlusUI-${VERSION}.dmg"
 DMG_PATH="$OUTPUT_DIR/$DMG_NAME"
 STAGING_DIR=$(mktemp -d)
 trap 'rm -rf "$STAGING_DIR"' EXIT

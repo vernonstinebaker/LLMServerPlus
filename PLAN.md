@@ -4832,3 +4832,32 @@ server is configured for one inference slot**; multi-slot servers stay on
 better on every row (`gemma` −13.2% total, `Qwen3.8` −2.3%, `Phi-4` −1.7%,
 `GLM` −2.0%, `Nemotron` +0.8% within noise). The c1 matrix above remains the
 carried-cache result because that server was started with one slot.
+
+### Post-Phase 55 upstream re-audit (2026-10-25)
+
+Upstream `ml-explore/mlx-swift-lm` advanced from `bb0d5b0` to **`991266a`**
+(2026-10-23, seven commits):
+
+- **#706** Qwen3VL attention masks after cache rotation — directly relevant to
+  the open Qwen VLM session-cache row.
+- **#710** clear the MLX buffer cache after each prefill chunk.
+- **#714** request-scoped generation observations in `ChatSession`.
+- **#702** switch to `MLXLogger`; **#718** schema-declared JSON property order;
+  **#721** TF32 test updates; **#719** scripted logits model.
+
+The fork pin lane merged `991266a` (`e864ade`) and then added the RecursiveSI
+Flint runtime (`36de524`). Official `mlx-swift-lm` still has **no Flint
+support**; the port is quarried from the MIT-licensed osaurus/MLX-LM lineage
+(`mlx_lm/models/flint.py`), adapted to the upstream cache/attention APIs:
+
+- `model_type: flint`, group-64 affine INT4 projections/experts + INT8
+  embeddings, learned per-head attention sinks, sliding/full layer mix.
+- Registered in `LLMTypeRegistry`; unit tests cover config decoding, cache
+  topology (full `KVCacheSimple`, sliding `RotatingKVCache`), and packed
+  `uint8` → `uint32` expert weights.
+- Live validation is pending the local `RecursiveSI/flint-int4` bundle being
+  complete; the download was stopped at 3.2 GB because it was redundant with
+  existing work and was not requested.
+
+App pin moves to `36de524` and the app is rebuilt/redeployed as date version
+`2026-10-25`. `mlx-swift` remains `0.32.3`; upstream LM still requires it.

@@ -198,13 +198,16 @@ The current local inference dependencies are:
   (2026-09-30). `0.32.2` is the previous pin; `0.32.3` adds the MLXLogger
   fix (#493) and is the floor required by vMLX upstream `390c5fd`.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `0227d88e687b3531a3b0d839ee5399f01fedf0b4` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.32.3`** (2026-10-22). It merges upstream
-  `ml-explore/mlx-swift-lm` `main` `bb0d5b0` (2026-10-20) — Qwen 3.8
+  `36de5242a840ac8d4016f7c5c00232422e00d087` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.32.3`** (2026-10-25). It merges upstream
+  `ml-explore/mlx-swift-lm` `main` `991266a` (2026-10-23) — Qwen 3.8
   text/VLM/standalone MTP (#545), GDN q/k L2-norm eps (#633), rotating-KV
   exact prefix rewinds (#622), reused-prefix reporting (#644), KV-cache
   memory (#639), generation observability (#640), component-aware
-  checkpoint loading (#679), and the tool-call parser fixes (#623/#625/#626)
+  checkpoint loading (#679), the tool-call parser fixes (#623/#625/#626),
+  and the Qwen3VL cache-rotation mask fix (#706). Adds the RecursiveSI
+  `flint` runtime (`model_type: flint`, group-64 affine int4 + int8
+  embeddings) with learned attention sinks.
   — onto the `14a57b4` pin lane, plus the Phase 53 reasoning-span tool-call
   surfacing, the text-only Qwen continuation-state marker, and the Qwen3VL
   text-only mask drop. Kept divergences: BatchEngine,

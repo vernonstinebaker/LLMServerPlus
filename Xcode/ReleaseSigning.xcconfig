@@ -1,16 +1,31 @@
 //
 // ReleaseSigning.xcconfig
 //
-// Copy this file to ReleaseSigning.local.xcconfig and fill in your
-// Developer ID values. The local copy is gitignored and never committed.
+// Reference for release signing. The identity itself is applied by the app
+// target's build settings in LLMServerPlus.xcodeproj/project.xcproj:
 //
-// For ad-hoc / debug builds, CODE_SIGN_IDENTITY is set to "-" in project.yml.
-// For release distribution, set these values:
+//   CODE_SIGN_IDENTITY[config=Debug]   = "-"                        (ad-hoc, fast dev builds)
+//   CODE_SIGN_IDENTITY[config=Release] = "Apple Development: Vernon STINEBAKER (5UA94R9MZH)"
+//   DEVELOPMENT_TEAM=""
 //
-//   CODE_SIGN_IDENTITY = Developer ID Application: Your Name (TEAMID)
-//   DEVELOPMENT_TEAM = TEAMID
+// Copy this file to ReleaseSigning.local.xcconfig and edit it when the
+// signing identity changes; the local copy is gitignored and never committed.
+// Keep it in sync with the build settings above — it is documentation, not a
+// build input, so changing it alone does not re-sign anything.
 //
-// The release scripts under Scripts/release/ also use these environment
+// This Mac has no Developer ID Application certificate, only the Apple
+// Development identity, so releases are development-signed and cannot be
+// notarized. To distribute outside this machine:
+//
+//   1. developer.apple.com -> Certificates -> "Developer ID Application"
+//   2. download and double-click to install, then verify with
+//      security find-identity -v -p codesigning
+//   3. point CODE_SIGN_IDENTITY[config=Release] at
+//      "Developer ID Application: Your Name (TEAMID)"
+//   4. run Scripts/release/build_release.sh without --skip-notarize, with
+//      NOTARIZATION_KEYCHAIN_PROFILE or NOTARIZATION_* exported
+//
+// The release scripts under Scripts/release/ also read these environment
 // variables:
 //
 //   CODE_SIGN_IDENTITY   — Developer ID Application identity name

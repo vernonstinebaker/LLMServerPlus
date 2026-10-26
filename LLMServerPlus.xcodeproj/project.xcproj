@@ -190,10 +190,12 @@
         "ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon",
         "CODE_SIGNING_REQUIRED": "YES",
         "CODE_SIGN_ENTITLEMENTS": "Xcode/LLMServerPlus.entitlements",
-        "CODE_SIGN_IDENTITY": "-",
+        "CODE_SIGN_IDENTITY[config=Debug]": "-",
+        "CODE_SIGN_IDENTITY[config=Release]": "Apple Development: Vernon STINEBAKER (5UA94R9MZH)",
         "CODE_SIGN_STYLE": "Manual",
         "COMBINE_HIDPI_IMAGES": "YES",
         "DEBUG_INFORMATION_FORMAT": "dwarf-with-dsym",
+        "DEVELOPMENT_TEAM": "KM3W5N4WXF",
         "ENABLE_HARDENED_RUNTIME": "YES",
         "INFOPLIST_FILE": "Xcode/Info.plist",
         "LD_RUNPATH_SEARCH_PATHS": [

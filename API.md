@@ -273,6 +273,8 @@ Returns HTTP 409 when inference is active (queued or in-flight requests). The se
 
 `capabilities` is inferred during discovery without loading model weights. `unsupported_reason` is present when a model is detected but cannot currently be loaded safely. Remote models may omit capability fields when the provider does not expose enough metadata. `foundation_models_eligible` and `core_ai_eligible` are reserved public fields and are currently always `false`; the Foundation Models / Core AI backends are not shipped (`Package.swift` opts out of that integration).
 
+**Prism ternary packs** (`prism_hadamard_qwen35`): the routing layer short-circuits `isVisionModel` for this `model_type`, so a Prism pack that ships a vision tower is still served through the text path. The vision-tower integration is tracked as Phase 54.6 in `PLAN.md`. Load-time failures (missing tensors, block-size outside the supported whitelist, sign-vector values other than ±1) refuse the pack loudly rather than silently producing wrong output.
+
 ---
 
 ### Inference
@@ -442,15 +444,16 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "baseURL": "https://openrouter.ai/api/v1",
   "apiKey": "sk-...",
   "env": {"OPENROUTER_API_KEY": ""},
+  "headers": {"x-opencode-session": "llmserverplus"},
   "enabled": true
 }
 ```
 
-`apiKey` — inline key. `env` — map of env var names to values; leave value empty to read from the process environment. At least one auth source is required.
+`apiKey` — inline key. `env` — map of env var names to values; leave value empty to read from the process environment. At least one auth source is required. `headers` — extra HTTP headers sent on every request to this provider (model listing, chat, and health probes). Use it for gateways that require a session or routing header, such as OpenCode Go's `x-opencode-session`.
 
 `POST /providers` validates `baseURL` and rejects the request with `400` when it is empty, not a parseable URL with a host, or uses a scheme other than `http`/`https`; the previously stored configuration is left unchanged.
 
-`GET /providers` never returns secrets: `apiKey` is `null` and stored `env` values are replaced with empty strings. Presence is reported via the `hasInlineAPIKey` and `hasStoredEnvValue` booleans. Upserts treat a `null`/empty `apiKey` and empty `env` values as "keep the stored value", so editing flows never need to round-trip credentials.
+`GET /providers` never returns secrets: `apiKey` is `null` and stored `env` and `headers` values are replaced with empty strings. `POST /providers` returns the saved provider in the same redacted shape. Presence is reported via the `hasInlineAPIKey` and `hasStoredEnvValue` booleans. Upserts treat a `null`/empty `apiKey`, empty `env` values, and an empty `headers` map as "keep the stored value", so editing flows never need to round-trip credentials or custom headers.
 
 **Request body limit:** every endpoint rejects request bodies larger than `maxBodySizeBytes` (default 64 MiB, minimum 1024 bytes; see Settings) with `413 Payload Too Large` and closes the connection. The declared `Content-Length` is checked before the body is read, and streamed/chunked bodies are rejected as soon as cumulative bytes exceed the limit.
 

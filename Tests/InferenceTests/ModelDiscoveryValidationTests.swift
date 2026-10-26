@@ -399,6 +399,31 @@ struct ModelDiscoveryValidationTests {
         #expect(models[0].capabilities.unsupportedReason == nil)
     }
 
+    @Test("flint model_type passes discovery validation")
+    func flintModelType() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        _ = try createModelDir(
+            root: tempDir,
+            org: "RecursiveSI",
+            name: "flint-int4",
+            config: #"{"model_type":"flint"}"#,
+            weights: [
+                "model-00000.safetensors",
+                "model-00001.safetensors",
+                "model-00002.safetensors",
+                "model-00003.safetensors",
+                "model-00004.safetensors"
+            ]
+        )
+
+        let discovery = ModelDiscovery()
+        let models = discovery.scanModels(at: tempDir, detail: .full)
+        #expect(models.count == 1)
+        #expect(models[0].capabilities.unsupportedReason == nil)
+    }
+
     @Test("known VLM model_type passes without unsupportedReason")
     func knownVLMType() throws {
         let tempDir = try createTempDir()

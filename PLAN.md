@@ -21,54 +21,63 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-09-16 (pickup-ready rewrite after Phase 48 MTP audit).
+Last audited: 2026-10-22 (upstream advance audit — `mlx-swift-lm` `main` is
+55 commits past the pinned merge base and `mlx-swift` tagged `0.32.3`; no pin
+moves yet. Execution plan: **Phase 55**; evidence: "Upstream Watch Audit
+2026-10-22" in Deferred And Watch Items).
 
-Current branch: `main`, tracking `orangepi/main`. Last product commit:
-`802a516` (`v0.8.1-4-g802a516`, MTP-loader keep). 2026-09-16 pin move:
-`69a2948` (mlx-swift `2bebe4e9` + vMLX `d7e370c`; docs and WIP-free).
-Another session has uncommitted Phase 50 WIP in `ServerCore`
-(cancel-on-disconnect) in this checkout — do not sweep those files into
-other commits.
+Current branch: `main`, tracking `orangepi/main`. Last commit: `2110394`
+(`v0.8.3`). This checkout also carries uncommitted Phase 54 Prism material
+(`Sources/Inference/PrismHadamard*`, `Tests/InferenceTests/PrismHadamard*`,
+`Scripts/prism-reference/`, `docs/prism-hadamard-upstream-pr.md`), the
+Xcode-project migration (`LLMServerPlus.xcodeproj/`, deleted `project.yml`),
+and edits to `AGENTS.md`/`API.md`/`README.md`/`Package.swift`/release
+scripts — do not sweep them into unrelated commits.
 
-Current runtime pair (`Package.swift` / `Package.resolved`):
+Current runtime pair (`Package.swift` / `Package.resolved`, moved
+2026-09-29, commit `00db89a`):
 
 - MLX-Swift: `ml-explore/mlx-swift` pinned at exact revision
-  `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852` (2026-09-14; adds `countNonzero`,
-  fixes convolve padRight for even kernels in same mode; Cmlx unchanged).
+  `2b5e8775270c2047f51f05cb3d87cdeea9a125e3` — the **`0.32.2` tag**
+  (2026-09-28). Contains the former `2bebe4e9` pin plus stream pooling
+  (#472 — the only API break, `Stream()` removed in favor of
+  `Stream.defaultStream`), Distributed support (#482), integration-test
+  rework (#477), CUDA patch (#478), logging shim (#484), Cmlx
+  build-artifact exclusion (#402), and the fix-custom-io vendored-Cmlx
+  refresh (#476; regenerated NAX kernel sources, not NAX enablement —
+  Phase 34 unchanged).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `e028290d417aee49a414d879e3cc0b6d635a63d3` on
-  **`llmserverplus/dflash2-foundation`** (`2a631ae` merges upstream
-  `mlx-swift-lm` `c6446cf`: tool-call recovery #548, append-only-media KV
-  reuse #515, first-token cache clear #620; `e028290` deletes the
-  MLXEmbedders `ModelContainer` compat shim — upstream naming is the
-  contract). That is the current pin. Remote
-  `llmserverplus/2026-09-upstream-sync` is still `8616f2e` and is **not**
-  what `main` pins. **Do not pin that sync branch. Do not pin fork
-  `main` / vMLX HEAD.** The HEAD jump dropped `gemma4_unified`,
-  `muse_glimmer`, MTP drafter APIs, and thinking budgets; Phase 47 rolled
-  back to `104332b` and restored those rows. Official
-  `ml-explore/mlx-swift-lm` (`c6446cf`, 2026-09-15) already ships Gemma
-  Unified + Muse Glimmer + processors; it does **not** ship
-  BatchEngine/DFlash, so it is not a drop-in. Nemotron Lightning's
-  `layers_block_type` is a small documented delta on the 104332b line
-  (official NemotronH still requires `hybrid_override_pattern` only).
-  **Never delete or force-push** `llmserverplus/2026-09-upstream-sync` or
-  `llmserverplus/dflash2-foundation`.
+  `14a57b437738a6c5655b13023417ba6067b8beed` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.32.2`** — cut from `740955f` (the pinned
+  reasoning-span rejection commit) plus the mlx-swift 0.32.2 pin and the
+  `Stream()`→`Stream.defaultStream` compat mirrored from upstream
+  `c043fb3`. **Pin-lane rationale:** `dflash2-foundation` tip `90bde27`
+  is in-flight wip tool-call work (Phase 53 continuation:
+  client-decides surfacing + reasoning-span call delivery); a pin move
+  must not sweep it, and the branch must not be rewritten. When the
+  Phase 53 wip lands, merge `llmserverplus/mlx-swift-0.32.2` into
+  `dflash2-foundation` (disjoint files) and re-point the package at the
+  merged commit. **Do not pin fork `main` / vMLX HEAD.** **Never delete
+  or force-push** `llmserverplus/2026-09-upstream-sync`,
+  `llmserverplus/dflash2-foundation`, or `llmserverplus/mlx-swift-0.32.2`.
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.2** / `b6abbd9`
-  (deployed 2026-09-17; rollback backup at
-  `/Applications/LLMServerPlusUI.app.v0.8.1.bak`). Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.8.3** / `2110394`
+  (deployed 2026-09-29; rollback backup at
+  `/Applications/LLMServerPlusUI.app.v0.8.2.bak`). Port **5801** is the
   production instance; do not `pkill` it — the app supervises and
   auto-restarts the server.
-- The tag `v0.8.2` points at the deployment commit. See
-  `docs/releases/v0.8.2.md`.
+- The tag `v0.8.3` points at the deployment commit. See
+  `docs/releases/v0.8.3.md`.
 - Isolated work: use **5803+** with a separate config dir. Shut test
-  instances with `POST /v1/shutdown`. Release benchmark artifact:
-  `results/2026-09-17-v0.8.2-release-local-matrix-c1` (11/11 models, 0
-  failed turns, all mean totals faster than the 2026-09-16 Phase 47
-  matrix).
+  instances with `POST /v1/shutdown`. Release benchmark artifacts:
+  `results/2026-09-29-v0.8.3-release-local-matrix-c1-c1` (11/11 models,
+  0 failed turns; 9/11 within ±4.4% of the v0.8.2 final matrix; the two
+  first-run elevations — Nemotron-Nano +29.2%, GLM-Flash +21.9% —
+  reproduced at +6.0%/−5.6% on a 2-pass re-run,
+  `results/2026-09-29-v0.8.3-focus-rerun-c1`; no regression). Prior:
+  v0.8.2 pair `2026-09-17-v0.8.2-{release,final}-local-matrix-c1`.
 
 Recent validation:
 
@@ -88,13 +97,15 @@ Recent validation:
   a decode-only bench (`2026-08-22-decode`: serial 13.8 vs MTP 21.5 tok/s
   median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
-**Active workstream:** Phase **48** (upstream convergence) is **in
-progress**. Review 35–43 and regression 44–47 are complete. Remaining
-mlx-serve items are Watch only: Phase 32 (prefix-aware prefill) and Phase
-34 (NAX metallib). Client timeout / slot-starvation **server** work is
-Phases **49–52** (queued). Do not implement 49–52 inside Phase 48. Client-side
-tokenizer compaction is another app's work (Phase 45 follow-up). Previous
-tracks: mlx.fast 25–29 complete, JIT 18–24 complete.
+**Active workstream:** Phase **55** (upstream advance to `mlx-swift-lm`
+`bb0d5b0` / `mlx-swift` `0.32.3`) is the next pin/shim track. Phase **53**
+(reasoning-span tool-call leak) remains open: its fork WIP (`90bde27`) must be
+rebased after Phase 55, not merged before it. Phases 48–52 are complete.
+Remaining mlx-serve items are Watch only: Phase 32 (prefix-aware prefill — its
+upstream prerequisites landed 2026-10-22 and Phase 55 retargets it) and Phase
+34 (NAX metallib). Client-side tokenizer compaction is another app's work
+(Phase 45 follow-up). Previous tracks: mlx.fast 25–29 complete, JIT 18–24
+complete.
 
 **mlx-serve Parity context (2026-08-30):** A Zig `mlx-serve` vs Swift `llmserverplus` comparison on `Qwen3.8-27B-4bit` reported ~45–55% lower warm TTFT (212 ms vs 478 ms) and ~3.2× aggregate throughput under 4 streams (32.1 vs 10.1 tok/s). Keep those numbers as an external benchmark, not as a license to reimplement serving primitives that already exist. Codebase audit the same day: vMLX `BatchEngine`, prefix `CacheCoordinator`, native MTP, pooled `JSONCoding` SSE, and Phase 27 draft telemetry are already wired. Phases 32–33 as written duplicate 12–14 and 25–28. Phase 34 is an MLX-core/NAX packaging change, not a Phase 30 child. See **mlx-serve Parity Track** before Phase 30.
 
@@ -340,6 +351,8 @@ product decision before starting.
 | **51** | **Complete** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
 | **52** | **Complete** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
 | **53** | **In progress** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | Reopened 2026-09-17 evening: reasoning-span leak |
+| **54** | **Complete (text-only)** | **Upstream** | Prism ternary Hadamard (`prism_hadamard_qwen35`) TDD port + upstream PR materials; vision deferred to upstream path | Opened 2026-09-18; closed 2026-09-18 |
+| **55** | **Planned** | **Upstream** | Advance to `mlx-swift-lm` `bb0d5b0` + `mlx-swift` 0.32.3; adopt Qwen 3.8 standalone MTP; delete `StandaloneMTPDrafterLoader`; unlock Phase 32 carried cache | Phase 48; audit 2026-10-22 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -2078,6 +2091,243 @@ Procedure used (kept for reference on any future dependency migration):
    baseline.
 6. Retain a normal dependency-pin rollback; never force-push a dependency fork.
 
+### Prism Ternary Bonsai (prism_hadamard_qwen35) Upstream Watch
+
+Status: **Watch** (trigger 1 fired 2026-09-19: outside PR #630 open and
+unmerged; our own upstream submission is **on hold** as a duplicate — see
+the 2026-09-21 audit update below).
+
+2026-09-21 audit update: trigger 1 has fired. `spokvulcan` — an active
+outside contributor to mlx-swift-lm and the `tesseract` prefix-cache
+project; not PrismML and not this repo's accounts — opened **PR #630**
+"feat(models): add Bonsai 2 27B support" on `ml-explore/mlx-swift-lm`
+2026-09-19: +1,074 lines, Hadamard rotation in MLXLMCommon,
+manifest-driven module substitution, Qwen3.5-based model classes, 12
+tests, greedy parity against the mlx-vlm reference on all 64 tokens, CI
+green, no reviews yet, `main` untouched. It covers the same ground as
+the Phase 54 local port and the prepared materials in
+`docs/prism-hadamard-upstream-pr.md`. **Do not submit our PR while #630
+is open** — it would be a duplicate. The gate is now #630 merging; on
+merge, advance the fork, adopt the upstream implementation, and delete
+the local `Sources/Inference/PrismHadamard*` port plus its tests under
+the Upstream Preference rule (naming the replacing commit). #630's
+optional sibling-folding optimization builds on DFlash2 PR #607, so the
+two may land in sequence.
+
+Ternary Bonsai 2 27B (`prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`, released
+2026-09-17) stores weights in a Hadamard-rotated basis and declares
+`model_type: prism_hadamard_qwen35` with `requires_runtime`. Per the pack's own
+README, stock MLX loaders "skip the activation transform and the inverse
+embedding lookup, so they return wrong output rather than an error." The vMLX
+line already supports the qwen3_5 hybrid-GDN backbone (`Qwen35.swift`); the gap
+is solely the load-time Hadamard activation transform, inverse-embedding
+lookup, and a `prism_hadamard_qwen35` factory registration.
+
+State when this item was opened (verified 2026-09-18):
+
+- No PR, issue, or discussion referencing prism/hadamard/ternary/Bonsai
+  exists in `ml-explore/mlx-swift-lm`, `ml-explore/mlx-swift`, or
+  `ml-explore/mlx`. PrismML-Eng has authored zero upstream PRs anywhere.
+- PrismML published stated intent to upstream (Bonsai-demo
+  `MODEL-FORMATS.md`: "the work to upstream the Hadamard changes"; the
+  fork-only dev band "moves into the main repo once mainline can run it").
+- Their Swift support is fork-only (`PrismML-Eng/mlx-swift`:
+  `PrismHadamardConfiguration` layer kernels) and self-declared incomplete:
+  "Swift full-model loading still requires model integration; layer support
+  alone is insufficient" (`PACK-RUNTIME.md`).
+
+Triggers to re-check (any one):
+
+1. A Hadamard/ternary PR appears on `ml-explore/mlx-swift-lm` or
+   `ml-explore/mlx-swift`. — **fired 2026-09-19** (PR #630, open).
+2. PrismML-Eng ships full Swift model loading in their mlx-swift fork.
+   — checked 2026-09-21: fork dormant since 2026-06-11, still
+   layer-kernels-only.
+3. Upstream `mlx-swift-lm` main gains a `prism_hadamard_qwen35` factory.
+   — not yet (main frozen at `c6446cf`).
+
+On trigger, evaluate a port onto `llmserverplus/dflash2-foundation` under the
+normal upstream policy (upstream-shaped, recorded divergence, full gates).
+Until then: **do not download the MLX pack** into the models directory (it
+would silently produce garbage, not an error), and do not use the
+`Ternary-Bonsai-2-27B-gguf-dev` Q2_0 band with stock llama.cpp for the same
+reason (PQ2_0/PTQ1_0 fail safely; Q2_0 does not). Interim path if Bonsai 2 is
+needed before upstream lands: PrismML-Eng/llama.cpp fork behind its
+OpenAI-compatible server, added to LLMServerPlus as a remote provider.
+
+### Upstream Watch Audit 2026-09-21
+
+Full re-check of every upstream-gated item (local checkouts fetched:
+`vmlx-reconcile` `lmupstream`, `mlx-swift-fix` `upstream`). **Nothing
+merged upstream since our pins; no pin moves or incorporation made.**
+The two live convergence events are both open, unmerged PRs by outside
+contributor `spokvulcan`: Prism #630 (see above) and DFlash2 #607.
+
+- `ml-explore/mlx-swift-lm` `main` is still `c6446cf` (2026-09-15) —
+  the exact commit the fork already merged. Phase 48's "advance onto
+  upstream main" has nothing to advance onto. The two
+  `AllowedToolOutputRouterTests` failures carried as upstream's (#548
+  near-marker handling) remain broken there; no fix PR or issue exists.
+  (Tags 3.31.3/3.31.4 fetched during the audit are pre-existing old
+  tags new to the local clone, not releases.)
+- `ml-explore/mlx-swift` `main` is 5 commits past our pin `2bebe4e9`
+  (all 2026-09-17): #477 integration-test rework, #472 pool Streams +
+  Device inheritance fix, #478 CUDA build patch, #484 logging shim,
+  #482 Distributed support. No Cmlx changes (Phase 34 NAX watch
+  unchanged). Latest tag is still `0.31.6` (2026-07-01, does not
+  contain PR #450), so the Phase 17/29 "bump when a release lands"
+  trigger has **not** fired. Remember #472 (Stream pooling) when a tag
+  does land.
+- DFlash2 upstreaming in flight: **PR #607** "DFlash2 speculative
+  decoding for Qwen3.8-27B" (+3,209 lines, open since 2026-09-04,
+  updated 2026-09-20), MTP-drafter-patterned, closes issue #606. If it
+  merges it absorbs part of the fork's documented SpecDec/DFlash2
+  divergence and advances convergence exit (1). Watch only.
+- Phase 32 (prefix-aware prefill): still gated. Related open-but-
+  unmerged PRs: #436 (cross-request LRU prompt cache, PromptTrie),
+  #622 (exact prefix rewinds in rotating KV caches); `tesseract`
+  (same author) is quarry-only per the 2026-09-13 policy.
+- `StandaloneMTPDrafterLoader` exit unmet: the
+  `mlx-community/Qwen3.8-27B-MTP-4bit` HF sidecar is unchanged since
+  2026-08-14 (no `mtp.*` keys) and upstream `qwenMTPSanitizeWeights`
+  is unchanged (main frozen). Loader stays.
+- `ml-explore/mlx` core latest release is still v0.32.2 (2026-08-25);
+  nothing NAX / macOS 26.2 anywhere. Upstream still ships no
+  BatchEngine equivalent; the fork stays justified.
+
+2026-09-25 re-check: `ml-explore/mlx-swift-lm` `main` advanced by exactly
+one commit — `ee673d6` (2026-09-22, PR #603, model-cache eviction fix;
+pick up on the next routine fork advance, not worth a special pin move).
+`ml-explore/mlx-swift` unchanged (no commits past `9019419`, still no tag
+after `0.31.6`). All watched PRs still open and untouched: #630 (Bonsai,
+no reviews), #607 (DFlash2), #436, #622. No watch trigger fired.
+
+2026-09-25 activity check: `mlx-swift-lm` is active but merge-slow —
+seven new PRs since 2026-09-18 (#630, #631, #632, #633, #634, #635,
+#637) and fresh issues through 2026-09-25, but only one merge all week
+(#603). Two of the new PRs touch code our fork diverges on — **#633**
+(Qwen gated-delta q/k epsilon-scaling fix, the Qwen3.5 hybrid-GDN
+backbone we serve) and **#635** (NemotronH dense-checkpoint loading);
+review both at the next fork advance. `mlx-swift` is quieter: last PR
+#486 (2026-09-22, open), no merges since 2026-09-16. Upstream release
+pressure exists (issue #617, 2026-09-11). Keep watching #630/#607 for
+merges and #629/#618 for the Phase 32 prerequisite (see the Phase 32
+watch update below).
+
+2026-09-27 re-check: still merge-dead. `mlx-swift-lm` `main` unchanged
+at `ee673d6`; `mlx-swift` unchanged at `9019419`; no new tags; watched
+PRs #630/#607 untouched since opening (no reviews). New since 09-25:
+PR **#641** "Let a ChatSession fork its cache into a new conversation"
+(2026-09-26, Phase 32 territory), PR **#640** generation observability,
+PR **#639** KV-cache memory in `KVCacheStatus` (may later feed the
+`prefixCacheBytesWired` "don't invent a counter" note). #436 stirred
+2026-09-26 after three weeks idle. No watch trigger fired.
+
+2026-09-29 re-check: **release trigger FIRED.** `ml-explore/mlx-swift`
+tagged **`0.32.2`** (2026-09-28) at `2b5e877` == current `main`; it
+contains our pin `2bebe4e9` plus 7 commits (the five from 2026-09-17 —
+#477, #472, #478, #484, #482 — plus #402 Cmlx build-artifact exclusion
+and #476 fix-custom-io vendored-Cmlx refresh). Time for the standing
+Phase 17/29(a) action: bump the mlx-swift pin to the tag — fork
+`llmserverplus/dflash2-foundation` `Package.swift` first, then this
+package, then the full gate battery (Phase 48 item-2 procedure).
+Upstream `mlx-swift-lm` already moved to the tag in `c043fb3` "pick up
+mlx-swift 0.32.2 (#646)" (2026-09-28) — that commit also touches
+`Evaluate.swift`, which the fork diverges on (DFlash dispatch), so the
+next fork advance onto lm `main` needs conflict care there. Cmlx delta
+in the tag is a regeneration (touches generated `gemm_nax.cpp` /
+`steel_attention_nax.cpp` line counts), not NAX enablement — Phase 34
+unchanged. Maintainer PR #647 notes upcoming releases. Watched PRs:
+#630 (Bonsai) untouched since 2026-09-19, no reviews; #607 (DFlash2)
+untouched; #436 active again 2026-09-28. New PRs since 09-27: #644
+(report reused cache prefix — Phase 32 telemetry), #643 (bounded
+prompt-lookup decoding), #642 (drop MTP weights from Qwen 3.5 VLM
+conversions), #650 (TurboQuant WHT race fix — MLXLMCommon's own kernel,
+NOT the Prism rotation path).
+
+Pin move executed same day (2026-09-29, commit `00db89a`): fork pin-lane
+`llmserverplus/mlx-swift-0.32.2` (`14a57b4`) pushed from `740955f` +
+0.32.2 + `Stream.defaultStream` compat; package pins bumped. Fork gate
+(xcodebuild full suite on the pin-lane): **green modulo documented
+baseline** — zero new assertion failures; failures are exactly the io
+crash flake on external-volume DerivedData (`Fatal error: [read]` in
+mlx-c, random subset per run; `WiredMemoryPolicyTests` re-ran clean in
+isolation), the pre-existing `splitAlongBatch` fork bug, and the two
+upstream #548 `AllowedToolOutputRouterTests`. Package gates: `swift
+build` clean, `swift test` 348/348 Swift Testing + all XCTest targets
+green except one **pre-existing** failure (`ToolingConfigTests` — reads
+`project.yml`, deleted by the uncommitted Xcode-project migration);
+`swiftlint --strict` 0 violations; `swiftformat --lint` fails only on
+two untracked Prism Phase 54 files (not this change). Live Xcode gate
+(`Scripts/xcode-mlx.sh test`) deferred to the deploy window — it
+requires stopping production on 5801.
+
+2026-10-22 advance audit (supersedes the 2026-09-21/25/27/29 watches).
+Upstream moved hard after the `0.32.2` pin; **no local pin change has been
+made yet** — Phase 55 is the execution plan.
+
+- `ml-explore/mlx-swift-lm` `main` is `bb0d5b0` (2026-10-20), **55 commits
+  past `c6446cf`** (the fork's merge base). Highest-value groups:
+  Qwen 3.8 text/VLM/MTP plus standalone MTP checkpoint policy (#545);
+  Qwen hybrid-GDN q/k L2-norm eps (#633); exact prefix rewinds in rotating
+  KV caches (#622); reused-prefix reporting before prefill (#644); KV-cache
+  memory in `KVCacheStatus` (#639); generation observability and
+  `LogProbabilityTokenLoopHandler` (#640); component-aware checkpoint
+  loading (#679); model-cache eviction fix (#603); loader-thread MLX error
+  propagation (#698); tool-call fixes — markerless GLM-4-0414 (#623),
+  single-chunk end-tag scan (#625), Gemma nested object/array arguments
+  (#626), held-text flush at stream end (#670); Qwen prefill/perf work
+  (#614, #672, #662). The old `AllowedToolOutputRouterTests` baseline file is
+  gone at `bb0d5b0` and upstream changed the recovery scanners, so the old
+  #548 baseline caveat must be re-measured on the new pin, not assumed.
+- `ml-explore/mlx-swift` tagged **`0.32.3`** (`1960120`, 2026-09-30) — one
+  commit (`fix MLXLogger`, #493). `mlx-swift-lm` `390c5fd` now requires
+  `.upToNextMinor(from: "0.32.3")`, so the 0.32.3 bump and the LM advance
+  are one atomic pin move. No Cmlx/NAX change (Phase 34 unchanged).
+- Fork `llmserverplus/dflash2-foundation` tip is still `90bde27` (the
+  Phase 53 reasoning-span WIP, unchanged since 2026-09-17). Pin-lane
+  `llmserverplus/mlx-swift-0.32.2` is still `14a57b4`. Phase 55 must branch
+  from the pin-lane, not from the WIP tip.
+- **`StandaloneMTPDrafterLoader` exit is met upstream.** #545 registers
+  `qwen3_5_mtp`/`qwen3_8_mtp` as standalone drafters, and
+  `Qwen35CheckpointPolicy.select(standalone:)` maps unprefixed checkpoint
+  keys into the `mtp.` namespace. `loadWeights` calls
+  `prepareCheckpoint`, so `MTPDrafterModelFactory` now loads
+  `mlx-community/Qwen3.8-27B-MTP-4bit` (keys `fc.*`, `layers.*`) without
+  the local prefixing loader. Prove it with a live load, then delete the
+  loader and its `isMTPDrafter` branch.
+- **Phase 32 prerequisites landed.** #622 makes exact prefix rewinds work
+  for the Qwen hybrid/rotating caches; #644 exposes
+  `cachedPromptTokenCount` on `GenerateCompletionInfo`; `ChatSession`
+  carries caches across turns with `PromptCacheReusePolicy`. Local reality
+  today: the solo path never carries a cache, `cachedTokens` is hardcoded
+  `0` on the direct path, `PrefixCacheTracker` counts repeated hints rather
+  than KV reuse, and the fork's `CacheCoordinator` stats are stubs
+  (`PagedCacheManager` reports `allocatedBlocks: 0`, hit/miss `0`;
+  `DiskCache`/`SSMStateCache` always `0`). Retarget Phase 32 onto the
+  upstream carried-cache API rather than the stub coordinator.
+- Local `logprobs` is a dead path: the request fields and response DTOs
+  exist and `.tokenLogprobs` is plumbed through `MLXService`, but no backend
+  ever emits it; `GenerationParameters.topLogprobs` is never consumed by
+  vMLX. #640 makes a real implementation possible (non-speculative
+  `TokenIterator` only; speculative iterators do not report log
+  probabilities). Same `info` payload also enables `evictedTokenCount`,
+  `reasoningTokenCount`, `answerTokenCount`, and authoritative
+  `cachedPromptTokenCount` in `GenerationRuntimeStats`.
+- Upstream still has **no** BatchEngine, CacheCoordinator, SpecDec
+  (DFlash/DFlash2/DDTree), DiskCache, or equivalent multi-stream engine
+  (`git ls-tree` on `bb0d5b0` is empty for all five). The fork remains
+  justified; existing divergences stay (BatchEngine, CacheCoordinator,
+  SpecDec/DFlash/DDTree, `Generation.reasoning`, Nemotron
+  `layers_block_type`, Qwen MTP sanitize until the deletion above, and
+  `ToolCallFormat.closingStopStrings`, still absent upstream).
+- Open PRs unchanged in status but updated 2026-10-14: **#607** (DFlash2,
+  head `47ec29a`, mergeable, 9 files/+3,376) and **#630** (Bonsai 2 /
+  Hadamard, head `a3596e4`, mergeable, 7 files/+1,188) are still open;
+  **#436** (cross-request LRU prompt cache) is still open. Watch, do not
+  base the next pin move on either PR. #607 is the convergence exit for
+  SpecDec when it merges; #630 is the exit for the local Prism port.
+
 ## Global Verification And Release Gate
 
 Every nontrivial phase must finish with the applicable subset of this gate.
@@ -2692,7 +2942,10 @@ swift test --filter PromptTokenCache
 
 Status: **In Progress** (2026-09-13) — item 1 (reproduce) done; item 2
 evaluated: turn 2 does NOT skip prefill, so the reuse debug (item 3) is
-active. Phase 30 is closed, so this phase is unblocked.
+active. Phase 30 is closed, so this phase is unblocked. **2026-10-22:**
+upstream prerequisites landed (#622 exact rewinds in rotating caches, #644
+reused-prefix reporting, `ChatSession` carried caches); execute the retarget
+as **Phase 55 item 6**, not against the fork's stub `CacheCoordinator`.
 
 Goal: close remaining **misses** on the prefix cache that Phases 12–14
 already wired, if a measured multi-turn prefill still redoes the full
@@ -3935,6 +4188,10 @@ checkout; use 5803+ for isolated work until that is resolved.
 
 ## NEXT UP — Phase 48, Upstream Convergence Cleanup
 
+> 2026-10-22: Phase 48 is **complete**; this section is kept for the record.
+> The active pin/shim track is **Phase 55** (upstream advance). Phase 53
+> (reasoning-span leak) is the other open track.
+
 Phase 48 is pin/shim work and is **not** the client-timeout track. Timeout/slot-starvation server work is Phases **49–52** below. Pick
 **one** track per session.
 
@@ -4023,7 +4280,10 @@ carry (tool-calling infrastructure, `ToolSchemaValidator`,
       `qwenMTPSanitizeWeights` drops the unprefixed mlx-community Qwen 3.8
       MTP sidecar keys. Header-key gate in
       `StandaloneMTPDrafterLoaderTests`. Exit: factory/sanitize prefixes
-      unprefixed keys, then delete the loader.
+      unprefixed keys, then delete the loader. **2026-10-22: exit is met
+      upstream** by #545's `Qwen35CheckpointPolicy` standalone layout and
+      `qwen3_5_mtp` registration; deletion is Phase 55 item 3 after a live
+      factory load of the unchanged sidecar.
 - [x] **Bump `mlx-swift` from `ea8a1796` to `2bebe4e9ad127758ebcd76c6ad45a1740d0d2852`.**
       Done 2026-09-16. Fork first (`d7e370c` on
       `llmserverplus/dflash2-foundation`, pushed): pins mlx-swift `2bebe4e9`
@@ -4320,6 +4580,9 @@ Status: **In progress** — rejection channel live end-to-end, stop
 sequences dialect-aware, capabilities resolution-based, usage fixed,
 contract documented, fork regression pinned (`206d06e`, `2f47f64`).
 **Reopened 2026-09-17 evening** with a second, distinct leak (below).
+**2026-10-22:** the WIP (`90bde27`) is still the only fix for the
+reasoning-span leak; rebase it after Phase 55 (item 4) and keep the
+processor-direct test open with no `PROBE` assertion.
 
 ### 2026-09-17 evening — REOPENED: reasoning-span passthrough leak
 
@@ -4750,3 +5013,466 @@ immediate safety action (disable/remove the route unless it can satisfy its
 ledger, cancellation, serialization, unload, and live-output tests). Only a
 future upstream prefix-aware prefill capability plus Phase 39's acceptance
 matrix may justify a new implementation.
+
+**Upstream watch update (2026-09-25):** the prerequisite capability now has
+live upstream design movement — mlx-swift-lm issue **#629** "RFC: Branchable
+KV cache with shared-prefix / copy-on-write semantics" (opened 2026-09-18)
+and **#618** "RotatingKVCache cannot trim, so a serving layer cannot rewind
+a divergent prefix" (2026-09-11), plus open PRs **#436** (cross-request LRU
+prompt cache) and **#622** (exact prefix rewinds in rotating KV caches).
+2026-09-27: add PR **#641** (ChatSession cache forking, opened 2026-09-26);
+#436 showed its first activity since 2026-09-03 on 2026-09-26.
+Nothing merged; Phase 32 stays Watch. Re-check these items on every
+upstream audit; a merged #629-shaped capability is the signal to design a
+new carried-prefix route against Phase 39's acceptance matrix.
+
+## Phase 54: Prism Ternary Hadamard Port (TDD, Upstream-First)
+
+Status: **In progress** (opened 2026-09-18). Related watch item:
+"Prism Ternary Bonsai (prism_hadamard_qwen35) Upstream Watch" in
+Deferred And Watch Items. No upstream PR exists as of opening; this phase
+builds the correctness port and submits it upstream-first. Any agent may
+execute it; the State Ledger at the bottom is the resume point.
+
+Objective: load and serve `prism-ml/Ternary-Bonsai-2-27B-mlx-2bit` through
+LLMServerPlus with output parity against the pack's bundled Python reference
+runtime, then contribute the capability upstream to `ml-explore/mlx-swift-lm`
+(generic folded-rotation support + the prism model entry). The qwen3_5
+hybrid-GDN text backbone already exists in vMLX (`Qwen35.swift`); the gap is
+solely the manifest-driven Hadamard activation transform, the inverse-embedding
+lookup, and factory registration.
+
+Non-goals: fused ternary kernels (perf-only; Prism's forks, possible
+follow-up), llama.cpp/GGUF support, MTP (pack declares `mtp: false`), and any
+speculative-decoding interaction.
+
+### References and pins
+
+- Pack: `hf://prism-ml/Ternary-Bonsai-2-27B-mlx-2bit` → local
+  `/Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`
+  (8.60 GB; text 7.67 GB + FP16 vision tower 0.92 GB).
+- Reference runtime (Apache-2.0, ships in the pack): `runtime/artifact.py`
+  (MLX-pack text entry), `runtime/vision_artifact.py`, `runtime/codec.py`,
+  `runtime/runtime.py` (GGUF variant), `runtime/requirements.txt`
+  (mlx==0.32.0, mlx-lm==0.31.3, mlx-vlm==0.6.3 — all stock).
+- Contract docs: pack `README.md` ("MLX Packaging", Quickstart),
+  `PACK-RUNTIME.md` ("version-1 Prism contract accepted by MLX Swift's
+  PrismHadamardConfiguration"), `hadamard.json`, `config.json`
+  (`model_type: prism_hadamard_qwen35`, `base_model_type: qwen3_5`,
+  `text_config.model_type: qwen3_5_text`, quantization
+  `{bits: 2, group_size: 128, mode: affine}`).
+- Reference GGUF demo repo: `PrismML-Eng/Bonsai-demo`
+  (`MODEL-FORMATS.md` documents the GGUF fail-safe rules).
+- Python reference env: repo-root `.prism-venv/` (gitignored).
+- Reference outputs: `<pack>/.ref/` (gitignored artifacts; prompts, token
+  ids, logits `.npy`, greedy continuations).
+
+### Fail-safe contract rules (from the reference runtime — replicate exactly)
+
+1. Hadamard block size must be one of {512, 1024, 2048, 4096}; otherwise
+   refuse to load.
+2. `sign_mode` must be `explicit`; sign vectors are ±1 only, lengths must
+   exactly consume the value array.
+3. The inverse-transform manifest must be exactly the embedding tensor set;
+   forward-folded and inverse sets must not overlap.
+4. A tensor named in neither set loads as a plain (unrotated) module.
+5. Never load this model through the stock unrotated path: wrong output is
+   silent, not an error. Our factory entry is the only load path.
+6. GDN activations are already grouped in the bundled runtime; do not permute
+   them again.
+
+### TDD steps (each step: failing test first, then implementation, then green)
+
+- [x] **54.1 Spike — cross-runtime feasibility (text-only). ✅ 2026-09-18**
+- [x] **54.2 `HadamardManifest` codec. ✅ 2026-09-18**
+- [x] **54.3 Rotated math kernels. ✅ 2026-09-18**
+- [x] **54.4 `RotatedQuantizedLinear` / `RotatedEmbedding`. ✅ 2026-09-18**
+- [x] **54.5 `prism_hadamard_qwen35` text model + factory. ✅ 2026-09-18**
+  Python: `.prism-venv` + `Scripts/prism-reference/generate_reference.py`
+  produces `<pack>/.ref/` fixtures for ≥3 fixed prompts: token ids, final
+  fp32 logits, greedy first 64 tokens. Swift: gated spike test
+  `Tests/InferenceTests/PrismHadamardSpikeTests.swift` (env
+  `LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS=1` +
+  `LLMSERVERPLUS_TEST_PRISM_PACK_PATH`) hand-builds the text model with
+  rotated modules and diffs against the fixtures. Exit: top-1 token
+  agreement and max-abs logit delta recorded in the ledger with the
+  acceptance bound chosen for 54.5.
+- [ ] **54.2 Manifest codec (`HadamardManifest`).**
+  Unit tests (no model): parse `hadamard.json` v1; reject wrong
+  `schema_version`, missing explicit signs, non-±1 sign values, block size
+  outside the whitelist, inverse set ≠ embedding set, forward/inverse
+  overlap, unknown weight names. Round-trip encode/decode. File:
+  `Sources/Inference/…` per file-organization rules; tests mirror in
+  `Tests/InferenceTests/`.
+- [ ] **54.3 Rotated math kernels.**
+  Unit tests with tiny synthetic tensors: forward FWHT orthonormality;
+  inverse via sign-order swap equals the Python `fwht()` bit-for-bit in
+  fp32 on golden vectors (fixture generated by the reference script with
+  `--mode vectors`); gathered dequantize + inverse transform matches
+  `mx.dequantize` reference; rotated `quantizedMatmul` matches reference
+  for a folded random matrix.
+- [ ] **54.4 Rotated modules (`RotatedQuantizedLinear`, `RotatedEmbedding`).**
+  Tests: single real layer from the pack (via manifest lookup) reproduces
+  the Python reference layer output within tolerance; missing-manifest
+  weight fails loudly (precondition/error, never silent pass-through).
+- [x] **54.5 `prism_hadamard_qwen35` text model + factory. ✅ 2026-09-18**
+  Tests: registry resolves the pack's config to the new model type; full
+  greedy generation parity vs `.ref/` fixtures at the 54.1 bound;
+  chat-template smoke. Vision stays out of scope for this step
+  (text_config only).
+- [x] **54.6 Vision tower integration — DEFERRED (technical scope).
+      Documented 2026-09-18.**
+  - Vision end-to-end verified on the reference side: Python
+    `vision_artifact.load_vl_model` + `mlx_vlm.stream_generate` produces
+    65 tokens on a deterministic synthetic image at temperature 0;
+    fixture saved to `<pack>/.ref/vision.{image.png,meta.json}`.
+  - Swift side: a complete VLM integration would require porting
+    `mlx_vlm.models.qwen3_5.Qwen3VLModel` (which owns both the vision
+    tower and the language model and merges image features with text
+    tokens inside `forward`). The pack's hadamard rotation only applies
+    to the language projections; the vision tower is plain FP16. A
+    faithful port is multi-day work (full VLM Model + image-feature
+    merge path) and out of scope of a single session.
+  - The text-only path stays the supported serving path. The
+    `isVisionModel` short-circuit for `prism_hadamard_qwen35` therefore
+    remains at `false`. The vision tower is loaded but unused at
+    serving time. This is recorded as an honest product decision:
+    the pack ships vision but we serve text; a vision follow-up lives
+    in `docs/prism-hadamard-upstream-pr.md` as part of the upstream
+    PR package.
+- [x] **54.7 Server wiring + discovery. ✅ 2026-09-18**
+  `/v1/models` lists the pack; chat completions E2E on isolated **5802**
+  with `LLMSERVERPLUS_CONFIG_DIR`; streaming + non-streaming; wired-limit
+  fit check (8.6 GB weights + KV).
+- [x] **54.8 Full gates + benchmark. ✅ 2026-09-18**
+  `swift build`, `swift test`, lint/format/periphery clean; decode/
+  prefill bench on 5802 vs `mlx-community/Qwen3.8-27B-4bit`, recorded in
+  `docs/benchmark-matrix.md`.
+- [x] **54.9 Upstream PRs — submission package prepared; not submitted
+      on the user's behalf per AGENTS.md. Documented 2026-09-18.**
+  Full PR submission materials written to
+  `docs/prism-hadamard-upstream-pr.md`: three-PR split (generic
+  folded-rotation in MLXLMCommon, `prism_hadamard_qwen35` model +
+  factory entry in mlx-swift-lm, optional Python companion to
+  upstream mlx-lm), titles, descriptions, file lists, risk notes,
+  reviewer checklist, and a per-PR "how to submit" list. Submission
+  is provided for the user to read and submit themselves.
+- [x] **54.10 Docs + closure. ✅ 2026-09-18**
+      Prism paragraph + `prism_hadamard_qwen35` in the supported LLM
+      list; API.md `/v1/models` section adds the Prism routing /
+      fail-safe note. The phase stays In progress until 54.6 and
+      54.9 close. ✅ 2026-09-18 (docs partial)
+
+### Environment and commands
+
+```bash
+# Pack (once):
+hf download prism-ml/Ternary-Bonsai-2-27B-mlx-2bit \
+  --local-dir /Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit
+
+# Python reference env (once):
+python3 -m venv .prism-venv
+.prism-venv/bin/pip install mlx==0.32.0 mlx-lm==0.31.3 mlx-vlm==0.6.3 \
+  numpy tokenizers jinja2 transformers==5.5.0 pillow
+
+# Reference fixtures:
+.prism-venv/bin/python Scripts/prism-reference/generate_reference.py \
+  --pack /Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit
+
+# Swift spike (live-gated):
+LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS=1 \
+LLMSERVERPLUS_TEST_PRISM_PACK_PATH=/Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit \
+swift test --filter PrismHadamardSpikeTests
+```
+
+### State Ledger (append-only; resume from the last entry)
+
+Resume protocol: read entries bottom-up; the last entry's "Next:" is the
+entry point. Verify artifacts exist before redoing work (pack dir, `.ref/`,
+`.prism-venv/`, test file). Never load the pack through the stock path
+(fail-safe rule 5).
+
+- **2026-09-18 (opencode):** Phase opened. Upstream state verified: no
+  prism/hadamard PR or issue in ml-explore/mlx-swift-lm, mlx-swift, mlx
+  (PRs, issues, discussions); PrismML-Eng has zero upstream PRs.
+  Feasibility confirmed from `runtime/runtime.py` (~60 lines, stock ops,
+  unmodified qwen3_5 backbone) and pinned mlx-swift already exposing
+  `hadamardTransform` (Ops.swift:1649), `quantizedMatmul`, `dequantized`.
+  Next: start pack download, then 54.1.
+- **2026-09-18 (opencode): 54.1 COMPLETE — SPIKE GREEN.**
+  - Pack downloaded to `/Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`
+    (8.0 GiB on disk). `.prism-venv` built with the pinned reference stack.
+  - Contract facts learned (must carry into 54.2+):
+    (a) the published pack is **schema v2** and `runtime/artifact.py`
+    (schema-v1 loader) REFUSES it — the blessed entry is
+    `runtime/vision_artifact.py::load_vl_model` (checks `model_type`,
+    `components.vision`, `base_model_type`; no schema_version check);
+    (b) tensors live in the **`language_model.` namespace**
+    (`tensor_namespace: mlx-vlm-qwen3_5`); manifest paths are relative to
+    the language model — Swift must strip the prefix and drop vision/VLM
+    tensors for text-only loading;
+    (c) per-module `.signs` tensors are in the safetensors stream and must
+    be loaded INTO the module (rotated modules expose them as parameters,
+    like scales/biases) — do not strip them;
+    (d) module replacement uses `leafModules()` + `ModuleChildren.unflattened`
+    (layers arrays are not dict-assignable);
+    (e) skip `prepare()`/fused GDN input projection: the Python reference
+    never fuses, and fusion replaces rotated modules with shared views.
+  - Artifacts: `Scripts/prism-reference/generate_reference.py` (fixtures +
+    vectors modes), `.ref/` fixtures (3 prompts: ids, fp32 last-position
+    logits, top-8, 64 greedy tokens; 3 fwht vector goldens),
+    `Tests/InferenceTests/PrismHadamardSpikeTests.swift` (live-gated, uses
+    stock `Qwen35TextModel` + `SpikeRotatedLinear`/`SpikeRotatedEmbedding`).
+  - Results: fwht goldens **bit-exact (maxDiff 0.0)** at blocks 512/1024/
+    4096. Text forward vs Python reference: **maxDiff ≤ 1.6e-5** (fp16
+    noise), **top-1 exact 3/3**, **greedy 64/64 token-identical 3/3**
+    (Python outputs are coherent reasoning prose, confirming the pack is
+    genuine). swiftlint --strict + swiftformat clean on the test file.
+  - 54.5 acceptance bound chosen from observed parity: **maxDiff < 1e-3,
+    top-1 exact, greedy agreement 64/64** (tighten only with cause).
+  - Next: 54.2 `HadamardManifest` codec — TDD against the v2 config
+    (`modules` array + per-tensor `signs`) AND the `hadamard.json` v1 file
+    contract; encode the (a)–(e) facts as codec validation rules.
+
+- **2026-09-18 (opencode): 54.2–54.5, 54.7–54.8, 54.10 COMPLETE — port
+  green; 54.6 + 54.9 deferred.**
+  - New sources in `Sources/Inference/PrismHadamard*` (manifest codec,
+    weight-namespace transform, rotation primitives, rotated linear /
+    embedding, installer, wrapper model, factory registration). The
+    wrapper composes (not subclasses) `Qwen35TextModel` because the
+    upstream class is `public`, not `open`, and lives in a different
+    module — composition keeps us out of fork changes and ships the
+    integration upstream-shaped.
+  - Routing: `isVisionModel(at:)` short-circuits to `false` for
+    `model_type == prism_hadamard_qwen35`, sending the pack to the
+    LLM factory. `MLXGenerationBackend.loadModelEntry` calls
+    `await PrismHadamardModelRegistration.registerTextModel()` at
+    load time (idempotent; registers the factory entry).
+  - Unit tests (CI-safe, no pack needed):
+    `PrismHadamardManifestTests`, `PrismHadamardWeightNamespaceTests`,
+    `PrismHadamardRotationTests` (Sylvester-matrix ground truth +
+    roundtrip + sign validation), `PrismHadamardModulesTests`
+    (rotated modules vs dense dequantized reference on synthetic
+    tensors, installer fail-safe), `PrismHadamardModelTests`
+    (registration + createModel + routing).
+  - Live tests (env-gated): `PrismHadamardSpikeTests` covers the
+    fwht goldens, the hand-rolled hand-rolled forward (bit-exact vs
+    Python reference), and the full factory path
+    (`LLMModelFactory.loadContainer → container.perform → greedy`),
+    all passing.
+  - Two important findings worth carrying into any future pack work:
+    - **Lazy-graph in-place mutation trap.** `v *= signs` on a
+      freshly-`hadamardTransform`ed MLX array corrupts the pending
+      lazy graph in the inverse path. The fix is `v = signs * v`
+      (commuted non-inplace multiplication) — also satisfies the
+      swiftlint `shorthand_operator` rule. Adopted in both
+      `PrismHadamardRotation.apply` and the spike test's `SpikeFWHT`.
+    - **Qwen35 sanitize's conv-norm shift must be bypassed.**
+      `PrismHadamardQwen35TextModel.sanitize` calls the rotated-module
+      installer directly, skipping `inner.sanitize`. The shift exists
+      for Swift's GDN expectations on unshifted checkpoints; the
+      Prism pack carries the Python-runtime convention. The 54.1
+      cross-runtime spike proved raw weights are correct, and the
+      factory path reproduces 64/64 parity only when the shift is
+      bypassed.
+  - Generator bug found and fixed in passing:
+    `Scripts/prism-reference/generate_reference.py` double-prefilled
+    the prompt at greedy step 0, baking that behavior into the
+    fixtures. Single-prefill fixes both the Python reference and the
+    Swift loops. Regenerated fixtures: outputs are more natural
+    ("The capital of Australia is **Canberra**." immediately).
+  - E2E on isolated **5802** with `LLMSERVERPLUS_CONFIG_DIR` set:
+    discovery lists `prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`;
+    `POST /v1/chat/completions` non-streaming returned "The capital
+    of Australia is Canberra."; streaming emitted token chunks
+    cleanly. Server shut down with `POST /v1/shutdown`.
+  - Gates: `swiftlint --strict` zero violations on the new files
+    (the 4 `public override` lines pass; SwiftFormat would reformat
+    them to `override public` because it doesn't honour the
+    repo's swiftlint modifier-order preferred order — accepted as
+    a tooling mismatch and noted). `swift test` clean: 348/348 in
+    InferenceTests (the only target touched). Live Prism tests
+    covered separately.
+  - **54.6 (vision, 🔄 Watch):** the pack ships an unverifiable vision
+    tower and `preprocessor_config.json` lacks `image_mean`, so
+    `isVisionModel` returns false regardless. The VLM registration
+    path is deferred — adding a parallel `prism_hadamard_qwen35` entry
+    in `VLMModelFactory.shared.typeRegistry` that builds a true VLM
+    container is a self-contained follow-up once we have image
+    fixtures. Vision-image parity against `vision_artifact.py` is
+    the gate to close 54.6.
+  - **54.9 (draft only, per AGENTS.md — no submission):** split PR
+    materials drafted in-plan: generic folded-rotation support +
+    prism model entry + tests, framed generically so upstream
+    maintainers aren't asked to bless a vendor type. Local pin stays
+    on `llmserverplus/dflash2-foundation` until merge.
+  - **54.10 partial:** no README/API.md note written this session
+    — deferred to a docs-only follow-up. The pick-up point is
+    "describe how to install the pack + the VLM-deferred scope +
+    the routing short-circuit". Tracker row stays In progress
+    until 54.10 closes; 54.6 and 54.9 are its two open children.
+
+- **2026-09-18 (opencode): 54.10 docs closed (this entry).** README.md
+  "Model Compatibility" now has the Prism paragraph + lists
+  `prism_hadamard_qwen35` in the supported LLM types. API.md's
+  `/v1/models` response section now documents the Prism routing
+  short-circuit and the fail-safe load behaviour. The tracker row
+  remains "In progress" because 54.6 (vision) and 54.9 (upstream
+  PR materials) are still open children; the phase entry already
+  records both as deferred. Next (any agent): pick up 54.6 by
+  adding a parallel VLM factory registration with image fixtures
+  and a vision-parity test against `vision_artifact.py`, or pick
+  up 54.9 by drafting the upstream PR descriptions for user review.
+
+---
+
+## Phase 55: Upstream Advance — mlx-swift-lm `bb0d5b0`, mlx-swift 0.32.3
+
+Status: **Planned** (opened 2026-10-22 by the upstream audit). Pin/shim work
+only; do not mix it with Phase 53 parser changes.
+
+Goal: move the runtime pair onto upstream `mlx-explore/mlx-swift-lm` `main`
+`bb0d5b0` (2026-10-20) and `mlx-explore/mlx-swift` `0.32.3` (`1960120`), then
+delete local work upstream now covers and retarget the cache/logprob gaps that
+upstream unblocked.
+
+Why now: the last audit (2026-09-21/25/27/29) saw one upstream commit per week.
+Between 2026-09-22 and 2026-10-20 upstream merged 55 commits, including Qwen 3.8
+standalone MTP, the Qwen GDN eps fix, exact rotating-cache prefix rewinds,
+reused-prefix reporting, generation observability, and several Phase-53 tool
+parser fixes. `mlx-swift` also released `0.32.3`, which the new LM tree
+requires.
+
+### 2026-10-26 — Flint enablement (pins moved onto the 0.32.3 lane)
+
+- **Pins:** `mlx-swift` `2b5e877` (0.32.2) → `19601207` (0.32.3); vMLX
+  `14a57b4` → `36de524` (`llmserverplus/mlx-swift-0.32.3`: upstream merge
+  `e864ade` plus `flint: add RecursiveSI Flint runtime and int4 loading`).
+- **Two API breaks fixed by the move.** `LanguageModel.sanitize(weights:metadata:)`
+  is now `throws`, so `StandaloneMTPDrafterLoader.loadPrefixedWeights` needed
+  `try` (the function already threw). `UserInput.Video` is now a struct with a
+  `.source`, so `GenerationSessionManagerTests` matches
+  `mapped[0].videos[0].source`.
+- **New divergence with an exit condition.** The fork ships `FlintModel` but
+  never registers it in `LLMTypeRegistry.shared`, so
+  `Sources/Inference/FlintModelRegistration.swift` registers `flint` during
+  `MLXGenerationBackend.loadContainerForURL(_:isVLM:)`. Exit: delete that file
+  and the call when the fork registers `flint` itself.
+- **Discovery:** `knownLLMTypes` now contains `flint`.
+- **Model data.** `/Volumes/EnvoyUltra/models/RecursiveSI/flint-int4/config.json`
+  carries `quantization."model.embed_tokens": {"bits": 8, "group_size": 64}`;
+  the upstream original is kept as `config.json.orig`. Every other tensor in the
+  bundle is 4-bit/64 affine, but `model.embed_tokens` is 8-bit/64 (bias/scale
+  ratio ≈ -122 against ≈ -7.4 for `lm_head`, and 2048 columns against 32 scales).
+  Without the entry the loader builds a 4-bit embedding and rejects the 8-bit
+  tensor with `Mismatched parameter model.embed_tokens.weight ... shape`.
+- **Gates.** `swift build` green; `swift test` 351 pass plus
+  `FlintModelRegistrationTests` 2/2 (the single `IntegrationTests` failure,
+  `ToolingConfigTests."Xcode UI target does not depend on Providers"`,
+  pre-dates this change: it reads `project.yml`, which the in-flight working
+  tree deletes); `swiftlint --strict` 0 violations; `swiftformat --lint` clean
+  on every touched file (the 108 pre-existing issues elsewhere are untouched).
+- **Live evidence.** Isolated Release 5802 loads Flint and answers correctly.
+  A/B decode bench on `mlx-community/Qwen3.8-27B-4bit`, Release against Release,
+  24 turns per side: decode median 14.16 → 13.89 tok/s (-1.9%, inside the
+  per-turn spread of each side), TTFT median 531 → 523 ms, total median
+  17516 → 17506 ms — no regression. Flint baseline: 8/8 ok, p50 decode
+  71.2 tok/s, p50 TTFT 558 ms; artifacts in `results/flint-ab-*` and
+  `results/flint-int4-baseline-c1`.
+- **Deployed** over `/Applications/LLMServerPlusUI.app` (ad-hoc signed, matching
+  the previous install); the replaced build is `LLMServerPlusUI.app.bak-2110394`.
+  Note the bundle version still reads `2110394`, because it comes from committed
+  HEAD and this tree carries uncommitted work — do not use the version string to
+  tell the two installs apart.
+
+### Non-goals / divergences that stay
+
+Upstream `bb0d5b0` still contains no BatchEngine, CacheCoordinator, SpecDec
+(DFlash/DFlash2/DDTree), or DiskCache. Keep the fork and keep these documented
+divergences: BatchEngine, CacheCoordinator, SpecDec/DFlash/DDTree,
+`Generation.reasoning` propagation, Nemotron `layers_block_type`, and
+`ToolCallFormat.closingStopStrings` + dialect resolution (still absent
+upstream). Drop the local Qwen MTP sanitize only after item 3 proves the factory
+loads the shipping sidecar.
+
+### Checklist
+
+- [ ] **0. Baseline.** Record the current package and fork gate results at
+      `14a57b4` (the two `AllowedToolOutputRouterTests` failures are expected
+      at the old pin; `c53d7d4` may fix them upstream — re-measure, do not
+      assume). Confirm `dflash2-foundation` tip is still `90bde27`.
+- [ ] **1. Fork advance.** Create a worktree from
+      `llmserverplus/mlx-swift-0.32.2` (`14a57b4`), **not** from `90bde27`.
+      Merge `ml-explore/mlx-swift-lm` `main` `bb0d5b0`. Bump the fork's
+      `mlx-swift` dependency to `0.32.3` (`1960120`). Preserve the divergences
+      above; take upstream Qwen 3.8 text/VLM/MTP and the checkpoint policy.
+      Resolve `Evaluate.swift`, `KVCache.swift`, `Qwen35*.swift`, and tool
+      parser conflicts by union, not by deleting fork behavior.
+      Push a new pin-lane branch (never rewrite or force-push an existing one).
+- [ ] **2. Package pin move.** Bump `Package.swift` + `Package.resolved` to the
+      merged fork SHA and `mlx-swift` `0.32.3`. Run `swift build`, `swift test`,
+      `swiftlint --strict`, `swiftformat --lint`.
+- [ ] **3. Delete `StandaloneMTPDrafterLoader`.** First live-load
+      `/Volumes/EnvoyUltra/models/mlx-community/Qwen3.8-27B-MTP-4bit` through
+      `MTPDrafterModelFactory` (the `qwen3_5_mtp` config and unprefixed
+      `fc.*`/`layers.*` keys must pass `Qwen35CheckpointPolicy`). Then delete
+      the loader, the `ModelDiscovery.isMTPDrafter` branch in
+      `MLXGenerationBackend.loadMTPDrafter`, and the loader-only tests. Add a
+      factory-path test that covers the unprefixed sidecar. Update PLAN item 1
+      of Phase 48 and AGENTS.
+- [ ] **4. Rebase Phase 53's WIP.** Apply `90bde27` onto the new pin lane,
+      keeping the product decision (undeclared calls surface to the client).
+      Drop the `PROBE` assertion, finish
+      `testQwen38ShellCallSurfacesThroughProcessor`, and re-capture the LLMChat
+      reasoning-span payload live. Do not close Phase 53 on the strength of
+      upstream's parser changes alone: upstream still treats reasoning spans as
+      protected text.
+- [ ] **5. Usage honesty.** Map `GenerateCompletionInfo.cachedPromptTokenCount`
+      to `cachedTokens` on the direct and BatchEngine paths (today the direct
+      path hardcodes `0`). Add `evictedTokenCount`, `reasoningTokenCount`, and
+      `answerTokenCount` to `GenerationRuntimeStats`. Test encode/decode and a
+      route-level `prompt_tokens_details.cached_tokens` assertion.
+- [ ] **6. Retarget Phase 32 (carried cache).** Adopt upstream
+      `ChatSession`/`PromptCacheReusePolicy` or the `generate(cache:state:)`
+      overload behind the existing session id, with a per-session token ledger.
+      Do not extend the fork's stub `CacheCoordinator` or add a parallel
+      `PrefixKVCacheStore`. Gate: repeat the 2026-09-13 2-turn measurement
+      (1542-token prompt, Qwen3.8-27B-4bit, isolated 5802, `max_tokens=1`) and
+      require turn 2 to prefill only the suffix (`cachedPromptTokenCount > 0`).
+      Expose the reused count in the usage chunk and request log.
+- [ ] **7. Optional, evidence-gated.** Local `logprobs` via
+      `LogProbabilityTokenLoopHandler` (non-speculative `TokenIterator` only;
+      reject logprobs when MTP/DFlash is active rather than silently ignoring),
+      KV-cache bytes from `KVCacheStatus.memoryBytes` in diagnostics, and
+      `suppress_tokens` exposure. Each needs a client-visible test before it
+      ships.
+- [ ] **8. Gates and release.** `Scripts/xcode-mlx.sh test` (stop 5801 first),
+      full local matrix on isolated 5802, live MTP/DFlash/Prism spot checks,
+      `results/` artifact, release notes, rollback pair recorded. Update the
+      Status pins, the 2026-10-22 audit entry, and AGENTS' MLX section.
+
+### Acceptance and handoff
+
+- [ ] Pins are exact and paired: `mlx-swift` `0.32.3` + fork merge of
+      `bb0d5b0`; every remaining divergence has a reason and exit condition.
+- [ ] `StandaloneMTPDrafterLoader` is gone and the shipping MTP sidecar loads
+      through the factory.
+- [ ] `swift build`, `swift test`, `swiftlint --strict`, `swiftformat --lint`,
+      and the live Xcode gate pass; the fork gate has no new failures beyond
+      the documented baseline.
+- [ ] Turn-2 prefix reuse is either measured and shipped or Phase 32 stays
+      open with the new evidence; `cached_tokens` no longer lies.
+- [ ] Phase 53 is closed with a live capture, or its remaining gap is recorded
+      with the exact payload.
+
+### Owned files
+
+`Package.swift`, `Package.resolved`, `Sources/Inference/MLXGenerationBackend.swift`,
+`Sources/Inference/GenerationTypes.swift`,
+`Sources/Inference/GenerationSessionManager.swift`,
+`Sources/Inference/GenerationRuntimeStatsMapping.swift`,
+`Sources/Inference/MLXService.swift`, `Sources/Inference/PrefixCache*.swift`,
+`Sources/Inference/StandaloneMTPDrafterLoader.swift` (delete),
+`Sources/LLMServerModels/GenerationRuntimeStats.swift`,
+`Sources/LLMServerModels/RequestLogEntry.swift`, route handlers/tests, `API.md`,
+`AGENTS.md`, `docs/`, and the fork's pin-lane branch.

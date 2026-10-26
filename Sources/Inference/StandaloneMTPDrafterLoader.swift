@@ -61,7 +61,7 @@ public enum StandaloneMTPDrafterLoader {
             }
         }
         weights = prefixedWeights(weights)
-        weights = model.sanitize(weights: weights, metadata: metadata)
+        weights = try model.sanitize(weights: weights, metadata: metadata)
         if let perLayerQuantization {
             quantize(model: model) { path, _ in
                 guard weights["\(path).scales"] != nil else { return nil }

@@ -505,7 +505,8 @@ private let knownLLMTypes: Set<String> = [
     "bailing_moe", "lfm2_moe", "nanochat",
     "nemotron_h", "afmoe", "jamba", "mamba2",
     "mistral3", "apertus", "hunyuan_v1_dense",
-    "nemotron_labs_diffusion"
+    "nemotron_labs_diffusion",
+    "flint"
 ]
 
 private let knownVLMTypes: Set<String> = [

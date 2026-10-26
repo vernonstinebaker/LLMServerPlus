@@ -260,7 +260,7 @@ struct GenerationSessionManagerTests {
         let mapped = mapOpenAIChatToMLX(messages)
         #expect(mapped.count == 1)
         #expect(mapped[0].videos.count == 1)
-        guard case let .url(url) = mapped[0].videos[0] else {
+        guard case let .url(url) = mapped[0].videos[0].source else {
             Issue.record("Expected a URL video source")
             return
         }

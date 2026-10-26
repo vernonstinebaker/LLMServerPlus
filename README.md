@@ -42,9 +42,13 @@ LLMServerPlus automatically handles certain model format differences:
 
 The server also auto-detects vision models from `processor_config.json` (in addition to the standard `preprocessor_config.json`), which is required for Gemma4 model bundles that ship only the former.
 
+**Prism ternary packs** (e.g. `prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`): registered under `prism_hadamard_qwen35`. Weights carry a Hadamard-rotated basis and require a manifest-driven activation transform at load; the server applies it and refuses to load any pack whose manifest fails fail-safe validation. The pack ships a vision tower but is served through the text path (vision routing requires a future VLM registration pass — Phase 54.6 in `PLAN.md`).
+
+**Flint models** (e.g. `RecursiveSI/flint-int4`): registered as `flint`. The Flint architecture ships in the bundled `vmlx-swift-lm`, but the fork does not register it in `LLMTypeRegistry`, so LLMServerPlus registers it at load time in `Sources/Inference/FlintModelRegistration.swift`. Delete that file when the fork registers `flint` itself. Flint also needs mixed-precision quantization: every weight in the published int4 bundle is 4-bit/64 except `model.embed_tokens`, which is 8-bit/64 affine, so the bundle's `config.json` carries `quantization."model.embed_tokens": {"bits": 8, "group_size": 64}`. Without that entry the loader builds a 4-bit embedding and rejects the checkpoint's 8-bit tensor with a `Mismatched parameter model.embed_tokens.weight ... shape` error.
+
 **Supported local model types** (as of the bundled `vmlx-swift-lm`):
 
-- LLM: cohere, gemma, gemma2, gemma3, gemma3_text, gemma3n, gemma4, gemma4_text, glm4, granite, granitemoehybrid, internlm2, llama, mimo, mimo_v2_flash, minicpm, minimax, mistral, mistral4, nemotron_h, openelm, phi, phi3, phimoe, qwen2, qwen3, qwen3_5, qwen3_5_text, qwen3_moe, qwen3_next, starcoder2
+- LLM: cohere, flint, gemma, gemma2, gemma3, gemma3_text, gemma3n, gemma4, gemma4_text, glm4, granite, granitemoehybrid, internlm2, llama, mimo, mimo_v2_flash, minicpm, minimax, mistral, mistral4, nemotron_h, openelm, phi, phi3, phimoe, prism_hadamard_qwen35, qwen2, qwen3, qwen3_5, qwen3_5_text, qwen3_moe, qwen3_next, starcoder2
 - VLM: fastvlm, gemma3, gemma4, gemma4_unified, glm_ocr, idefics3, lfm2_vl, llava_qwen2, ministral3, mistral3, muse_glimmer, nemotron_h_omni, paligemma, pixtral, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_vl, smolvlm, zaya1_vl
 
 These lists reflect what the bundled `vmlx-swift-lm` can load and may lag the registry. Support is decided at load time by that registry, not by a pre-flight check: model discovery lists all local bundles, and a model whose `model_type` is not registered fails when first loaded for a request, returning a descriptive error such as `Unsupported model type: <model_type>` (or a configuration-decoding error when a registered `model_type`'s schema has evolved).

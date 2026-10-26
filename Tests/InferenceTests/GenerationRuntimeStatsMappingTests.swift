@@ -14,7 +14,11 @@ struct GenerationRuntimeStatsMappingTests {
         )
         let info = GenerateCompletionInfo(
             promptTokenCount: 20,
+            cachedPromptTokenCount: 7,
             generationTokenCount: 40,
+            evictedTokenCount: 3,
+            reasoningTokenCount: 2,
+            answerTokenCount: 1,
             promptTime: 0.5,
             generationTime: 2.0,
             proposedDraftTokens: 16,
@@ -32,6 +36,10 @@ struct GenerationRuntimeStatsMappingTests {
         #expect(stats.meanAcceptedPerRound == 3)
         #expect(stats.roundCount == 4)
         #expect(stats.blockSize == 4)
+        #expect(stats.cachedPromptTokens == 7)
+        #expect(stats.evictedTokens == 3)
+        #expect(stats.reasoningTokens == 2)
+        #expect(stats.answerTokens == 1)
     }
 
     @Test("zero generate time omits decode tokens per second")
@@ -47,5 +55,20 @@ struct GenerationRuntimeStatsMappingTests {
         #expect(stats.promptTokensPerSecond == nil)
         #expect(stats.acceptanceRate == nil)
         #expect(stats.roundCount == nil)
+    }
+
+    @Test("usage reports total prompt tokens and the reused prefix")
+    func usageReportsCachedPromptTokens() {
+        let info = GenerateCompletionInfo(
+            promptTokenCount: 20,
+            cachedPromptTokenCount: 7,
+            generationTokenCount: 40,
+            promptTime: 0.5,
+            generationTime: 2.0
+        )
+        let usage = MLXGenerationBackend.usageCounts(from: info)
+        #expect(usage.promptTokens == 27)
+        #expect(usage.completionTokens == 40)
+        #expect(usage.cachedTokens == 7)
     }
 }

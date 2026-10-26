@@ -444,6 +444,10 @@ Latest benchmark notes:
 
 ## Releases
 
+Builds are date-versioned: `CFBundleShortVersionString` is the commit date
+(`YYYY-MM-DD`, UTC) and `CFBundleVersion` is the short commit. The About panel
+renders it as `2026-10-23 (build <commit>)`.
+
 - `docs/releases/v0.6.1.md`
 - `docs/releases/v0.6.0.md`
 - `docs/releases/v0.5.4.md`

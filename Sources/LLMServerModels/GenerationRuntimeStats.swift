@@ -11,6 +11,10 @@ public struct GenerationRuntimeStats: Codable, Sendable, Equatable {
     public let meanAcceptedPerRound: Double?
     public let roundCount: Int?
     public let blockSize: Int?
+    public let cachedPromptTokens: Int?
+    public let evictedTokens: Int?
+    public let reasoningTokens: Int?
+    public let answerTokens: Int?
 
     public init(
         decodeTokensPerSecond: Double? = nil,
@@ -22,7 +26,11 @@ public struct GenerationRuntimeStats: Codable, Sendable, Equatable {
         acceptanceRate: Double? = nil,
         meanAcceptedPerRound: Double? = nil,
         roundCount: Int? = nil,
-        blockSize: Int? = nil
+        blockSize: Int? = nil,
+        cachedPromptTokens: Int? = nil,
+        evictedTokens: Int? = nil,
+        reasoningTokens: Int? = nil,
+        answerTokens: Int? = nil
     ) {
         self.decodeTokensPerSecond = decodeTokensPerSecond
         self.promptTokensPerSecond = promptTokensPerSecond
@@ -34,6 +42,10 @@ public struct GenerationRuntimeStats: Codable, Sendable, Equatable {
         self.meanAcceptedPerRound = meanAcceptedPerRound
         self.roundCount = roundCount
         self.blockSize = blockSize
+        self.cachedPromptTokens = cachedPromptTokens
+        self.evictedTokens = evictedTokens
+        self.reasoningTokens = reasoningTokens
+        self.answerTokens = answerTokens
     }
 
     public func withBlockSize(_ blockSize: Int?) -> GenerationRuntimeStats {
@@ -47,7 +59,11 @@ public struct GenerationRuntimeStats: Codable, Sendable, Equatable {
             acceptanceRate: acceptanceRate,
             meanAcceptedPerRound: meanAcceptedPerRound,
             roundCount: roundCount,
-            blockSize: self.blockSize ?? blockSize
+            blockSize: self.blockSize ?? blockSize,
+            cachedPromptTokens: cachedPromptTokens,
+            evictedTokens: evictedTokens,
+            reasoningTokens: reasoningTokens,
+            answerTokens: answerTokens
         )
     }
 }

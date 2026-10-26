@@ -21,10 +21,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-10-22 (upstream advance audit — `mlx-swift-lm` `main` is
-55 commits past the pinned merge base and `mlx-swift` tagged `0.32.3`; no pin
-moves yet. Execution plan: **Phase 55**; evidence: "Upstream Watch Audit
-2026-10-22" in Deferred And Watch Items).
+Last audited: 2026-10-22 (Phase 55 upstream advance; see the Phase 55 section at the end).
 
 Current branch: `main`, tracking `orangepi/main`. Last commit: `2110394`
 (`v0.8.3`). This checkout also carries uncommitted Phase 54 Prism material
@@ -63,13 +60,15 @@ Current runtime pair (`Package.swift` / `Package.resolved`, moved
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.3** / `2110394`
-  (deployed 2026-09-29; rollback backup at
-  `/Applications/LLMServerPlusUI.app.v0.8.2.bak`). Port **5801** is the
-  production instance; do not `pkill` it — the app supervises and
-  auto-restarts the server.
-- The tag `v0.8.3` points at the deployment commit. See
-  `docs/releases/v0.8.3.md`.
+- Deployed `/Applications` menu-bar app is **v0.8.4** from tag `v0.8.4`
+  (`e3a3172`), signed with the Apple Development identity available on this
+  machine and not notarized (no Developer ID certificate is installed).
+  Rollback backup: `/Applications/LLMServerPlusUI.app.bak-2110394` (the
+  previous v0.8.3 install). Port **5801** is the production instance with 3
+  inference slots; the app supervises and auto-restarts the server. v0.8.4
+  unifies this line with the work that had been sitting on the local v0.8.3
+  branch: RecursiveSI Flint support, provider custom HTTP headers, the Prism
+  Hadamard packs, and the Xcode-project/XcodeGen retirement.
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
   `results/2026-09-29-v0.8.3-release-local-matrix-c1-c1` (11/11 models,
@@ -5326,22 +5325,114 @@ entry point. Verify artifacts exist before redoing work (pack dir, `.ref/`,
 
 ---
 
-## Phase 55: Upstream Advance — mlx-swift-lm `bb0d5b0`, mlx-swift 0.32.3
+---
 
-Status: **Planned** (opened 2026-10-22 by the upstream audit). Pin/shim work
-only; do not mix it with Phase 53 parser changes.
+## Phase 55: Upstream Advance (in progress)
 
-Goal: move the runtime pair onto upstream `mlx-explore/mlx-swift-lm` `main`
-`bb0d5b0` (2026-10-20) and `mlx-explore/mlx-swift` `0.32.3` (`1960120`), then
-delete local work upstream now covers and retarget the cache/logprob gaps that
-upstream unblocked.
+Status: **55.1–55.6 complete (2026-10-22) with Phase 32 open on Qwen VLM.** Fork pin lane
+`llmserverplus/mlx-swift-0.32.3` merges upstream `bb0d5b0`; the app pins
+`mlx-swift` `0.32.3` (`1960120`) and the fork merge `0227d88`. Fork gate is
+green modulo the documented `BatchRuntimeTests.continuationStateStacksAlongBatch`
+baseline. The unprefixed Qwen3.8 MTP sidecar now loads through
+`MTPDrafterModelFactory` (live test `Qwen38MTPFactoryLoadTests`), which
+unblocks deleting `StandaloneMTPDrafterLoader` in 55.3. 55.3 deleted
+`StandaloneMTPDrafterLoader`; `loadMTPDrafter` now selects the text or
+vision MTP registry by target. 55.4 rebased the Phase 53 WIP and finished the processor-direct
+reasoning-span test; 55.5 reports total prompt tokens plus the reused prefix
+in usage and runtime stats. 55.6 carries one `ChatSession` per model + session id for plain text turns;
+the live Phi-4 test reuses the prefix, while Qwen3.8 VLM text-only turns still
+rebuild (known issue, Phase 32 stays open). The library keeps upstream's reject-undeclared default and the server opts into
+surfacing so upstream tool tests stay valid. 55.7 is deferred: local logprobs needs a non-speculative
+`TokenLoopHandler` swap and KV-cache bytes needs a new diagnostics field;
+neither had client evidence this session. Remaining: 55.8 gates and
+benchmark.
 
-Why now: the last audit (2026-09-21/25/27/29) saw one upstream commit per week.
-Between 2026-09-22 and 2026-10-20 upstream merged 55 commits, including Qwen 3.8
-standalone MTP, the Qwen GDN eps fix, exact rotating-cache prefix rewinds,
-reused-prefix reporting, generation observability, and several Phase-53 tool
-parser fixes. `mlx-swift` also released `0.32.3`, which the new LM tree
-requires.
+### Phase 55.8 performance result (2026-10-23)
+
+Command: `PYTHON_BIN=.venv-bench/bin/python LLMSP_BASE=http://127.0.0.1:5802
+PASSES=1 MAXTOK=300 Scripts/benchmark/run_bench.sh`, isolated Release server on
+5802 with the v0.8.3 settings (c1, `maxCachedModels: 2`, prefix caches 2,
+wired 32768 MB, speculation off). Baseline:
+`results/2026-09-29-v0.8.3-release-local-matrix-c1-c1`; new artifact:
+`results/2026-10-23-v0.9.0-phase55-local-matrix-c1-c1`.
+
+| Model | mean TTFT | mean total | median decode |
+| --- | --- | --- | --- |
+| GLM-4.7-Flash | 2616 → 2370 ms (-9.4%) | 12822 → 9958 ms (-22.3%) | 37.2 → 49.3 (+32.5%) |
+| Nemotron-3-Nano | 2816 → 2733 (-2.9%) | 17804 → 14192 (-20.3%) | 20.6 → 23.4 (+13.6%) |
+| Phi-4-mini-reasoning | 868 → 731 (-15.8%) | 5366 → 4212 (-21.5%) | 65.8 → 86.3 (+31.2%) |
+| Phi-4-reasoning-plus | 3804 → 2800 (-26.4%) | 16103 → 13994 (-13.1%) | 24.1 → 26.9 (+11.3%) |
+| gemma-4-12B | 2019 → 1697 (-15.9%) | 20210 → 18264 (-9.6%) | 16.3 → 18.1 (+10.7%) |
+| gemma-4-31B | 2895 → 2524 (-12.8%) | 29088 → 27181 (-6.6%) | 11.8 → 12.4 (+5.0%) |
+| Muse-Glimmer-30B | 4834 → 4812 (-0.4%) | 27894 → 26049 (-6.6%) | 13.0 → 14.4 (+10.1%) |
+| Nemotron-3.5-Lightning | 2084 → 2130 (+2.2%) | 14727 → 13931 (-5.4%) | 23.7 → 25.4 (+6.8%) |
+| Qwen3.6-27B | 4682 → 4656 (-0.6%) | 27683 → 25932 (-6.3%) | 13.1 → 13.8 (+5.4%) |
+| Qwen3.8-27B | 4941 → 4679 (-5.3%) | 30256 → 25421 (-16.0%) | 11.5 → 14.9 (+29.0%) |
+| Ternary-Bonsai-8B | 1925 → 1702 (-11.6%) | 5293 → 4580 (-13.5%) | 66.0 → 74.9 (+13.5%) |
+
+Eleven of eleven sessions succeed; no model regressed on mean total. GLM turn 3
+dropped 1557 → 875 ms and Phi-4-mini turn 2 dropped 647 → 154 ms, consistent
+with carried-prefix reuse. Qwen3.8 improved on the upstream decode/prefill work
+even though its VLM text-only turns still rebuild, so Phase 32 remains open on
+that row only.
+
+Gates: app `swift test` green (one unrelated `DetachedServerHandleTests`
+process-exit flake, passes in isolation); live `Qwen38MTPFactoryLoadTests` and
+`SessionCacheLiveTests` green (Qwen VLM rebuild recorded as a known issue);
+fork `xcodebuild test` at `0227d88` finished with 1180 tests and exactly one
+failure, the documented `BatchRuntimeTests.continuationStateStacksAlongBatch`
+baseline. The phase is complete.
+
+### Phase 55.8 c3 concurrency A/B (2026-10-23)
+
+The c1 matrix used `maxConcurrentInferenceSlots=1`. A c3 A/B against the
+deployed v0.8.3 binary showed that the carried `ChatSession` path does not
+batch: three independent sessions serialize and regress large models badly.
+
+| Model (c3) | v0.8.3 mean total / decode | ungated new | gated new |
+| --- | --- | --- | --- |
+| GLM-4.7-Flash | 20451 ms / 20.0 | 19294 / 21.2 | 20033 / 20.1 |
+| Phi-4-mini | 8320 / 48.5 | 9510 / 41.1 | 8181 / 48.9 |
+| gemma-4-31B | 50077 / 7.5 | 70538 / 4.1 | 43442 / 7.9 |
+| Qwen3.8-27B | 43366 / 8.0 | 79913 / 4.0 | 42382 / 8.4 |
+| Nemotron-3.5-Lightning | 23100 / 15.9 | 35127 / 8.6 | 23291 / 15.2 |
+
+The ungated row is a real regression (Qwen +84% total, gemma +41%, Nemotron
++52%). The fix is policy, not cache code: **carried sessions run only when the
+server is configured for one inference slot**; multi-slot servers stay on
+`BatchEngine`, which batches the three streams. Gated c3 is at parity or
+better on every row (`gemma` −13.2% total, `Qwen3.8` −2.3%, `Phi-4` −1.7%,
+`GLM` −2.0%, `Nemotron` +0.8% within noise). The c1 matrix above remains the
+carried-cache result because that server was started with one slot.
+
+### Post-Phase 55 upstream re-audit (2026-10-25)
+
+Upstream `ml-explore/mlx-swift-lm` advanced from `bb0d5b0` to **`991266a`**
+(2026-10-23, seven commits):
+
+- **#706** Qwen3VL attention masks after cache rotation — directly relevant to
+  the open Qwen VLM session-cache row.
+- **#710** clear the MLX buffer cache after each prefill chunk.
+- **#714** request-scoped generation observations in `ChatSession`.
+- **#702** switch to `MLXLogger`; **#718** schema-declared JSON property order;
+  **#721** TF32 test updates; **#719** scripted logits model.
+
+The fork pin lane merged `991266a` (`e864ade`) and then added the RecursiveSI
+Flint runtime (`36de524`). Official `mlx-swift-lm` still has **no Flint
+support**; the port is quarried from the MIT-licensed osaurus/MLX-LM lineage
+(`mlx_lm/models/flint.py`), adapted to the upstream cache/attention APIs:
+
+- `model_type: flint`, group-64 affine INT4 projections/experts + INT8
+  embeddings, learned per-head attention sinks, sliding/full layer mix.
+- Registered in `LLMTypeRegistry`; unit tests cover config decoding, cache
+  topology (full `KVCacheSimple`, sliding `RotatingKVCache`), and packed
+  `uint8` → `uint32` expert weights.
+- Live validation is pending the local `RecursiveSI/flint-int4` bundle being
+  complete; the download was stopped at 3.2 GB because it was redundant with
+  existing work and was not requested.
+
+App pin moves to `36de524` and the app is rebuilt/redeployed as date version
+`2026-10-25`. `mlx-swift` remains `0.32.3`; upstream LM still requires it.
 
 ### 2026-10-26 — Flint enablement (pins moved onto the 0.32.3 lane)
 
@@ -5384,95 +5475,3 @@ requires.
   Note the bundle version still reads `2110394`, because it comes from committed
   HEAD and this tree carries uncommitted work — do not use the version string to
   tell the two installs apart.
-
-### Non-goals / divergences that stay
-
-Upstream `bb0d5b0` still contains no BatchEngine, CacheCoordinator, SpecDec
-(DFlash/DFlash2/DDTree), or DiskCache. Keep the fork and keep these documented
-divergences: BatchEngine, CacheCoordinator, SpecDec/DFlash/DDTree,
-`Generation.reasoning` propagation, Nemotron `layers_block_type`, and
-`ToolCallFormat.closingStopStrings` + dialect resolution (still absent
-upstream). Drop the local Qwen MTP sanitize only after item 3 proves the factory
-loads the shipping sidecar.
-
-### Checklist
-
-- [ ] **0. Baseline.** Record the current package and fork gate results at
-      `14a57b4` (the two `AllowedToolOutputRouterTests` failures are expected
-      at the old pin; `c53d7d4` may fix them upstream — re-measure, do not
-      assume). Confirm `dflash2-foundation` tip is still `90bde27`.
-- [ ] **1. Fork advance.** Create a worktree from
-      `llmserverplus/mlx-swift-0.32.2` (`14a57b4`), **not** from `90bde27`.
-      Merge `ml-explore/mlx-swift-lm` `main` `bb0d5b0`. Bump the fork's
-      `mlx-swift` dependency to `0.32.3` (`1960120`). Preserve the divergences
-      above; take upstream Qwen 3.8 text/VLM/MTP and the checkpoint policy.
-      Resolve `Evaluate.swift`, `KVCache.swift`, `Qwen35*.swift`, and tool
-      parser conflicts by union, not by deleting fork behavior.
-      Push a new pin-lane branch (never rewrite or force-push an existing one).
-- [ ] **2. Package pin move.** Bump `Package.swift` + `Package.resolved` to the
-      merged fork SHA and `mlx-swift` `0.32.3`. Run `swift build`, `swift test`,
-      `swiftlint --strict`, `swiftformat --lint`.
-- [ ] **3. Delete `StandaloneMTPDrafterLoader`.** First live-load
-      `/Volumes/EnvoyUltra/models/mlx-community/Qwen3.8-27B-MTP-4bit` through
-      `MTPDrafterModelFactory` (the `qwen3_5_mtp` config and unprefixed
-      `fc.*`/`layers.*` keys must pass `Qwen35CheckpointPolicy`). Then delete
-      the loader, the `ModelDiscovery.isMTPDrafter` branch in
-      `MLXGenerationBackend.loadMTPDrafter`, and the loader-only tests. Add a
-      factory-path test that covers the unprefixed sidecar. Update PLAN item 1
-      of Phase 48 and AGENTS.
-- [ ] **4. Rebase Phase 53's WIP.** Apply `90bde27` onto the new pin lane,
-      keeping the product decision (undeclared calls surface to the client).
-      Drop the `PROBE` assertion, finish
-      `testQwen38ShellCallSurfacesThroughProcessor`, and re-capture the LLMChat
-      reasoning-span payload live. Do not close Phase 53 on the strength of
-      upstream's parser changes alone: upstream still treats reasoning spans as
-      protected text.
-- [ ] **5. Usage honesty.** Map `GenerateCompletionInfo.cachedPromptTokenCount`
-      to `cachedTokens` on the direct and BatchEngine paths (today the direct
-      path hardcodes `0`). Add `evictedTokenCount`, `reasoningTokenCount`, and
-      `answerTokenCount` to `GenerationRuntimeStats`. Test encode/decode and a
-      route-level `prompt_tokens_details.cached_tokens` assertion.
-- [ ] **6. Retarget Phase 32 (carried cache).** Adopt upstream
-      `ChatSession`/`PromptCacheReusePolicy` or the `generate(cache:state:)`
-      overload behind the existing session id, with a per-session token ledger.
-      Do not extend the fork's stub `CacheCoordinator` or add a parallel
-      `PrefixKVCacheStore`. Gate: repeat the 2026-09-13 2-turn measurement
-      (1542-token prompt, Qwen3.8-27B-4bit, isolated 5802, `max_tokens=1`) and
-      require turn 2 to prefill only the suffix (`cachedPromptTokenCount > 0`).
-      Expose the reused count in the usage chunk and request log.
-- [ ] **7. Optional, evidence-gated.** Local `logprobs` via
-      `LogProbabilityTokenLoopHandler` (non-speculative `TokenIterator` only;
-      reject logprobs when MTP/DFlash is active rather than silently ignoring),
-      KV-cache bytes from `KVCacheStatus.memoryBytes` in diagnostics, and
-      `suppress_tokens` exposure. Each needs a client-visible test before it
-      ships.
-- [ ] **8. Gates and release.** `Scripts/xcode-mlx.sh test` (stop 5801 first),
-      full local matrix on isolated 5802, live MTP/DFlash/Prism spot checks,
-      `results/` artifact, release notes, rollback pair recorded. Update the
-      Status pins, the 2026-10-22 audit entry, and AGENTS' MLX section.
-
-### Acceptance and handoff
-
-- [ ] Pins are exact and paired: `mlx-swift` `0.32.3` + fork merge of
-      `bb0d5b0`; every remaining divergence has a reason and exit condition.
-- [ ] `StandaloneMTPDrafterLoader` is gone and the shipping MTP sidecar loads
-      through the factory.
-- [ ] `swift build`, `swift test`, `swiftlint --strict`, `swiftformat --lint`,
-      and the live Xcode gate pass; the fork gate has no new failures beyond
-      the documented baseline.
-- [ ] Turn-2 prefix reuse is either measured and shipped or Phase 32 stays
-      open with the new evidence; `cached_tokens` no longer lies.
-- [ ] Phase 53 is closed with a live capture, or its remaining gap is recorded
-      with the exact payload.
-
-### Owned files
-
-`Package.swift`, `Package.resolved`, `Sources/Inference/MLXGenerationBackend.swift`,
-`Sources/Inference/GenerationTypes.swift`,
-`Sources/Inference/GenerationSessionManager.swift`,
-`Sources/Inference/GenerationRuntimeStatsMapping.swift`,
-`Sources/Inference/MLXService.swift`, `Sources/Inference/PrefixCache*.swift`,
-`Sources/Inference/StandaloneMTPDrafterLoader.swift` (delete),
-`Sources/LLMServerModels/GenerationRuntimeStats.swift`,
-`Sources/LLMServerModels/RequestLogEntry.swift`, route handlers/tests, `API.md`,
-`AGENTS.md`, `docs/`, and the fork's pin-lane branch.

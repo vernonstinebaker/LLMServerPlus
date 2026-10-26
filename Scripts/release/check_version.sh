@@ -2,9 +2,9 @@
 #
 # check_version.sh
 #
-# Verifies that git tag, commit, and Info.plist version agree.
+# Verifies that the commit date, commit, and Info.plist version agree.
 # Fails if the tree is dirty, git metadata is missing, or the
-# plist version doesn't match the git tag.
+# plist version doesn't match the commit date.
 #
 # Usage: Scripts/release/check_version.sh [<path-to-app>]
 #
@@ -21,15 +21,15 @@ if [[ -n "$DIRTY" ]]; then
 fi
 printf 'OK:   Working tree is clean\n'
 
-# Get git tag and commit
-TAG=$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || echo "")
+# Date version from the commit date and short commit
+VERSION=$(git -C "$ROOT" log -1 --format=%cs 2>/dev/null || echo "")
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "")
 
-if [[ -z "$TAG" ]]; then
-    printf 'FAIL: No git tag found\n' >&2
+if [[ -z "$VERSION" ]]; then
+    printf 'FAIL: No commit date found\n' >&2
     exit 1
 fi
-printf 'OK:   Git tag: %s\n' "$TAG"
+printf 'OK:   Date version: %s\n' "$VERSION"
 printf 'OK:   Git commit: %s\n' "$COMMIT"
 
 # If a path to an app bundle is provided, check Info.plist
@@ -44,11 +44,11 @@ if [[ -n "$APP" && -d "$APP" ]]; then
     PLIST_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST" 2>/dev/null || echo "")
     PLIST_BUILD=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null || echo "")
 
-    if [[ "$PLIST_VERSION" != "$TAG" ]]; then
-        printf 'FAIL: Plist version (%s) does not match git tag (%s)\n' "$PLIST_VERSION" "$TAG" >&2
+    if [[ "$PLIST_VERSION" != "$VERSION" ]]; then
+        printf 'FAIL: Plist version (%s) does not match commit date (%s)\n' "$PLIST_VERSION" "$VERSION" >&2
         exit 1
     fi
-    printf 'OK:   Plist version matches tag: %s\n' "$PLIST_VERSION"
+    printf 'OK:   Plist version matches commit date: %s\n' "$PLIST_VERSION"
 
     if [[ "$PLIST_BUILD" != "$COMMIT" ]]; then
         printf 'FAIL: Plist build (%s) does not match commit (%s)\n' "$PLIST_BUILD" "$COMMIT" >&2

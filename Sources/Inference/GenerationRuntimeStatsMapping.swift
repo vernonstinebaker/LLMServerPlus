@@ -28,7 +28,11 @@ extension GenerationRuntimeStats {
             acceptanceRate: acceptanceRate,
             meanAcceptedPerRound: meanAccepted,
             roundCount: telemetry?.roundCount,
-            blockSize: blockSize
+            blockSize: blockSize,
+            cachedPromptTokens: info.cachedPromptTokenCount,
+            evictedTokens: info.evictedTokenCount,
+            reasoningTokens: info.reasoningTokenCount,
+            answerTokens: info.answerTokenCount
         )
     }
 }

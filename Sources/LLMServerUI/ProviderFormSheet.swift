@@ -3,12 +3,13 @@ import SwiftUI
 
 public struct ProviderFormSheet: View {
     let editing: RemoteProviderConfig?
-    let onSave: (String, String, String, [String: String], Bool) async throws -> Void
+    let onSave: (String, String, String, [String: String], [String: String], Bool) async throws -> Void
 
     @State private var name: String
     @State private var baseURL: String
     @State private var apiKey: String
     @State private var envEntries: [EnvEntry]
+    @State private var headerEntries: [EnvEntry]
     @State private var enabled: Bool
     @State private var isSaving = false
     @State private var saveError: String?
@@ -17,7 +18,7 @@ public struct ProviderFormSheet: View {
 
     public init(
         editing: RemoteProviderConfig?,
-        onSave: @escaping (String, String, String, [String: String], Bool) async throws -> Void
+        onSave: @escaping (String, String, String, [String: String], [String: String], Bool) async throws -> Void
     ) {
         self.editing = editing
         self.onSave = onSave
@@ -28,6 +29,10 @@ public struct ProviderFormSheet: View {
             EnvEntry(key: $0.key, value: $0.value)
         }
         _envEntries = State(initialValue: existingEntries)
+        let existingHeaders = (editing?.headers ?? [:]).sorted { $0.key < $1.key }.map {
+            EnvEntry(key: $0.key, value: $0.value)
+        }
+        _headerEntries = State(initialValue: existingHeaders)
         _enabled = State(initialValue: editing?.enabled ?? true)
     }
 
@@ -37,6 +42,10 @@ public struct ProviderFormSheet: View {
 
     private var envDict: [String: String] {
         Dictionary(uniqueKeysWithValues: envEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
+    }
+
+    private var headerDict: [String: String] {
+        Dictionary(uniqueKeysWithValues: headerEntries.filter { !$0.key.isEmpty }.map { ($0.key, $0.value) })
     }
 
     public var body: some View {
@@ -97,6 +106,36 @@ public struct ProviderFormSheet: View {
                         }
                     }
 
+                    SettingsDivider()
+
+                    SettingsSubsection(label: "HTTP Headers") {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach($headerEntries) { $entry in
+                                KeyValueRow(
+                                    key: $entry.key,
+                                    value: $entry.value,
+                                    keyPlaceholder: "header-name",
+                                    valuePlaceholder: "value",
+                                    onRemove: { headerEntries.removeAll { $0.id == entry.id } }
+                                )
+                            }
+
+                            Button {
+                                headerEntries.append(EnvEntry(key: "", value: ""))
+                            } label: {
+                                Label("Add Header", systemImage: "plus.circle")
+                            }
+                            .buttonStyle(.plain)
+                            .foregroundStyle(Color.accentColor)
+
+                            Text(
+                                "Extra headers sent on every request to this provider. Removing a row deletes that header; leave a stored value empty to keep it."
+                            )
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+
                     if let error = saveError {
                         Text(error)
                             .foregroundStyle(.red)
@@ -116,7 +155,7 @@ public struct ProviderFormSheet: View {
                             isSaving = true
                             saveError = nil
                             do {
-                                try await onSave(name, baseURL, apiKey, envDict, enabled)
+                                try await onSave(name, baseURL, apiKey, envDict, headerDict, enabled)
                                 dismiss()
                             } catch {
                                 saveError = error.localizedDescription

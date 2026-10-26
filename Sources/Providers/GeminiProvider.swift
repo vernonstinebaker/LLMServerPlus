@@ -5,6 +5,7 @@ public struct GeminiProvider: ProviderService {
     public let providerName: String
     private let baseURL: String
     private let apiKey: String
+    private let customHeaders: [String: String]
     private let chatTransport: any HTTPTransport
     private let modelListTransport: any HTTPTransport
 
@@ -12,12 +13,14 @@ public struct GeminiProvider: ProviderService {
         baseURL: String,
         apiKey: String,
         name: String = "gemini",
+        headers: [String: String] = [:],
         transport: (any HTTPTransport)? = nil,
         modelListTransport: (any HTTPTransport)? = nil
     ) {
         providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
+        customHeaders = headers
         chatTransport = transport ?? URLSession.makePooledSession()
         self.modelListTransport = modelListTransport ?? transport ?? URLSession.makeModelListSession()
     }
@@ -36,6 +39,9 @@ public struct GeminiProvider: ProviderService {
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
+        for (header, value) in customHeaders {
+            request.setValue(value, forHTTPHeaderField: header)
+        }
 
         let (data, response) = try await modelListTransport.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -73,6 +79,9 @@ public struct GeminiProvider: ProviderService {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        for (header, value) in customHeaders {
+            request.setValue(value, forHTTPHeaderField: header)
+        }
         request.timeoutInterval = 120
         return request
     }
@@ -137,8 +146,8 @@ public struct GeminiProvider: ProviderService {
     ) async throws {
         var lastFinishReason: String?
         for try await line in lineStream {
-            guard let payload = SSELineParser.payload(from: line) else { continue }
             guard
+                let payload = SSELineParser.payload(from: line),
                 let chunk = try? JSONCoding.decode(
                     GeminiModels.GenerateContentResponse.self, from: payload
                 ) else { continue }
@@ -209,8 +218,8 @@ public struct GeminiProvider: ProviderService {
         var lastFinishReason: String?
         var emittedToolCalls = false
         for try await line in lineStream {
-            guard let payload = SSELineParser.payload(from: line) else { continue }
             guard
+                let payload = SSELineParser.payload(from: line),
                 let chunk = try? JSONCoding.decode(
                     GeminiModels.GenerateContentResponse.self, from: payload
                 ) else { continue }

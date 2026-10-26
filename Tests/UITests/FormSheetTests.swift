@@ -77,7 +77,7 @@ struct MCPServerFormSheetTests {
 struct ProviderFormSheetTests {
     @Test("ProviderFormSheet can be created in add mode")
     func createInAddMode() {
-        _ = ProviderFormSheet(editing: nil) { _, _, _, _, _ in }
+        _ = ProviderFormSheet(editing: nil) { _, _, _, _, _, _ in }
     }
 
     @Test("ProviderFormSheet can be created in edit mode")
@@ -88,7 +88,7 @@ struct ProviderFormSheetTests {
             apiKey: "sk-or-test",
             enabled: true
         )
-        _ = ProviderFormSheet(editing: config) { _, _, _, _, _ in }
+        _ = ProviderFormSheet(editing: config) { _, _, _, _, _, _ in }
     }
 
     @Test("ProviderFormSheet can be created in edit mode with env variables")
@@ -99,6 +99,18 @@ struct ProviderFormSheetTests {
             env: ["OPENROUTER_API_KEY": ""],
             enabled: true
         )
-        _ = ProviderFormSheet(editing: config) { _, _, _, _, _ in }
+        _ = ProviderFormSheet(editing: config) { _, _, _, _, _, _ in }
+    }
+
+    @Test("ProviderFormSheet prefills stored headers for editing")
+    func createInEditModeWithHeaders() {
+        let config = RemoteProviderConfig(
+            name: "opencode",
+            baseURL: "http://127.0.0.1:5801/v1",
+            headers: ["x-opencode-session": ""],
+            enabled: true
+        )
+        _ = ProviderFormSheet(editing: config) { _, _, _, _, _, _ in }
+        #expect(Array(config.headers.keys) == ["x-opencode-session"])
     }
 }

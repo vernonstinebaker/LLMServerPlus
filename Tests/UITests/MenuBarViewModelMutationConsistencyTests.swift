@@ -34,6 +34,31 @@ struct MenuBarViewModelMutationConsistencyTests {
         #expect(viewModel.config.port == 18091)
     }
 
+    @Test("provider custom headers round-trip through upsert, Save Settings, and disk")
+    func providerHeadersSurviveSaveSettings() async throws {
+        let store = InMemoryAppStateStore()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        try await viewModel.upsertProvider(
+            name: "opencode",
+            baseURL: "http://127.0.0.1:5801/v1",
+            apiKey: "sk-1",
+            env: [:],
+            headers: ["x-opencode-session": "llmserverplus"],
+            enabled: true
+        )
+        try await viewModel.saveSettings()
+
+        let stored = try store.loadConfig()
+        #expect(stored.providers.first?.headers == ["x-opencode-session": "llmserverplus"])
+        #expect(viewModel.config.providers.first?.headers == ["x-opencode-session": "llmserverplus"])
+        #expect(viewModel.editableConfig.providers.first?.headers == ["x-opencode-session": "llmserverplus"])
+    }
+
     @Test("provider remove then Save Settings does not resurrect the provider")
     func providerRemovalSurvivesSaveSettings() async throws {
         let store = InMemoryAppStateStore()

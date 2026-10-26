@@ -88,4 +88,77 @@ struct RemoteProviderConfigTests {
 
         #expect(config.resolvedAPIKey(environment: [:]) == "inline-secret")
     }
+
+    @Test("headers decode to an empty map when absent")
+    func headersDefaultToEmpty() throws {
+        let json = Data(#"{"name":"openai","baseURL":"https://api.openai.com/v1"}"#.utf8)
+        let config = try JSONDecoder().decode(RemoteProviderConfig.self, from: json)
+        #expect(config.headers.isEmpty)
+    }
+
+    @Test("headers round-trip through Codable")
+    func headersRoundTrip() throws {
+        let config = RemoteProviderConfig.custom(
+            name: "OpenCode Go",
+            baseURL: "https://opencode.ai/inference/go/v1",
+            apiKey: "oc_sk_test",
+            headers: ["x-opencode-session": "llmserverplus", "X-Custom": "value"]
+        )
+        let decoded = try JSONDecoder().decode(
+            RemoteProviderConfig.self,
+            from: JSONEncoder().encode(config)
+        )
+        #expect(decoded.headers == config.headers)
+    }
+
+    @Test("redacted hides stored header values but keeps keys")
+    func redactedHidesHeaderValues() {
+        let config = RemoteProviderConfig.custom(
+            name: "OpenCode Go",
+            baseURL: "https://opencode.ai/inference/go/v1",
+            apiKey: "oc_sk_test",
+            headers: ["x-opencode-session": "llmserverplus"]
+        )
+        let redacted = config.redacted()
+        #expect(redacted.headers == ["x-opencode-session": ""])
+        #expect(redacted.apiKey == nil)
+        #expect(redacted.hasInlineAPIKey)
+    }
+
+    @Test("upsert keeps stored headers when the incoming map is empty")
+    func mergingKeepsStoredHeadersWhenIncomingEmpty() {
+        let existing = RemoteProviderConfig.custom(
+            name: "OpenCode Go",
+            baseURL: "https://opencode.ai/inference/go/v1",
+            apiKey: "stored-key",
+            headers: ["x-opencode-session": "stored-session"]
+        )
+        let incoming = RemoteProviderConfig(
+            name: "OpenCode Go",
+            baseURL: "https://opencode.ai/inference/go/v1",
+            apiKey: nil,
+            env: [:],
+            headers: [:]
+        )
+        let merged = incoming.mergingSecrets(from: existing)
+        #expect(merged.headers == ["x-opencode-session": "stored-session"])
+        #expect(merged.apiKey == "stored-key")
+    }
+
+    @Test("upsert inherits stored values for empty header entries")
+    func mergingInheritsEmptyHeaderValues() {
+        let existing = RemoteProviderConfig.custom(
+            name: "OpenCode Go",
+            baseURL: "https://opencode.ai/inference/go/v1",
+            apiKey: "stored-key",
+            headers: ["x-opencode-session": "stored-session", "X-Old": "old"]
+        )
+        let incoming = RemoteProviderConfig(
+            name: "OpenCode Go",
+            baseURL: "https://opencode.ai/inference/go/v1",
+            headers: ["x-opencode-session": "", "X-New": "new"]
+        )
+        let merged = incoming.mergingSecrets(from: existing)
+        #expect(merged.headers == ["x-opencode-session": "stored-session", "X-New": "new"])
+    }
 }

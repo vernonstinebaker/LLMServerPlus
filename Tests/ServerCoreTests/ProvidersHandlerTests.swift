@@ -49,6 +49,17 @@ struct ProvidersHandlerTests {
         #expect(received?.providers.first?.name == "openai")
     }
 
+    @Test("POST provider response never echoes the stored API key")
+    func upsertProviderResponseRedactsKey() async {
+        let config = ServerConfig(providers: [])
+        let handler = ProvidersHandler(currentConfig: { config }, mutate: { new in new })
+        let body = #"{"name":"openai","baseURL":"https://api.openai.com","apiKey":"sk-secret","enabled":true}"#
+        let (status, response) = await handler.handleUpsert(body: body.data(using: .utf8))
+        #expect(status.code == 200)
+        #expect(!response.contains("sk-secret"))
+        #expect(response.contains("\"hasInlineAPIKey\":true"))
+    }
+
     @Test("POST provider replaces existing provider with same name")
     func upsertProviderReplaces() async {
         let existing = RemoteProviderConfig(name: "openai", baseURL: "https://old.openai.com")
@@ -245,6 +256,19 @@ struct ProvidersHandlerTests {
         let openAIRequest = try #require(ProvidersHandler.probeRequest(for: openAIProvider))
         #expect(openAIRequest.url?.absoluteString == "https://relay.example.com/v1/models")
         #expect(openAIRequest.value(forHTTPHeaderField: "Authorization") == "Bearer ok-1")
+    }
+
+    @Test("probe request forwards configured custom headers")
+    func probeRequestForwardsCustomHeaders() throws {
+        let provider = RemoteProviderConfig(
+            name: "OpenCode Go",
+            baseURL: "https://opencode.ai/inference/go/v1",
+            apiKey: "oc_sk_test",
+            headers: ["x-opencode-session": "llmserverplus"]
+        )
+        let request = try #require(ProvidersHandler.probeRequest(for: provider))
+        #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "llmserverplus")
+        #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer oc_sk_test")
     }
 
     @Test("probe classification marks only 2xx healthy with distinct errors")

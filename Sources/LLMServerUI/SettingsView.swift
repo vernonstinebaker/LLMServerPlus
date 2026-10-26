@@ -935,13 +935,14 @@ public struct SettingsView: View {
             }
         }
         .sheet(isPresented: $showProviderSheet) {
-            ProviderFormSheet(editing: editingProvider) { name, baseURL, apiKey, env, enabled in
+            ProviderFormSheet(editing: editingProvider) { name, baseURL, apiKey, env, headers, enabled in
                 try await viewModel.upsertProvider(
                     editingName: editingProvider?.name,
                     name: name,
                     baseURL: baseURL,
                     apiKey: apiKey,
                     env: env,
+                    headers: headers,
                     enabled: enabled
                 )
             }

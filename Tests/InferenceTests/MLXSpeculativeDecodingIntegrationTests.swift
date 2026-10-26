@@ -35,10 +35,10 @@ struct MLXSpeculativeDecodingIntegrationTests {
             return
         }
         // Official Qwen3.6 DFlash is the current pair; skip when the drafter is not on disk.
-        guard FileManager.default.fileExists(atPath: targetModelPath) else {
-            return
-        }
-        guard FileManager.default.fileExists(atPath: drafterModelPath) else {
+        guard
+            FileManager.default.fileExists(atPath: targetModelPath),
+            FileManager.default.fileExists(atPath: drafterModelPath) else
+        {
             return
         }
 
@@ -77,13 +77,10 @@ struct MLXSpeculativeDecodingIntegrationTests {
 
     @Test("split MTP sidecar generates through MLXGenerationBackend", .timeLimit(.minutes(10)))
     func splitMTPSidecarGenerates() async throws {
-        guard runtimeTestsEnabled else {
-            return
-        }
-        guard FileManager.default.fileExists(atPath: mtpTargetModelPath) else {
-            return
-        }
-        guard FileManager.default.fileExists(atPath: mtpDrafterModelPath) else {
+        guard
+            runtimeTestsEnabled, FileManager.default.fileExists(atPath: mtpTargetModelPath),
+            FileManager.default.fileExists(atPath: mtpDrafterModelPath) else
+        {
             return
         }
 

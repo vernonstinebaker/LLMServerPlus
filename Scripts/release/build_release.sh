@@ -7,7 +7,6 @@
 # or unsigned nested code.
 #
 # Prerequisites:
-#   - xcodegen installed (brew install xcodegen)
 #   - Apple Developer ID Application certificate in keychain
 #   - Environment variables (or ReleaseSigning.local.xcconfig):
 #     CODE_SIGN_IDENTITY, DEVELOPMENT_TEAM
@@ -69,13 +68,9 @@ TAG=$(git -C "$ROOT" describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || ec
 COMMIT=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "unknown")
 printf 'Building release %s (commit %s)\n' "$TAG" "$COMMIT"
 
-# Ensure project is generated
 if [[ ! -d "$PROJECT_PATH" ]]; then
-    if ! command -v xcodegen >/dev/null 2>&1; then
-        printf 'xcodegen is not installed. Run: brew install xcodegen\n' >&2
-        exit 1
-    fi
-    (cd "$ROOT" && xcodegen generate >/dev/null)
+    printf 'Missing %s — the Xcode project is committed to the repo.\n' "$PROJECT_PATH" >&2
+    exit 1
 fi
 
 # Build archive

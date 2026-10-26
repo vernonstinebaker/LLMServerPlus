@@ -642,10 +642,8 @@ private func pollStatus(channel: NIOAsyncTestingChannel, timeoutMs: Int = 1000) 
     let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
     while ContinuousClock.now < deadline {
         try await Task.sleep(nanoseconds: 5_000_000)
-        if let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
-            if case let .head(head) = part {
-                return head.status
-            }
+        if let part = try await channel.readOutbound(as: HTTPServerResponsePart.self), case let .head(head) = part {
+            return head.status
         }
     }
     return nil

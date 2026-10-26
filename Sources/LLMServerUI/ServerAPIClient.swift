@@ -221,8 +221,9 @@ public enum ServerAPIClient {
     }
 
     private static func loadRemoteModelCount(config: ServerConfig) async -> Int {
-        guard config.providers.contains(where: \.enabled) else { return 0 }
-        guard let url = config.localURL(path: "/models/remote/health") else { return 0 }
+        guard
+            config.providers.contains(where: \.enabled),
+            let url = config.localURL(path: "/models/remote/health") else { return 0 }
         let request = config.authorizedRequest(url: url, timeoutInterval: 10)
         guard
             let (data, response) = try? await URLSession.shared.data(for: request),

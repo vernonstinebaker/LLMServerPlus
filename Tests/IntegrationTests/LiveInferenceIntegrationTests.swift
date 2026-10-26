@@ -624,11 +624,10 @@ struct LiveInferenceIntegrationTests {
     }
 
     private func processPort(for process: Process) -> Int? {
-        guard process.isRunning, let args = process.arguments else {
-            return nil
-        }
-
-        guard let portIndex = args.firstIndex(of: "--port"), portIndex + 1 < args.count else {
+        guard
+            process.isRunning, let args = process.arguments, let portIndex = args.firstIndex(of: "--port"),
+            portIndex + 1 < args.count else
+        {
             return nil
         }
 

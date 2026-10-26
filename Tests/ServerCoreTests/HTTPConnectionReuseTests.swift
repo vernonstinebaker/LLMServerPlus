@@ -255,10 +255,8 @@ private func readHead(
     let deadline = ContinuousClock.now + .milliseconds(timeoutMs)
     while ContinuousClock.now < deadline {
         try await Task.sleep(for: .milliseconds(5))
-        if let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
-            if case let .head(head) = part {
-                return head
-            }
+        if let part = try await channel.readOutbound(as: HTTPServerResponsePart.self), case let .head(head) = part {
+            return head
         }
     }
     return nil

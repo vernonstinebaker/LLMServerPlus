@@ -120,13 +120,7 @@ public struct AnthropicHandler {
                     model: request.model,
                     usage: .init(inputTokens: 0, outputTokens: 0)
                 )
-            ), context: context, eventLoop: eventLoop) else
-        {
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return Self.zeroUsage
-        }
-
-        guard
+            ), context: context, eventLoop: eventLoop),
             SSEStream.writeChunk(AnthropicModels.StreamEvent.ContentBlockStartEvent(
                 type: "content_block_start",
                 index: 0,

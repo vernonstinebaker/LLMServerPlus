@@ -42,6 +42,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var batchEngines: [String: BatchEngine] = [:]
     private var mtpDrafters: [String: MTPDrafterContainer] = [:]
     private var didRegisterMTPTypes = false
+    private var didRegisterVLMMTPTypes = false
     private var loadingTasks: [String: Task<ModelEntry, Error>] = [:]
     private var cachedConfig: RuntimeConfig?
     private var lastUsedAt: [String: Date] = [:]
@@ -58,6 +59,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let compiledDecodeMultiSlotEnabled: Bool
     private let kvCachePolicy: KVCachePolicy
     private let prefixCachePolicy: PrefixCachePolicy
+    private let sessionCache: SessionCache
     private let runtimeOverrides: RuntimeConfig.Overrides
 
     public init(
@@ -78,6 +80,9 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.compiledDecodeMultiSlotEnabled = compiledDecodeMultiSlotEnabled
         self.kvCachePolicy = kvCachePolicy
         self.prefixCachePolicy = prefixCachePolicy
+        sessionCache = SessionCache(
+            maxEntries: prefixCachePolicy.maxPrefixCachesPerModel
+        )
         let effectiveStreamMode = runtimeOverrides.streamMode ?? streamMode
         self.runtimeOverrides = RuntimeConfig.Overrides(
             topP: runtimeOverrides.topP,
@@ -98,6 +103,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         idleEvictionTasks.removeValue(forKey: name)
         lastUsedAt.removeValue(forKey: name)
         clearCacheCoordinator(for: name)
+        await sessionCache.clearModel(name)
         modelCache.removeValue(forKey: name)
         loadingTasks[name]?.cancel()
         loadingTasks.removeValue(forKey: name)
@@ -151,6 +157,9 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
         if !enginesToShutdown.isEmpty {
             try? await Task.sleep(nanoseconds: 150_000_000)
+        }
+        for modelName in unloaded {
+            await sessionCache.clearModel(modelName)
         }
         cachedConfig = nil
         purgeGPU()
@@ -275,6 +284,9 @@ public actor MLXGenerationBackend: GenerationBackend {
             enableCompiledBatchDecode: shouldEnableCompiledBatchDecode()
         )
         genParams.extraStopStrings = batchStopSeqs
+        // Product decision: an undeclared call is delivered to the client as a
+        // structured tool call. The library default stays reject-undeclared.
+        genParams.toolCallPolicy = ToolCallPolicy(authorization: .surfaceToClient)
         #if DEBUG || ENABLE_TESTING
             lastAppliedDraftStrategy = nil
         #endif
@@ -315,11 +327,33 @@ public actor MLXGenerationBackend: GenerationBackend {
             )
         }
 
-        // Session-carried prefix reuse (historical Phase 32) is disabled for
-        // production requests: the carried route never improved turn-2 TTFT
-        // and its cache/ledger relation is not proven safe. The vMLX
-        // CacheCoordinator inside the BatchEngine remains the only prefix reuse
-        // path. `prepare` transfers the non-Sendable input into the engine.
+        // Plain text requests with a client session id carry the previous
+        // turn's KV cache through ChatSession. Tools, MTP/DFlash, thinking
+        // budgets, and media keep their existing paths.
+        let hasMedia = messages.contains {
+            !$0.images.isEmpty || !$0.videos.isEmpty || !$0.audios.isEmpty
+        }
+        // ChatSession carries the cache but does not batch. Keep it on
+        // single-slot servers; multi-slot servers stay on BatchEngine, which
+        // is materially faster under concurrency (c3 matrix 2026-10-23).
+        if
+            maxConcurrentInferenceSlots == 1,
+            let sessionId = parameters.sessionId, !sessionId.isEmpty,
+            mappedStrategy == nil, mtpBlockSize == nil, !hasMedia
+        {
+            let key = SessionCache.key(modelName: modelName, sessionId: sessionId)
+            nonisolated(unsafe) let sessionMessages = messages
+            if let sessionStream = await sessionCache.stream(
+                key: key,
+                container: container,
+                incoming: sessionMessages,
+                parameters: genParams,
+                additionalContext: thinkingContext
+            ) {
+                return streamSessionEvents(sessionStream, key: key)
+            }
+        }
+
         nonisolated(unsafe) let fullInput = MLXLMCommon.UserInput(
             chat: messages,
             processing: .init(),
@@ -442,6 +476,46 @@ public actor MLXGenerationBackend: GenerationBackend {
     /// owns both the forwarding task and the upstream generation task: when
     /// the consumer stops or is cancelled, both are cancelled so no
     /// generation outlives its consumer.
+    static func usageCounts(
+        from info: GenerateCompletionInfo
+    ) -> (promptTokens: Int, completionTokens: Int, cachedTokens: Int) {
+        (
+            info.totalPromptTokenCount,
+            info.generationTokenCount,
+            info.cachedPromptTokenCount
+        )
+    }
+
+    private static func runtimeEvents(from event: Generation) -> [ModelRuntimeEvent] {
+        switch event {
+        case let .chunk(text):
+            return [.tokens(text)]
+        case let .reasoning(text):
+            return [.reasoning(text)]
+        case let .toolCall(tc):
+            let argsData = try? JSONSerialization
+                .data(withJSONObject: tc.function.arguments.mapValues { $0.anyValue })
+            let argsJSON = argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            return [.toolInvocation(name: tc.function.name, argsJSON: argsJSON)]
+        case let .rejectedToolCall(rejection):
+            return [.rejectedToolCall(
+                reason: rejection.reason.rawValue,
+                toolName: rejection.toolName
+            )]
+        case let .info(info):
+            let usage = Self.usageCounts(from: info)
+            return [
+                .usage(
+                    promptTokens: usage.promptTokens,
+                    completionTokens: usage.completionTokens,
+                    cachedTokens: usage.cachedTokens,
+                    loopDetected: false
+                ),
+                .generationStats(GenerationRuntimeStats(info: info))
+            ]
+        }
+    }
+
     private func streamRuntimeEvents(
         from genStream: AsyncStream<Generation>,
         generationTask: Task<Void, Never>? = nil
@@ -449,29 +523,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let forwardTask = Task {
             for await event in genStream {
-                switch event {
-                case let .chunk(text):
-                    continuation.yield(.tokens(text))
-                case let .reasoning(text):
-                    continuation.yield(.reasoning(text))
-                case let .toolCall(tc):
-                    let argsData = try? JSONSerialization
-                        .data(withJSONObject: tc.function.arguments.mapValues { $0.anyValue })
-                    let argsJSON = argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
-                    continuation.yield(.toolInvocation(name: tc.function.name, argsJSON: argsJSON))
-                case let .rejectedToolCall(rejection):
-                    continuation.yield(.rejectedToolCall(
-                        reason: rejection.reason.rawValue,
-                        toolName: rejection.toolName
-                    ))
-                case let .info(info):
-                    continuation.yield(.usage(
-                        promptTokens: info.promptTokenCount,
-                        completionTokens: info.generationTokenCount,
-                        cachedTokens: 0,
-                        loopDetected: false
-                    ))
-                    continuation.yield(.generationStats(GenerationRuntimeStats(info: info)))
+                for mapped in Self.runtimeEvents(from: event) {
+                    if case .terminated = continuation.yield(mapped) {
+                        break
+                    }
                 }
             }
             continuation.finish()
@@ -480,6 +535,35 @@ public actor MLXGenerationBackend: GenerationBackend {
             forwardTask.cancel()
             generationTask?.cancel()
         }
+        return output
+    }
+
+    private func streamSessionEvents(
+        _ stream: AsyncThrowingStream<Generation, Error>,
+        key: String
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        let forwardTask = Task {
+            var assistantText = ""
+            do {
+                for try await event in stream {
+                    if case let .chunk(text) = event {
+                        assistantText += text
+                    }
+                    for mapped in Self.runtimeEvents(from: event) {
+                        if case .terminated = continuation.yield(mapped) {
+                            break
+                        }
+                    }
+                }
+                await sessionCache.finish(key: key, assistantText: assistantText)
+                continuation.finish()
+            } catch {
+                await sessionCache.fail(key: key)
+                continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { @Sendable _ in forwardTask.cancel() }
         return output
     }
 
@@ -492,16 +576,20 @@ public actor MLXGenerationBackend: GenerationBackend {
             return existing
         }
         let drafterURL = URL(fileURLWithPath: modelPath)
+        let targetIsVision = isVisionModel(at: URL(fileURLWithPath: targetPath))
         let container: MTPDrafterContainer
-        if ModelDiscovery().isMTPDrafter(at: drafterURL) {
-            container = try StandaloneMTPDrafterLoader.loadContainer(
+        if targetIsVision {
+            if !didRegisterVLMMTPTypes {
+                await Qwen35VLMMTPRegistration.register()
+                didRegisterVLMMTPTypes = true
+            }
+            container = try await MTPDrafterModelFactory.visionLanguage.loadContainer(
                 from: drafterURL,
-                targetDirectory: URL(fileURLWithPath: targetPath)
+                using: #huggingFaceTokenizerLoader()
             )
         } else {
             if !didRegisterMTPTypes {
                 await Qwen35TextMTPRegistration.register()
-                await Qwen35VLMMTPRegistration.register()
                 didRegisterMTPTypes = true
             }
             container = try await MTPDrafterModelFactory.shared.loadContainer(
@@ -707,6 +795,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             var enginesToShutdown: [BatchEngine] = []
             for modelName in lruNames {
                 clearCacheCoordinator(for: modelName)
+                await sessionCache.clearModel(modelName)
                 modelCache.removeValue(forKey: modelName)
                 if let engine = batchEngines[modelName] {
                     enginesToShutdown.append(engine)
@@ -759,6 +848,7 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     private func evictCachedModel(_ modelName: String) async {
         clearCacheCoordinator(for: modelName)
+        await sessionCache.clearModel(modelName)
         modelCache.removeValue(forKey: modelName)
         if let engine = batchEngines[modelName] {
             await engine.shutdown()
@@ -1041,6 +1131,26 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         func _testLastAppliedDraftStrategy() -> DraftStrategy? {
             lastAppliedDraftStrategy
+        }
+
+        func _testLastSessionReuse() async -> Bool {
+            await sessionCache.debugLastReuse()
+        }
+
+        func _testLastSessionHistoryCount() async -> Int {
+            await sessionCache.debugLastHistoryCount()
+        }
+
+        func _testLastSessionOutcome() async -> String {
+            await sessionCache.debugLastOutcome()
+        }
+
+        func _testSessionHistory(modelName: String, sessionId: String) async
+            -> [SessionMessageSignature]
+        {
+            await sessionCache.debugHistory(
+                key: SessionCache.key(modelName: modelName, sessionId: sessionId)
+            )
         }
 
         func _testSimulateCompletedGeneration(

@@ -138,6 +138,7 @@ let package = Package(
                 .product(name: "MLXNN", package: "mlx-swift"),
                 .product(name: "MLXLMCommon", package: "vmlx-swift-lm"),
                 .product(name: "MLXLLM", package: "vmlx-swift-lm"),
+                .product(name: "MLXHuggingFace", package: "vmlx-swift-lm"),
                 .product(name: "MLXEmbedders", package: "vmlx-swift-lm"),
                 .product(name: "Tokenizers", package: "swift-transformers")
             ],

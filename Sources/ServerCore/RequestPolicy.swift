@@ -37,10 +37,11 @@ enum RequestPolicy {
         let path = Router.normalize(head.uri)
         guard !publicPaths.contains(path) else { return nil }
 
-        if config.trustLoopback, let remoteAddress, let ipAddress = remoteAddress.ipAddress {
-            if ipAddress == "127.0.0.1" || ipAddress == "::1" {
-                return nil
-            }
+        if
+            config.trustLoopback, let remoteAddress, let ipAddress = remoteAddress.ipAddress,
+            ipAddress == "127.0.0.1" || ipAddress == "::1"
+        {
+            return nil
         }
 
         let authHeader = head.headers.first(name: "Authorization") ?? ""

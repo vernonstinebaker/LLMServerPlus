@@ -45,14 +45,29 @@ struct ToolingConfigTests {
 
     @Test("Xcode UI target does not depend on Providers")
     func xcodeUITargetOmitsProviders() throws {
-        let yaml = try String(contentsOf: repositoryRoot().appendingPathComponent("project.yml"), encoding: .utf8)
-        let uiRange = try #require(yaml.range(of: "  LLMServerPlusUI:"))
-        let testsRange = try #require(yaml.range(of: "  LLMServerPlusUITests:"))
-        let uiSection = yaml[uiRange.lowerBound ..< testsRange.lowerBound]
-        #expect(!uiSection.contains("product: Providers"))
-        #expect(yaml.contains("MACOSX_DEPLOYMENT_TARGET: \"26.0\""))
-        #expect(yaml.contains("SWIFT_VERSION: \"6.2\""))
-        #expect(!yaml.contains("deploymentTarget:\n    macOS: \"15.0\""))
+        let project = try String(
+            contentsOf: repositoryRoot().appendingPathComponent("LLMServerPlus.xcodeproj/project.xcproj"),
+            encoding: .utf8
+        )
+        let uiMarker = try #require(project.range(of: "\"name\": \"LLMServerPlusUI\""))
+        // Top-level target names sit at a fixed indent; the first one after the
+        // UI marker ends the UI target block.
+        let nextTarget = project.range(
+            of: "\n      \"name\": \"",
+            range: uiMarker.upperBound ..< project.endIndex
+        )
+        let uiSection = project[uiMarker.upperBound ..< (nextTarget?.lowerBound ?? project.endIndex)]
+
+        #expect(!uiSection.contains("\"product-name\": \"Providers\""))
+        // Control: the CLI target does link Providers, so the probe above is
+        // capable of detecting it.
+        let cliMarker = try #require(project.range(of: "\"name\": \"llmserverplus\""))
+        let cliSection = project[cliMarker.upperBound ..< (nextTarget?.lowerBound ?? project.endIndex)]
+        #expect(cliSection.contains("\"product-name\": \"Providers\""))
+
+        #expect(project.contains("\"MACOSX_DEPLOYMENT_TARGET\": \"26.0\""))
+        #expect(project.contains("\"SWIFT_VERSION\": \"6.2\""))
+        #expect(!project.contains("\"MACOSX_DEPLOYMENT_TARGET\": \"15.0\""))
     }
 
     @Test("RequestHandler still dispatches settings PUT and PATCH")

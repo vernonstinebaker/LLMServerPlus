@@ -22,19 +22,10 @@ set -- "${ARGS[@]+"${ARGS[@]}"}"
 SWIFTPM_CONFIGURATION="$(printf '%s' "$CONFIGURATION" | tr '[:upper:]' '[:lower:]')"
 
 ensure_project() {
-  if [[ -d "$PROJECT_PATH" ]]; then
-    return
-  fi
-
-  if ! command -v xcodegen >/dev/null 2>&1; then
-    printf 'Missing %s and xcodegen is not installed. Run `brew install xcodegen` and `xcodegen generate`.\n' "$PROJECT_PATH" >&2
+  if [[ ! -d "$PROJECT_PATH" ]]; then
+    printf 'Missing %s — the Xcode project is committed to the repo.\n' "$PROJECT_PATH" >&2
     exit 1
   fi
-
-  (
-    cd "$ROOT"
-    xcodegen generate >/dev/null
-  )
 }
 
 build() {

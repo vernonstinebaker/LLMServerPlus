@@ -13,9 +13,8 @@ public enum ServerLogStore {
     ) {
         guard
             let attrs = try? FileManager.default.attributesOfItem(atPath: logURL.path),
-            let size = attrs[.size] as? Int64 else { return }
-
-        guard size > maxBytes else { return }
+            let size = attrs[.size] as? Int64,
+            size > maxBytes else { return }
 
         let rotatedURL = logURL.deletingLastPathComponent()
             .appendingPathComponent("server.log.1")
@@ -38,8 +37,9 @@ public enum ServerLogStore {
         logURL: URL = defaultLogURL,
         maxLines: Int = 200
     ) -> [String] {
-        guard let data = try? Data(contentsOf: logURL) else { return [] }
-        guard let text = String(data: data, encoding: .utf8) else { return [] }
+        guard
+            let data = try? Data(contentsOf: logURL),
+            let text = String(data: data, encoding: .utf8) else { return [] }
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
         return Array(lines.suffix(maxLines)).map(String.init)
     }

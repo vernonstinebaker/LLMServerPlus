@@ -26,9 +26,8 @@ public struct LocalModelListing {
     }
 
     public func listingEntries(at rootURL: URL) -> [LocalModelListingEntry] {
-        guard fm.fileExists(atPath: rootURL.path) else { return [] }
-
         guard
+            fm.fileExists(atPath: rootURL.path),
             let orgDirs = try? fm.contentsOfDirectory(
                 at: rootURL,
                 includingPropertiesForKeys: [.isDirectoryKey],
@@ -64,9 +63,8 @@ public struct LocalModelListing {
     }
 
     public func countModels(at rootURL: URL) -> Int {
-        guard fm.fileExists(atPath: rootURL.path) else { return 0 }
-
         guard
+            fm.fileExists(atPath: rootURL.path),
             let orgDirs = try? fm.contentsOfDirectory(
                 at: rootURL,
                 includingPropertiesForKeys: [.isDirectoryKey],

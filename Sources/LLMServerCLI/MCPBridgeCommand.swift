@@ -13,8 +13,7 @@ public enum MCPBridgeCommand {
         let session = URLSession(configuration: .ephemeral)
 
         while let line = readLine(strippingNewline: true) {
-            guard !line.isEmpty else { continue }
-            guard let data = line.data(using: .utf8) else { continue }
+            guard !line.isEmpty, let data = line.data(using: .utf8) else { continue }
 
             var request = URLRequest(url: endpoint)
             request.httpMethod = "POST"

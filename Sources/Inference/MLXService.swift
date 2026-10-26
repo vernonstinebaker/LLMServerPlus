@@ -527,11 +527,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
 
         let rootPath = URL(fileURLWithPath: modelsDirectory).standardized.path
         let candidatePath = url.standardized.path
-        guard candidatePath.hasPrefix(rootPath + "/") || candidatePath == rootPath else {
-            return nil
-        }
-
-        guard discovery.isValidModel(at: url) else {
+        guard
+            candidatePath.hasPrefix(rootPath + "/") || candidatePath == rootPath,
+            discovery.isValidModel(at: url) else
+        {
             return nil
         }
 

@@ -25,3 +25,5 @@
 --ifdef indent
 --lineaftermarks true
 --exclude Pods,.build,DerivedData
+
+--disable modifierOrder

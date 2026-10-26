@@ -5,6 +5,7 @@ public struct AnthropicProvider: ProviderService {
     public let providerName: String
     private let baseURL: String
     private let apiKey: String
+    private let customHeaders: [String: String]
     private let chatTransport: any HTTPTransport
     private let modelListTransport: any HTTPTransport
 
@@ -12,12 +13,14 @@ public struct AnthropicProvider: ProviderService {
         baseURL: String,
         apiKey: String,
         name: String = "anthropic",
+        headers: [String: String] = [:],
         transport: (any HTTPTransport)? = nil,
         modelListTransport: (any HTTPTransport)? = nil
     ) {
         providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
+        customHeaders = headers
         chatTransport = transport ?? URLSession.makePooledSession()
         self.modelListTransport = modelListTransport ?? transport ?? URLSession.makeModelListSession()
     }
@@ -31,6 +34,9 @@ public struct AnthropicProvider: ProviderService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
+        for (header, value) in customHeaders {
+            request.setValue(value, forHTTPHeaderField: header)
+        }
         request.timeoutInterval = 30
 
         let (data, response) = try await modelListTransport.data(for: request)
@@ -62,6 +68,9 @@ public struct AnthropicProvider: ProviderService {
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
+        for (header, value) in customHeaders {
+            httpRequest.setValue(value, forHTTPHeaderField: header)
+        }
         httpRequest.timeoutInterval = 120
         httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
             request,
@@ -86,6 +95,9 @@ public struct AnthropicProvider: ProviderService {
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
+        for (header, value) in customHeaders {
+            httpRequest.setValue(value, forHTTPHeaderField: header)
+        }
         httpRequest.timeoutInterval = 120
     }
 
@@ -134,8 +146,10 @@ public struct AnthropicProvider: ProviderService {
     ) async throws {
         var finishReason: String?
         for try await line in lineStream {
-            guard let payload = SSELineParser.payload(from: line) else { continue }
-            guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
+            guard let payload = SSELineParser.payload(from: line), let event = try? JSONCoding.decode(
+                AnthropicStreamEvent.self,
+                from: payload
+            ) else { continue }
 
             switch event.type {
             case "content_block_delta":
@@ -177,11 +191,7 @@ public struct AnthropicProvider: ProviderService {
         }
         var httpRequest = URLRequest(url: messagesURL)
         httpRequest.httpMethod = "POST"
-        httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
-        httpRequest.timeoutInterval = 120
+        makeMessagesHTTPHeaders(&httpRequest)
         httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
             request,
             stream: true
@@ -205,7 +215,6 @@ public struct AnthropicProvider: ProviderService {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private func processAnthropicStreamEvents(
         _ lineStream: AsyncThrowingStream<Data, Error>,
         continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
@@ -214,8 +223,10 @@ public struct AnthropicProvider: ProviderService {
         var toolNameByIndex: [Int: String] = [:]
         var toolArgsByIndex: [Int: String] = [:]
         for try await line in lineStream {
-            guard let payload = SSELineParser.payload(from: line) else { continue }
-            guard let event = try? JSONCoding.decode(AnthropicStreamEvent.self, from: payload) else { continue }
+            guard let payload = SSELineParser.payload(from: line), let event = try? JSONCoding.decode(
+                AnthropicStreamEvent.self,
+                from: payload
+            ) else { continue }
             switch event.type {
             case "content_block_start":
                 if

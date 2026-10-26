@@ -86,9 +86,16 @@ struct ProvidersHandler {
                 request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
             }
         }
+        applyCustomHeaders(provider.headers, to: &request)
         request.httpMethod = "GET"
         request.cachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         return request
+    }
+
+    static func applyCustomHeaders(_ headers: [String: String], to request: inout URLRequest) {
+        for (header, value) in headers {
+            request.setValue(value, forHTTPHeaderField: header)
+        }
     }
 
     static func probeSessionConfiguration() -> URLSessionConfiguration {
@@ -186,7 +193,7 @@ struct ProvidersHandler {
         }
         guard
             let saved = result.providers.first(where: { $0.name == provider.name }),
-            let data = try? JSONCoding.encode(saved),
+            let data = try? JSONCoding.encode(saved.redacted()),
             let json = String(data: data, encoding: .utf8) else
         {
             return (.internalServerError, #"{"error":"encoding failed"}"#)

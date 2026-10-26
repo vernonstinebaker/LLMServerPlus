@@ -5,6 +5,7 @@ public struct OpenAIProvider: ProviderService {
     public let providerName: String
     private let baseURL: String
     private let apiKey: String
+    private let customHeaders: [String: String]
     private let chatTransport: any HTTPTransport
     private let modelListTransport: any HTTPTransport
 
@@ -12,12 +13,14 @@ public struct OpenAIProvider: ProviderService {
         baseURL: String,
         apiKey: String,
         name: String = "openai",
+        headers: [String: String] = [:],
         transport: (any HTTPTransport)? = nil,
         modelListTransport: (any HTTPTransport)? = nil
     ) {
         providerName = name
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
+        customHeaders = headers
         chatTransport = transport ?? URLSession.makePooledSession()
         self.modelListTransport = modelListTransport ?? transport ?? URLSession.makeModelListSession()
     }
@@ -29,6 +32,9 @@ public struct OpenAIProvider: ProviderService {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
+        for (header, value) in customHeaders {
+            request.setValue(value, forHTTPHeaderField: header)
+        }
         request.timeoutInterval = 30
 
         let (data, response) = try await modelListTransport.data(for: request)
@@ -58,6 +64,9 @@ public struct OpenAIProvider: ProviderService {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
+        for (header, value) in customHeaders {
+            request.setValue(value, forHTTPHeaderField: header)
+        }
         request.timeoutInterval = 120
         return request
     }

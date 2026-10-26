@@ -6,6 +6,7 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
     public let apiKey: String?
     public let apiKeyEnvironmentVariable: String?
     public let env: [String: String]
+    public let headers: [String: String]
     public let enabled: Bool
     /// Redaction presence flag: `true` when a stored (redacted) `apiKey`
     /// exists. Always `false` on decode unless explicitly provided.
@@ -19,6 +20,7 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         apiKey: String? = nil,
         apiKeyEnvironmentVariable: String? = nil,
         env: [String: String] = [:],
+        headers: [String: String] = [:],
         enabled: Bool = true,
         hasInlineAPIKey: Bool = false,
         hasStoredEnvValue: Bool = false
@@ -28,6 +30,7 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         self.apiKey = apiKey
         self.apiKeyEnvironmentVariable = apiKeyEnvironmentVariable
         self.env = env
+        self.headers = headers
         self.enabled = enabled
         self.hasInlineAPIKey = hasInlineAPIKey
         self.hasStoredEnvValue = hasStoredEnvValue
@@ -38,14 +41,16 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         baseURL: String,
         apiKey: String? = nil,
         apiKeyEnvironmentVariable: String? = nil,
-        env: [String: String] = [:]
+        env: [String: String] = [:],
+        headers: [String: String] = [:]
     ) -> RemoteProviderConfig {
         RemoteProviderConfig(
             name: name,
             baseURL: baseURL,
             apiKey: apiKey,
             apiKeyEnvironmentVariable: apiKeyEnvironmentVariable,
-            env: env
+            env: env,
+            headers: headers
         )
     }
 
@@ -56,6 +61,7 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         apiKey = try c.decodeIfPresent(String.self, forKey: .apiKey)
         apiKeyEnvironmentVariable = try c.decodeIfPresent(String.self, forKey: .apiKeyEnvironmentVariable)
         env = try (c.decodeIfPresent([String: String].self, forKey: .env)) ?? [:]
+        headers = try (c.decodeIfPresent([String: String].self, forKey: .headers)) ?? [:]
         enabled = try (c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
         hasInlineAPIKey = try (c.decodeIfPresent(Bool.self, forKey: .hasInlineAPIKey)) ?? false
         hasStoredEnvValue = try (c.decodeIfPresent(Bool.self, forKey: .hasStoredEnvValue)) ?? false
@@ -117,6 +123,7 @@ public extension RemoteProviderConfig {
             apiKey: nil,
             apiKeyEnvironmentVariable: apiKeyEnvironmentVariable,
             env: env.mapValues { $0.isEmpty ? $0 : "" },
+            headers: headers.mapValues { $0.isEmpty ? $0 : "" },
             enabled: enabled,
             hasInlineAPIKey: apiKey?.isEmpty == false,
             hasStoredEnvValue: env.values.contains { !$0.isEmpty }
@@ -124,7 +131,10 @@ public extension RemoteProviderConfig {
     }
 
     /// Upsert merge: empty secrets in `incoming` mean "keep the stored value".
-    /// A nil/empty `apiKey` and empty env values inherit from `existing`.
+    /// A nil/empty `apiKey`, empty env values, and empty header values inherit
+    /// from `existing`. An empty `headers` map keeps the stored headers so
+    /// management clients that do not surface headers cannot clear them by
+    /// omission; a non-empty map replaces the set, merging per-key empties.
     func mergingSecrets(from existing: RemoteProviderConfig?) -> RemoteProviderConfig {
         let effectiveAPIKey = apiKey?.isEmpty != false ? (existing?.apiKey) : apiKey
         var effectiveEnv = env
@@ -136,12 +146,19 @@ public extension RemoteProviderConfig {
             }
         }
         effectiveEnv = effectiveEnv.filter { !$0.value.isEmpty }
+        var effectiveHeaders = headers.isEmpty ? (existing?.headers ?? [:]) : headers
+        for (key, value) in effectiveHeaders where value.isEmpty {
+            if let stored = existing?.headers[key], !stored.isEmpty {
+                effectiveHeaders[key] = stored
+            }
+        }
         return RemoteProviderConfig(
             name: name,
             baseURL: baseURL,
             apiKey: effectiveAPIKey,
             apiKeyEnvironmentVariable: apiKeyEnvironmentVariable,
             env: effectiveEnv,
+            headers: effectiveHeaders,
             enabled: enabled
         )
     }

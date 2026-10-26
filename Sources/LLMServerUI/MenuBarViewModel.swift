@@ -399,6 +399,7 @@ public final class MenuBarViewModel: ObservableObject {
         baseURL: String,
         apiKey: String,
         env: [String: String],
+        headers: [String: String] = [:],
         enabled: Bool
     ) async throws {
         guard !name.isEmpty, !baseURL.isEmpty else {
@@ -423,6 +424,7 @@ public final class MenuBarViewModel: ObservableObject {
             baseURL: baseURL,
             apiKey: apiKey.isEmpty ? nil : apiKey,
             env: filteredEnv,
+            headers: headers.filter { !$0.key.isEmpty },
             enabled: enabled
         ))
         let updated = config.with(providers: providers)
@@ -741,8 +743,9 @@ public final class MenuBarViewModel: ObservableObject {
 
     private func reloadPersistedConfig() {
         let previousConfig = config
-        guard let loadedConfig = try? store.loadConfig() else { return }
-        guard Self.configData(loadedConfig) != Self.configData(previousConfig) else { return }
+        guard
+            let loadedConfig = try? store.loadConfig(),
+            Self.configData(loadedConfig) != Self.configData(previousConfig) else { return }
         config = loadedConfig
         if Self.configData(editableConfig) == Self.configData(previousConfig) {
             editableConfig = loadedConfig

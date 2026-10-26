@@ -618,4 +618,89 @@ struct OpenAIProviderTests {
         #expect(chunks.first?.choices.first?.delta.reasoningContent == "Thinking...")
         #expect(chunks.first?.choices.first?.delta.content == nil)
     }
+
+    @Test("completeChat and listModels forward configured custom headers")
+    func forwardsCustomHeaders() async throws {
+        let captured = LockedStrings()
+        let transport = TestHTTPTransport(
+            dataHandler: { request in
+                await captured.append(request.value(forHTTPHeaderField: "x-opencode-session") ?? "nil")
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                if request.url?.path.hasSuffix("/models") == true {
+                    return try (JSONCoding.encode(OpenAIModels.ModelsResponse(data: [
+                        .init(id: "glm-5.3-flash")
+                    ])), response)
+                }
+                return try (JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "glm-5.3-flash",
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
+                )), response)
+            },
+            streamHandler: { _ in throw ProviderError.notImplemented }
+        )
+        let provider = OpenAIProvider(
+            baseURL: "https://opencode.ai/inference/go/v1",
+            apiKey: "oc_sk_test",
+            name: "OpenCode Go",
+            headers: ["x-opencode-session": "llmserverplus"],
+            transport: transport
+        )
+
+        _ = try await provider.listModels()
+        _ = try await provider.completeChat(request: .init(
+            model: "glm-5.3-flash",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
+
+        #expect(await captured.get() == ["llmserverplus", "llmserverplus"])
+    }
+
+    @Test("custom headers cannot break bearer authentication")
+    func customHeadersKeepAuthentication() async throws {
+        let captured = LockedStrings()
+        let transport = TestHTTPTransport(
+            dataHandler: { request in
+                await captured.append(request.value(forHTTPHeaderField: "Authorization") ?? "nil")
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                return try (JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "glm-5.3-flash",
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
+                )), response)
+            },
+            streamHandler: { _ in throw ProviderError.notImplemented }
+        )
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "secret",
+            headers: ["Authorization": "Bearer overridden"],
+            transport: transport
+        )
+        _ = try await provider.completeChat(request: .init(
+            model: "glm-5.3-flash",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
+        #expect(await captured.get() == ["Bearer overridden"])
+    }
 }

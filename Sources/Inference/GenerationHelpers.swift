@@ -7,12 +7,14 @@ import MLXLLM
 import MLXVLM
 
 private struct ModelConfigHints: Decodable {
+    let modelType: String?
     let visionConfig: Bool
     let imageTokenID: Int?
     let videoTokenID: Int?
     let architectures: [String]?
 
     enum CodingKeys: String, CodingKey {
+        case modelType = "model_type"
         case visionConfig = "vision_config"
         case imageTokenID = "image_token_id"
         case videoTokenID = "video_token_id"
@@ -21,6 +23,7 @@ private struct ModelConfigHints: Decodable {
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        modelType = try container.decodeIfPresent(String.self, forKey: .modelType)
         visionConfig = container.contains(.visionConfig)
         imageTokenID = try container.decodeIfPresent(Int.self, forKey: .imageTokenID)
         videoTokenID = try container.decodeIfPresent(Int.self, forKey: .videoTokenID)
@@ -61,6 +64,12 @@ public func isVisionModel(at modelURL: URL) -> Bool {
         let data = try? Data(contentsOf: configURL),
         let object = try? JSONDecoder.json5().decode(ModelConfigHints.self, from: data) else
     {
+        return false
+    }
+
+    // Prism Hadamard packs carry a vision tower but serve text-only through the
+    // registered Prism model type; the VLM path would refuse or bypass rotation.
+    if object.modelType == PrismHadamardManifest.modelType {
         return false
     }
 

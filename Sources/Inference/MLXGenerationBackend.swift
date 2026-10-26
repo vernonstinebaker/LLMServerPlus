@@ -813,8 +813,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     private func evictIfIdle(name: String, timeoutSeconds: Int) async {
-        guard activeGenerations[name] == nil else { return }
-        guard let lastUsed = lastUsedAt[name] else { return }
+        guard activeGenerations[name] == nil, let lastUsed = lastUsedAt[name] else { return }
         let elapsed = Date().timeIntervalSince(lastUsed)
         guard elapsed >= Double(timeoutSeconds) else { return }
         clearCacheCoordinator(for: name)
@@ -895,6 +894,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         modelName: String,
         policy: PrefixCachePolicy
     ) async throws -> ModelEntry {
+        await PrismHadamardModelRegistration.registerTextModel()
         let isVLM = isVisionModel(at: modelURL)
         let container = try await loadContainerForURL(modelURL, isVLM: isVLM)
         if container.cacheCoordinator == nil {
@@ -989,6 +989,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     }
 
     static func loadContainerForURL(_ url: URL, isVLM: Bool) async throws -> ModelContainer {
+        await FlintModelRegistration.register()
         if isVLM {
             return try await VLMModelFactory.shared.loadContainer(
                 from: url, using: #huggingFaceTokenizerLoader()

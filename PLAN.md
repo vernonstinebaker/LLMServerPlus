@@ -50,16 +50,19 @@ see the Phase 55 Flint-enablement entry):
   (2026-09-30). Upstream has since released **`0.33.0`** (2026-10-27,
   `7ede4fd`); the advance is Phase 56.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `36de5242a840ac8d4016f7c5c00232422e00d087` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.32.3`** (2026-10-25) — upstream merge
-  `e864ade` (`ml-explore/mlx-swift-lm` `991266a`, 2026-10-23) plus the
-  RecursiveSI Flint runtime. Upstream `main` has since advanced to
-  **`f5b0677`** (2026-10-28); the merge is Phase 56. The Phase 53 WIP was
-  rebased onto this lane in 55.4 (`0227d88`). **Do not pin fork `main` /
-  vMLX HEAD.** **Never delete or force-push**
-  `llmserverplus/2026-09-upstream-sync`, `llmserverplus/dflash2-foundation`,
-  `llmserverplus/mlx-swift-0.32.2`, or `llmserverplus/mlx-swift-0.32.3`.
-  Rollback pair: `9e80b75d5` + mlx-swift `0.31.6`.
+  `300855328bb83816ed9ef442bfa00f2f9587c5be` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (2026-10-30) — upstream merge
+  `f5b0677` (`ml-explore/mlx-swift-lm` `main`, 2026-10-28) plus the
+  RecursiveSI Flint runtime, paired with mlx-swift **0.33.0**
+  (`7ede4fd`). The Phase 53 WIP lives on this lane (rebased in 55.4 as
+  `0227d88`). **Do not pin fork `main` / vMLX HEAD.** Branch hygiene
+  (2026-10-30 cleanup): the fork carries only `main` and the current pin
+  lane; all historical branches are tagged `archive/*` — the rollback
+  pair commit `9e80b75d5` is preserved at
+  `archive/llmserverplus-2026-08-17-upstream-sync` (rollback: that commit
+  + mlx-swift `0.31.6`). **Never delete or force-push the current pin
+  lane or any `archive/*` tag**; tag the old lane before deleting it when
+  a new one is cut.
 
 Production vs HEAD:
 
@@ -5646,3 +5649,30 @@ upstreams advanced:
   `/Applications` (Apple Development signature, backup kept as
   `LLMServerPlusUI.app.bak-<prev>`); production 5801 restarted on the
   new build.
+
+### 2026-10-30 — fork/app branch cleanup (tag-then-delete)
+
+The fork (`vernonstinebaker/vmlx-swift-lm`) now carries exactly two
+branches: `main` (osaurus-era default, never pinned) and the current pin
+lane `llmserverplus/mlx-swift-0.33.0`. All 18 historical branches — the
+2026-08/09 sync lanes, the 0.32.2/0.32.3 lanes, `dflash2-foundation`,
+`upstream-reconciliation`, `reconcile/2026-08-upstream`, and the
+osaurus-era `feature/*`/`fix/*` quarry branches — were tagged
+`archive/<branch-with-dashes>` and deleted. Content-preserving notes:
+
+- The rollback pair commit `9e80b75d5` is preserved at
+  `archive/llmserverplus-2026-08-17-upstream-sync` (rollback =
+  that commit + mlx-swift `0.31.6`).
+- `dflash2-foundation`'s one unique commit was a superseded WIP whose
+  content was re-landed by rebase on the current lane; the tag preserves
+  the original.
+- Branch names in historical PLAN entries (e.g. Phase 29/48 notes
+  referencing `dflash2-foundation` or `2026-09-upstream-sync`) now
+  resolve to their `archive/*` tags; the entries are left as-recorded.
+
+App repo: local/remote branches reduced to `main` (+ `orangepi/main`).
+The merged `vds/phase55-upstream` worktree was removed (clean);
+`llmserverplus-stream-repro` was retained (uncommitted work). New policy
+in AGENTS.md "Branch hygiene": never delete the current pin lane or any
+`archive/*` tag; tag the old lane before deleting it when cutting a new
+one.

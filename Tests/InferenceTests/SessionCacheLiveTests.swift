@@ -39,8 +39,8 @@ struct SessionCacheLiveTests {
         await backend.unloadModel(name: modelName)
     }
 
-    @Test("Qwen3.8 VLM text-only turns still rebuild the prefix")
-    func qwenTextOnlySessionStillRebuilds() async {
+    @Test("Qwen3.8 VLM text-only turns reuse the KV prefix", .timeLimit(.minutes(10)))
+    func qwenTextOnlySessionReusesPrefix() async throws {
         guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwenModelPath) else {
             return
         }
@@ -50,17 +50,11 @@ struct SessionCacheLiveTests {
         let backend = MLXGenerationBackend(maxCachedModels: 1)
         let modelName = "session-cache-qwen-live"
         let sessionId = "session-cache-qwen-live-\(UUID().uuidString)"
-        // Known gap: the Qwen VLM container reports a non-nil M-RoPE state and
-        // the carrier-aware cache alignment fails, so ChatSession rebuilds.
-        // Phase 32 stays open on this row; the test flips to a hard assertion
-        // when the container reuses the prefix.
-        await withKnownIssue("Qwen3.8 VLM text-only session cache rebuilds") {
-            let cached = try await twoTurnCachedTokens(
-                backend: backend, modelPath: qwenModelPath, modelName: modelName,
-                sessionId: sessionId
-            )
-            #expect(cached > 0, "turn 2 must attribute a reused KV prefix")
-        }
+        let cached = try await twoTurnCachedTokens(
+            backend: backend, modelPath: qwenModelPath, modelName: modelName,
+            sessionId: sessionId
+        )
+        #expect(cached > 0, "turn 2 must attribute a reused KV prefix")
         await backend.unloadModel(name: modelName)
     }
 
@@ -91,7 +85,8 @@ struct SessionCacheLiveTests {
         let parameters = GenerationParameters(
             temperature: 0,
             maxTokens: 1,
-            sessionId: sessionId
+            sessionId: sessionId,
+            enableThinking: false
         )
         let prompt = Array(repeating: "The quick brown fox jumps over the lazy dog. ", count: 48)
             .joined()

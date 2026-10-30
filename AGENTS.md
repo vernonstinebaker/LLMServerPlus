@@ -217,41 +217,46 @@ The current local inference dependencies are:
   `traits: []` to the current 0.32.3 pin (a package that declares no
   traits makes SwiftPM fatalError — same trap as the vMLX line below).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `36de5242a840ac8d4016f7c5c00232422e00d087` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.32.3`** (2026-10-25). It merges upstream
-  `ml-explore/mlx-swift-lm` `main` `991266a` (2026-10-23) — Qwen 3.8
-  text/VLM/standalone MTP (#545), GDN q/k L2-norm eps (#633), rotating-KV
-  exact prefix rewinds (#622), reused-prefix reporting (#644), KV-cache
-  memory (#639), generation observability (#640), component-aware
-  checkpoint loading (#679), the tool-call parser fixes (#623/#625/#626),
-  and the Qwen3VL cache-rotation mask fix (#706). Adds the RecursiveSI
-  `flint` runtime (`model_type: flint`, group-64 affine int4 + int8
-  embeddings) with learned attention sinks. The fork still does **not** register `flint` in `LLMTypeRegistry.shared`, so LLMServerPlus registers it in `Sources/Inference/FlintModelRegistration.swift` at load time; delete that file and its `loadContainerForURL` call once the fork registers `flint` upstream.
-  — onto the `14a57b4` pin lane, plus the Phase 53 reasoning-span tool-call
-  surfacing, the text-only Qwen continuation-state marker, and the Qwen3VL
-  text-only mask drop. Kept divergences: BatchEngine,
-  CacheCoordinator, SpecDec/DFlash/DDTree, `Generation.reasoning` on the
-  public stream, `ToolCallFormat.closingStopStrings`, and the Nemotron
-  `layers_block_type` fix. `StandaloneMTPDrafterLoader` was deleted
-  2026-10-22: upstream's `Qwen35CheckpointPolicy` loads the unprefixed
-  mlx-community MTP sidecar through `MTPDrafterModelFactory`. Fork gate:
-  `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`;
-  green modulo the documented `BatchRuntimeTests.continuationStateStacksAlongBatch`
-  baseline. **Do not pin fork `main` / vMLX HEAD.** **Never delete or
-  force-push** `llmserverplus/2026-09-upstream-sync`,
-  `llmserverplus/dflash2-foundation`, `llmserverplus/mlx-swift-0.32.2`, or
-  `llmserverplus/mlx-swift-0.32.3`. Native Qwen 3.8 MTP remains the
-  supported speculative path; DFlash 2 remains requestable via
-  `draft_strategy: dflash2`. Rollback pair: `9e80b75d5` + mlx-swift
-  `0.31.6`.
-  **Upstream 2026-10-29: `mlx-swift-lm` main advanced to `f5b0677`
-  (2026-10-28, ten commits)** — absorption candidates for kept
-  divergences: reasoning streaming events (#563, vs
-  `Generation.reasoning`), Nemotron 3.5 text models (#712, vs the
-  `layers_block_type` fix), absolute-cache-offset attention masks (#728,
-  the open Phase 32 Qwen VLM text-only rebuild row), quantized-KV-cache
-  prefill (#703). The fork pin-lane has **no new commits** past
-  `36de524` — re-audit each of these when advancing (PLAN Phase 56).
+  `300855328bb83816ed9ef442bfa00f2f9587c5be` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (2026-10-30), paired with mlx-swift
+  **0.33.0** (`7ede4fd`). The lane merges upstream `ml-explore/mlx-swift-lm`
+  `main` `f5b0677` (2026-10-28) — reasoning streaming (#563),
+  absolute-cache-offset masks (#728, closed Phase 32), quantized-KV
+  prefill (#703), Nemotron 3.5 (#712), Qwen 3.5 geometry (#737) — plus the
+  RecursiveSI `flint` runtime (`model_type: flint`, group-64 affine int4 +
+  int8 embeddings, learned attention sinks). Upstream still does **not**
+  register `flint` in `LLMTypeRegistry.shared`, so
+  `Sources/Inference/FlintModelRegistration.swift` remains the app-side
+  shim; delete that file and its `loadContainerForURL` call once upstream
+  registers it. Kept divergences, all with exit conditions: **engine
+  tier** — BatchEngine, CacheCoordinator, SpecDec/DFlash/DDTree (exit is
+  upstream shipping continuous batching + block speculation; not
+  upstreamable file-by-file); **PR candidates** —
+  `ToolCallFormat.closingStopStrings` + the Phase 53 reasoning-span
+  capture (now a small delta on #563's architecture); **test-delete
+  candidates** — the Qwen3VL text-only mask drop + continuation marker
+  (may be absorbed by #728; one live probe each); **temp shims** —
+  the `BatchCompile` `@unchecked Sendable` bridges (until upstream
+  `@Sendable`s the Updatable-inputs compile overload). Absorbed and
+  deleted this cycle: `Generation.reasoning` (#563) and the Nemotron
+  `layers_block_type` fix (#712, upstream is a superset). Native Qwen 3.8
+  MTP remains the supported speculative path; DFlash 2 remains
+  requestable via `draft_strategy: dflash2`. Fork gate:
+  `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`
+  — 863+ tests, 0 failures (the old
+  `BatchRuntimeTests.continuationStateStacksAlongBatch` baseline passes on
+  the 0.33.0 lane). **Do not pin fork `main` / vMLX HEAD.**
+- **Branch hygiene (2026-10-30 cleanup).** The fork carries exactly two
+  branches: `main` (the osaurus-era default, never pinned) and the current
+  pin lane. Every historical sync/lane/feature branch was tagged under
+  `archive/*` and deleted — the rollback pair commit `9e80b75d5` is
+  preserved at `archive/llmserverplus-2026-08-17-upstream-sync` (rollback:
+  that commit + mlx-swift `0.31.6`). The app repo carries only `main`;
+  stale worktrees are removed except `llmserverplus-stream-repro` (retained
+  — it has uncommitted work). **Never delete or force-push the current pin
+  lane or any `archive/*` tag.** When a new lane is cut, tag the old lane
+  `archive/llmserverplus-mlx-swift-<old>` before deleting it and keep the
+  two-branch shape.
 - `FoundationModelsIntegration`: the fork declares that trait default-on, but LLMServerPlus depends only on `MLXLLM`, `MLXVLM`, `MLXLMCommon`, `MLXEmbedders`, and `MLXHuggingFace`, so the gated `MLXFoundationModels` target is never built and needs no opt-out. **Do not add `traits: []` to the vMLX dependency** — SwiftPM rejects it on this line with `Disabled default traits ... that declares no traits. ... fatalError`, which breaks every build (fixed 2026-09-16, `e1f3628`). Revisit only if the Foundation Models backend work (deferred Phase 9/10) is reactivated.
 
 Migration status (closed 2026-09-13, merge `19702c4`): the MLX-Swift PR #450 gate was met 2026-09-01; vMLX PR #8 was re-pointed at official mlx-swift, then closed without merge on 2026-09-13 — the `osaurus-ai/vmlx-swift-lm` repository has been inactive since May 2026 and is **no longer tracked**. All PR #8 content entered this project through the reconciliation branch and is validated by the full gate battery (`swift test` + `Scripts/xcode-mlx.sh test`, 302/302 + 10/10 live including `MetalStreamOwnershipTests`).

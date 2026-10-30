@@ -100,6 +100,7 @@ struct MLXSpeculativeDecodingIntegrationTests {
             presencePenalty: nil,
             frequencyPenalty: nil,
             draftModelPath: mtpDrafterModelPath,
+            enableThinking: false,
             draftStrategy: strategy
         )
 
@@ -148,6 +149,7 @@ struct MLXSpeculativeDecodingIntegrationTests {
             presencePenalty: nil,
             frequencyPenalty: nil,
             draftModelPath: drafterModelPath,
+            enableThinking: false,
             draftStrategy: strategy
         )
         let stream = backend.generate(

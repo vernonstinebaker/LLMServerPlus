@@ -99,13 +99,17 @@ Recent validation:
   a decode-only bench (`2026-08-22-decode`: serial 13.8 vs MTP 21.5 tok/s
   median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
-**Active workstream:** Phase **55** (upstream advance) is **complete** — see
-its section at the end. Phase **53** (reasoning-span tool-call leak) is the
-open feature track: its fork WIP (`83732b8`, rebased onto the 0.32.3 lane in
-55.4 as `0227d88`) still needs its final live proof and closeout. The next
-pin/shim track is Phase **56** (advance to `mlx-swift` `0.33.0` /
-`mlx-swift-lm` `f5b0677`, opened by the 2026-10-29 re-audit). Phases 48–52 are
-complete.
+**Active workstream:** Phases **55** and **56** (upstream advances) are
+**complete** — see their sections at the end. Phase **56** merged upstream
+`f5b0677` onto `llmserverplus/mlx-swift-0.33.0` (mlx-swift `0.33.0`), absorbed
+the Nemotron `layers_block_type` and reasoning-collector divergences, closed
+**Phase 32** (upstream #728), and deployed 2026-10-30. Phase **53**
+(reasoning-span tool-call leak) is the open feature track: its WIP
+(`0227d88`-line, on the 0.33.0 lane) passed the merged fork gate including the
+reasoning-span probes and needs only its production closeout. Next pin/shim
+watch: upstream `mlx-swift-lm` beyond `f5b0677`, the Muse-Glimmer empty-turn
+template item, and the JACCL trait opt-out evaluation (mlx-swift 0.33.0 makes
+it legal; fork-side traits declaration needed). Phases 48–52 are complete.
 Remaining mlx-serve items are Watch only: Phase 34 (NAX metallib). Phase 32
 closed 2026-10-30 (upstream #728). Client-side tokenizer
 compaction is another app's work (Phase 45 follow-up). Previous tracks:
@@ -357,7 +361,7 @@ product decision before starting.
 | **53** | **In progress** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | Reopened 2026-09-17 evening: reasoning-span leak; WIP rebased onto the 0.32.3 lane (55.4) |
 | **54** | **Complete (text-only)** | **Upstream** | Prism ternary Hadamard (`prism_hadamard_qwen35`) TDD port + upstream PR materials; vision deferred to upstream path | Opened 2026-09-18; closed 2026-09-18 |
 | **55** | **Complete** | **Upstream** | Advance to `mlx-swift-lm` `bb0d5b0`→`991266a` + `mlx-swift` 0.32.3; adopt Qwen 3.8 standalone MTP; delete `StandaloneMTPDrafterLoader`; carried `ChatSession` cache | Phase 48; closed 2026-10-26 |
-| **56** | **Planned** | **Upstream** | Advance to `mlx-swift` 0.33.0 + `mlx-swift-lm` `f5b0677`; re-audit fork divergences for upstream absorption (quantized-KV prefill, reasoning-streaming, absolute-offset masks, safetensors concurrent load) | Phase 55; audit 2026-10-29 |
+| **56** | **Complete** | **Upstream** | Advance to `mlx-swift` 0.33.0 + `mlx-swift-lm` `f5b0677`; absorbed Nemotron `layers_block_type` + reasoning-collector divergences; closed Phase 32 via #728; deployed | Phase 55; closed 2026-10-30 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |

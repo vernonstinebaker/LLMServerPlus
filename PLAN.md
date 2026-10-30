@@ -5616,3 +5616,29 @@ upstreams advanced:
   the swift-syntax 603.0.2 MacroSupport prebuilt.
 - Remaining: isolated-5802 c1 benchmark vs the Phase 55.8 baseline, then
   Release build + deploy.
+
+### 2026-10-30 — Phase 56 benchmark validation + harness fix (dd658f5)
+
+- Full DoD gate battery green: `swift test` (one `CLITests.isHealthy`
+  parallel-execution flake, green in isolation), `swiftlint --strict` 0,
+  `swiftformat --lint` 0, `periphery` isolated scan 0 new, Xcode Debug
+  build, `Scripts/xcode-mlx.sh test` full live gate (all suites incl.
+  Metal ownership, Flint live, factory MTP, speculative integration,
+  session cache), Xcode Release build.
+- Benchmark `results/2026-10-30-v0.9.1-phase56-local-matrix-c1`: 11/11
+  models 3/3 turns, 0 failures. Found and fixed a **harness** regression
+  (`dd658f5`): replaying `content+reasoning` as the assistant message
+  diverges from the server-side session record post-#563, defeating
+  carried-session reuse (Gemma TTFT appeared +50-66% vs baseline purely
+  from re-prefills; turn-1 identical). The harness now replays
+  content-only with a reasoning fallback for reasoning-only models
+  (Muse-Glimmer degenerates on an empty replayed turn — upstream template
+  watch item). Result: thinking models gained large TTFT wins from
+  session carry they never had in the baseline (Qwen3.6/3.8 −19.8%/−17.0%,
+  Nemotron-3-Nano −27.7%, Ternary −21.3%); decode flat everywhere;
+  reasoning-only rows documented as incomparable to leak-era baselines
+  (`docs/benchmark-matrix.md`).
+- Deploy: Release bundle from this tree replaces v0.8.4 in
+  `/Applications` (Apple Development signature, backup kept as
+  `LLMServerPlusUI.app.bak-<prev>`); production 5801 restarted on the
+  new build.

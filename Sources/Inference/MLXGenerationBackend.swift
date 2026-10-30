@@ -668,7 +668,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             container: entry.container,
             modelPath: modelPath
         )
-        _ = prefixCacheTracker.recordLookup(
+        prefixCacheTracker.recordLookup(
             modelName: modelName,
             sessionId: resolvedParameters.sessionId,
             cacheHint: resolvedParameters.cacheHint
@@ -1158,7 +1158,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             sessionId: String?,
             cacheHint: String?
         ) {
-            _ = prefixCacheTracker.recordLookup(
+            prefixCacheTracker.recordLookup(
                 modelName: modelName,
                 sessionId: sessionId,
                 cacheHint: cacheHint
@@ -1176,7 +1176,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             sessionId: String?,
             cacheHint: String?
         ) {
-            _ = prefixCacheTracker.recordLookup(
+            prefixCacheTracker.recordLookup(
                 modelName: modelName,
                 sessionId: sessionId,
                 cacheHint: cacheHint

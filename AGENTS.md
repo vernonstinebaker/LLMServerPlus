@@ -209,13 +209,15 @@ The current local inference dependencies are:
   `19601207e9a0de51e03ee6ec0c3c5f3784275075` — the **`0.32.3` tag**
   (2026-09-30). `0.32.2` is the previous pin; `0.32.3` adds the MLXLogger
   fix (#493) and is the floor required by vMLX upstream `390c5fd`.
-  **Upstream 2026-10-29: `0.33.0` (2026-10-27) is out** — vendored MLX
-  v0.32.4 (#508), `@Sendable` compile/vmap (#469/#481, which deleted
-  mlx-swift-lm's 405-line `CompileOverloads` shim in #720), concurrent
-  safetensors loading (#462), and a default-on `JACCL` package trait
-  (#517, ~1 MB opt-out). Adopting it is PLAN Phase 56; do not add
-  `traits: []` to the current 0.32.3 pin (a package that declares no
-  traits makes SwiftPM fatalError — same trap as the vMLX line below).
+  **Adopted 2026-10-30 (Phase 56): `0.33.0` (`7ede4fd`, 2026-10-27)**
+  — vendored MLX v0.32.4 (#508), `@Sendable` compile/vmap (#469/#481,
+  which deleted mlx-swift-lm's 405-line `CompileOverloads` shim in #720),
+  concurrent safetensors loading (#462). Note: the `JACCL` package trait
+  (#517, a ~1 MB opt-out for the Thunderbolt-5 RDMA backend that #502
+  compiled in) landed **after** the 0.33.0 tag — `0.33.0` declares no
+  traits, so `traits: []` on this pin is the SwiftPM fatalError (same
+  trap as the vMLX line below). Re-evaluate the opt-out at the next pin
+  advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
   `300855328bb83816ed9ef442bfa00f2f9587c5be` on pin-lane branch
   **`llmserverplus/mlx-swift-0.33.0`** (2026-10-30), paired with mlx-swift

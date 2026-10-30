@@ -5704,12 +5704,21 @@ one.
   outcome that production always discarded with `_ =` — annotated
   `@discardableResult` and dropped the three `_ =` sites. Periphery
   isolated scan: 0 issues.
-- **Environment note:** the fork's `xcodebuild test` gate is currently
-  blocked by Xcode's swift-syntax prebuilt selection (picks
-  `swiftlang-6.4.0.34.1-macosx27.2`, whose explicit-module scan fails to
-  resolve `SwiftCompilerPlugin`; SwiftPM CLI and the app's
-  `.build-xcode` — pinned to `6.4.2.1.9` — both build fine). Interim
-  fork gate: `swift test`. Revisit at the next Xcode/swift-syntax bump.
+- **Environment note (root-caused 2026-10-30):** the fork's
+  `xcodebuild test` gate is blocked by a toolchain/prebuilt skew inside
+  Xcode 27.2 GM (27B52): the bundled compiler is swiftlang **6.4.2.1.9**
+  but the swift-syntax 603.0.2 macro-prebuilt manifest pairs this SDK
+  with **6.4.0.34.1**, and the picker consistently selects the latter —
+  whose host-plugin swiftmodules the compiler then rejects
+  ("Unable to resolve ... to a compatible module"). Proven by a
+  survival diagnostic: a checksum-verified hand-extraction of the
+  exact-id prebuilt survived the build untouched and still failed to
+  resolve. SwiftPM CLI selects 6.4.2.1.9 and builds fine, so this is
+  Xcode-side selection, not our manifests (no stable swift-syntax 604
+  exists to bump the fork's `< 604.0.0` ceiling to). The fork's
+  Artifact download also fails silently on this network, compounding
+  it. Interim fork gate: `swift test` (1355 tests). Revisit when Xcode
+  ships a matching toolchain/prebuilt pairing.
 - Gates for this cycle: fork `swift test` 1355 (modulo noted baseline);
   app `swift test` 0; `swiftlint --strict` 0; `swiftformat --lint` 0;
   periphery 0; `Scripts/xcode-mlx.sh test` 0 (decisive probe green).

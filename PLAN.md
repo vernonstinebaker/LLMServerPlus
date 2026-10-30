@@ -111,8 +111,9 @@ the Nemotron `layers_block_type` and reasoning-collector divergences, closed
 (`0227d88`-line, on the 0.33.0 lane) passed the merged fork gate including the
 reasoning-span probes and needs only its production closeout. Next pin/shim
 watch: upstream `mlx-swift-lm` beyond `f5b0677`, the Muse-Glimmer empty-turn
-template item, and the JACCL trait opt-out evaluation (mlx-swift 0.33.0 makes
-it legal; fork-side traits declaration needed). Phases 48–52 are complete.
+template item, and the JACCL trait opt-out (the #517 trait landed after the
+0.33.0 tag — `traits: []` is illegal until a later pin; re-evaluate then).
+Phases 48–52 are complete.
 Remaining mlx-serve items are Watch only: Phase 34 (NAX metallib). Phase 32
 closed 2026-10-30 (upstream #728). Client-side tokenizer
 compaction is another app's work (Phase 45 follow-up). Previous tracks:
@@ -5676,3 +5677,39 @@ The merged `vds/phase55-upstream` worktree was removed (clean);
 in AGENTS.md "Branch hygiene": never delete the current pin lane or any
 `archive/*` tag; tag the old lane before deleting it when cutting a new
 one.
+
+### 2026-10-30 — divergence shrink cycle (post-deploy)
+
+- **TDD-deleted the `TextOnlyContinuationStateReplayable` divergence**
+  (fork `efe6765`, +18/-3 on the lane as `fdb6440`): reverted on the
+  0.33.0 lane, fork `swift test` 1355 tests green (modulo the
+  harness-specific `BatchRuntimeTests` baseline that fails identically on
+  the clean lane under swift test), and the decisive app probe
+  `qwenTextOnlySessionReusesPrefix` — hard assertion, real Qwen3.8 —
+  **passes without the marker**. Upstream #728's absolute-offset masks
+  subsume it; the divergence is gone from the ledger.
+- **Confirmed the Qwen3VL text-only mask drop (`19df131`) is still live**:
+  Qwen3.8's checkpoint declares `processor_class: Qwen3VLProcessor` and
+  upstream's `Qwen3VLProcessor` still attaches an unconditional mask
+  (upstream #700 open). Reclassified from test-delete candidate to
+  upstream-PR candidate; the paired parser/processor surfacing hunks stay
+  (Phase 53 doctrine).
+- **JACCL trait opt-out: not adoptable at 0.33.0.** #517 (the trait)
+  landed 2026-10-29, two days *after* the 0.33.0 tag — `0.33.0` declares
+  no traits, so `traits: []` trips the SwiftPM fatalError (same trap as
+  the vMLX line). The JACCL *backend* (#502) is in our binaries; the
+  ~1 MB opt-out waits for the next pin advance past 0.33.0. AGENTS.md
+  corrected (it had claimed 0.33.0 made it legal).
+- **App redundancy pass:** `PrefixCacheTracker.recordLookup` returns an
+  outcome that production always discarded with `_ =` — annotated
+  `@discardableResult` and dropped the three `_ =` sites. Periphery
+  isolated scan: 0 issues.
+- **Environment note:** the fork's `xcodebuild test` gate is currently
+  blocked by Xcode's swift-syntax prebuilt selection (picks
+  `swiftlang-6.4.0.34.1-macosx27.2`, whose explicit-module scan fails to
+  resolve `SwiftCompilerPlugin`; SwiftPM CLI and the app's
+  `.build-xcode` — pinned to `6.4.2.1.9` — both build fine). Interim
+  fork gate: `swift test`. Revisit at the next Xcode/swift-syntax bump.
+- Gates for this cycle: fork `swift test` 1355 (modulo noted baseline);
+  app `swift test` 0; `swiftlint --strict` 0; `swiftformat --lint` 0;
+  periphery 0; `Scripts/xcode-mlx.sh test` 0 (decisive probe green).

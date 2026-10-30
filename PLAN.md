@@ -5713,3 +5713,22 @@ one.
 - Gates for this cycle: fork `swift test` 1355 (modulo noted baseline);
   app `swift test` 0; `swiftlint --strict` 0; `swiftformat --lint` 0;
   periphery 0; `Scripts/xcode-mlx.sh test` 0 (decisive probe green).
+
+### 2026-10-30 — deploy + build-seal fix (274dbcc)
+
+- **Deployed** the shrink-cycle build: Release bundle (valid seal,
+  Apple Development signature) installed via `ditto`, production 5801
+  restarted and healthy on the new binary (backup
+  `LLMServerPlusUI.app.bak-c172828`).
+- **Release-seal incident and fix.** The `Inject Git Version` build
+  phase (`run-on-every-build: true`) unconditionally rewrote Info.plist
+  via PlistBuddy, invalidating the incremental CodeSign seal on every
+  rebuild; launchd then refused to spawn the app (RBS errno 163) even
+  though direct execution and `codesign -dv` looked fine. Symptoms
+  chased: `codesign --verify --deep --strict` reports "invalid
+  Info.plist (plist or signature have been modified)". Fix: the script
+  now reads the current values and only writes when they differ —
+  fresh checkouts still get the correct version, incremental builds keep
+  the seal. Verified by rebuilding without touching Info.plist.
+  Deploy lesson: install bundles with `ditto`, not `cp -R`, and verify
+  with `codesign --verify --deep --strict` after every copy.

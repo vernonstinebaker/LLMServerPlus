@@ -557,3 +557,51 @@ the merged fork line.
 4. Record unavailable models as skipped with the provider error; do not silently
    substitute a different model.
 5. Shut down the isolated server with `POST /v1/shutdown` when complete.
+
+## Phase 56 run: 2026-10-30-v0.9.1-phase56-local-matrix (upstream advance to mlx-swift 0.33.0)
+
+Isolated Xcode-built **Release** server on **5802**
+(`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-phase56-5802`,
+`localWiredLimitMB: 32768`, `maxConcurrentInferenceSlots: 1`,
+`maxCachedModels: 2`, `speculativeDecodingProfile: off`). Production 5801
+stopped for the GPU window. Pair: official `ml-explore/mlx-swift`
+`7ede4fd` (**0.33.0**) + vMLX `3008553`
+(`llmserverplus/mlx-swift-0.33.0`, upstream `f5b0677`). Harness:
+`Scripts/benchmark/run_bench.sh` three-turn session-reuse,
+`max_tokens=300`, `PASSES=1`. Artifact:
+`results/2026-10-30-v0.9.1-phase56-local-matrix-c1`. HEAD at collection:
+`dd658f5`. 11/11 models, 3/3 turns each, 0 failed sessions.
+
+**Harness policy change (dd658f5) — read before comparing rows.** Upstream
+#563 streams thinking on the `reasoning_content` channel for every
+thinking model, and the harness previously replayed `content+reasoning`
+concatenated as the assistant message. That made the client transcript
+diverge from the server-side session record (which stores reasoning beside
+the message, content-only in the signature), defeating carried-session
+prefix reuse — Gemma 4 TTFT measured +50-66% vs the Phase 55 baseline
+purely from full re-prefills, while turn-1 latencies were identical. The
+harness now replays **content only** (what an OpenAI-compatible client
+records), with a fallback to the reasoning text when a model's entire
+output arrives on that channel (Muse-Glimmer, whose empty replayed turn
+makes it degenerate to an immediate stop — a template-level limitation,
+watch item). Consequences:
+
+- Thinking models with a content channel now carry sessions they never
+  carried in the baseline: Qwen3.6/3.8 TTFT −19.8%/−17.0%,
+  Nemotron-3-Nano −27.7%, Ternary-Bonsai −21.3%, GLM −5.6%; prefill
+  tokens on Qwen3.8 t3 dropped 785 → ~230.
+- **Rows for reasoning-only models are no longer comparable to
+  pre-#563 baselines** (Gemma 4 measured +50-66% TTFT vs the leak-era
+  baseline, where thinking leaked into content and signatures matched by
+  construction). Within-run replay-policy A/B (same binary): standard
+  content-only replay measured gemma-4-12B mean TTFT at 1586 ms
+  (−6.5% vs baseline); the reasoning-fallback policy measured 2811 ms
+  because the replayed reasoning text rebuilds the session. Both are
+  policy artifacts, not server regressions.
+- Decode throughput is flat everywhere (−8.1% to +4.1%, single-pass
+  noise); no model regressed on mechanism.
+
+Muse-Glimmer watch item for upstream: a carried/rebuilt session whose
+replayed assistant turn is empty makes the model emit an immediate stop
+(3 tokens, `finishReason=stop`); real clients replaying content-only hit
+the same behavior when the model's entire output is reasoning.

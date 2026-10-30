@@ -188,12 +188,34 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 
 ## MLX Upstream Follow-Up
 
+**Long-term goal (2026-10-29): migrate entirely to upstream.** The end state
+for the local-inference stack is a `Package.swift` that depends only on the
+official `ml-explore` projects — `mlx-swift` (vendoring MLX core/Cmlx),
+`mlx-swift-lm` (the Swift port of `mlx-lm`), and their transitive deps — with
+no `vernonstinebaker/vmlx-swift-lm` fork line at all. The fork is a temporary
+vehicle for capabilities upstream has not shipped yet (BatchEngine, prefix
+CacheCoordinator, SpecDec/DFlash/DDTree, Flint registration, reasoning spans,
+tool-call dialect shims). **On every upstream release, re-audit each kept
+divergence and delete it as soon as `mlx-swift-lm` provides the capability
+natively** — prove coverage with the fork test suite or a live probe first,
+and record the upstream commit that replaced it. Do not accumulate local
+reimplementations of upstream features; a divergence that survives two
+upstream releases without an open tracking issue is debt. The ordered clean
+exits and quarry policy are at the end of this section.
+
 The current local inference dependencies are:
 
 - MLX-Swift: official `ml-explore/mlx-swift` pinned at exact revision
   `19601207e9a0de51e03ee6ec0c3c5f3784275075` — the **`0.32.3` tag**
   (2026-09-30). `0.32.2` is the previous pin; `0.32.3` adds the MLXLogger
   fix (#493) and is the floor required by vMLX upstream `390c5fd`.
+  **Upstream 2026-10-29: `0.33.0` (2026-10-27) is out** — vendored MLX
+  v0.32.4 (#508), `@Sendable` compile/vmap (#469/#481, which deleted
+  mlx-swift-lm's 405-line `CompileOverloads` shim in #720), concurrent
+  safetensors loading (#462), and a default-on `JACCL` package trait
+  (#517, ~1 MB opt-out). Adopting it is PLAN Phase 56; do not add
+  `traits: []` to the current 0.32.3 pin (a package that declares no
+  traits makes SwiftPM fatalError — same trap as the vMLX line below).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
   `36de5242a840ac8d4016f7c5c00232422e00d087` on pin-lane branch
   **`llmserverplus/mlx-swift-0.32.3`** (2026-10-25). It merges upstream
@@ -222,20 +244,31 @@ The current local inference dependencies are:
   supported speculative path; DFlash 2 remains requestable via
   `draft_strategy: dflash2`. Rollback pair: `9e80b75d5` + mlx-swift
   `0.31.6`.
+  **Upstream 2026-10-29: `mlx-swift-lm` main advanced to `f5b0677`
+  (2026-10-28, ten commits)** — absorption candidates for kept
+  divergences: reasoning streaming events (#563, vs
+  `Generation.reasoning`), Nemotron 3.5 text models (#712, vs the
+  `layers_block_type` fix), absolute-cache-offset attention masks (#728,
+  the open Phase 32 Qwen VLM text-only rebuild row), quantized-KV-cache
+  prefill (#703). The fork pin-lane has **no new commits** past
+  `36de524` — re-audit each of these when advancing (PLAN Phase 56).
 - `FoundationModelsIntegration`: the fork declares that trait default-on, but LLMServerPlus depends only on `MLXLLM`, `MLXVLM`, `MLXLMCommon`, `MLXEmbedders`, and `MLXHuggingFace`, so the gated `MLXFoundationModels` target is never built and needs no opt-out. **Do not add `traits: []` to the vMLX dependency** — SwiftPM rejects it on this line with `Disabled default traits ... that declares no traits. ... fatalError`, which breaks every build (fixed 2026-09-16, `e1f3628`). Revisit only if the Foundation Models backend work (deferred Phase 9/10) is reactivated.
 
 Migration status (closed 2026-09-13, merge `19702c4`): the MLX-Swift PR #450 gate was met 2026-09-01; vMLX PR #8 was re-pointed at official mlx-swift, then closed without merge on 2026-09-13 — the `osaurus-ai/vmlx-swift-lm` repository has been inactive since May 2026 and is **no longer tracked**. All PR #8 content entered this project through the reconciliation branch and is validated by the full gate battery (`swift test` + `Scripts/xcode-mlx.sh test`, 302/302 + 10/10 live including `MetalStreamOwnershipTests`).
 
 The osaurus-ai/vmlx-swift monorepo (active, daily) continues the osaurus engine lineage — BatchEngine with compiled-decode promotion, DFlash2, DDTree, and a per-architecture B>1 triage. **Policy: quarry, do not pin.** The monorepo vendors its own mlx/mlx-c/mlx-swift in-tree, which would recreate the coupling this migration removed. Port features (DFlash2 for PLAN Phase 29, compiled-decode promotion for Phase 17) by targeted cherry-pick onto this line and run the full validation gates. Re-evaluate a base switch only if `ml-explore/mlx-swift-lm` ships real
-continuous batching. **Convergence policy (2026-09-13): the long-term goal
-is eliminating the fork line.** Quarry ports must therefore be
+continuous batching. **Convergence policy (2026-09-13, reaffirmed
+2026-10-29): the long-term goal is migrating entirely to upstream — official
+`mlx-swift` + `mlx-swift-lm`, no fork line — as described at the top of this
+section.** Quarry ports must therefore be
 upstream-shaped — file-for-file with upstream naming, adaptations confined
 to marked compat shims, every divergence recorded in
-`docs/dflash2-design-notes.md`. Clean exits in order of preference:
+`docs/dflash2-design-notes.md` with an exit condition. Clean exits in order of preference:
 (1) official `ml-explore/mlx-swift-lm` ships an engine covering batching +
 block speculation → switch and delete the fork; (2) osaurus releases the LM
 libraries as a standalone package consuming official mlx-swift → pin that;
-(3) neither → the fork persists as a thin, documented patch set.
+(3) neither → the fork persists as a thin, documented patch set, shrunk at
+every upstream release.
 
 ## Skills
 

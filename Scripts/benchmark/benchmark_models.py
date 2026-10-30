@@ -461,6 +461,8 @@ async def run_turn(
     }
 
     output_parts: List[str] = []
+    content_parts: List[str] = []
+    reasoning_parts: List[str] = []
     ttft_ms: Optional[float] = None
     content_ttft_ms: Optional[float] = None
     reasoning_ttft_ms: Optional[float] = None
@@ -596,12 +598,24 @@ async def run_turn(
                         reasoning_ttft_ms = (time.perf_counter() - t0) * 1000.0
                     output_parts.append(content_text)
                     output_parts.append(reasoning_text)
+                    content_parts.append(content_text)
+                    reasoning_parts.append(reasoning_text)
                     content_chars += len(content_text)
                     reasoning_chars += len(reasoning_text)
 
             total_ms = (time.perf_counter() - t0) * 1000.0
 
-        output = "".join(output_parts)
+        # Replay only the answer as the assistant message, matching what an
+        # OpenAI-compatible client records. Reasoning is delivered on a
+        # separate channel (reasoning_content) and most chat templates drop it
+        # from replayed history; appending it here would make the transcript
+        # diverge from the server-side session record and defeat prefix reuse
+        # for every thinking model. Models whose entire output arrives on the
+        # reasoning channel (Muse-Glimmer) would replay an empty assistant
+        # turn and degenerate, so fall back to the reasoning text: for those
+        # the thinking is the message.
+        content_only = "".join(content_parts)
+        output = content_only if content_only else "".join(reasoning_parts)
         error = stream_error
         success = (
             status_code is not None

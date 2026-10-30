@@ -219,7 +219,7 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `300855328bb83816ed9ef442bfa00f2f9587c5be` on pin-lane branch
+  `fdb64403cd06c19a18a0f5f5bae6d3c5d3d08b50` on pin-lane branch
   **`llmserverplus/mlx-swift-0.33.0`** (2026-10-30), paired with mlx-swift
   **0.33.0** (`7ede4fd`). The lane merges upstream `ml-explore/mlx-swift-lm`
   `main` `f5b0677` (2026-10-28) — reasoning streaming (#563),
@@ -235,13 +235,16 @@ The current local inference dependencies are:
   upstream shipping continuous batching + block speculation; not
   upstreamable file-by-file); **PR candidates** —
   `ToolCallFormat.closingStopStrings` + the Phase 53 reasoning-span
-  capture (now a small delta on #563's architecture); **test-delete
-  candidates** — the Qwen3VL text-only mask drop + continuation marker
-  (may be absorbed by #728; one live probe each); **temp shims** —
+  capture (now a small delta on #563's architecture, plus the Qwen3VL
+  text-only mask drop — upstream #700 still attaches an unconditional
+  mask in `Qwen3VLProcessor`); **temp shims** —
   the `BatchCompile` `@unchecked Sendable` bridges (until upstream
   `@Sendable`s the Updatable-inputs compile overload). Absorbed and
-  deleted this cycle: `Generation.reasoning` (#563) and the Nemotron
-  `layers_block_type` fix (#712, upstream is a superset). Native Qwen 3.8
+  deleted: `Generation.reasoning` (#563), the Nemotron
+  `layers_block_type` fix (#712, upstream is a superset), and the
+  `TextOnlyContinuationStateReplayable` marker (2026-10-30 — #728's
+  absolute-offset masks subsume it; the hard-asserted live Qwen session
+  probe passes without it). Native Qwen 3.8
   MTP remains the supported speculative path; DFlash 2 remains
   requestable via `draft_strategy: dflash2`. Fork gate:
   `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`

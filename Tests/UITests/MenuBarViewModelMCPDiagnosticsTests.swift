@@ -17,7 +17,15 @@ struct MenuBarViewModelMCPDiagnosticsTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() },
             mcpDiagnosticsFetcher: { _, connect in
                 await connectFlags.append(connect)
-                return [MCPServerDiagnostic(name: "srv", connected: true, toolCount: 2)]
+                let tools: [MCPToolDescriptor] = connect
+                    ? [
+                        MCPToolDescriptor(name: "srv_one", description: nil, inputSchema: .object([:])),
+                        MCPToolDescriptor(name: "srv_two", description: nil, inputSchema: .object([:]))
+                    ]
+                    : []
+                return [MCPServerDiagnostic(
+                    name: "srv", connected: true, toolCount: 2, tools: tools
+                )]
             }
         )
 
@@ -114,7 +122,12 @@ struct MenuBarViewModelMCPDiagnosticsTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
             mcpDiagnosticsFetcher: { _, connect in
                 await connectFlags.append(connect)
-                return [MCPServerDiagnostic(name: "poll-now", connected: true, toolCount: 1)]
+                let tools: [MCPToolDescriptor] = connect
+                    ? [MCPToolDescriptor(name: "poll_now_one", description: nil, inputSchema: .object([:]))]
+                    : []
+                return [MCPServerDiagnostic(
+                    name: "poll-now", connected: true, toolCount: 1, tools: tools
+                )]
             }
         )
 
@@ -245,6 +258,57 @@ struct MenuBarViewModelMCPDiagnosticsTests {
         #expect(viewModel.mcpDiagnostics.map(\.name) == ["on"])
         #expect(viewModel.mcpState == .healthy)
     }
+
+    @Test("counts-only diagnostics after a server restart self-heal to a full fetch")
+    func countsOnlyDiagnosticsSelfHeal() async {
+        let config = makeConfig(servers: [
+            MCPServerConfig(name: "srv", transport: .stdio, command: "/bin/true")
+        ])
+        let store = InMemoryAppStateStore(config: config, launchState: .init(hasCompletedOnboarding: true))
+        let connectFlags = LockedBools()
+        let step = LockedInt()
+        let tools: [MCPToolDescriptor] = [
+            MCPToolDescriptor(name: "srv_one", description: "One", inputSchema: .object([:])),
+            MCPToolDescriptor(name: "srv_two", description: "Two", inputSchema: .object([:]))
+        ]
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() },
+            mcpDiagnosticsFetcher: { _, connect in
+                await connectFlags.append(connect)
+                switch await step.increment() {
+                case 1:
+                    // Initial forced fetch: connected with tools.
+                    return [MCPServerDiagnostic(
+                        name: "srv", connected: true, toolCount: 2, tools: tools
+                    )]
+                case 2:
+                    // Server restarting: disconnected zero state.
+                    return [MCPServerDiagnostic(name: "srv", connected: false, toolCount: 0)]
+                case 3:
+                    // Reconnected, but this poll only has the cheap health data.
+                    return [MCPServerDiagnostic(name: "srv", connected: true, toolCount: 2)]
+                default:
+                    // The self-heal full fetch.
+                    return [MCPServerDiagnostic(
+                        name: "srv", connected: true, toolCount: 2, tools: tools
+                    )]
+                }
+            }
+        )
+
+        await viewModel.refreshMCPDiagnostics(forceConnect: true)
+        await viewModel.refreshMCPDiagnostics()
+        await viewModel.refreshMCPDiagnostics()
+        await viewModel.refreshMCPDiagnostics()
+
+        #expect(
+            await connectFlags.values() == [true, false, false, true],
+            "a connected counts-only state must force the next refresh to reconnect"
+        )
+        #expect(viewModel.mcpDiagnostics.first?.tools.map(\.name) == ["srv_one", "srv_two"])
+    }
 }
 
 private func makeConfig(servers: [MCPServerConfig]) -> ServerConfig {
@@ -269,6 +333,15 @@ private actor LockedBools {
 
     func count() -> Int {
         items.count
+    }
+}
+
+private actor LockedInt {
+    private var value = 0
+
+    func increment() -> Int {
+        value += 1
+        return value
     }
 }
 

@@ -42,7 +42,8 @@ struct LLMServerPlusApp: App {
                     let vm = MenuBarViewModel(
                         quitAction: { NSApplication.shared.terminate(nil) },
                         diagnosticsProvider: { _ in RuntimeDiagnostics(mcpDetails: mcpDetails) },
-                        configMutator: { config in config }
+                        configMutator: { config in config },
+                        mcpDiagnosticsFetcher: { _, _ in mcpDetails }
                     )
                     wm.showSettings(viewModel: vm)
                 }

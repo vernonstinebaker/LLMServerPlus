@@ -232,6 +232,13 @@ public final class MenuBarViewModel: ObservableObject {
         )
         mcpState = MCPDiagnosticsAggregation.aggregateState(merged)
         mcpDiagnostics = merged
+        // A connected server that reports a tool count but no catalog (the
+        // cheap health poll can land after a server restart has cleared the
+        // previous catalog) must not leave a dead disclosure until the tab is
+        // re-entered: re-warm so the next refresh fetches /mcp/tools again.
+        if merged.contains(where: { $0.connected && $0.toolCount > 0 && $0.tools.isEmpty }) {
+            mcpDiagnosticsWarmed = false
+        }
         lastDiagnosticsRefreshDate = Date()
     }
 

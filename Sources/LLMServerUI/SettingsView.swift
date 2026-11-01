@@ -1003,6 +1003,9 @@ public struct SettingsView: View {
                                 onEdit: {
                                     editingMCPServer = server
                                 },
+                                onRequestTools: {
+                                    Task { await viewModel.refreshMCPDiagnostics(forceConnect: true) }
+                                },
                                 onRemove: {
                                     Task { try? await viewModel.removeMCPServer(name: server.name) }
                                 }

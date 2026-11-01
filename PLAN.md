@@ -5741,3 +5741,36 @@ one.
   the seal. Verified by rebuilding without touching Info.plist.
   Deploy lesson: install bundles with `ditto`, not `cp -R`, and verify
   with `codesign --verify --deep --strict` after every copy.
+
+### 2026-11-01 — MCP disclosure regression fix + date-based app version
+
+- **Symptom:** the Settings → MCP chevron stopped revealing tool names;
+  later a counts-only chevron appeared with nothing behind it.
+- **Root cause:** after any server restart (or one failed full fetch) the
+  cheap health poll can return a *connected* server with a `toolCount`
+  but no catalog. The client merge cannot preserve a catalog it no longer
+  holds, and because the view model stays `warmed`, every later poll also
+  takes the cache-only path — so the app sits in a counts-only state
+  indefinitely (only a tab *change* forced a full fetch). Diagnosed live:
+  `/mcp/tools` and the app's exact client return full catalogs, the
+  view-model tab-entry sequence is correct, and the XCUI disclosure test
+  passes in a fresh environment — the wedged state is what distinguishes
+  the failure.
+- **Fix (test first):** `countsOnlyDiagnosticsSelfHeal` (written failing:
+  `[true,false,false,false]`) now passes with `[true,false,false,true]` —
+  `refreshMCPDiagnostics` re-warms whenever a connected server has a count
+  but no catalog, so the next poll refetches `/mcp/tools`. Expanding such
+  a card also requests the catalog immediately and shows a status row
+  ("Tool details unavailable — requesting them now") instead of a dead
+  click. The UI-test harness now injects the env-provided catalog as the
+  fetcher, so the disclosure XCUI test is hermetic (it previously passed
+  only because the production server happened to be up).
+- **Versioning:** the injecting build phase now stamps the commit date
+  (`YYYY-MM-DD`) as `CFBundleShortVersionString` and the short hash as
+  `CFBundleVersion`, matching `Scripts/release/check_version.sh` and
+  `build_release.sh`, which already used the date scheme (About shows
+  `2026-11-01 (build <hash>)`). Previously the bundle stored the latest
+  git tag, so the built app and the release tooling disagreed.
+- Gate: full `swift test` green; `Scripts/xcode-mlx.sh test-ui` green;
+  hermetic XCUI `testMCPDisclosureShowsTools` green; release bundle
+  re-signed and re-installed.

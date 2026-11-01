@@ -5,6 +5,8 @@ struct MCPServerCard: View {
     let server: MCPServerConfig
     let diagnostic: MCPServerDiagnostic?
     var onEdit: (() -> Void)?
+    /// Requests a full tool catalog refresh when the card only holds a count.
+    var onRequestTools: (() -> Void)?
     let onRemove: () -> Void
     @State private var expanded = false
 
@@ -105,6 +107,9 @@ struct MCPServerCard: View {
                 Spacer(minLength: 8)
                 if toolCount > 0 {
                     Button {
+                        if tools.isEmpty {
+                            onRequestTools?()
+                        }
                         withAnimation(.easeInOut(duration: 0.18)) { expanded.toggle() }
                     } label: {
                         HStack(spacing: 3) {
@@ -152,6 +157,25 @@ struct MCPServerCard: View {
             }
             .padding(.vertical, 9)
             .frame(maxWidth: .infinity, alignment: .leading)
+
+            if expanded, tools.isEmpty, toolCount > 0 {
+                Divider().opacity(0.4).padding(.leading, 30)
+                HStack(spacing: 8) {
+                    Image(systemName: "wrench")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                    Text("Tool details unavailable — requesting them now")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier(
+                            "mcp.server.tool.pending.\(server.name)"
+                        )
+                    Spacer()
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+            }
 
             if expanded, !tools.isEmpty {
                 Divider().opacity(0.4).padding(.leading, 30)

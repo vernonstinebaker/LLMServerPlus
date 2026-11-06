@@ -431,6 +431,8 @@ public actor GenerationSessionManager {
             frequencyPenalty: parameters.frequencyPenalty,
             sessionId: ephemeralId,
             cacheHint: parameters.cacheHint,
+            clientSessionId: parameters.clientSessionId,
+            user: parameters.user,
             priority: parameters.priority,
             draftModelId: parameters.draftModelId,
             draftModelPath: parameters.draftModelPath,

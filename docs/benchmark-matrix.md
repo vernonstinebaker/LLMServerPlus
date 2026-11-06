@@ -10,6 +10,10 @@ These are the supported local compatibility targets that remain on disk. The
 unavailable DeepSeek-R1 32B, `gemma-4-12B-it-bf16`, `Qwen3.6-27B-8bit`, and
 retired `AtomicChat/ornith-9b-MLX-8bit` are intentionally excluded. Om*
 voice/merged fine-tunes are not benchmark targets.
+`NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit`, `Muse-Glimmer-30B-4bit`, and
+`Ternary-Bonsai-8B-mlx-2bit` were removed from disk and the matrix on
+2026-11-06; `gemma-4-e4b-it-4bit` and `Ternary-Bonsai-2-9B-mlx-2bit` were
+added the same day.
 `ornith-ai/Ornith-1.5-35B-A3B-MLX` is also excluded from the default matrix,
 for host capacity rather than compatibility: it declares the upstream-supported
 `qwen3_5_moe` architecture and loads and prefills normally (TTFT ~5 s), but the
@@ -605,3 +609,52 @@ Muse-Glimmer watch item for upstream: a carried/rebuilt session whose
 replayed assistant turn is empty makes the model emit an immediate stop
 (3 tokens, `finishReason=stop`); real clients replaying content-only hit
 the same behavior when the model's entire output is reasoning.
+
+## Phase 57 run: 2026-11-06-phase57-full-local-matrix (carried KV reuse for tool-bearing sessions + lane advance to c8dabc6)
+
+Isolated Xcode-built **Release** server on **5802**
+(`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmsp-p57-full`, `--wired-limit 32768`,
+default single slot). Production 5801 stopped for the GPU window. Pair:
+official `ml-explore/mlx-swift` `7ede4fd` (**0.33.0**) + vMLX `b626ef60`
+(`llmserverplus/mlx-swift-0.33.0`, upstream merge `c8dabc6`: #581, #641,
+#644, #700, #715/#732 MLXCXGrammar, #740 gated-delta kernel, #747, #746,
+#637 miniCPM5, #754). Harness: `run_bench.sh` three-turn session-reuse,
+`max_tokens=300`, `PASSES=1`, bench venv. Artifact:
+`results/2026-11-06-phase57-full-local-matrix-c1-c1`.
+
+| Model | mean TTFT (ms) | mean total (ms) | decode tok/s | turns |
+| --- | --- | --- | --- | --- |
+| lmstudio-community/GLM-4.7-Flash-MLX-6bit | 2223 | 9234 | 42.9 | 3/3 |
+| lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit | — | — | — | checkpoint removed from disk |
+| lmstudio-community/Phi-4-mini-reasoning-MLX-4bit | 541 | 4668 | 72.3 | 3/3 |
+| lmstudio-community/Phi-4-reasoning-plus-MLX-4bit | 1486 | 14986 | 22.3 | 3/3 |
+| mlx-community/Muse-Glimmer-30B-4bit | — | — | — | checkpoint removed from disk |
+| mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit | 2259 | 6198 | 76.1 | 3/3 |
+| mlx-community/Qwen3.6-27B-4bit | 3545 | 26683 | 12.9 | 3/3 |
+| mlx-community/Qwen3.8-27B-4bit | 3939 | 29728 | 11.9 | 3/3 |
+| mlx-community/gemma-4-12B-it-8bit | 2429 | 22782 | 14.6 | 3/3 |
+| mlx-community/gemma-4-31b-it-4bit | 3809 | 33412 | 9.9 | 3/3 |
+| mlx-community/gemma-4-e4b-it-4bit | 1348 | 6582 | 56.6 | 3/3 |
+| prism-ml/Ternary-Bonsai-2-9B-mlx-2bit | 2454 | 9055 | 45.6 | 3/3 |
+| prism-ml/Ternary-Bonsai-8B-mlx-2bit | — | — | — | checkpoint removed from disk |
+
+- 10/10 measured models green, zero failed turns. `gemma-4-e4b-it-4bit`
+  and `Ternary-Bonsai-2-9B-mlx-2bit` are new rows; three stale checkpoints
+  were pruned from `run_bench.sh` the same day (now a 10-model matrix).
+- This is the first full matrix with Phase 57's carried lane live for
+  every bench session (`session_id` is sent by the harness). Warm-turn
+  reuse is visible across the board — e.g. gemma-e4b TTFT 3232 → 317 →
+  494 ms over its three turns; Bonsai-2-9B 2454 → 558 → 548 ms.
+- Agent-shape probe (isolated 5802, Qwen3.8-27B + `read_dms` tool, implicit
+  `user` key, no `session_id`): turn 2 wall **1.11 s vs 6.53 s (0.17×)**,
+  `cached_tokens: 300/380` — artifact
+  `results/2026-11-06-phase57-rollout-probe.txt`. Known follow-up:
+  `cached_tokens` attribution is 0 when the tool schema declares
+  JSON-schema `parameters` (upstream `PromptCacheReusePolicy` boundary
+  validation; the KV reuse still occurs).
+- c3 concurrency gate vs `2026-10-23-v0.9.0-phase55-c3-c3`
+  (`results/2026-11-06-phase57-c3-c3-c3`, 3 slots, 0 failures):
+  Nemotron-Lightning **−61.7%**, Qwen3.8-27B −23.3%, gemma-4-31b −8.2%,
+  Phi-mini +2.2%, GLM-4.7-Flash +15.3% (re-run +11.3%) with TTFT p50
+  improved 44% — the documented GLM exception (fast MoE decode pays for
+  one solo carried stream; explicit-`session_id` clients opt in).

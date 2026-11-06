@@ -17,6 +17,14 @@ struct PrefixCacheTracker: Sendable, Equatable {
     private var sessionEntries: Set<String> = []
     private var prefixEntries: [String: [String]] = [:]
 
+    mutating func recordCarriedOutcome(reused: Bool) {
+        if reused {
+            prefixHits += 1
+        } else {
+            prefixMisses += 1
+        }
+    }
+
     @discardableResult
     mutating func recordLookup(
         modelName: String,

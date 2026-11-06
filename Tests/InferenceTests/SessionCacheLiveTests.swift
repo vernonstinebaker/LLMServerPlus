@@ -76,6 +76,181 @@ struct SessionCacheLiveTests {
         #expect(input.video == nil)
     }
 
+    @Test("a tool-bearing session reuses the KV prefix", .timeLimit(.minutes(10)))
+    func toolBearingSessionReusesPrefix() async throws {
+        guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwenModelPath) else {
+            return
+        }
+        let lock = lockSerializedMLXTest()
+        defer { lock.unlock() }
+
+        let backend = MLXGenerationBackend(maxCachedModels: 1)
+        let modelName = "session-cache-tools-live"
+        let sessionId = "session-cache-tools-live-\(UUID().uuidString)"
+        let (turn1Cached, turn2Cached) = try await toolBearingTwoTurnCachedTokens(
+            backend: backend,
+            modelPath: qwenModelPath,
+            modelName: modelName,
+            sessionId: sessionId,
+            mutateToolCallArguments: false
+        )
+        #expect(turn1Cached == 0, "turn 1 of a fresh session must not attribute cache")
+        #expect(turn2Cached > 0, "turn 2 of a tool-bearing session must attribute a reused KV prefix")
+        await backend.unloadModel(name: modelName)
+    }
+
+    @Test("a tool-bearing session without a stable key does not reuse", .timeLimit(.minutes(10)))
+    func toolBearingSessionWithoutKeyDoesNotReuse() async throws {
+        guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwenModelPath) else {
+            return
+        }
+        let lock = lockSerializedMLXTest()
+        defer { lock.unlock() }
+
+        let backend = MLXGenerationBackend(maxCachedModels: 1)
+        let modelName = "session-cache-tools-nokey"
+        let (firstTurn1Cached, _) = try await toolBearingTwoTurnCachedTokens(
+            backend: backend,
+            modelPath: qwenModelPath,
+            modelName: modelName,
+            sessionId: "nokey-\(UUID().uuidString)",
+            mutateToolCallArguments: false
+        )
+        let (secondTurn1Cached, _) = try await toolBearingTwoTurnCachedTokens(
+            backend: backend,
+            modelPath: qwenModelPath,
+            modelName: modelName,
+            sessionId: "nokey-\(UUID().uuidString)",
+            mutateToolCallArguments: false
+        )
+        #expect(firstTurn1Cached == 0, "an unrelated session's first turn must not attribute cache")
+        #expect(secondTurn1Cached == 0, "sessions must not share a carried prefix")
+        await backend.unloadModel(name: modelName)
+    }
+
+    @Test("a rewritten tool result rebuilds the carried session", .timeLimit(.minutes(10)))
+    func divergedToolTranscriptRebuilds() async throws {
+        guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwenModelPath) else {
+            return
+        }
+        let lock = lockSerializedMLXTest()
+        defer { lock.unlock() }
+
+        let backend = MLXGenerationBackend(maxCachedModels: 1)
+        let modelName = "session-cache-tools-diverged"
+        let sessionId = "session-cache-tools-diverged-\(UUID().uuidString)"
+        _ = try await toolBearingTwoTurnCachedTokens(
+            backend: backend,
+            modelPath: qwenModelPath,
+            modelName: modelName,
+            sessionId: sessionId,
+            mutateToolCallArguments: false
+        )
+        let (_, turn2Cached) = try await toolBearingTwoTurnCachedTokens(
+            backend: backend,
+            modelPath: qwenModelPath,
+            modelName: modelName,
+            sessionId: sessionId,
+            mutateToolCallArguments: true
+        )
+        #expect(turn2Cached == 0, "rewritten tool-call arguments must rebuild, not reuse")
+        let outcome = await backend._testLastSessionOutcome()
+        #expect(outcome == "diverged")
+        await backend.unloadModel(name: modelName)
+    }
+
+    private func toolBearingTwoTurnCachedTokens(
+        backend: MLXGenerationBackend,
+        modelPath: String,
+        modelName: String,
+        sessionId: String,
+        mutateToolCallArguments: Bool
+    ) async throws -> (turn1Cached: Int, turn2Cached: Int) {
+        let tools = [OpenAIModels.ToolDefinition(function: .init(
+            name: "read_dms",
+            description: "Read a value from the DMS store by key.",
+            parameters: nil
+        ))]
+        let parameters = GenerationParameters(
+            temperature: 0,
+            maxTokens: 32,
+            sessionId: sessionId,
+            clientSessionId: sessionId,
+            enableThinking: false
+        )
+        let firstMessages: [OpenAIModels.ChatMessage] = [
+            .init(role: "system", content: .text("You must call tools when asked to.")),
+            .init(
+                role: "user",
+                content: .text("Use the read_dms tool with key \"alpha\" now. Do not answer in words.")
+            )
+        ]
+
+        let first = try await collect(backend.generate(
+            requestId: "tool-session-turn-1",
+            modelPath: modelPath,
+            modelName: modelName,
+            messages: firstMessages,
+            parameters: parameters,
+            stopSequences: [],
+            tools: tools,
+            toolChoice: nil
+        ))
+        let invocation = first.compactMap { event -> (name: String, argsJSON: String)? in
+            if case let .toolInvocation(name, argsJSON) = event {
+                return (name, argsJSON)
+            }
+            return nil
+        }.first
+        let toolCall = try #require(
+            invocation,
+            "turn 1 must emit a tool call for the tool-bearing session test"
+        )
+
+        let toolResult = "{\"status\": \"ok\", \"value\": \"bern-42\"}"
+        let echoedArguments = mutateToolCallArguments ? "{\"key\": \"beta\"}" : toolCall.argsJSON
+        let secondMessages = firstMessages + [
+            .init(
+                role: "assistant",
+                content: .text(""),
+                toolCalls: [
+                    .init(
+                        id: "call-live-1",
+                        type: "function",
+                        function: .init(name: toolCall.name, arguments: echoedArguments)
+                    )
+                ]
+            ),
+            .init(
+                role: "tool",
+                content: .text(toolResult),
+                name: toolCall.name,
+                toolCallId: "call-live-1"
+            ),
+            .init(role: "user", content: .text("The tool returned a value. Now reply with the single word DONE."))
+        ]
+
+        let second = try await collect(backend.generate(
+            requestId: "tool-session-turn-2",
+            modelPath: modelPath,
+            modelName: modelName,
+            messages: secondMessages,
+            parameters: parameters,
+            stopSequences: [],
+            tools: tools,
+            toolChoice: nil
+        ))
+        func cachedTokens(in events: [ModelRuntimeEvent]) -> Int {
+            events.compactMap { event -> Int? in
+                if case let .usage(_, _, cachedTokens, _) = event {
+                    return cachedTokens
+                }
+                return nil
+            }.last ?? 0
+        }
+        return (cachedTokens(in: first), cachedTokens(in: second))
+    }
+
     private func twoTurnCachedTokens(
         backend: MLXGenerationBackend,
         modelPath: String,
@@ -86,6 +261,7 @@ struct SessionCacheLiveTests {
             temperature: 0,
             maxTokens: 1,
             sessionId: sessionId,
+            clientSessionId: sessionId,
             enableThinking: false
         )
         let prompt = Array(repeating: "The quick brown fox jumps over the lazy dog. ", count: 48)

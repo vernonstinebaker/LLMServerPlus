@@ -123,6 +123,8 @@ public struct GenerationParameters: Sendable {
     public let frequencyPenalty: Float?
     public let sessionId: String?
     public let cacheHint: String?
+    public let clientSessionId: String?
+    public let user: String?
     public let priority: RequestPriority
     public let draftModelId: String?
     public let draftModelPath: String?
@@ -145,6 +147,8 @@ public struct GenerationParameters: Sendable {
         frequencyPenalty: Float? = nil,
         sessionId: String? = nil,
         cacheHint: String? = nil,
+        clientSessionId: String? = nil,
+        user: String? = nil,
         priority: RequestPriority = .normal,
         draftModelId: String? = nil,
         draftModelPath: String? = nil,
@@ -164,6 +168,8 @@ public struct GenerationParameters: Sendable {
         self.frequencyPenalty = frequencyPenalty
         self.sessionId = sessionId
         self.cacheHint = cacheHint
+        self.clientSessionId = clientSessionId
+        self.user = user
         self.priority = priority
         self.draftModelId = draftModelId
         self.draftModelPath = draftModelPath

@@ -15,6 +15,9 @@ public struct SettingsPatchDTO: Codable {
     public var maxInferenceQueueDepth: Int?
     public var maxPrefixCachesPerModel: Int?
     public var maxPrefixKeyTokens: Int?
+    public var implicitSessionReuseFromUser: Bool?
+    public var implicitSessionReuseFromPrefix: Bool?
+    public var maxCarriedSessions: Int?
     public var enableDiskCache: Bool?
     public var diskCacheDirectory: String??
     public var diskCacheMaxGB: Float?
@@ -41,7 +44,8 @@ public struct SettingsPatchDTO: Codable {
         case port, modelsDirectory, authToken, allowedOrigins, trustLoopback, listenHost, mcpEnabled,
              logLevel,
              modelIdleTimeoutSeconds, maxCachedModels, maxConcurrentInferenceSlots, maxInferenceQueueDepth,
-             maxPrefixCachesPerModel, maxPrefixKeyTokens, enableDiskCache, diskCacheDirectory, diskCacheMaxGB,
+             maxPrefixCachesPerModel, maxPrefixKeyTokens, implicitSessionReuseFromUser,
+             implicitSessionReuseFromPrefix, maxCarriedSessions, enableDiskCache, diskCacheDirectory, diskCacheMaxGB,
              kvCachePolicy,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize, localPrefillStepSize,
              localWiredLimitMB, localStreamMode, runtimeProfile, speculativeDecodingProfile, speculativeBlockSize,
@@ -65,6 +69,11 @@ public struct SettingsPatchDTO: Codable {
         maxInferenceQueueDepth = try c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth)
         maxPrefixCachesPerModel = try c.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel)
         maxPrefixKeyTokens = try c.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens)
+        implicitSessionReuseFromUser = try c.decodeIfPresent(Bool.self, forKey: .implicitSessionReuseFromUser)
+        implicitSessionReuseFromPrefix = try c.decodeIfPresent(
+            Bool.self, forKey: .implicitSessionReuseFromPrefix
+        )
+        maxCarriedSessions = try c.decodeIfPresent(Int.self, forKey: .maxCarriedSessions)
         enableDiskCache = try c.decodeIfPresent(Bool.self, forKey: .enableDiskCache)
         if c.contains(.diskCacheDirectory) {
             diskCacheDirectory = try c.decodeIfPresent(String.self, forKey: .diskCacheDirectory)
@@ -145,6 +154,9 @@ public struct SettingsPatchDTO: Codable {
         try c.encodeIfPresent(maxInferenceQueueDepth, forKey: .maxInferenceQueueDepth)
         try c.encodeIfPresent(maxPrefixCachesPerModel, forKey: .maxPrefixCachesPerModel)
         try c.encodeIfPresent(maxPrefixKeyTokens, forKey: .maxPrefixKeyTokens)
+        try c.encodeIfPresent(implicitSessionReuseFromUser, forKey: .implicitSessionReuseFromUser)
+        try c.encodeIfPresent(implicitSessionReuseFromPrefix, forKey: .implicitSessionReuseFromPrefix)
+        try c.encodeIfPresent(maxCarriedSessions, forKey: .maxCarriedSessions)
         try c.encodeIfPresent(enableDiskCache, forKey: .enableDiskCache)
         try encode(diskCacheDirectory, into: &c, forKey: .diskCacheDirectory)
         try c.encodeIfPresent(diskCacheMaxGB, forKey: .diskCacheMaxGB)
@@ -206,6 +218,9 @@ public struct SettingsPatchDTO: Codable {
             maxInferenceQueueDepth: maxInferenceQueueDepth,
             maxPrefixCachesPerModel: maxPrefixCachesPerModel,
             maxPrefixKeyTokens: maxPrefixKeyTokens,
+            implicitSessionReuseFromUser: implicitSessionReuseFromUser,
+            implicitSessionReuseFromPrefix: implicitSessionReuseFromPrefix,
+            maxCarriedSessions: maxCarriedSessions,
             enableDiskCache: enableDiskCache,
             diskCacheDirectory: diskCacheDirectory,
             diskCacheMaxGB: diskCacheMaxGB,

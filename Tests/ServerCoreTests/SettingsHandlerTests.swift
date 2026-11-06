@@ -310,6 +310,37 @@ struct SettingsHandlerTests {
         #expect(status.code == 400)
         #expect(body.contains("invalid disk cache directory"))
     }
+
+    @Test("PATCH settings round-trips carried-session keys")
+    func patchSettingsRoundTripsCarriedSessionKeys() async {
+        let config = ServerConfig(modelsDirectory: "/tmp/models")
+        let spy = ConfigSpy()
+        let handler = SettingsHandler(currentConfig: { config }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let patch =
+            #"{"implicitSessionReuseFromUser":false,"implicitSessionReuseFromPrefix":true,"maxCarriedSessions":2}"#
+        let (status, _) = await handler.handlePatch(body: patch.data(using: .utf8))
+        #expect(status.code == 200)
+        let received = await spy.received
+        #expect(received?.implicitSessionReuseFromUser == false)
+        #expect(received?.implicitSessionReuseFromPrefix == true)
+        #expect(received?.maxCarriedSessions == 2)
+
+        guard let mutated = received else { return }
+        let keepHandler = SettingsHandler(currentConfig: { mutated }, mutate: { new in
+            await spy.record(new)
+            return new
+        })
+        let keep = #"{"port":5802}"#
+        let (keepStatus, _) = await keepHandler.handlePatch(body: keep.data(using: .utf8))
+        #expect(keepStatus.code == 200)
+        let kept = await spy.received
+        #expect(kept?.implicitSessionReuseFromUser == false, "absent keys keep stored values")
+        #expect(kept?.implicitSessionReuseFromPrefix == true)
+        #expect(kept?.maxCarriedSessions == 2)
+    }
 }
 
 private actor ConfigSpy {

@@ -472,6 +472,57 @@ struct GenerationSessionManagerTests {
         #expect(captured.sessionId != nil)
     }
 
+    @Test("ephemeral session copy carries clientSessionId and user for implicit keys")
+    func ephemeralCopyCarriesClientSessionIdentity() async throws {
+        let backend = CapturingBackend()
+        let runtime = GenerationSessionManager(generationBackend: backend)
+
+        let stream = try await runtime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(
+                temperature: nil,
+                maxTokens: 10,
+                clientSessionId: nil,
+                user: "miner1"
+            ),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        for try await _ in stream {}
+
+        let captured = await backend.capturedParameters()
+        #expect(captured.sessionId != nil, "an ephemeral id is still minted")
+        #expect(captured.user == "miner1", "the user field survives the queueing layer")
+        #expect(captured.clientSessionId == nil, "the raw client value stays untouched")
+
+        let explicitBackend = CapturingBackend()
+        let explicitRuntime = GenerationSessionManager(generationBackend: explicitBackend)
+        let explicit = try await explicitRuntime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(
+                temperature: nil,
+                maxTokens: 10,
+                sessionId: "agent-miner1",
+                clientSessionId: "agent-miner1",
+                user: "miner1"
+            ),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        for try await _ in explicit {}
+
+        let explicitCaptured = await explicitBackend.capturedParameters()
+        #expect(explicitCaptured.sessionId == "agent-miner1")
+        #expect(explicitCaptured.clientSessionId == "agent-miner1")
+        #expect(explicitCaptured.user == "miner1")
+    }
+
     @Test("dispatchSlot preserves enableThinking: true through ephemeral session path")
     func dispatchSlotPreservesEnableThinkingTrue() async throws {
         let backend = CapturingBackend()

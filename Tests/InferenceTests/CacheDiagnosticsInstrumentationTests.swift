@@ -27,6 +27,21 @@ struct CacheDiagnosticsInstrumentationTests {
         #expect(stats.prefixCacheHits == 1)
     }
 
+    @Test("a carried reused turn increments prefix cache hits")
+    func carriedReuseIncrementsPrefixHits() async {
+        let backend = MLXGenerationBackend(prefixCachePolicy: PrefixCachePolicy(maxPrefixCachesPerModel: 2))
+        await backend._testRecordCarriedOutcome(reused: false)
+        var stats = await backend.prefixCacheStats()
+        #expect(stats.prefixCacheMisses == 1)
+        #expect(stats.prefixCacheHits == 0)
+
+        await backend._testRecordCarriedOutcome(reused: true)
+        stats = await backend.prefixCacheStats()
+        #expect(stats.prefixCacheHits == 1)
+        #expect(stats.hits == 1)
+        #expect(stats.availability == .authoritative)
+    }
+
     @Test("prefix cache stats survive across turns until model invalidation")
     func statsSurviveUntilInvalidation() async throws {
         guard

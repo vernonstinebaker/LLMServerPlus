@@ -489,3 +489,36 @@ func admissionBoundsDecisionLayer() {
     #expect(config.maxPromptTokens == 100)
     #expect(config.maxQueueWaitMs == nil, "nil queue bound stays disabled")
 }
+
+@Test("carried-session settings default and round-trip")
+func carriedSessionSettingsDefaultAndRoundTrip() throws {
+    let config = ServerConfig(modelsDirectory: "/tmp/models")
+    #expect(config.implicitSessionReuseFromUser == true)
+    #expect(config.implicitSessionReuseFromPrefix == false)
+    #expect(config.maxCarriedSessions == 1)
+
+    let legacy = Data(#"{"port":5801,"modelsDirectory":"/tmp/models"}"#.utf8)
+    let legacyDecoded = try JSONCoding.decode(ServerConfig.self, from: legacy)
+    #expect(legacyDecoded.implicitSessionReuseFromUser == true, "legacy config must decode with defaults")
+    #expect(legacyDecoded.implicitSessionReuseFromPrefix == false)
+    #expect(legacyDecoded.maxCarriedSessions == 1)
+
+    let tuned = config.with(
+        implicitSessionReuseFromUser: false,
+        implicitSessionReuseFromPrefix: true,
+        maxCarriedSessions: 2
+    )
+    #expect(tuned.implicitSessionReuseFromUser == false)
+    #expect(tuned.implicitSessionReuseFromPrefix == true)
+    #expect(tuned.maxCarriedSessions == 2)
+    #expect(config.implicitSessionReuseFromUser == true, "with() must not mutate the receiver")
+
+    let clamped = config.with(maxCarriedSessions: 0)
+    #expect(clamped.maxCarriedSessions == 1, "maxCarriedSessions clamps to at least 1")
+
+    let data = try JSONCoding.encode(tuned)
+    let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+    #expect(decoded.implicitSessionReuseFromUser == false)
+    #expect(decoded.implicitSessionReuseFromPrefix == true)
+    #expect(decoded.maxCarriedSessions == 2)
+}

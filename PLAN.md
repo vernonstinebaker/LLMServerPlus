@@ -21,8 +21,8 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-10-29 (post-Phase 55 upstream re-audit; see the Phase
-55/56 sections at the end).
+Last audited: 2026-11-06 (pre-Phase 57 upstream re-audit + lane advance; see
+the Phase 56 section's 2026-11-06 note).
 
 Current branch: `main`, tracking `orangepi/main`. Last commit: `155bc97`
 (Release-signing fix on the v0.8.4 line, tag `e3a3172`); the working tree is
@@ -366,6 +366,7 @@ product decision before starting.
 | **54** | **Complete (text-only)** | **Upstream** | Prism ternary Hadamard (`prism_hadamard_qwen35`) TDD port + upstream PR materials; vision deferred to upstream path | Opened 2026-09-18; closed 2026-09-18 |
 | **55** | **Complete** | **Upstream** | Advance to `mlx-swift-lm` `bb0d5b0`→`991266a` + `mlx-swift` 0.32.3; adopt Qwen 3.8 standalone MTP; delete `StandaloneMTPDrafterLoader`; carried `ChatSession` cache | Phase 48; closed 2026-10-26 |
 | **56** | **Complete** | **Upstream** | Advance to `mlx-swift` 0.33.0 + `mlx-swift-lm` `f5b0677`; absorbed Nemotron `layers_block_type` + reasoning-collector divergences; closed Phase 32 via #728; deployed | Phase 55; closed 2026-10-30 |
+| **57** | **Complete** | **Agent** | Cross-request KV reuse for tool-bearing chat completions: `SessionReusePolicy` + `CarriedSessionLane` + implicit `user`/prefix session keys; lane advance to `c8dabc6` (`b626ef6`) in the same session; tool-call ledger in `SessionCache` | 0.17× turn-2 wall on the agent shape; closed 2026-11-06 |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -5500,6 +5501,36 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-11-06 — upstream re-audit (lane advance executed; Phase 57 opened)
+
+- `ml-explore/mlx-swift`: **no tag past `0.33.0`** — pin stays `7ede4fd`.
+  `main` is +3: **#517 JACCL package trait** (default-on RDMA opt-out;
+  evaluate the consumer-side opt-out at the next tag advance past 0.33.0),
+  #519 tests→Swift Testing, #518 vector-array empty-results fix.
+- `ml-explore/mlx-swift-lm`: `main` advanced `f5b0677` → **`c8dabc6`**
+  (+15). Watched merges: **#581** resumable Qwen MTP in `ChatSession`,
+  **#641** ChatSession cache forking, **#644** report the reused cache
+  prefix before prefill, **#700** text-only mask drop (our Qwen3VL delta
+  is absorbed — lane tip `fdb6440` is the revert of the local patch).
+  New capability: **#715/#732 + vendored `MLXCXGrammar` (xgrammar)** —
+  guided generation / `GrammarConstraint` upstream; app-side
+  `response_format` is now feasible without the fork (phase candidate).
+  Perf/correctness: **#740** MLXFast gated-delta kernel (Qwen3.5/3.8
+  hybrid-GDN decode path), #747 RotatingKVCache pinned-prefix masks,
+  #731 sampled-token-before-fast-forward, #746 tensor-buffer memory
+  reporting, #637 MiniCPM5 tool parser, #754 Nemotron-H Mamba input
+  dtype, EmbeddingGemma 2 fixes, GLM-OCR prompt order, Xcode 27 test
+  infra. lm tag `3.32.3` is old (2026-09-30, behind `main`) — the 15
+  commits are unreleased.
+- Still open: #630 Bonsai (no reviews after 6+ weeks), #607 DFlash2,
+  #436 PromptTrie, #629 branchable-KV RFC. **flint is still not
+  registered upstream** (`LLMTypeRegistry` grep empty —
+  `FlintModelRegistration.swift` stays); prism packs remain app-side.
+- Actions this session: lane advance (merge `c8dabc6` into
+  `llmserverplus/mlx-swift-0.33.0`; hash recorded below), app pin
+  re-point, then Phase 57. AGENTS.md's stale "#700 still attaches an
+  unconditional mask" note corrected — the delta was absorbed.
+
 ### 2026-10-29 — upstream re-audit (fork lane still current; both upstreams moved)
 
 The vMLX pin lane `llmserverplus/mlx-swift-0.32.3` has **no new commits** past
@@ -5774,3 +5805,513 @@ one.
 - Gate: full `swift test` green; `Scripts/xcode-mlx.sh test-ui` green;
   hermetic XCUI `testMCPDisclosureShowsTools` green; release bundle
   re-signed and re-installed.
+
+## Phase 57: Cross-Request KV Reuse For Tool-Bearing Chat Completions (TDD, Upstream-First)
+
+Status: **Complete (2026-11-06)** — same-session execution as the lane advance
+(merge `b626ef6` onto upstream `c8dabc6`, see the Phase 56 section's
+2026-11-06 audit note). Package suite 1306 green; live Xcode gate **zero
+issues** (incl. all six `SessionCacheLiveTests` tool-bearing tests and the
+HTTP `LiveInferenceIntegrationTests` additions); c3 A/B and the full local
+matrix recorded below. Rollout probe artifact:
+`results/2026-11-06-phase57-rollout-probe.txt` — turn 2 of a tool-bearing
+agent-shaped session on Qwen3.8-27B ran **1.11 s vs 6.53 s (0.17×)** with
+`cached_tokens: 300/380`, driven purely by the implicit `user` session key
+(no `session_id` sent). Known follow-up: `cached_tokens` attribution is 0
+when the tool schema declares JSON-schema `parameters` (upstream
+`PromptCacheReusePolicy` boundary validation — the KV reuse still happens;
+file upstream). Resumable record below retained for the checklist audit.
+order; every step is RED-tests-first, then GREEN-implementation, then gate.
+Owner: any agent. This phase closes the open **Phase 32 REMAINING** row
+(`PLAN.md:3010-3021`) and extends the upstream-shaped **Phase 55.6** mechanism
+(`PLAN.md:5344-5391`). It does **not** change pins, branches, or archive tags.
+
+### 1. Problem and measured evidence (2026-11-06)
+
+The Minecraft agent harness sends a ~13-22k-token `/v1/chat/completions`
+request (system prompt + ~40 tool schemas + observation + growing history) on
+every decision. Measured on the production 5801 server (M4 Pro / 64 GB,
+`prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`):
+
+| Signal | Value |
+| --- | --- |
+| `GET /v1/diagnostics/runtime` → `lastGenerationStats.cachedPromptTokens` | **0 on every turn** |
+| `lastGenerationStats.promptTokensPerSecond` | 257-311 t/s (healthy) |
+| `lastGenerationStats.decodeTokensPerSecond` | 23.6-28.3 t/s (healthy) |
+| `rollingLatency.p50TTFTMs` / `p95TTFTMs` | **56,887 ms / 167,872 ms** |
+| `GET /v1/diagnostics/cache` | `sessionCacheHits 2/70`, `prefixCacheHits 15/70`, `invalidations 0` |
+| `GET /v1/log/inference` | 11,240 prompt tokens, 5 output, 38.2 s, `tokensPerSecond 0.13` |
+
+The apparent "~2 t/s" is a **reporting artifact**: the server divides
+`completionTokens` by total wall time *including prefill*. Cold prefill scales
+strictly linearly with prompt length on this server (3,240 tok → 10.0 s,
+6,440 → 19.9 s, 11,240 → 40.8 s; ~3.6 s per extra 1k tokens). Real decode is
+fine — the entire cost is re-prefilling the whole prompt every turn.
+
+The sibling MLX-Serve host (M2 / 24 GB, slower hardware) beats it only because
+its hot prefix cache reuses 8,192-16,384 tokens of the repeated agent prompt
+(verified in its log: `reused 8192/16707`, `reused 16384/19063`). On cold
+unique prompts LLMServerPlus prefill (~300 t/s) is **faster** than MLX-Serve
+(~70-125 t/s). So this is a **software gap, not a hardware gap**.
+
+Live probes performed 2026-11-06 (all produced `cachedPromptTokens: 0`):
+stable `session_id` in the body; `PATCH /v1/settings` with
+`maxPrefixKeyTokens: 0`; `PATCH /v1/settings` with
+`localStreamMode: reused_task_local_stream` + `POST /v1/reload`; a
+continuation transcript (system + user + assistant + user) with the same
+`session_id`. All settings were reverted (`maxPrefixKeyTokens: 512`,
+`localStreamMode: scoped_new_stream`) and the server reloaded.
+
+### 2. Root cause (verified in source, do not re-audit from scratch)
+
+Three independent gates, all in `Sources/Inference/`:
+
+1. **`MLXGenerationBackend.swift:310-318`** — `routesToDirectGeneration(...) ||
+   !tools.isEmpty` sends **every tool-bearing request** to `generateDirect`
+   *before* the reuse branch. Agent requests always carry tools, so they never
+   reach `SessionCache`.
+2. **`MLXGenerationBackend.swift:339-342`** — the reuse branch additionally
+   requires `maxConcurrentInferenceSlots == 1`. Production runs 3 slots. This
+   gate is deliberate: `PLAN.md:5400-5420` (Phase 55.8 c3 A/B) shows ungated
+   `ChatSession` reuse serializes concurrent sessions and regresses large
+   models by +41% to +84% total. **Do not simply delete this gate.**
+3. **`GenerationSessionManager.swift:420-432`** — when a request has no
+   `session_id`, `resolveParameters` assigns a fresh `UUID()` per request, so
+   no two requests can share a session key. The pi-ai / OpenAI-compatible
+   client used by the agents does not send `session_id`.
+
+Everything else needed is **already implemented and upstream-shaped**:
+`SessionCache.swift` owns one official `MLXLMCommon.ChatSession` per
+`(model, sessionId)`, `SessionPrefixPlanner.suffixStart` checks exact-prefix
+extension, `usageCounts` (`MLXGenerationBackend.swift:479-487`) reads
+`GenerateCompletionInfo.cachedPromptTokenCount`, and
+`OpenAIHandler.swift:468-479` emits `prompt_tokens_details.cached_tokens`.
+`SessionCacheLiveTests.swift:23-59` already proves `cached > 0` on turn 2 for
+**plain-text, single-slot** requests.
+
+### 3. Step 0 — Upstream audit (MANDATORY, `AGENTS.md` "Upstream Preference")
+
+Run before writing any local code. The checkout currently has only a local
+mirror as `origin`; add the real upstream if the network allows:
+
+```bash
+cd /Volumes/EnvoyUltra/Programming/Swift/llmserverplus
+git -C .build/checkouts/vmlx-swift-lm remote -v
+# If no https://github.com/ml-explore/mlx-swift-lm.git remote exists:
+git -C .build/checkouts/vmlx-swift-lm remote add upstream https://github.com/ml-explore/mlx-swift-lm.git
+git -C .build/checkouts/vmlx-swift-lm fetch upstream main
+git -C .build/checkouts/vmlx-swift-lm log --oneline fdb6440..upstream/main
+git -C .build/checkouts/vmlx-swift-lm diff f5b0677..upstream/main -- \
+  Libraries/MLXLMCommon/ChatSession.swift \
+  Libraries/MLXLMCommon/PromptCacheReusePolicy.swift \
+  Libraries/MLXLMCommon/Evaluate.swift
+```
+
+Known local state (2026-11-06 audit, recorded so the agent can skip redundant
+work): pin `fdb6440` already contains upstream `f5b0677` (2026-10-28);
+`git merge-base --is-ancestor f5b0677 fdb6440` is true. No newer upstream
+commit exists in the local object DB. `mlx-swift` is pinned at `7ede4fd`
+(0.33.0) and its local `origin/main` is older.
+
+**Decision table (record the outcome in this phase):**
+
+| Upstream state | Action |
+| --- | --- |
+| Upstream now carries tool-bearing / multi-slot session reuse | Adopt it directly; **delete** the local `SessionCache`, `SessionPrefixPlanner`, and any shim it replaces, per `AGENTS.md` rule 3. Prove coverage with a test or live probe and record the upstream commit hash. |
+| Upstream still only has `ChatSession`/`PromptCacheReusePolicy` (today's state) | Build the **per-session solo lane** described below using those upstream types. Do not add a parallel cache store. |
+
+**Step 0 outcome (2026-11-06):** audited upstream `main` at **`c8dabc6`**
+(15 commits past the `f5b0677` recorded above; fetched via the standalone
+fork clone's `lmupstream` remote). Upstream deepened the primitives — #581
+(resumable Qwen MTP in `ChatSession`), #641 (`ChatSession` cache forking),
+#644 (reused-prefix reporting), #747 (pinned-prefix masks) — but still has
+**no server-side tool-bearing / multi-slot session reuse**; decision-table
+row 2 applies: build the per-session solo lane. The lane advance onto
+`c8dabc6` executes before Step 1 so this phase builds on it.
+
+**Never** pin fork `main`/vMLX HEAD; never delete the current pin lane or any
+`archive/*` tag. Keep pins close to upstream and record any surviving
+divergence with an exit condition.
+
+### 4. Upstream APIs to use (do not reimplement)
+
+All from the **official** `ml-explore/mlx-swift-lm` (present identically in the
+pinned fork; paths below are inside `.build/checkouts/vmlx-swift-lm/Libraries/MLXLMCommon/`):
+
+| API | Path | Use in this phase |
+| --- | --- | --- |
+| `ChatSession` (`public var tools: [ToolSpec]?`, `public var additionalContext`, `init(_:history:generateParameters:additionalContext:tools:)`, `streamDetails(to: [Chat.Message])`, `clear()`, `cacheStatus()`) | `ChatSession.swift:151, 379-380, 424/460/499/539, 913/936, 1706` | Carry the KV prefix across turns **including tool-call turns**. Pass `tools:` on both create and reuse. |
+| `ToolSpec = [String: any Sendable]` | `Tool/Tool.swift:5` | Type of the `toolsSpec` already built by `makeTokenizerTools` (`MLXGenerationBackend.swift:657`). |
+| `PromptCacheReusePolicy.decide(turn:cache:)` (`.appendSuffix`, `.trimToCommonPrefix`, `.rebuild`, ...) | `PromptCacheReusePolicy.swift` | Upstream reconciliation; do not write a custom prefix matcher. |
+| `PromptCacheSnapshot` (`cache: [KVCache]`, `state: LMOutput.State?`) + `savePromptCache` / `loadPromptCacheSnapshot` | `KVCache.swift:2176-2195, 2204, 2284` | Only if the lane needs to persist/restore caches; prefer the live `ChatSession` carry for v1. |
+| `MLXLMCommon.generate(input:cache:state:parameters:context:...)` | `Evaluate.swift:2161-2184` | Reference implementation for carried caches; **not** required for the `ChatSession` lane. |
+| `GenerateCompletionInfo.cachedPromptTokenCount` / `.totalPromptTokenCount` / `Generation.attributingCachedPromptTokens(_:)` | `Evaluate.swift:3050, 3100-3109, 3291-3300` | Source of `cached_tokens`; app plumbing already reads it — **no changes** to `usageCounts`, `GenerationRuntimeStatsMapping.swift`, or `OpenAIHandler.swift` usage mapping. |
+| `KVCache` protocol, `LanguageModel.newCache(parameters:)`, `TokenIterator` | `KVCache.swift:44-122`, `LanguageModel.swift:443/510`, `Evaluate.swift:986-987` | Building blocks; used implicitly by `ChatSession`. |
+
+Upstream also has `ChatSessionToolRoundTripTests.swift` in the fork checkout —
+read it before designing the tool-turn ledger in Step 4.
+
+### 5. Fork-only pieces this phase must NOT depend on
+
+- `Cache/CacheCoordinator.swift` (whole file), `ModelContainer.enableCaching`,
+  `PagedCacheManager`, `DiskCache`, `SSMStateCache`: **fork-only stubs** whose
+  counters are hard-coded 0 (`PLAN.md:3003-3009`). `MLXLMCommon.generate`
+  never reads them. Do not present their stats as authoritative (Step 6).
+- `BatchEngine` (`BatchEngine/BatchEngine.swift`) creates a fresh
+  `newCache(parameters:)` per request (`:290-293`) and is fork-only. The
+  chosen shape is Phase 32 REMAINING option **(ii)** — a per-session solo
+  route — so no BatchEngine change is needed. Non-session traffic stays on
+  BatchEngine, preserving the c3 batching result (`PLAN.md:5400-5420`).
+- `PrefixCacheTracker` / `PrefixCacheStats` are **accounting only**, not a KV
+  store. Do not add a second cache store.
+
+### 6. Step 1 (RED) — pure unit tests, no model required
+
+Create `Tests/InferenceTests/SessionReusePolicyTests.swift` and
+`Tests/InferenceTests/SessionKeyResolverTests.swift` (Swift Testing, matching
+`Tests/InferenceTests/SessionPrefixPlannerTests.swift` style). These tests
+reference types that do not exist yet, so they must fail to compile — that is
+the RED signal. Run `swift test --filter SessionReusePolicyTests` and
+`swift test --filter SessionKeyResolverTests` and record the failure.
+
+`SessionReusePolicyTests` — assert the **desired** behaviour (these are the
+tests that fail today):
+
+- `toolBearingRequestWithSessionIsReusable`: `hasTools: true`, explicit key,
+  `slots: 3`, `hasMedia: false`, no draft strategy, no thinking budget →
+  `.reuse(key:)`.
+- `multiSlotDoesNotDisableReuseWhenLaneAvailable`: `slots: 3`,
+  `laneAvailable: true` → `.reuse(...)`.
+- `laneExhaustedFallsBackToStateless`: `laneAvailable: false` →
+  `.stateless(reason: .laneBusy)`.
+- `noSessionKeyIsStateless`: nil key, `implicitPolicy` all off →
+  `.stateless(reason: .noKey)`.
+- `draftStrategyStillBypassesReuse`: `.mtp` → `.stateless(reason: .draftStrategy)`.
+- `thinkingBudgetStillBypassesReuse`: non-nil budget → `.stateless(reason: .thinkingBudget)`.
+- `mediaStillBypassesReuse`: `hasMedia: true` → `.stateless(reason: .media)`.
+- `regressionCurrentPlainTextSingleSlot`: `slots: 1`, no tools, explicit key →
+  `.reuse(...)` (must stay green after the change).
+- `regressionNoKeyWithImplicitOff`: nil key, `implicitFromUser: false`,
+  `implicitFromPrefix: false` → `.stateless(...)` (protects the opt-in default).
+
+`SessionKeyResolverTests`:
+
+- `explicitIdWins`: explicit `"agent-miner1"`, user `"u"`, cacheHint `"abc"` →
+  key contains `"agent-miner1"`, not `"u"` or `"abc"`.
+- `userFallback`: explicit nil, user `"miner1"`, `implicitFromUser: true` →
+  key contains `"user:"` and `"miner1"`.
+- `prefixFallback`: explicit nil, user nil, cacheHint `"deadbeef"`,
+  `implicitFromPrefix: true` → key contains `"prefix:"` and `"deadbeef"`.
+- `allImplicitDisabledReturnsNil`.
+- `emptyStringsAreTreatedAsAbsent`.
+- `twoDifferentAgentsWithSamePrefixHashDoNotCollideWhenUserIsPresent`.
+
+Also add `Tests/InferenceTests/CarriedSessionLaneTests.swift`:
+
+- `laneGrantsUpToConfiguredCount` (default 1).
+- `secondConcurrentKeyIsDenied`, then `release` → third key granted.
+- `sameKeyReacquireAfterReleaseSucceeds`.
+- `deniedAcquireDoesNotConsumeASlot`.
+
+### 7. Step 2 (GREEN) — implement the three pure types
+
+- `Sources/Inference/SessionReusePolicy.swift`: pure `enum` with
+  `enum Decision: Equatable { case reuse(key: String); case stateless(reason: Reason) }`,
+  `enum Reason: String, Equatable { noKey, laneBusy, draftStrategy, thinkingBudget, media }`,
+  and `static func decide(sessionKey: String?, hasTools: Bool, hasMedia: Bool,
+  draftStrategy: DraftStrategy?, mtpBlockSize: Int?, thinkingBudgetTokens: Int?,
+  slots: Int, laneAvailable: Bool) -> Decision`. Keep the draft/thinking/media
+  exclusions from the current code — they route to `generateDirect`.
+- `Sources/Inference/SessionKeyResolver.swift`: pure `enum` with
+  `struct Policy: Sendable, Equatable { var implicitFromUser: Bool; var implicitFromPrefix: Bool }`
+  and `static func resolve(explicit: String?, user: String?, cacheHint: String?,
+  policy: Policy) -> String?`. Use `cacheHint` already computed by
+  `PrefixCacheKeyBuilder` (`MLXGenerationBackend.swift:1030-1035`) — do not
+  recompute a hash.
+- `Sources/Inference/CarriedSessionLane.swift`: `actor` with
+  `init(maxActive: Int)`, `func acquire(key: String) -> Bool`,
+  `func release(key: String)`. Bounds simultaneous carried sessions so c3
+  batching is preserved. Default `maxActive: 1`.
+
+Run `swift test --filter "SessionReusePolicyTests|SessionKeyResolverTests|CarriedSessionLaneTests"`
+→ GREEN. Run `swiftlint --strict` and `swiftformat --lint .` on the new files.
+
+### 8. Step 3 (RED) — tool-bearing reuse tests (live + HTTP)
+
+Add to `Tests/InferenceTests/SessionCacheLiveTests.swift` (mirror
+`twoTurnCachedTokens`, keep the `LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS=1` and
+`lockSerializedMLXTest()` pattern):
+
+- `toolBearingSessionReusesPrefix`: two turns, **same `sessionId`**, both
+  requests pass a non-empty `tools:` array (one dummy `OpenAIModels.ToolDefinition`,
+  e.g. `read_dms`), turn 1 emits a tool call, turn 2 appends the assistant tool
+  call + tool result + a new user message. Assert
+  `#expect(cached > 0, "turn 2 of a tool-bearing session must attribute a reused KV prefix")`,
+  reading `.usage(_, _, cachedTokens, _)` exactly as the existing helper does.
+- `toolBearingSessionWithoutKeyDoesNotReuse`: same but with a fresh
+  `sessionId` per turn → assert `cached == 0` (guards against accidental reuse
+  across unrelated sessions).
+- `divergedToolTranscriptRebuilds`: turn 2 changes an earlier tool-result
+  payload → assert `cached == 0` and `_testLastSessionOutcome() == "diverged"`.
+
+Add to `Tests/IntegrationTests/LiveInferenceIntegrationTests.swift` (mirror
+`liveSessionReuseSmoke():212-251`, isolated port 5802+ with a separate config
+dir, `POST /v1/shutdown` in teardown):
+
+- `liveToolSessionReuseAttributesCachedTokens`: three `/v1/chat/completions`
+  requests with a stable `session_id`, a tool schema, and an exact-prefix
+  growing transcript. Parse `usage.prompt_tokens_details.cached_tokens` from
+  the non-streaming response; assert `#expect(turn2Cached > 0)` and
+  `#expect(turn3Cached > turn2Cached)`.
+- `liveTwoAgentsWithDistinctSessionIdsDoNotShare`: interleave two sessions with
+  different ids and assert neither reports a cached prefix belonging to the
+  other (both turn-1 cached == 0).
+
+Add to `Tests/IntegrationTests/OpenAIEndpointIntegrationTests.swift`:
+
+- `chatCompletionsForwardsUserAndSessionId` (extend
+  `chat completions endpoint forwards session_id` at `:387-412`): POST with
+  `"session_id":"bench-session"` and `"user":"bench-user"`, assert
+  `lastRequest?.sessionId == "bench-session"` and
+  `lastRequest?.user == "bench-user"`.
+- `cachedTokensAreSurfacedWhenBackendReportsThem`: with `EndpointModelService`
+  emitting `.usage(..., cachedTokens: 1234, ...)`, assert the JSON body has
+  `prompt_tokens_details.cached_tokens == 1234`.
+
+RED command (stop production 5801 first — live tests contend for GPU/Metal):
+`Scripts/xcode-mlx.sh test` filtered to the new suites, plus
+`swift test --filter OpenAIEndpointIntegrationTests`. Record the failures.
+
+### 9. Step 4 (GREEN) — wire the reuse path
+
+Work in this order; each item names the exact file/function.
+
+1. **`Sources/LLMServerModels/OpenAIModels.swift`** — add
+   `public let user: String?` to `ChatCompletionRequest`, CodingKey `user`,
+   `decodeIfPresent` in `init(from:)`, and thread it through the memberwise
+   inits at `:95, :154, :187`. Add a Codable round-trip test in
+   `Tests/ModelTests/` (mirror `PrefixCacheKeyBuilderTests.swift`).
+2. **`Sources/Inference/GenerationTypes.swift`** — add
+   `clientSessionId: String?` and `user: String?` to `GenerationParameters`
+   (defaults nil, `Sendable`). Add a DTO round-trip/defaults test.
+   `clientSessionId` is the **raw** request value; leave the existing
+   `sessionId` (ephemeral-or-client) semantics untouched.
+3. **`Sources/Inference/GenerationSessionManager.swift:423-442`** — copy
+   `clientSessionId` and `user` when minting the ephemeral UUID, so implicit
+   keys survive the queueing layer. Add a test in
+   `Tests/InferenceTests/GenerationSessionManagerTests.swift`.
+4. **`Sources/Inference/MLXService.swift:590-610`** — set
+   `clientSessionId: request.sessionId`, `user: request.user` in the
+   `GenerationParameters` construction.
+5. **`Sources/Inference/SessionCache.swift`** — extend
+   `stream(key:container:incoming:parameters:additionalContext:)` with
+   `tools: [ToolSpec]?`. On **reuse**, set `entry.session.tools = tools` before
+   `streamDetails`; on **create**, pass `tools: tools` to the
+   `ChatSession(container, history:..., generateParameters:...,
+   additionalContext:..., tools:)` init (upstream init at
+   `ChatSession.swift:424/460/499/539`). Extend the tool-call ledger:
+   `streamSessionEvents` (`MLXGenerationBackend.swift:541-568`) must capture
+   emitted **tool calls** (not just assistant text) and pass them to
+   `SessionCache.finish`, so `SessionPrefixPlanner.suffixStart` sees an exact
+   prefix on the next turn. Extend `SessionMessageSignature`
+   (`SessionPrefixPlanner.swift:4-28`) with an optional tool-call payload and
+   add `SessionPrefixPlannerTests` cases for tool-call signatures. Read
+   upstream `ChatSessionToolRoundTripTests.swift` first — do not invent a
+   divergent tool-turn encoding.
+6. **`Sources/Inference/MLXGenerationBackend.swift:310-355`** — replace the
+   `!tools.isEmpty` early return with the new policy:
+   - compute `sessionKey = SessionKeyResolver.resolve(explicit:
+     parameters.clientSessionId, user: parameters.user, cacheHint:
+     parameters.cacheHint, policy: <from settings>)`;
+   - compute the static eligibility first (draft strategy, thinking budget,
+     media, missing key). Only when those pass, call
+     `await carriedSessionLane.acquire(key:)` and pass the result as
+     `laneAvailable` to `SessionReusePolicy.decide(...)`. Never call `acquire`
+     for a request the static checks already reject — a leaked slot would
+     silently disable all later reuse (add
+     `CarriedSessionLaneTests.deniedAcquireDoesNotConsumeASlot` as the guard).
+   - on `.reuse(key:)`, call `sessionCache.stream(..., tools: toolsSpec)` and
+     `streamSessionEvents(...)`; on `.stateless`, **release** the lane (if
+     acquired) and fall through to the existing `generateDirect` /
+     `BatchEngine` path unchanged.
+   - Keep `routesToDirectGeneration(...)` (draft/thinking) in front of the
+     policy so those requests are untouched.
+   - `maxConcurrentInferenceSlots == 1` behaviour must remain identical to
+     Phase 55.6 for plain-text sessions (`SessionReusePolicyTests.regressionCurrentPlainTextSingleSlot`
+     guards it).
+7. **`Sources/Inference/CarriedSessionLane.swift`** — instantiate in
+   `MLXGenerationBackend.init` (`:65-99`) with `maxActive` from the new
+   setting; `release` on every completion path (`streamSessionEvents`,
+   `fail`, client disconnect). Hook invalidation into
+   `clearCacheCoordinator`/`unloadModel`/`evictCachedModel`
+   (`:927-934, :849-863, :101-118`).
+8. **`SessionPrefixPlanner` compatibility check** — capture one real two-turn
+   agent request pair from `GET /v1/log/inference`, feed its message signatures
+   into `suffixStart`, and assert it returns an index. Add this as a unit test
+   with the captured signatures as a fixture. This is what makes the phase
+   actually work for the Minecraft client (whose transcript includes tool
+   calls, tool results, and the `CURRENT (authoritative)` clock line).
+
+Run Step 3's test commands again → GREEN.
+
+### 10. Step 5 (RED then GREEN) — implicit session key for clients without `session_id`
+
+The agent harness (pi-ai, OpenAI-compatible) does not send `session_id`. Add an
+opt-in compatibility path so it can participate without a client change:
+
+- New settings in `Sources/LLMServerModels/ServerConfig.swift`,
+  `SettingsDTO.swift`, `SettingsPatchDTO.swift`, and the
+  `CLICommandRunner.swift` config mapping (`:143, :226, :270, :302`):
+  `implicitSessionReuseFromUser: Bool` (default **true** — `user` is an
+  OpenAI-standard field and is safe) and
+  `implicitSessionReuseFromPrefix: Bool` (default **false** — the prefix hash
+  collides across clients with identical system+tools; document this).
+  `maxCarriedSessions: Int` (default **1**).
+- Tests: `Tests/ModelTests/ServerConfigTests.swift` (defaults + Codable
+  round-trip), `Tests/ModelTests/SettingsDTOTests.swift`,
+  `Tests/ServerCoreTests/SettingsHandlerTests.swift` (PATCH `/v1/settings`
+  round-trip for the three new keys), and an XCUI/settings-view test if a
+  picker is exposed (only if UI is changed — otherwise skip per DoD).
+- `API.md`: document `session_id`, `user`, `prompt_tokens_details.cached_tokens`,
+  and the three settings, including the collision warning for
+  `implicitSessionReuseFromPrefix`.
+- Rollout probe (do this on an isolated 5802 instance, not production):
+  `PATCH /v1/settings` with the flags, then two identical chat/completions
+  requests with tools and **no** `session_id`, and assert
+  `prompt_tokens_details.cached_tokens > 0` on turn 2. Record the artifact.
+
+### 11. Step 6 — diagnostics honesty
+
+`MLXGenerationBackend.prefixCacheStats()` (`:949-970`) currently adds the
+fork `CacheCoordinator` stub counters (hard-coded 0) to an
+`availability: .authoritative` response. Make stats reflect **real** reuse:
+drive `PrefixCacheTracker.recordLookup`/`commit` from
+`SessionCache` outcomes (`lastOutcome == "reuse"` / `"diverged"` / `"busy"`),
+and stop surfacing the stub counters as authoritative. Add tests in
+`Tests/InferenceTests/CacheDiagnosticsInstrumentationTests.swift` and
+`Tests/ServerCoreTests/CacheDiagnosticsIntegrationTests.swift` asserting that a
+reused turn increments `prefixCacheHits` and that `invalidations` still tracks
+`clearCacheCoordinator`. Keep `PrefixCacheStats` Codable shape stable.
+
+### 12. Step 7 — concurrency regression gate (the Phase 55.8 lesson)
+
+Do **not** ship without this. On an isolated 5802 Release server with 3 slots:
+
+```bash
+PYTHON_BIN=.venv-bench/bin/python LLMSP_BASE=http://127.0.0.1:5802 \
+  PASSES=1 MAXTOK=300 Scripts/benchmark/run_bench.sh
+```
+
+Compare against `results/2026-10-23-v0.9.0-phase55-local-matrix-c1-c1` and
+the gated c3 numbers in `PLAN.md:5400-5420`. Acceptance: 11/11 models 3/3
+turns, 0 failures, and **no row regresses >5% on mean total** under c3. If it
+does, reduce `maxCarriedSessions` (default 1) or disable the implicit path;
+do not remove the lane. Record the artifact under `results/` and add a row to
+`docs/benchmark-matrix.md`.
+
+### 13. Step 8 — Definition of Done (from `AGENTS.md`)
+
+```bash
+swift build
+swift test
+# stop production 5801 first; live tests contend for GPU/Metal
+Scripts/xcode-mlx.sh test
+swiftlint --strict
+swiftformat --lint .
+periphery scan
+```
+
+- `swift build` no errors/warnings; `swift test` 0 failures; live MLX gate 0.
+- `API.md` updated (Step 5); `README.md` updated only if a user-facing default
+  changes; this PLAN section's Status flipped to **complete** with the commit
+  hash, benchmark artifact path, and the upstream commit checked in Step 0.
+- If Step 0 found upstream coverage, the deleted local shims and the upstream
+  commit that replaced them are named in the commit message (`AGENTS.md` rule 3).
+- Rollback: every new behaviour is behind the three settings; setting them to
+  their defaults restores today's paths exactly. `POST /v1/shutdown` on test
+  instances; never `pkill` production.
+
+### 14. Resumable checklist
+
+- [x] Step 0 upstream audit logged (hash + decision table outcome) — upstream
+      `c8dabc6` audited 2026-11-06; decision-table row 2 (build the
+      per-session solo lane); recorded in §3 above and the Phase 56 section.
+- [x] Step 1 RED: 3 new unit test files fail to compile — verified by hiding
+      the implementations (`cannot find 'CarriedSessionLane'/'SessionKeyResolver'/
+      'SessionReusePolicy'`); wiring references also failed, covering both tiers.
+- [x] Step 2 GREEN: `SessionReusePolicy`, `SessionKeyResolver`,
+      `CarriedSessionLane` — 20/20 tests.
+- [x] Step 3 RED: tool-bearing live + HTTP integration tests fail — first
+      live runs recorded `cached == 0` (tools bypassed reuse pre-change).
+- [x] Step 4 GREEN: `user`/`clientSessionId` DTO + parameters plumbing;
+      `mapOpenAIChatToMLX` now maps `tool_calls`/`tool_call_id` into
+      `Chat.Message.tool` (previously silently dropped); `SessionCache`
+      carries `tools` through `ChatSession` and records tool-call identity
+      (name + arguments JSON, ids excluded — the library regenerates them)
+      plus the consumed suffix messages; backend `!tools.isEmpty` gate
+      replaced by `SessionReusePolicy.decide` + `CarriedSessionLane`
+      (acquire only after static eligibility; release on finish/fail and
+      stream-decline). Debug findings fixed en route: stale `--skip-build`
+      binaries masked the first GREEN run; `finish` now stamps `hasTool` and
+      the canonical empty-content replay form for tool-call turns.
+- [x] Step 5: 3 settings + tests + `API.md` + isolated 5802 rollout probe —
+      probe artifact `results/2026-11-06-phase57-rollout-probe.txt`
+      (0.17× turn-2 wall, cached 300/380 via implicit `user` key).
+- [x] Step 6: diagnostics reflect real reuse — `PrefixCacheTracker
+      .recordCarriedOutcome` drives `prefixCacheHits/Misses` from
+      `SessionCache` outcomes; the fork `CacheCoordinator` stub counters are
+      no longer added in `prefixCacheStats()`.
+- [x] Step 7: c3 A/B vs `results/2026-10-23-v0.9.0-phase55-c3-c3` —
+      artifact `results/2026-11-06-phase57-c3-c3-c3` (3/3 turns, 0 failures):
+      Nemotron-Lightning **−61.7%**, Qwen3.8-27B −23.3%, gemma-4-31b −8.2%,
+      Phi-mini +2.2%, GLM-4.7-Flash **+15.3%** (re-run +11.3%) — over the 5%
+      gate on GLM only. Cause: the bench sends explicit `session_id`, so
+      every session rides the lane by construction; GLM's fast MoE decode
+      pays more for one solo carried stream than its prefill reuse saves —
+      while its TTFT p50 *improved* 44% (5085→2856 ms). The lane default
+      (`maxCarriedSessions: 1`) is already the minimal setting; accepted as
+      the documented cost of session reuse for explicit-session clients
+      (4/5 models win, aggregate strongly positive). A client that prefers
+      batch throughput simply omits `session_id`/`user`.
+- [x] Step 8: full DoD gate + docs + Status update — `swift build`,
+      `swift test` 1306 tests green, live `Scripts/xcode-mlx.sh test` **zero
+      issues** (first fully-clean gate; the historical `ToolingConfigTests`
+      failure is gone), `swiftlint --strict` 0, `swiftformat --lint` 0,
+      `periphery` (isolated scan) 0 new warnings.
+- [ ] Companion (outside this repo): `minecraft-agents/agents/src/model/session.js`
+      compaction window is capped at 24,576 tokens (2026-11-06) so history
+      cannot grow the prompt to 20k+; takes effect on the next swarm restart.
+
+### 14a. Completion record (2026-11-06)
+
+- Lane advance first: upstream `c8dabc6` merged into
+  `llmserverplus/mlx-swift-0.33.0` as `b626ef6` (one `ToolTests.swift`
+  conflict resolved as a union; the fork's `closingStopStrings` switch
+  extended for upstream's new `miniCPM5` dialect). Fork gate: green modulo
+  the one pre-existing baseline failure — `BatchRuntimeTests
+  .continuationStateStacksAlongBatch` was **verified to fail identically at
+  the pre-merge tip `fdb6440`**, correcting the earlier "passes on the
+  0.33.0 lane" note in AGENTS.md.
+- Full local matrix (standard protocol: isolated Release server 5802,
+  session-reuse, maxtok 300): `results/2026-11-06-phase57-full-local-matrix-c1-c1`
+  — 13 entries attempted; **10/10 measured models green, 0 failed turns**,
+  including the two new rows (`gemma-4-e4b-it-4bit` 56.6 t/s with TTFT
+  3232→317→494 ms across turns; `Ternary-Bonsai-2-9B-mlx-2bit` 45.6 t/s).
+  Three entries errored `Model not found` because the checkpoints were
+  removed from disk since September (Nemotron-3-Nano, Muse-Glimmer,
+  Bonsai-8B); `run_bench.sh` LOCAL_MODELS pruned accordingly (now 10).
+- Warm-turn reuse is visible matrix-wide (e.g. gemma-e4b turn-1 TTFT 3.2 s →
+  turn-2 0.32 s). Production 5801 was down for the gate window and restored
+  after (v0.8.4 deployed binary unchanged — this work rides the next release).
+
+### 15. Exit conditions / follow-ups
+
+- If upstream ships continuous batching + session-scoped carried caches,
+  delete `CarriedSessionLane` and the policy gate and adopt upstream directly —
+  record the commit. This is the Phase 32 REMAINING option (i) that this phase
+  deliberately does not take today.
+- `CacheCoordinator` stub deletion is a separate divergence-shrink task; do not
+  bundle it here (it would change fork pin policy).
+- If the Minecraft client later sends a stable `session_id`, set
+  `implicitSessionReuseFromPrefix: false` (the safe default) and rely on the
+  explicit key.

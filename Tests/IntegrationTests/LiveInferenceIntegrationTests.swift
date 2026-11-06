@@ -250,6 +250,140 @@ struct LiveInferenceIntegrationTests {
         }
     }
 
+    @Test("xcode built server attributes cached tokens on a tool-bearing session")
+    func liveToolSessionReuseAttributesCachedTokens() async throws {
+        guard let executablePath, let frameworkPath else {
+            return
+        }
+
+        let serverPort = 18095
+        let process = Process()
+        try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort
+        )
+        defer { stopServer(process) }
+
+        let sessionID = "live-tool-session"
+        let model = "mlx-community/Qwen3.8-27B-4bit"
+        let tools = [OpenAIModels.ToolDefinition(function: .init(
+            name: "read_dms",
+            description: "Read a value from the DMS store by key.",
+            parameters: nil
+        ))]
+
+        let firstMessages = [
+            OpenAIModels.ChatMessage(
+                role: "system",
+                content: .text("You must call tools when asked to.")
+            ),
+            OpenAIModels.ChatMessage(
+                role: "user",
+                content: .text("Use the read_dms tool with key \"alpha\" now. Do not answer in words.")
+            )
+        ]
+        let first = try await completeChat(
+            port: serverPort,
+            request: OpenAIModels.ChatCompletionRequest(
+                model: model,
+                messages: firstMessages,
+                sessionId: sessionID,
+                maxTokens: 32,
+                temperature: 0,
+                tools: tools
+            )
+        )
+        let emittedCall = try #require(
+            first.choices.first?.message.toolCalls?.first,
+            "turn 1 must emit a tool call"
+        )
+
+        let secondMessages = firstMessages + [
+            OpenAIModels.ChatMessage(
+                role: "assistant",
+                content: .text(""),
+                toolCalls: [emittedCall]
+            ),
+            OpenAIModels.ChatMessage(
+                role: "tool",
+                content: .text("{\"status\": \"ok\", \"value\": \"bern-42\"}"),
+                name: emittedCall.function.name,
+                toolCallId: emittedCall.id
+            ),
+            OpenAIModels.ChatMessage(
+                role: "user",
+                content: .text("The tool returned a value. Now reply with the single word DONE.")
+            )
+        ]
+        let second = try await completeChat(
+            port: serverPort,
+            request: OpenAIModels.ChatCompletionRequest(
+                model: model,
+                messages: secondMessages,
+                sessionId: sessionID,
+                maxTokens: 16,
+                temperature: 0,
+                tools: tools
+            )
+        )
+        let turn2Cached = second.usage?.promptTokensDetails?.cachedTokens ?? 0
+        #expect(turn2Cached > 0, "turn 2 of a tool-bearing session must attribute a reused prefix")
+
+        let doneText = textContent(from: second.choices.first?.message.content)
+        #expect(!doneText.isEmpty, "turn 2 must answer in words after the tool result")
+        try await assertServerResponsive(port: serverPort)
+    }
+
+    @Test("two agents with distinct session ids do not share a prefix")
+    func liveTwoAgentsWithDistinctSessionIdsDoNotShare() async throws {
+        guard let executablePath, let frameworkPath else {
+            return
+        }
+
+        let serverPort = 18096
+        let process = Process()
+        try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort
+        )
+        defer { stopServer(process) }
+
+        let model = "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
+        let tools = [OpenAIModels.ToolDefinition(function: .init(
+            name: "read_dms",
+            description: "Read a value from the DMS store by key.",
+            parameters: nil
+        ))]
+
+        for sessionID in ["live-agent-miner1", "live-agent-miner2"] {
+            let response = try await completeChat(
+                port: serverPort,
+                request: OpenAIModels.ChatCompletionRequest(
+                    model: model,
+                    messages: [
+                        .init(
+                            role: "user",
+                            content: .text("Session \(sessionID): reply with the single word HELLO.")
+                        )
+                    ],
+                    sessionId: sessionID,
+                    maxTokens: 16,
+                    temperature: 0,
+                    tools: tools
+                )
+            )
+            let content = textContent(from: response.choices.first?.message.content)
+            #expect(!content.isEmpty)
+            let cached = response.usage?.promptTokensDetails?.cachedTokens ?? 0
+            #expect(cached == 0, "turn 1 of a fresh session must not report a cached prefix")
+        }
+        try await assertServerResponsive(port: serverPort)
+    }
+
     @Test("xcode built server survives hybrid three-turn session reuse")
     func liveHybridSessionReuseSmoke() async throws {
         guard let executablePath, let frameworkPath else {

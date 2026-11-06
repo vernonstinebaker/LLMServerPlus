@@ -40,7 +40,10 @@ BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 # unquantized bfloat16 at ~65 GB, which exceeds this host's 64 GB of physical
 # memory, so it is swap-bound (~0.002 tok/s) rather than incompatible. It is a
 # supported `qwen3_5_moe` architecture; see docs/benchmark-matrix.md.
-LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-31b-it-4bit,mlx-community/Muse-Glimmer-30B-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-8B-mlx-2bit"
+# Removed from LOCAL_MODELS (no longer on disk, 2026-11-06): Nemotron-3-Nano-30B,
+# Muse-Glimmer-30B, Ternary-Bonsai-8B. Added: gemma-4-e4b-it-4bit,
+# Ternary-Bonsai-2-9B-mlx-2bit.
+LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-31b-it-4bit,mlx-community/gemma-4-e4b-it-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit"
 REMOTE_MODELS="MiniMax/MiniMax-M3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,OpenCode Go/qwen3.8-max,OpenCode Go/kimi-k3"
 
 if [[ $# -gt 0 ]]; then

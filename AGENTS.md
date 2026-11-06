@@ -220,13 +220,22 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `fdb64403cd06c19a18a0f5f5bae6d3c5d3d08b50` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.0`** (2026-10-30), paired with mlx-swift
+  `b626ef60fa0c93f16ae3ac8f8df0976f94517d4f` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-06; previous pin
+  `fdb64403`), paired with mlx-swift
   **0.33.0** (`7ede4fd`). The lane merges upstream `ml-explore/mlx-swift-lm`
-  `main` `f5b0677` (2026-10-28) — reasoning streaming (#563),
-  absolute-cache-offset masks (#728, closed Phase 32), quantized-KV
-  prefill (#703), Nemotron 3.5 (#712), Qwen 3.5 geometry (#737) — plus the
-  RecursiveSI `flint` runtime (`model_type: flint`, group-64 affine int4 +
+  `main` `c8dabc6` (2026-11-05) — everything from the previous merge base
+  `f5b0677` (reasoning streaming #563, absolute-cache-offset masks #728,
+  quantized-KV prefill #703, Nemotron 3.5 #712, Qwen 3.5 geometry #737) plus
+  #581 resumable Qwen MTP in ChatSession, #641 ChatSession cache forking,
+  #644 reused-prefix reporting, #700 text-only mask drop (absorbs the
+  Qwen3VL delta), #715/#732 guided generation with vendored `MLXCXGrammar`
+  (xgrammar), #740 MLXFast gated-delta kernel, #747 pinned-prefix masks,
+  #746 tensor-buffer memory, #637 miniCPM5 tool parser, #754 Nemotron-H
+  Mamba dtype — and the fork's `closingStopStrings` extended for
+  `miniCPM5`. Merge conflicts: `Tests/MLXLMTests/ToolTests.swift` only
+  (union). Plus the RecursiveSI `flint` runtime (`model_type: flint`,
+  group-64 affine int4 +
   int8 embeddings, learned attention sinks). Upstream still does **not**
   register `flint` in `LLMTypeRegistry.shared`, so
   `Sources/Inference/FlintModelRegistration.swift` remains the app-side
@@ -236,9 +245,9 @@ The current local inference dependencies are:
   upstream shipping continuous batching + block speculation; not
   upstreamable file-by-file); **PR candidates** —
   `ToolCallFormat.closingStopStrings` + the Phase 53 reasoning-span
-  capture (now a small delta on #563's architecture, plus the Qwen3VL
-  text-only mask drop — upstream #700 still attaches an unconditional
-  mask in `Qwen3VLProcessor`); **temp shims** —
+  capture (now a small delta on #563's architecture; the Qwen3VL
+  text-only mask drop was **absorbed by upstream #700**, merged
+  2026-10-15 — lane `fdb6440` reverted the local patch); **temp shims** —
   the `BatchCompile` `@unchecked Sendable` bridges (until upstream
   `@Sendable`s the Updatable-inputs compile overload). Absorbed and
   deleted: `Generation.reasoning` (#563), the Nemotron
@@ -249,9 +258,12 @@ The current local inference dependencies are:
   MTP remains the supported speculative path; DFlash 2 remains
   requestable via `draft_strategy: dflash2`. Fork gate:
   `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`
-  — 863+ tests, 0 failures (the old
-  `BatchRuntimeTests.continuationStateStacksAlongBatch` baseline passes on
-  the 0.33.0 lane). **Do not pin fork `main` / vMLX HEAD.**
+  — 863+ tests; known baseline failure
+  `BatchRuntimeTests.continuationStateStacksAlongBatch` (`splitAlongBatch`
+  returns nil on stacked 1-D states — verified 2026-11-06 to fail identically
+  at the pre-merge lane tip `fdb6440`, so it predates the `c8dabc6` merge;
+  the earlier "passes on the 0.33.0 lane" note was wrong). **Do not pin fork
+  `main` / vMLX HEAD.**
 - **Branch hygiene (2026-10-30 cleanup).** The fork carries exactly two
   branches: `main` (the osaurus-era default, never pinned) and the current
   pin lane. Every historical sync/lane/feature branch was tagged under

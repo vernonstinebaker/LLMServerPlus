@@ -362,7 +362,7 @@ product decision before starting.
 | **50** | **Complete** | **Ops** | Cancel generation on client disconnect (all routes) | Phase 40 |
 | **51** | **Complete** | **Ops** | Bound prompt tokens and queue wait | Phase 45 |
 | **52** | **Complete** | **Ops** | Model residency budget vs RAM / `localWiredLimitMB` | Phase 14 |
-| **53** | **In progress** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | Reopened 2026-09-17 evening: reasoning-span leak; WIP rebased onto the 0.32.3 lane (55.4) |
+| **53** | **Complete** | **Agent** | Never lose a local tool call: structured `tool_calls` or an explicit rejection signal (no silent drop, no prose leak) | Closed 2026-11-07: scanner fix verified post-merge + live capture clean on both routes (`results/2026-11-07-phase53-live-capture.txt`); splitAlongBatch fork bug fixed same session (`a23dac4`) |
 | **54** | **Complete (text-only)** | **Upstream** | Prism ternary Hadamard (`prism_hadamard_qwen35`) TDD port + upstream PR materials; vision deferred to upstream path | Opened 2026-09-18; closed 2026-09-18 |
 | **55** | **Complete** | **Upstream** | Advance to `mlx-swift-lm` `bb0d5b0`→`991266a` + `mlx-swift` 0.32.3; adopt Qwen 3.8 standalone MTP; delete `StandaloneMTPDrafterLoader`; carried `ChatSession` cache | Phase 48; closed 2026-10-26 |
 | **56** | **Complete** | **Upstream** | Advance to `mlx-swift` 0.33.0 + `mlx-swift-lm` `f5b0677`; absorbed Nemotron `layers_block_type` + reasoning-collector divergences; closed Phase 32 via #728; deployed | Phase 55; closed 2026-10-30 |
@@ -4600,6 +4600,27 @@ processor-direct test open with no `PROBE` assertion.
 
 ### 2026-09-17 evening — REOPENED: reasoning-span passthrough leak
 
+**CLOSED 2026-11-07.** The fix landed on the fork lane as `740955f` (reject
+explicit tool-protocol attempts inside reasoning spans), `0227d88` (keep the
+rejection default; server opts into surfacing — the client-decides shape the
+server uses via `ToolCallPolicy(authorization: .surfaceToClient)`), and
+`3008553` (reasoning-span doctrine split when a real call supersedes the
+hold). The exact-payload regression test from this capture
+(`testReasoningSpanToolAttemptIsDeliveredNotLeaked`, `ToolTests.swift`) passes
+post-`c8dabc6` (115/115 ToolTests). Live capture on the fixed binary
+(`results/2026-11-07-phase53-live-capture.txt`): Qwen3.8-27B with tools +
+thinking delivers the call structured with zero frame/reasoning leak on BOTH
+routes. En route, the capture exposed and fixed a real **Phase 57 routing
+regression** (see the Phase 57 section amendment): stateless tool traffic had
+been rerouted to the BatchEngine detokenizer, which leaks the think block and
+framed calls into raw content — tools now fall through to `generateDirect`
+(full handler stack) whenever the carried lane is not taken; regression test
+`liveStatelessToolRequestStaysOnDirectPath` guards it. Model-resolution note:
+Phi-4-mini-reasoning resolves no `reasoningConfig`, so its raw `<think>` in
+content is long-standing per-model behavior, not a leak of this shape.
+
+Original capture notes retained below for the record.
+
 New LLMChat capture (Qwen3.8-27B-4bit, Think enabled): the model rehearsed a
 tool call INSIDE its `<think>` block — `<tool_call><function=exec>...` with a
 malformed closer `</tool_calls>` — and the raw payload rendered in the
@@ -5821,6 +5842,26 @@ agent-shaped session on Qwen3.8-27B ran **1.11 s vs 6.53 s (0.17×)** with
 when the tool schema declares JSON-schema `parameters` (upstream
 `PromptCacheReusePolicy` boundary validation — the KV reuse still happens;
 file upstream). Resumable record below retained for the checklist audit.
+
+### 2026-11-07 amendment — stateless-tools routing regression found and fixed
+
+The Phase 53 live capture exposed a regression **in this phase's own
+rerouting**: pre-57, every tool-bearing request went to `generateDirect`
+(full generate handler stack — reasoning segmentation + framed tool-call
+parsing). Phase 57 sent keyed traffic to the carried lane but let
+*stateless* tool traffic fall through to `generateWithBatchEngine`, whose
+decode loop is a naive detokenizer (only framed-protocol models get a
+decoder). Live capture: BatchEngine leaked the `</think>` block and the raw
+framed `<tool_call>` into content with `tool_calls: null`
+(`mlx-community/Qwen3.8-27B-4bit`, tools + thinking). Fix: tool-bearing
+requests that do not take the carried lane now fall through to
+`generateDirect` again (commit below); regression test
+`liveStatelessToolRequestStaysOnDirectPath` (RED on the broken binary, GREEN
+after) guards the shape. The carried path was never affected — the Phase 57
+benchmarks and rollout probes all used keyed sessions and remain valid.
+Related observation: the BatchEngine reasoning gap for *plain-text* thinking
+traffic (no tools) predates this phase and remains a known limitation of
+that path, not a regression.
 order; every step is RED-tests-first, then GREEN-implementation, then gate.
 Owner: any agent. This phase closes the open **Phase 32 REMAINING** row
 (`PLAN.md:3010-3021`) and extends the upstream-shaped **Phase 55.6** mechanism

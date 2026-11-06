@@ -336,6 +336,54 @@ struct LiveInferenceIntegrationTests {
         try await assertServerResponsive(port: serverPort)
     }
 
+    @Test("stateless tool-bearing request delivers structured calls without leaking reasoning")
+    func liveStatelessToolRequestStaysOnDirectPath() async throws {
+        guard let executablePath, let frameworkPath else {
+            return
+        }
+
+        let serverPort = 18097
+        let process = Process()
+        try await startServer(
+            process: process,
+            executablePath: executablePath,
+            frameworkPath: frameworkPath,
+            port: serverPort
+        )
+        defer { stopServer(process) }
+
+        // No session_id, no user: this shape must ride the direct generation
+        // path (full handler stack — reasoning segmentation + tool parsing),
+        // not the BatchEngine detokenizer, which would leak the think block
+        // and the framed call into raw content (live capture 2026-11-06).
+        // Qwen3.8 resolves a reasoningConfig (the capture model); Phi does
+        // not, so the no-leak assertion only holds for Qwen here.
+        let model = "mlx-community/Qwen3.8-27B-4bit"
+        let response = try await completeChat(
+            port: serverPort,
+            request: OpenAIModels.ChatCompletionRequest(
+                model: model,
+                messages: [
+                    .init(role: "user", content: .text("Call the read_dms tool now with key \"alpha\"."))
+                ],
+                maxTokens: 256,
+                temperature: 0,
+                tools: [OpenAIModels.ToolDefinition(function: .init(
+                    name: "read_dms",
+                    description: "Read a value from the DMS store by key.",
+                    parameters: nil
+                ))],
+                includeReasoning: true
+            )
+        )
+        let message = response.choices.first?.message
+        let content = textContent(from: message?.content)
+        #expect(message?.toolCalls?.isEmpty == false, "stateless tool request must deliver a structured call")
+        #expect(!content.contains("</think>"), "the think block must not leak into content")
+        #expect(!content.contains("<tool_call>"), "the framed tool call must not leak into content")
+        try await assertServerResponsive(port: serverPort)
+    }
+
     @Test("two agents with distinct session ids do not share a prefix")
     func liveTwoAgentsWithDistinctSessionIdsDoNotShare() async throws {
         guard let executablePath, let frameworkPath else {

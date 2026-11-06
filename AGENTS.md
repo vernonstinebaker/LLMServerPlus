@@ -245,7 +245,9 @@ The current local inference dependencies are:
   upstream shipping continuous batching + block speculation; not
   upstreamable file-by-file); **PR candidates** —
   `ToolCallFormat.closingStopStrings` + the Phase 53 reasoning-span
-  capture (now a small delta on #563's architecture; the Qwen3VL
+  capture (closed locally 2026-11-07 — scanner fix verified live on both
+  routes; still an upstream PR candidate as a delta on #548/#563-era
+  scanner doctrine; the Qwen3VL
   text-only mask drop was **absorbed by upstream #700**, merged
   2026-10-15 — lane `fdb6440` reverted the local patch); **temp shims** —
   the `BatchCompile` `@unchecked Sendable` bridges (until upstream
@@ -258,12 +260,10 @@ The current local inference dependencies are:
   MTP remains the supported speculative path; DFlash 2 remains
   requestable via `draft_strategy: dflash2`. Fork gate:
   `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`
-  — 863+ tests; known baseline failure
-  `BatchRuntimeTests.continuationStateStacksAlongBatch` (`splitAlongBatch`
-  returns nil on stacked 1-D states — verified 2026-11-06 to fail identically
-  at the pre-merge lane tip `fdb6440`, so it predates the `c8dabc6` merge;
-  the earlier "passes on the 0.33.0 lane" note was wrong). **Do not pin fork
-  `main` / vMLX HEAD.**
+  — 863+ tests, **0 failures** (the last known baseline failure,
+  `BatchRuntimeTests.continuationStateStacksAlongBatch`, was fixed 2026-11-07,
+  fork `a23dac4`: `splitAlongBatch` collected only batch-of-1 rows and split
+  every stacked state to nil). **Do not pin fork `main` / vMLX HEAD.**
 - **Branch hygiene (2026-10-30 cleanup).** The fork carries exactly two
   branches: `main` (the osaurus-era default, never pinned) and the current
   pin lane. Every historical sync/lane/feature branch was tagged under

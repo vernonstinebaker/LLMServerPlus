@@ -385,6 +385,25 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
         }
 
+        // Tool-bearing requests that did not take the carried lane stay on
+        // the direct path: the full generate handler stack segments reasoning
+        // and parses framed tool calls, while the BatchEngine detokenizer
+        // would leak both into raw content (live capture 2026-11-06).
+        if !tools.isEmpty {
+            return try await generateDirect(
+                modelPath: modelPath,
+                modelName: modelName,
+                container: container,
+                messages: messages,
+                genParams: genParams,
+                toolsSpec: toolsSpec,
+                thinkingContext: thinkingContext,
+                mtpBlockSize: mtpBlockSize,
+                thinkingBudgetTokens: parameters.thinkingBudgetTokens,
+                draftModelPath: parameters.draftModelPath
+            )
+        }
+
         nonisolated(unsafe) let fullInput = MLXLMCommon.UserInput(
             chat: messages,
             processing: .init(),

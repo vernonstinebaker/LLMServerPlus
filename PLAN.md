@@ -5869,7 +5869,7 @@ Owner: any agent. This phase closes the open **Phase 32 REMAINING** row
 
 ### 1. Problem and measured evidence (2026-11-06)
 
-The Minecraft agent harness sends a ~13-22k-token `/v1/chat/completions`
+A heavy external agent harness sends a ~13-22k-token `/v1/chat/completions`
 request (system prompt + ~40 tool schemas + observation + growing history) on
 every decision. Measured on the production 5801 server (M4 Pro / 64 GB,
 `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`):
@@ -6190,8 +6190,8 @@ Work in this order; each item names the exact file/function.
    agent request pair from `GET /v1/log/inference`, feed its message signatures
    into `suffixStart`, and assert it returns an index. Add this as a unit test
    with the captured signatures as a fixture. This is what makes the phase
-   actually work for the Minecraft client (whose transcript includes tool
-   calls, tool results, and the `CURRENT (authoritative)` clock line).
+   actually work for a real agent client (whose transcript includes tool
+   calls, tool results, and per-turn state lines).
 
 Run Step 3's test commands again → GREEN.
 
@@ -6319,9 +6319,6 @@ periphery scan
       issues** (first fully-clean gate; the historical `ToolingConfigTests`
       failure is gone), `swiftlint --strict` 0, `swiftformat --lint` 0,
       `periphery` (isolated scan) 0 new warnings.
-- [ ] Companion (outside this repo): `minecraft-agents/agents/src/model/session.js`
-      compaction window is capped at 24,576 tokens (2026-11-06) so history
-      cannot grow the prompt to 20k+; takes effect on the next swarm restart.
 
 ### 14a. Completion record (2026-11-06)
 
@@ -6353,6 +6350,20 @@ periphery scan
   deliberately does not take today.
 - `CacheCoordinator` stub deletion is a separate divergence-shrink task; do not
   bundle it here (it would change fork pin policy).
-- If the Minecraft client later sends a stable `session_id`, set
+- If an agent client later sends a stable `session_id`, set
   `implicitSessionReuseFromPrefix: false` (the safe default) and rely on the
   explicit key.
+- **File upstream** (`ml-explore/mlx-swift-lm`): `cached_tokens` attribution is
+  0 when the request's tool schemas declare JSON-schema `parameters` — an
+  upstream `PromptCacheReusePolicy` boundary-validation interaction. The KV
+  reuse still happens; only the reported count is lost. Repro in the Phase 57
+  rollout-probe artifact (`results/2026-11-06-phase57-rollout-probe.txt`).
+- **BatchEngine reasoning gap** (pre-existing, documented 2026-11-07): the
+  BatchEngine decode loop is a naive detokenizer for non-framed-protocol
+  models, so plain-text thinking traffic without a session key gets raw
+  `<think>` blocks in content. Tool-bearing traffic is covered by the
+  generateDirect fall-through; plain-text remains open.
+- **`reasoning_content` empty on tool-call turns** (observation, 2026-11-07):
+  the held-attempt flow consumes the model's brief thinking instead of
+  surfacing it. If clients should see thinking alongside tool calls, this
+  needs an emitter-level look at how the held attempt finalizes.

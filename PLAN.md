@@ -66,23 +66,25 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.4** from tag `v0.8.4`
-  (`e3a3172`), signed with the Apple Development identity available on this
-  machine and not notarized (no Developer ID certificate is installed).
-  Rollback backup: `/Applications/LLMServerPlusUI.app.bak-2110394` (the
-  previous v0.8.3 install). Port **5801** is the production instance with 3
-  inference slots; the app supervises and auto-restarts the server. v0.8.4
-  unifies this line with the work that had been sitting on the local v0.8.3
-  branch: RecursiveSI Flint support, provider custom HTTP headers, the Prism
-  Hadamard packs, and the Xcode-project/XcodeGen retirement.
+- Deployed `/Applications` menu-bar app is **v0.8.5** from tag `v0.8.5`
+  (`a28f3d4`, deployed 2026-11-07) — the first release on the fleet
+  date-based versioning scheme: bundle identity **`2026-11-07` (build
+  `a28f3d4`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.8.4`. Port **5801** is the
+  production instance; the app supervises and auto-restarts the server.
+  v0.8.5 ships Phase 57 (carried KV reuse for tool-bearing sessions +
+  implicit session keys), the stateless-tools routing fix, the fork lane
+  at `a23dac4` (upstream `c8dabc6` + `splitAlongBatch` fix), and the
+  refreshed 10-model benchmark matrix. Release validation: see
+  `docs/releases/v0.8.5.md` — release matrix 10/10 with 9/10 models faster
+  than 2026-11-06; c3 revalidation closed the GLM exception (−2.4% vs
+  baseline after the split fix).
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
-  `results/2026-09-29-v0.8.3-release-local-matrix-c1-c1` (11/11 models,
-  0 failed turns; 9/11 within ±4.4% of the v0.8.2 final matrix; the two
-  first-run elevations — Nemotron-Nano +29.2%, GLM-Flash +21.9% —
-  reproduced at +6.0%/−5.6% on a 2-pass re-run,
-  `results/2026-09-29-v0.8.3-focus-rerun-c1`; no regression). Prior:
-  v0.8.2 pair `2026-09-17-v0.8.2-{release,final}-local-matrix-c1`.
+  `results/2026-11-07-v0.8.5-release-local-matrix-c1-c1` (10/10, 0 failed
+  turns) and `results/2026-11-07-v0.8.5-c3-c3-c3` (c3 gate: worst row +0.2%
+  vs the 2026-10-23 baseline). Prior: v0.8.3 pair
+  `2026-09-29-v0.8.3-*`.
 
 Recent validation:
 

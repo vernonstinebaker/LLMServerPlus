@@ -658,3 +658,32 @@ official `ml-explore/mlx-swift` `7ede4fd` (**0.33.0**) + vMLX `b626ef60`
   Phi-mini +2.2%, GLM-4.7-Flash +15.3% (re-run +11.3%) with TTFT p50
   improved 44% — the documented GLM exception (fast MoE decode pays for
   one solo carried stream; explicit-`session_id` clients opt in).
+
+## v0.8.5 release run: 2026-11-07-v0.8.5-release-local-matrix (date-versioned release; GLM c3 exception closed)
+
+Isolated Release server on **5802** (archive binary from the v0.8.5 build,
+`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmsp-v085-bench`, `--wired-limit 32768`).
+Pair: mlx-swift `7ede4fd` (**0.33.0**) + vMLX `a23dac4`
+(`llmserverplus/mlx-swift-0.33.0`; upstream `c8dabc6` + splitAlongBatch fix).
+Full matrix artifact: `results/2026-11-07-v0.8.5-release-local-matrix-c1-c1`
+— **10/10 models, zero failed turns, 9/10 faster than the 2026-11-06 Phase 57
+matrix** (Qwen3.8-27B −41.9%, gemma-e4b −14.1%, Bonsai-2-9B −10.6%; sole
+elevation GLM-Flash +22.6%, its fast-draw noise).
+
+c3 revalidation (the question folded into this release):
+`results/2026-11-07-v0.8.5-c3-c3-c3` (3 slots, 5 baseline models, 3/3 turns,
+zero failures) vs the 2026-10-23 Phase 55 baseline:
+
+| Model | base (ms) | 2026-11-06 (ms) | 2026-11-07 (ms) | vs base |
+| --- | --- | --- | --- | --- |
+| GLM-4.7-Flash-MLX-6bit | 19294 | 22243 | 18834 | **−2.4%** |
+| Phi-4-mini-reasoning-MLX-4bit | 9510 | 9722 | 9202 | −3.2% |
+| NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit | 35127 | 13439 | 9559 | **−72.8%** |
+| Qwen3.8-27B-4bit | 79913 | 61272 | 59390 | −25.7% |
+| gemma-4-31b-it-4bit | 70538 | 64754 | 70680 | +0.2% |
+
+Verdict: the previously documented GLM c3 exception (+15.3%/+11.3%) is
+**resolved** — the fork's `splitAlongBatch` stacked-state bug (fixed in
+`a23dac4`), not carried sessions, was the dominant c3 cost. Worst row vs
+baseline: +0.2%; gate (no row >+5%): **pass**. The carried lane's
+`maxCarriedSessions: 1` default stands.

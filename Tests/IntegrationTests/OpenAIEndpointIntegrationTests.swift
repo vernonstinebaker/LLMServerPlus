@@ -412,6 +412,69 @@ struct OpenAIEndpointIntegrationTests {
         #expect(lastRequest?.sessionId == "bench-session")
     }
 
+    @Test("chat completions endpoint forwards session_id and user")
+    func chatCompletionsForwardsUserAndSessionId() async throws {
+        let service = EndpointModelService(models: [])
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        let body = Data("""
+        {
+          "model": "mlx-community/test-model",
+          "messages": [{"role": "user", "content": "Hi"}],
+          "session_id": "bench-session",
+          "user": "bench-user"
+        }
+        """.utf8)
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = body
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+
+        #expect(http.statusCode == 200)
+        let lastRequest = await service.lastRequest
+        #expect(lastRequest?.sessionId == "bench-session")
+        #expect(lastRequest?.user == "bench-user")
+    }
+
+    @Test("cached tokens are surfaced when the backend reports them")
+    func cachedTokensAreSurfacedWhenBackendReportsThem() async throws {
+        let service = EndpointModelService(
+            models: [],
+            normalizedEvents: [
+                .content("stream ok"),
+                .finish(reason: "stop"),
+                .usage(promptTokens: 4096, completionTokens: 128, cachedTokens: 1234)
+            ]
+        )
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "mlx-community/test-model",
+            messages: [.init(role: "user", content: .text("Hi"))],
+            stream: true,
+            includeReasoning: true
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        let body = try #require(String(data: data, encoding: .utf8))
+
+        #expect(http.statusCode == 200)
+        #expect(body.contains(#""prompt_tokens":4096"#))
+        #expect(body.contains(#""cached_tokens":1234"#))
+    }
+
     @Test("chat completions endpoint forwards top_k and min_p")
     func chatCompletionsForwardSamplingOverrides() async throws {
         let service = EndpointModelService(models: [])

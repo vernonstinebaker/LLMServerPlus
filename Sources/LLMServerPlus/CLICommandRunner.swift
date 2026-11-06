@@ -148,7 +148,10 @@ enum CLICommandRunner {
                     appliedWiredLimitMB: appliedWiredLimitMB,
                     distributedInference: newConfig.distributedInference,
                     maxPromptTokens: newConfig.maxPromptTokens,
-                    maxQueueWaitMs: newConfig.maxQueueWaitMs
+                    maxQueueWaitMs: newConfig.maxQueueWaitMs,
+                    maxCarriedSessions: newConfig.maxCarriedSessions,
+                    implicitSessionReuseFromUser: newConfig.implicitSessionReuseFromUser,
+                    implicitSessionReuseFromPrefix: newConfig.implicitSessionReuseFromPrefix
                 )
                 let service: any ModelService = providers.isEmpty
                     ? localService
@@ -231,7 +234,10 @@ enum CLICommandRunner {
             appliedWiredLimitMB: appliedWiredLimitMB,
             distributedInference: config.distributedInference,
             maxPromptTokens: config.maxPromptTokens,
-            maxQueueWaitMs: config.maxQueueWaitMs
+            maxQueueWaitMs: config.maxQueueWaitMs,
+            maxCarriedSessions: config.maxCarriedSessions,
+            implicitSessionReuseFromUser: config.implicitSessionReuseFromUser,
+            implicitSessionReuseFromPrefix: config.implicitSessionReuseFromPrefix
         )
         let providers = buildProviders(from: config)
         let remoteModelCache = RemoteModelListCache()
@@ -275,7 +281,10 @@ enum CLICommandRunner {
                 appliedWiredLimitMB: appliedWiredLimitMB,
                 distributedInference: newConfig.distributedInference,
                 maxPromptTokens: newConfig.maxPromptTokens,
-                maxQueueWaitMs: newConfig.maxQueueWaitMs
+                maxQueueWaitMs: newConfig.maxQueueWaitMs,
+                maxCarriedSessions: newConfig.maxCarriedSessions,
+                implicitSessionReuseFromUser: newConfig.implicitSessionReuseFromUser,
+                implicitSessionReuseFromPrefix: newConfig.implicitSessionReuseFromPrefix
             )
             let newProviders = buildProviders(from: newConfig)
             return newProviders.isEmpty
@@ -310,7 +319,10 @@ enum CLICommandRunner {
                     : newConfig.localWiredLimitMB,
                 distributedInference: newConfig.distributedInference,
                 maxPromptTokens: newConfig.maxPromptTokens,
-                maxQueueWaitMs: newConfig.maxQueueWaitMs
+                maxQueueWaitMs: newConfig.maxQueueWaitMs,
+                maxCarriedSessions: newConfig.maxCarriedSessions,
+                implicitSessionReuseFromUser: newConfig.implicitSessionReuseFromUser,
+                implicitSessionReuseFromPrefix: newConfig.implicitSessionReuseFromPrefix
             )
         }
 

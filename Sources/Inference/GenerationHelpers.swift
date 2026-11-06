@@ -165,14 +165,18 @@ public func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLM
                 role: .assistant,
                 content: content,
                 images: extractImageSources(from: message),
-                videos: extractVideoSources(from: message)
+                videos: extractVideoSources(from: message),
+                tool: message.toolCalls.map { calls in
+                    .calls(calls.map(mlxDerivedToolCall(from:)))
+                }
             )
         case "tool":
             return MLXLMCommon.Chat.Message(
                 role: .tool,
                 content: content,
                 images: extractImageSources(from: message),
-                videos: extractVideoSources(from: message)
+                videos: extractVideoSources(from: message),
+                tool: .result(id: message.toolCallId ?? message.name ?? "", name: message.name)
             )
         default:
             return MLXLMCommon.Chat.Message(
@@ -183,6 +187,21 @@ public func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLM
             )
         }
     }
+}
+
+private func mlxDerivedToolCall(from call: OpenAIModels.ToolCall) -> MLXLMCommon.ToolCall {
+    let arguments: [String: any Sendable] = if
+        let data = call.function.arguments.data(using: .utf8),
+        let object = try? JSONSerialization.jsonObject(with: data) as? [String: any Sendable]
+    {
+        object
+    } else {
+        [:]
+    }
+    return MLXLMCommon.ToolCall(
+        function: .init(name: call.function.name, arguments: arguments),
+        id: call.id
+    )
 }
 
 private func serializedPromptContent(for message: OpenAIModels.ChatMessage) -> String {

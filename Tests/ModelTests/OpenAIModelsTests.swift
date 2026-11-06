@@ -25,6 +25,35 @@ struct OpenAIModelsTests {
         #expect(req.stream == true)
         #expect(req.topK == 24)
         #expect(req.minP == 0.15)
+        #expect(req.user == nil)
+    }
+
+    @Test("ChatCompletionRequest decodes and round-trips user and session_id")
+    func decodeRequestUserField() throws {
+        let json = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "session_id": "bench-session",
+            "user": "bench-user"
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.sessionId == "bench-session")
+        #expect(req.user == "bench-user")
+
+        let encoded = try JSONCoding.encode(req)
+        let decoded = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: encoded)
+        #expect(decoded.user == "bench-user")
+        #expect(decoded.sessionId == "bench-session")
+        let body = try #require(String(data: encoded, encoding: .utf8))
+        #expect(body.contains(#""user":"bench-user""#) || body.contains(#""user" : "bench-user""#))
+
+        let copied = req.with(model: "other-model")
+        #expect(copied.user == "bench-user", "with(model:) forwards user")
+        #expect(copied.sessionId == "bench-session")
+        let streamCopied = req.with(stream: true)
+        #expect(streamCopied.user == "bench-user", "with(stream:) forwards user")
     }
 
     @Test("ChatCompletionRequest decodes thinking_budget")

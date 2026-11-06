@@ -47,4 +47,69 @@ struct SessionPrefixPlannerTests {
         let incoming = withoutImage + [secondUser]
         #expect(SessionPrefixPlanner.suffixStart(previous: previous, incoming: incoming) == nil)
     }
+
+    @Test("an identical tool-call turn extends the recorded history")
+    func identicalToolCallTurnExtendsHistory() {
+        let toolAssistant = SessionMessageSignature(
+            role: "assistant",
+            content: "",
+            toolCalls: [
+                .init(name: "read_dms", argumentsJSON: #"{"key": "alpha"}"#)
+            ]
+        )
+        let toolResult = SessionMessageSignature(
+            role: "tool",
+            content: #"{"status": "ok"}"#,
+            hasTool: true,
+            toolResultName: "read_dms"
+        )
+        let previous = [system, firstUser, toolAssistant, toolResult]
+        let incoming = previous + [secondUser]
+        #expect(SessionPrefixPlanner.suffixStart(previous: previous, incoming: incoming) == 4)
+    }
+
+    @Test("rewritten tool-call arguments rebuild")
+    func rewrittenToolCallArgumentsRebuild() {
+        let toolAssistant = SessionMessageSignature(
+            role: "assistant",
+            content: "",
+            toolCalls: [
+                .init(name: "read_dms", argumentsJSON: #"{"key": "alpha"}"#)
+            ]
+        )
+        let editedToolAssistant = SessionMessageSignature(
+            role: "assistant",
+            content: "",
+            toolCalls: [
+                .init(name: "read_dms", argumentsJSON: #"{"key": "beta"}"#)
+            ]
+        )
+        let previous = [system, firstUser, toolAssistant]
+        let incoming = [system, firstUser, editedToolAssistant, secondUser]
+        #expect(SessionPrefixPlanner.suffixStart(previous: previous, incoming: incoming) == nil)
+    }
+
+    @Test("a rewritten tool result payload rebuilds")
+    func rewrittenToolResultPayloadRebuilds() {
+        let toolAssistant = SessionMessageSignature(
+            role: "assistant",
+            content: "",
+            toolCalls: [.init(name: "read_dms", argumentsJSON: "{}")]
+        )
+        let resultOne = SessionMessageSignature(
+            role: "tool",
+            content: #"{"status": "ok"}"#,
+            hasTool: true,
+            toolResultName: "read_dms"
+        )
+        let resultTwo = SessionMessageSignature(
+            role: "tool",
+            content: #"{"status": "error"}"#,
+            hasTool: true,
+            toolResultName: "read_dms"
+        )
+        let previous = [system, firstUser, toolAssistant, resultOne]
+        let incoming = [system, firstUser, toolAssistant, resultTwo, secondUser]
+        #expect(SessionPrefixPlanner.suffixStart(previous: previous, incoming: incoming) == nil)
+    }
 }

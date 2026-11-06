@@ -1,4 +1,5 @@
 import Foundation
+import LLMServerModels
 @preconcurrency import MLXLMCommon
 
 /// Owns one `ChatSession` per `(model, session id)` so a multi-turn client can
@@ -10,17 +11,16 @@ actor SessionCache {
     private struct Entry {
         let session: ChatSession
         var history: [SessionMessageSignature]
+        var pendingSuffix: [SessionMessageSignature]
         var lastUsed: Date
         var busy: Bool
     }
 
     private var entries: [String: Entry] = [:]
     private let maxEntries: Int
-    #if DEBUG || ENABLE_TESTING
-        private(set) var lastReuse = false
-        private(set) var lastHistoryCount = 0
-        private(set) var lastOutcome = "none"
-    #endif
+    private(set) var lastReuse = false
+    private(set) var lastHistoryCount = 0
+    private(set) var lastOutcome = "none"
 
     init(maxEntries: Int) {
         self.maxEntries = max(1, maxEntries)
@@ -30,25 +30,36 @@ actor SessionCache {
         "\(modelName)|\(sessionId)"
     }
 
-    static func signature(for message: MLXLMCommon.Chat.Message) -> SessionMessageSignature {
-        SessionMessageSignature(
-            role: message.role.rawValue,
-            content: message.content,
-            imageCount: message.images.count,
-            videoCount: message.videos.count,
-            audioCount: message.audios.count,
-            hasTool: message.tool != nil
+    static func signature(for message: OpenAIModels.ChatMessage) -> SessionMessageSignature {
+        let mapped = mapOpenAIChatToMLX([message])[0]
+        return SessionMessageSignature(
+            role: message.role,
+            content: message.textContent ?? "",
+            imageCount: mapped.images.count,
+            videoCount: mapped.videos.count,
+            audioCount: mapped.audios.count,
+            hasTool: message.toolCalls != nil || message.toolCallId != nil,
+            toolCalls: message.toolCalls.map { calls in
+                calls.map {
+                    SessionMessageSignature.ToolCallIdentity(
+                        name: $0.function.name,
+                        argumentsJSON: $0.function.arguments
+                    )
+                }
+            },
+            toolResultName: message.name
         )
     }
 
     func stream(
         key: String,
         container: ModelContainer,
-        incoming: [MLXLMCommon.Chat.Message],
+        incoming: [OpenAIModels.ChatMessage],
         parameters: GenerateParameters,
-        additionalContext: [String: any Sendable]?
+        additionalContext: [String: any Sendable]?,
+        tools: [[String: any Sendable]]?
     ) async -> AsyncThrowingStream<Generation, Error>? {
-        guard let last = incoming.last, last.role == .user else {
+        guard let last = incoming.last, last.role == "user" else {
             #if DEBUG || ENABLE_TESTING
                 lastOutcome = "last-not-user"
             #endif
@@ -76,10 +87,12 @@ actor SessionCache {
                 #endif
                 entry.session.generateParameters = parameters
                 entry.session.additionalContext = additionalContext
+                entry.session.tools = tools
                 entry.busy = true
                 entry.lastUsed = Date()
+                entry.pendingSuffix = Array(signatures[start...])
                 entries[key] = entry
-                return entry.session.streamDetails(to: Array(incoming[start...]))
+                return entry.session.streamDetails(to: mapOpenAIChatToMLX(Array(incoming[start...])))
             }
             #if DEBUG || ENABLE_TESTING
                 lastOutcome = "diverged"
@@ -89,25 +102,33 @@ actor SessionCache {
         }
 
         #if DEBUG || ENABLE_TESTING
+            let didDiverge = lastOutcome == "diverged"
             lastReuse = false
             lastHistoryCount = 0
-            lastOutcome = "new"
+            lastOutcome = didDiverge ? "diverged" : "new"
         #endif
         let historyCount = incoming.count - 1
         let session = ChatSession(
             container,
-            history: Array(incoming.prefix(historyCount)),
+            history: mapOpenAIChatToMLX(Array(incoming.prefix(historyCount))),
             generateParameters: parameters,
-            additionalContext: additionalContext
+            additionalContext: additionalContext,
+            tools: tools
         )
         entries[key] = Entry(
             session: session,
             history: signatures,
+            pendingSuffix: [],
             lastUsed: Date(),
             busy: true
         )
         await evictIfNeeded(except: key)
-        return session.streamDetails(to: [incoming[historyCount]])
+        let lastMessage = mapOpenAIChatToMLX([incoming[historyCount]])
+        return session.streamDetails(to: lastMessage)
+    }
+
+    func lastRecordedOutcome() -> String {
+        lastOutcome
     }
 
     #if DEBUG || ENABLE_TESTING
@@ -128,13 +149,24 @@ actor SessionCache {
         }
     #endif
 
-    func finish(key: String, assistantText: String) {
+    func finish(
+        key: String,
+        assistantText: String,
+        toolCalls: [SessionMessageSignature.ToolCallIdentity]
+    ) {
         guard var entry = entries[key] else { return }
         entry.busy = false
         entry.lastUsed = Date()
-        if !assistantText.isEmpty {
+        entry.history.append(contentsOf: entry.pendingSuffix)
+        entry.pendingSuffix = []
+        if !assistantText.isEmpty || !toolCalls.isEmpty {
             entry.history.append(
-                SessionMessageSignature(role: "assistant", content: assistantText)
+                SessionMessageSignature(
+                    role: "assistant",
+                    content: toolCalls.isEmpty ? assistantText : "",
+                    hasTool: !toolCalls.isEmpty,
+                    toolCalls: toolCalls.isEmpty ? nil : toolCalls
+                )
             )
         }
         entries[key] = entry

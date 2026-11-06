@@ -26,6 +26,9 @@ public struct ServerConfig: Codable, Sendable {
     public var maxInferenceQueueDepth: Int
     public var maxPrefixCachesPerModel: Int
     public var maxPrefixKeyTokens: Int
+    public var implicitSessionReuseFromUser: Bool
+    public var implicitSessionReuseFromPrefix: Bool
+    public var maxCarriedSessions: Int
     public var enableDiskCache: Bool
     public var diskCacheDirectory: String?
     public var diskCacheMaxGB: Float
@@ -71,6 +74,9 @@ public struct ServerConfig: Codable, Sendable {
         case maxInferenceQueueDepth
         case maxPrefixCachesPerModel
         case maxPrefixKeyTokens
+        case implicitSessionReuseFromUser
+        case implicitSessionReuseFromPrefix
+        case maxCarriedSessions
         case enableDiskCache
         case diskCacheDirectory
         case diskCacheMaxGB
@@ -141,6 +147,9 @@ public struct ServerConfig: Codable, Sendable {
         maxInferenceQueueDepth: Int = 10,
         maxPrefixCachesPerModel: Int = 2,
         maxPrefixKeyTokens: Int = 512,
+        implicitSessionReuseFromUser: Bool = true,
+        implicitSessionReuseFromPrefix: Bool = false,
+        maxCarriedSessions: Int = 1,
         enableDiskCache: Bool = false,
         diskCacheDirectory: String? = nil,
         diskCacheMaxGB: Float = 10,
@@ -180,6 +189,9 @@ public struct ServerConfig: Codable, Sendable {
         self.maxInferenceQueueDepth = maxInferenceQueueDepth
         self.maxPrefixCachesPerModel = maxPrefixCachesPerModel
         self.maxPrefixKeyTokens = maxPrefixKeyTokens
+        self.implicitSessionReuseFromUser = implicitSessionReuseFromUser
+        self.implicitSessionReuseFromPrefix = implicitSessionReuseFromPrefix
+        self.maxCarriedSessions = max(1, maxCarriedSessions)
         self.enableDiskCache = enableDiskCache
         self.diskCacheDirectory = diskCacheDirectory
         self.diskCacheMaxGB = max(0.1, diskCacheMaxGB)
@@ -221,6 +233,9 @@ public struct ServerConfig: Codable, Sendable {
         maxInferenceQueueDepth: Int? = nil,
         maxPrefixCachesPerModel: Int? = nil,
         maxPrefixKeyTokens: Int? = nil,
+        implicitSessionReuseFromUser: Bool? = nil,
+        implicitSessionReuseFromPrefix: Bool? = nil,
+        maxCarriedSessions: Int? = nil,
         enableDiskCache: Bool? = nil,
         diskCacheDirectory: String?? = nil,
         diskCacheMaxGB: Float? = nil,
@@ -261,6 +276,9 @@ public struct ServerConfig: Codable, Sendable {
             maxInferenceQueueDepth: maxInferenceQueueDepth ?? self.maxInferenceQueueDepth,
             maxPrefixCachesPerModel: maxPrefixCachesPerModel ?? self.maxPrefixCachesPerModel,
             maxPrefixKeyTokens: maxPrefixKeyTokens ?? self.maxPrefixKeyTokens,
+            implicitSessionReuseFromUser: implicitSessionReuseFromUser ?? self.implicitSessionReuseFromUser,
+            implicitSessionReuseFromPrefix: implicitSessionReuseFromPrefix ?? self.implicitSessionReuseFromPrefix,
+            maxCarriedSessions: maxCarriedSessions ?? self.maxCarriedSessions,
             enableDiskCache: enableDiskCache ?? self.enableDiskCache,
             diskCacheDirectory: diskCacheDirectory ?? self.diskCacheDirectory,
             diskCacheMaxGB: diskCacheMaxGB ?? self.diskCacheMaxGB,
@@ -316,6 +334,14 @@ public struct ServerConfig: Codable, Sendable {
         maxPrefixKeyTokens = try max(
             0,
             container.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens) ?? 512
+        )
+        implicitSessionReuseFromUser = try container
+            .decodeIfPresent(Bool.self, forKey: .implicitSessionReuseFromUser) ?? true
+        implicitSessionReuseFromPrefix = try container
+            .decodeIfPresent(Bool.self, forKey: .implicitSessionReuseFromPrefix) ?? false
+        maxCarriedSessions = try max(
+            1,
+            container.decodeIfPresent(Int.self, forKey: .maxCarriedSessions) ?? 1
         )
         enableDiskCache = try container.decodeIfPresent(Bool.self, forKey: .enableDiskCache) ?? false
         diskCacheDirectory = try container.decodeIfPresent(String.self, forKey: .diskCacheDirectory)

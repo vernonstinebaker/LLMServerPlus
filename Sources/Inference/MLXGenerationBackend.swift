@@ -60,6 +60,8 @@ public actor MLXGenerationBackend: GenerationBackend {
     private let kvCachePolicy: KVCachePolicy
     private let prefixCachePolicy: PrefixCachePolicy
     private let sessionCache: SessionCache
+    private let carriedSessionLane: CarriedSessionLane
+    private let sessionKeyPolicy: SessionKeyResolver.Policy
     private let runtimeOverrides: RuntimeConfig.Overrides
 
     public init(
@@ -72,7 +74,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         runtimeOverrides: RuntimeConfig.Overrides = .init(),
         streamMode: MLXStreamMode = .scopedNewStream,
         maxPromptTokens: Int? = nil,
-        residencyBudget: ModelResidencyBudget? = nil
+        residencyBudget: ModelResidencyBudget? = nil,
+        maxCarriedSessions: Int = 1,
+        implicitSessionReuseFromUser: Bool = true,
+        implicitSessionReuseFromPrefix: Bool = false
     ) {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
@@ -82,6 +87,11 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.prefixCachePolicy = prefixCachePolicy
         sessionCache = SessionCache(
             maxEntries: prefixCachePolicy.maxPrefixCachesPerModel
+        )
+        carriedSessionLane = CarriedSessionLane(maxActive: maxCarriedSessions)
+        sessionKeyPolicy = SessionKeyResolver.Policy(
+            implicitFromUser: implicitSessionReuseFromUser,
+            implicitFromPrefix: implicitSessionReuseFromPrefix
         )
         let effectiveStreamMode = runtimeOverrides.streamMode ?? streamMode
         self.runtimeOverrides = RuntimeConfig.Overrides(
@@ -264,6 +274,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         modelName: String,
         container: ModelContainer,
         messages: [MLXLMCommon.Chat.Message],
+        requestMessages: [OpenAIModels.ChatMessage],
         parameters: GenerationParameters,
         stopSequences: [String],
         tools: [OpenAIModels.ToolDefinition],
@@ -311,7 +322,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             Self.routesToDirectGeneration(
                 draftStrategy: parameters.draftStrategy,
                 thinkingBudgetTokens: parameters.thinkingBudgetTokens
-            ) || !tools.isEmpty
+            )
         {
             return try await generateDirect(
                 modelPath: modelPath,
@@ -327,30 +338,50 @@ public actor MLXGenerationBackend: GenerationBackend {
             )
         }
 
-        // Plain text requests with a client session id carry the previous
-        // turn's KV cache through ChatSession. Tools, MTP/DFlash, thinking
-        // budgets, and media keep their existing paths.
+        // Tool-bearing and plain-text requests with a session key carry the
+        // previous turn's KV cache through ChatSession. Draft strategies,
+        // thinking budgets, and media keep their existing paths. The carried
+        // lane bounds simultaneous sessions so BatchEngine concurrency is
+        // preserved (c3 matrix 2026-10-23).
         let hasMedia = messages.contains {
             !$0.images.isEmpty || !$0.videos.isEmpty || !$0.audios.isEmpty
         }
-        // ChatSession carries the cache but does not batch. Keep it on
-        // single-slot servers; multi-slot servers stay on BatchEngine, which
-        // is materially faster under concurrency (c3 matrix 2026-10-23).
-        if
-            maxConcurrentInferenceSlots == 1,
-            let sessionId = parameters.sessionId, !sessionId.isEmpty,
-            mappedStrategy == nil, mtpBlockSize == nil, !hasMedia
-        {
-            let key = SessionCache.key(modelName: modelName, sessionId: sessionId)
-            nonisolated(unsafe) let sessionMessages = messages
-            if let sessionStream = await sessionCache.stream(
-                key: key,
-                container: container,
-                incoming: sessionMessages,
-                parameters: genParams,
-                additionalContext: thinkingContext
-            ) {
-                return streamSessionEvents(sessionStream, key: key)
+        if mappedStrategy == nil, mtpBlockSize == nil, !hasMedia {
+            let resolvedSessionKey = SessionKeyResolver.resolve(
+                explicit: parameters.clientSessionId,
+                user: parameters.user,
+                cacheHint: parameters.cacheHint,
+                policy: sessionKeyPolicy
+            )
+            if let resolvedSessionKey {
+                let cacheKey = SessionCache.key(modelName: modelName, sessionId: resolvedSessionKey)
+                let laneAvailable = await carriedSessionLane.acquire(key: cacheKey)
+                let decision = SessionReusePolicy.decide(
+                    sessionKey: resolvedSessionKey,
+                    hasTools: !tools.isEmpty,
+                    hasMedia: false,
+                    draftStrategy: parameters.draftStrategy,
+                    mtpBlockSize: mtpBlockSize,
+                    thinkingBudgetTokens: parameters.thinkingBudgetTokens,
+                    slots: maxConcurrentInferenceSlots,
+                    laneAvailable: laneAvailable
+                )
+                if case .reuse = decision {
+                    nonisolated(unsafe) let sessionMessages = requestMessages
+                    if let sessionStream = await sessionCache.stream(
+                        key: cacheKey,
+                        container: container,
+                        incoming: sessionMessages,
+                        parameters: genParams,
+                        additionalContext: thinkingContext,
+                        tools: toolsSpec
+                    ) {
+                        return streamSessionEvents(sessionStream, key: cacheKey)
+                    }
+                }
+                if laneAvailable {
+                    await carriedSessionLane.release(key: cacheKey)
+                }
             }
         }
 
@@ -545,10 +576,22 @@ public actor MLXGenerationBackend: GenerationBackend {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let forwardTask = Task {
             var assistantText = ""
+            var toolCalls: [SessionMessageSignature.ToolCallIdentity] = []
             do {
                 for try await event in stream {
                     if case let .chunk(text) = event {
                         assistantText += text
+                    }
+                    if case let .toolCall(call) = event {
+                        let argsData = try? JSONSerialization.data(
+                            withJSONObject: call.function.arguments.mapValues { $0.anyValue }
+                        )
+                        toolCalls.append(
+                            SessionMessageSignature.ToolCallIdentity(
+                                name: call.function.name,
+                                argumentsJSON: argsData.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+                            )
+                        )
                     }
                     for mapped in Self.runtimeEvents(from: event) {
                         if case .terminated = continuation.yield(mapped) {
@@ -556,10 +599,14 @@ public actor MLXGenerationBackend: GenerationBackend {
                         }
                     }
                 }
-                await sessionCache.finish(key: key, assistantText: assistantText)
+                await sessionCache.finish(key: key, assistantText: assistantText, toolCalls: toolCalls)
+                let carriedOutcome = await sessionCache.lastRecordedOutcome()
+                prefixCacheTracker.recordCarriedOutcome(reused: carriedOutcome == "reuse")
+                await carriedSessionLane.release(key: key)
                 continuation.finish()
             } catch {
                 await sessionCache.fail(key: key)
+                await carriedSessionLane.release(key: key)
                 continuation.finish(throwing: error)
             }
         }
@@ -679,6 +726,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             modelName: modelName,
             container: entry.container,
             messages: mlxMessages,
+            requestMessages: messages,
             parameters: resolvedParameters,
             stopSequences: stopSeqs,
             tools: tools,
@@ -948,22 +996,6 @@ public actor MLXGenerationBackend: GenerationBackend {
 
     public func prefixCacheStats() async -> PrefixCacheStats {
         var stats = prefixCacheTracker.makeStats(invalidations: cacheInvalidationCount)
-
-        for entry in modelCache.values {
-            guard let coordinator = entry.container.cacheCoordinator else {
-                continue
-            }
-            if let pagedStats = coordinator.pagedCache?.stats {
-                stats.prefixCacheHits += pagedStats.cacheHits
-                stats.prefixCacheMisses += pagedStats.cacheMisses
-            }
-            if let diskCache = coordinator.diskCache {
-                stats.sessionCacheHits += diskCache.hits
-                stats.sessionCacheMisses += diskCache.misses
-            }
-            stats.warmups += coordinator.ssmStateCache.reDerives
-        }
-
         stats.hits = stats.sessionCacheHits + stats.prefixCacheHits
         stats.misses = stats.sessionCacheMisses + stats.prefixCacheMisses
         return stats
@@ -1045,6 +1077,8 @@ public actor MLXGenerationBackend: GenerationBackend {
             frequencyPenalty: parameters.frequencyPenalty,
             sessionId: parameters.sessionId,
             cacheHint: cacheHint,
+            clientSessionId: parameters.clientSessionId,
+            user: parameters.user,
             priority: parameters.priority,
             draftModelId: parameters.draftModelId,
             draftModelPath: parameters.draftModelPath,
@@ -1181,6 +1215,10 @@ public actor MLXGenerationBackend: GenerationBackend {
                 sessionId: sessionId,
                 cacheHint: cacheHint
             )
+        }
+
+        func _testRecordCarriedOutcome(reused: Bool) {
+            prefixCacheTracker.recordCarriedOutcome(reused: reused)
         }
     }
 #endif

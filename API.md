@@ -420,7 +420,7 @@ The final chunk has `"finish_reason": "stop"` and an empty `delta`. When the bac
 }
 ```
 
-`usage` also carries `prompt_tokens_details.cached_tokens` when a carried session reused part of the prompt; `prompt_tokens` is the full rendered prompt (cached + prefilled), and `cached_tokens` is the authoritative reused count. `x_loop_detected: true` appears when the server's n-gram loop detector fired (repeated token window). Both are omitted when they do not apply. Carried reuse applies to plain text turns; tool calls, speculative decoding, thinking budgets, and media turns rebuild the prefix. `finish_reason` is always `"stop"` regardless. Clients that do not want the extra chunk can ignore any chunk with an empty `choices` array.
+`usage` also carries `prompt_tokens_details.cached_tokens` when a carried session reused part of the prompt; `prompt_tokens` is the full rendered prompt (cached + prefilled), and `cached_tokens` is the authoritative reused count. `x_loop_detected: true` appears when the server's n-gram loop detector fired (repeated token window). Both are omitted when they do not apply. Carried reuse covers plain text and tool-bearing turns (assistant tool calls, tool results, and follow-ups reuse the prefix when the transcript extends the recorded history); speculative decoding, thinking budgets, and media turns rebuild the prefix. `finish_reason` is always `"stop"` regardless. Clients that do not want the extra chunk can ignore any chunk with an empty `choices` array.
 
 Omitting `include_reasoning` or setting it to `false` returns the default OpenAI-compatible stream — reasoning tokens are not surfaced and the output is identical to the standard path.
 
@@ -508,6 +508,9 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "maxQueueWaitMs": null,
   "maxPrefixCachesPerModel": 2,
   "maxPrefixKeyTokens": 512,
+  "implicitSessionReuseFromUser": true,
+  "implicitSessionReuseFromPrefix": false,
+  "maxCarriedSessions": 1,
   "enableDiskCache": false,
   "diskCacheDirectory": null,
   "diskCacheMaxGB": 10,
@@ -578,6 +581,14 @@ Example: `"maxPromptTokens": 45000, "maxQueueWaitMs": 1500` bounds a request to 
 `maxPrefixCachesPerModel`: Maximum number of prefix KV-cache entries retained per model (default `2`, minimum `1`). Older entries are evicted LRU when the limit is exceeded.
 
 `maxPrefixKeyTokens`: Maximum number of conversation history tokens included in the prefix cache key (default `512`). Increasing this value allows longer conversation prefixes to be matched but increases tokenization overhead on each request. Set to `0` to disable token-based prefix matching and fall back to system-prompt-only keys.
+
+`implicitSessionReuseFromUser`: When `true` (default), a request without `session_id` but with the OpenAI-standard `user` field carries its KV prefix across turns under the key `user:<value>`. `user` identifies the client, so this is safe for agent harnesses that send one stable user per agent.
+
+`implicitSessionReuseFromPrefix`: When `true` (default `false`), a request with neither `session_id` nor `user` carries its prefix under a hash of the system prompt, tool names, and leading history tokens. **Collision warning:** clients with identical system prompts and tool sets share one carried session; concurrent agents in that shape will repeatedly diverge-rebuild. Prefer `session_id` or `user`.
+
+`maxCarriedSessions`: Maximum number of carried sessions generating simultaneously (default `1`, minimum `1`). Additional concurrent carried sessions fall back to the stateless batch path for that turn; the limit protects multi-slot batch throughput.
+
+Carried reuse now also covers **tool-bearing turns**: an assistant tool call, its tool results, and follow-up turns reuse the prefix when the transcript extends the recorded history. `usage.prompt_tokens_details.cached_tokens` reports the reused count. Diverged transcripts (edited tool results or rewritten calls) rebuild safely.
 
 `enableDiskCache`: Opt-in SSD tier for prefix KV retention across server restarts (default `false`). When enabled, vMLX's disk cache tier is activated at model load.
 

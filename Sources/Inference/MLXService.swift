@@ -173,7 +173,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         appliedWiredLimitMB: Int? = nil,
         distributedInference: DistributedInferenceConfig = .init(),
         maxPromptTokens: Int? = nil,
-        maxQueueWaitMs: Double? = nil
+        maxQueueWaitMs: Double? = nil,
+        maxCarriedSessions: Int = 1,
+        implicitSessionReuseFromUser: Bool = true,
+        implicitSessionReuseFromPrefix: Bool = false
     ) {
         self.discovery = discovery
         streamMode = localStreamMode
@@ -210,7 +213,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 residencyBudget: ModelResidencyBudget.resolve(
                     installedRAMBytes: Int64(ProcessInfo.processInfo.physicalMemory),
                     wiredLimitMB: appliedWiredLimitMB
-                )
+                ),
+                maxCarriedSessions: maxCarriedSessions,
+                implicitSessionReuseFromUser: implicitSessionReuseFromUser,
+                implicitSessionReuseFromPrefix: implicitSessionReuseFromPrefix
             )
             self.runtime = GenerationSessionManager(
                 generationBackend: backend,
@@ -599,6 +605,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
             frequencyPenalty: request.frequencyPenalty.map(Float.init),
             sessionId: request.sessionId,
             cacheHint: nil,
+            clientSessionId: request.sessionId,
+            user: request.user,
             priority: priority,
             draftModelId: request.draftModel,
             draftModelPath: resolution.drafterPath,

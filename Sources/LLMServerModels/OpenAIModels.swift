@@ -28,9 +28,10 @@ public enum OpenAIModels {
         public let logprobs: Bool?
         public let topLogprobs: Int?
         public let thinkingBudget: Int?
+        public let user: String?
 
         private enum CodingKeys: String, CodingKey {
-            case model, messages, temperature, stream, stop, tools, logprobs
+            case model, messages, temperature, stream, stop, tools, logprobs, user
             case maxTokens = "max_tokens"
             case sessionId = "session_id"
             case topP = "top_p"
@@ -79,6 +80,7 @@ public enum OpenAIModels {
             logprobs = try container.decodeIfPresent(Bool.self, forKey: .logprobs)
             topLogprobs = try container.decodeIfPresent(Int.self, forKey: .topLogprobs)
             thinkingBudget = try container.decodeIfPresent(Int.self, forKey: .thinkingBudget)
+            user = try container.decodeIfPresent(String.self, forKey: .user)
 
             if let stops = try? container.decode([String].self, forKey: .stop) {
                 stop = stops
@@ -115,7 +117,8 @@ public enum OpenAIModels {
             branchingBudget: Int? = nil,
             logprobs: Bool? = nil,
             topLogprobs: Int? = nil,
-            thinkingBudget: Int? = nil
+            thinkingBudget: Int? = nil,
+            user: String? = nil
         ) {
             self.model = model
             self.messages = messages
@@ -143,6 +146,7 @@ public enum OpenAIModels {
             self.logprobs = logprobs
             self.topLogprobs = topLogprobs
             self.thinkingBudget = thinkingBudget
+            self.user = user
         }
 
         /// Lossless copy with a replaced model id. Every accepted control is
@@ -174,7 +178,8 @@ public enum OpenAIModels {
                 branchingBudget: branchingBudget,
                 logprobs: logprobs,
                 topLogprobs: topLogprobs,
-                thinkingBudget: thinkingBudget
+                thinkingBudget: thinkingBudget,
+                user: user
             )
         }
 
@@ -207,7 +212,8 @@ public enum OpenAIModels {
                 branchingBudget: branchingBudget,
                 logprobs: logprobs,
                 topLogprobs: topLogprobs,
-                thinkingBudget: thinkingBudget
+                thinkingBudget: thinkingBudget,
+                user: user
             )
         }
     }

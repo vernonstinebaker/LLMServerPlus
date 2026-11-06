@@ -270,3 +270,41 @@ func admissionBoundsSettingsRoundTrip() throws {
     #expect(reapplied.maxPromptTokens == nil, "explicit null survives the round-trip")
     #expect(reapplied.maxQueueWaitMs == 250.0)
 }
+
+@Test("SettingsDTO and patch round-trip carried-session settings")
+func dtoRoundTripsCarriedSessionSettings() throws {
+    let config = ServerConfig(
+        modelsDirectory: "/tmp/models",
+        implicitSessionReuseFromUser: false,
+        implicitSessionReuseFromPrefix: true,
+        maxCarriedSessions: 3
+    )
+    let dto = SettingsDTO(from: config)
+    #expect(dto.implicitSessionReuseFromUser == false)
+    #expect(dto.implicitSessionReuseFromPrefix == true)
+    #expect(dto.maxCarriedSessions == 3)
+
+    let applied = dto.apply(to: ServerConfig(modelsDirectory: "/tmp/models"))
+    #expect(applied.implicitSessionReuseFromUser == false)
+    #expect(applied.implicitSessionReuseFromPrefix == true)
+    #expect(applied.maxCarriedSessions == 3)
+
+    let data = try JSONCoding.encode(dto)
+    let decoded = try JSONCoding.decode(SettingsDTO.self, from: data)
+    #expect(decoded.implicitSessionReuseFromUser == false)
+    #expect(decoded.implicitSessionReuseFromPrefix == true)
+    #expect(decoded.maxCarriedSessions == 3)
+
+    var patch = SettingsPatchDTO()
+    patch.implicitSessionReuseFromUser = true
+    patch.implicitSessionReuseFromPrefix = false
+    patch.maxCarriedSessions = 2
+    let patched = patch.apply(to: applied)
+    #expect(patched.implicitSessionReuseFromUser == true)
+    #expect(patched.implicitSessionReuseFromPrefix == false)
+    #expect(patched.maxCarriedSessions == 2)
+
+    let omitted = SettingsPatchDTO().apply(to: applied)
+    #expect(omitted.implicitSessionReuseFromUser == false, "absent patch fields keep stored values")
+    #expect(omitted.maxCarriedSessions == 3)
+}

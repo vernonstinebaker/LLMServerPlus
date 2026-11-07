@@ -66,17 +66,16 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.7** from tag `v0.8.7`
-  (`63658fd`, deployed 2026-11-07) — bundle identity **`2026-11-07` (build
-  `63658fd`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.8.6`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.8.8** from tag `v0.8.8`
+  (`b548eb3`, deployed 2026-11-07) — bundle identity **`2026-11-07` (build
+  `b548eb3`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.8.7`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.8.7 ships the LFM2.5/LFM3 lane advance (`1e4bd74`: upstream `4ab2679` —
-  also VLM float32-image fix #766, YaRN #761, steering #608, surrogate
-  decode #769) with three new matrix models; LFM2.5-8B-A1B measured
-  **147.9 tok/s** decode — the fastest model on this host by ~2x. Prior:
-  v0.8.6 (`3f06777`, profile-auto reuse fix), v0.8.5 (`a28f3d4`, Phase 57
-  carried KV reuse + stateless-tools routing fix).
+  v0.8.8 adds prompt-token attribution for streams that end without usage
+  (mid-generation errors and cancels — the Insights "--" fix). Prior:
+  v0.8.7 (`63658fd`, LFM lane + new matrix models), v0.8.6 (`3f06777`,
+  profile-auto reuse fix), v0.8.5 (`a28f3d4`, Phase 57 carried KV reuse +
+  stateless-tools routing fix).
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
   `results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` (13/13 models,
@@ -6367,6 +6366,19 @@ periphery scan
   the held-attempt flow consumes the model's brief thinking instead of
   surfacing it. If clients should see thinking alongside tool calls, this
   needs an emitter-level look at how the held attempt finalizes.
+- **Mid-generation stream errors on the 35B agent traffic** (found
+  2026-11-07 via the Insights attribution audit): 159 of 400 recent
+  production rows are `Qwen3.6-35B-A3B-4bit` streams that error out
+  mid-generation (status 200, finishReason null, SSE error event,
+  1–3 effective tok/s). The prompt-attribution fix (v0.8.8) makes these
+  rows measurable, but the root cause — most plausibly residency-eviction
+  contention as the agent harness alternates models (production
+  `maxCachedModels: 2`, wired 32 GB) — is open and worth diagnosing: check
+  server logs for the error payloads on those turns.
+- **Sidecar exposed as a model**: `Qwen3.8-27B-MTP-4bit` (the speculative
+  drafter) was requested as a standalone chat model 3 times in production.
+  Either clients are misconfigured or model discovery should exclude
+  drafter sidecars from `/v1/models`; decide which.
 - **`speculativeDecodingProfile: auto` disables carried reuse** (found
   2026-11-07 via the production benchmark; **FIXED same day in v0.8.6**,
   `3f06777`): with drafters on disk (`Qwen3.8-27B-MTP-4bit`, DFlash2), `auto`

@@ -6369,3 +6369,16 @@ periphery scan
   the held-attempt flow consumes the model's brief thinking instead of
   surfacing it. If clients should see thinking alongside tool calls, this
   needs an emitter-level look at how the held attempt finalizes.
+- **`speculativeDecodingProfile: auto` disables carried reuse** (found
+  2026-11-07 via the production benchmark): with drafters on disk
+  (`Qwen3.8-27B-MTP-4bit`, DFlash2), `auto` resolves a non-nil draft
+  strategy, and Phase 57's static `draftStrategy != nil` exclusion (plus the
+  pre-57 `routesToDirectGeneration` route) sends every request off the
+  carried lane — while the speculative path itself falls back to plain
+  decode, so neither reuse nor speculation is gained. Bisected on an
+  isolated server: profile `off` restores reuse (`cached_tokens: 19`),
+  `auto` kills it, slots are irrelevant. Fix direction: let the carried
+  policy admit requests whose resolved speculation degraded to plain decode
+  (fall back to reuse when the drafter is not actually engaged), or surface
+  the interaction in settings docs. Until fixed, a config with `auto` gets
+  no Phase 57 reuse on models with sidecars.

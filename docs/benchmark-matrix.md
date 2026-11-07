@@ -15,7 +15,12 @@ voice/merged fine-tunes are not benchmark targets.
 2026-11-06; `gemma-4-e4b-it-4bit` and `Ternary-Bonsai-2-9B-mlx-2bit` were
 added the same day. `LFM2.5-8B-A1B-MLX-4bit`, `LFM2.5-24B-A2B-OptiQ-4bit`,
 and `LFM3-1.7B-OptiQ-4bit` were added on 2026-11-07 with the LFM lane
-advance (now a 13-model matrix).
+advance (a 13-model matrix); the same day the two smaller LFMs were
+removed again — LFM tool-calling is not compelling for this server's
+agent workloads, so the family keeps one representative, the largest
+that fits the memory budget (`LFM2.5-24B-A2B-OptiQ-4bit`; the 8-bit
+Preview conversion's ~25 GB of weights would collide with the 32 GB
+wired limit) — now an 11-model matrix.
 `ornith-ai/Ornith-1.5-35B-A3B-MLX` is also excluded from the default matrix,
 for host capacity rather than compatibility: it declares the upstream-supported
 `qwen3_5_moe` architecture and loads and prefills normally (TTFT ~5 s), but the
@@ -728,8 +733,11 @@ New-model first-run numbers (release binary):
 | mlx-community/LFM2.5-24B-A2B-OptiQ-4bit | 2098 | 6118 | 74.7 |
 
 LFM2.5-8B-A1B is the fastest decode ever measured on this host (~2x the
-previous best, Nemotron-Lightning). The ten prior models moved within the
-established single-pass noise band (±5–21%, no directional pattern).
+previous best, Nemotron-Lightning) — note its 147.9 tok/s row is historical
+from before the same-day consolidation to the 24B-A2B only (the smaller
+checkpoints were removed from disk; re-download from mlx-community to
+reproduce). The ten prior models moved within the established single-pass
+noise band (±5–21%, no directional pattern).
 Serving probes: carried-session reuse engages on LFM caches
 (`cached_tokens: 14`,
 `results/2026-11-07-lfm-serving-validation.txt`). Observation: LFM2.5

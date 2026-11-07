@@ -318,11 +318,16 @@ public actor MLXGenerationBackend: GenerationBackend {
             lastAppliedDraftStrategy = parameters.draftStrategy
         #endif
 
+        // Thinking budgets and client-requested draft strategies always take
+        // the direct path. A profile-resolved strategy (e.g. `auto` discovering
+        // an on-disk drafter) does NOT: carried sessions prefer KV reuse over
+        // speculation the client never asked for, and stateless traffic still
+        // reaches the direct path through the fall-through below.
+        let explicitDraftRoutes =
+            parameters.draftStrategy != nil && !parameters.draftStrategyFromProfile
         if
-            Self.routesToDirectGeneration(
-                draftStrategy: parameters.draftStrategy,
-                thinkingBudgetTokens: parameters.thinkingBudgetTokens
-            )
+            parameters.thinkingBudgetTokens != nil
+            || explicitDraftRoutes
         {
             return try await generateDirect(
                 modelPath: modelPath,
@@ -346,7 +351,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         let hasMedia = messages.contains {
             !$0.images.isEmpty || !$0.videos.isEmpty || !$0.audios.isEmpty
         }
-        if mappedStrategy == nil, mtpBlockSize == nil, !hasMedia {
+        if !hasMedia {
             let resolvedSessionKey = SessionKeyResolver.resolve(
                 explicit: parameters.clientSessionId,
                 user: parameters.user,
@@ -356,23 +361,31 @@ public actor MLXGenerationBackend: GenerationBackend {
             if let resolvedSessionKey {
                 let cacheKey = SessionCache.key(modelName: modelName, sessionId: resolvedSessionKey)
                 let laneAvailable = await carriedSessionLane.acquire(key: cacheKey)
+                // Profile-resolved speculation (draftStrategy/mtpBlockSize set
+                // by `auto`) does not exclude reuse — only client-requested
+                // speculation does, and those requests were routed above.
                 let decision = SessionReusePolicy.decide(
                     sessionKey: resolvedSessionKey,
                     hasTools: !tools.isEmpty,
                     hasMedia: false,
-                    draftStrategy: parameters.draftStrategy,
-                    mtpBlockSize: mtpBlockSize,
-                    thinkingBudgetTokens: parameters.thinkingBudgetTokens,
+                    draftStrategy: nil,
+                    mtpBlockSize: nil,
+                    thinkingBudgetTokens: nil,
                     slots: maxConcurrentInferenceSlots,
                     laneAvailable: laneAvailable
                 )
                 if case .reuse = decision {
+                    // A carried turn runs plain decode: drop profile-resolved
+                    // speculation so ChatSession is not pulled into a draft
+                    // strategy the client never requested.
+                    var carriedGenParams = genParams
+                    carriedGenParams.draftStrategy = nil
                     nonisolated(unsafe) let sessionMessages = requestMessages
                     if let sessionStream = await sessionCache.stream(
                         key: cacheKey,
                         container: container,
                         incoming: sessionMessages,
-                        parameters: genParams,
+                        parameters: carriedGenParams,
                         additionalContext: thinkingContext,
                         tools: toolsSpec
                     ) {
@@ -385,11 +398,13 @@ public actor MLXGenerationBackend: GenerationBackend {
             }
         }
 
-        // Tool-bearing requests that did not take the carried lane stay on
-        // the direct path: the full generate handler stack segments reasoning
-        // and parses framed tool calls, while the BatchEngine detokenizer
-        // would leak both into raw content (live capture 2026-11-06).
-        if !tools.isEmpty {
+        // Stateless fall-through: the direct path owns tool-bearing requests
+        // (full handler stack — reasoning segmentation + framed tool-call
+        // parsing; the BatchEngine detokenizer would leak both into raw
+        // content, live capture 2026-11-06) and any resolved draft strategy
+        // (profile-resolved MTP or DFlash still runs here); everything else
+        // stays on BatchEngine.
+        if !tools.isEmpty || parameters.draftStrategy != nil {
             return try await generateDirect(
                 modelPath: modelPath,
                 modelName: modelName,
@@ -1105,7 +1120,8 @@ public actor MLXGenerationBackend: GenerationBackend {
             topLogprobs: parameters.topLogprobs,
             enableThinking: parameters.enableThinking,
             thinkingBudgetTokens: parameters.thinkingBudgetTokens,
-            draftStrategy: parameters.draftStrategy
+            draftStrategy: parameters.draftStrategy,
+            draftStrategyFromProfile: parameters.draftStrategyFromProfile
         )
     }
 

@@ -440,7 +440,8 @@ public actor GenerationSessionManager {
             topLogprobs: parameters.topLogprobs,
             enableThinking: parameters.enableThinking,
             thinkingBudgetTokens: parameters.thinkingBudgetTokens,
-            draftStrategy: parameters.draftStrategy
+            draftStrategy: parameters.draftStrategy,
+            draftStrategyFromProfile: parameters.draftStrategyFromProfile
         )
     }
 }

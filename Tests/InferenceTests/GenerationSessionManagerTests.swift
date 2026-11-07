@@ -498,6 +498,31 @@ struct GenerationSessionManagerTests {
         #expect(captured.user == "miner1", "the user field survives the queueing layer")
         #expect(captured.clientSessionId == nil, "the raw client value stays untouched")
 
+        let flagBackend = CapturingBackend()
+        let flagRuntime = GenerationSessionManager(generationBackend: flagBackend)
+        let flagged = try await flagRuntime.streamEventsWithTools(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(
+                temperature: nil,
+                maxTokens: 10,
+                draftStrategy: .mtp(blockSize: 4),
+                draftStrategyFromProfile: true
+            ),
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        for try await _ in flagged {}
+
+        let flagCaptured = await flagBackend.capturedParameters()
+        #expect(flagCaptured.draftStrategy == .mtp(blockSize: 4), "the profile-resolved strategy survives")
+        #expect(
+            flagCaptured.draftStrategyFromProfile == true,
+            "the profile-resolution marker survives the queueing layer"
+        )
+
         let explicitBackend = CapturingBackend()
         let explicitRuntime = GenerationSessionManager(generationBackend: explicitBackend)
         let explicit = try await explicitRuntime.streamEventsWithTools(

@@ -614,7 +614,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
             topLogprobs: request.topLogprobs,
             enableThinking: request.includeReasoning ?? false,
             thinkingBudgetTokens: request.thinkingBudget,
-            draftStrategy: resolution.strategy
+            draftStrategy: resolution.strategy,
+            draftStrategyFromProfile: resolution.strategy != nil
+                && request.draftStrategy == nil
+                && request.draftModel == nil
         )
         return (parameters, resolution)
     }

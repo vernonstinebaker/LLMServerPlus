@@ -431,7 +431,10 @@ public actor MLXGenerationBackend: GenerationBackend {
         )
         let engine = await getOrCreateBatchEngine(for: modelName, container: container)
         let stream = await engine.generate(input: input, parameters: genParams)
-        return streamRuntimeEvents(from: stream)
+        return Self.attributingPromptTokens(
+            streamRuntimeEvents(from: stream),
+            promptTokens: input.text.tokens.size
+        )
     }
 
     private func generateDirect(
@@ -466,6 +469,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         nonisolated(unsafe) let capturedDrafter = drafterModel
         let capturedMTPBlockSize = mtpBlockSize
 
+        nonisolated(unsafe) var directPromptTokens = 0
         let genStream: AsyncStream<Generation> = try await container.perform { context in
             let fullInput = MLXLMCommon.UserInput(
                 chat: capturedMessages,
@@ -474,6 +478,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 additionalContext: capturedThinkingContext
             )
             let lmInput = try await context.processor.prepare(input: fullInput)
+            directPromptTokens = lmInput.text.tokens.size
             try Self.validatePromptTokenCount(
                 lmInput.text.tokens.size,
                 maxKVSize: capturedGenParams.maxKVSize,
@@ -534,7 +539,66 @@ public actor MLXGenerationBackend: GenerationBackend {
             )
         }
 
-        return streamRuntimeEvents(from: genStream)
+        return Self.attributingPromptTokens(
+            streamRuntimeEvents(from: genStream),
+            promptTokens: directPromptTokens
+        )
+    }
+
+    /// Wraps a generation event stream so that a stream ending without natural
+    /// usage still attributes the prompt tokens. Usage normally arrives only
+    /// at natural completion; when a client disconnects mid-generation
+    /// (cancel-on-disconnect) or the stream errors out mid-generation
+    /// (e.g. residency eviction), the request log would otherwise record
+    /// completion tokens with no prompt count. The wrapper counts emitted
+    /// `.tokens` events and, if no `.usage` arrived, appends a synthetic one
+    /// with the prompt count known since prepare — including on the error
+    /// path, before rethrowing. Natural usage streams are forwarded
+    /// untouched.
+    static func attributingPromptTokens(
+        _ source: AsyncThrowingStream<ModelRuntimeEvent, Error>,
+        promptTokens: Int
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        AsyncThrowingStream { continuation in
+            let task = Task {
+                var completionTokens = 0
+                var sawNaturalUsage = false
+                do {
+                    for try await event in source {
+                        if case .tokens = event {
+                            completionTokens += 1
+                        }
+                        if case .usage = event {
+                            sawNaturalUsage = true
+                        }
+                        continuation.yield(event)
+                    }
+                } catch is CancellationError {
+                    // Fall through: cancellation must not lose attribution.
+                } catch {
+                    if !sawNaturalUsage {
+                        continuation.yield(.usage(
+                            promptTokens: promptTokens,
+                            completionTokens: completionTokens,
+                            cachedTokens: 0,
+                            loopDetected: false
+                        ))
+                    }
+                    continuation.finish(throwing: error)
+                    return
+                }
+                if !sawNaturalUsage {
+                    continuation.yield(.usage(
+                        promptTokens: promptTokens,
+                        completionTokens: completionTokens,
+                        cachedTokens: 0,
+                        loopDetected: false
+                    ))
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { @Sendable _ in task.cancel() }
+        }
     }
 
     /// Maps `Generation` events to `ModelRuntimeEvent`s. The returned stream

@@ -687,3 +687,20 @@ Verdict: the previously documented GLM c3 exception (+15.3%/+11.3%) is
 `a23dac4`), not carried sessions, was the dominant c3 cost. Worst row vs
 baseline: +0.2%; gate (no row >+5%): **pass**. The carried lane's
 `maxCarriedSessions: 1` default stands.
+
+## v0.8.6 production run: 2026-11-07-v0.8.6-production-matrix (profile-auto reuse fix deployed)
+
+Production **5801** (v0.8.6 / `3f06777`, profile `auto`, 3 slots, 32 GB
+wired) against the same server on v0.8.5 (pre-fix) — the fix makes carried
+reuse engage under `auto` where it never had. Artifact:
+`results/2026-11-07-v0.8.6-production-matrix-c1-c1` — **all 10 models
+improved, −2.3% to −19.3%** mean total, zero failed turns (Qwen3.8-27B
+−14.4%, gemma-4-31b −15.1%, GLM-Flash −19.3%). Reuse probe on production:
+turn-2 `cached_tokens: 19` (`results/2026-11-07-v0.8.6-production-reuse-verify.txt`).
+Release-binary matrix on isolated 5802:
+`results/2026-11-07-v0.8.6-release-local-matrix-c1-c1` — 10/10, zero failed
+turns, within single-pass noise of v0.8.5 (vs 2026-11-06: flat-to-better).
+Upstream note: lm `main` advanced +7 past `c8dabc6` (LFM3/LFM2.5, #766 VLM
+float32-image, #761 YaRN, #608 ChatSession mid-turn steering, #769
+surrogate decode) — fold at the next routine lane advance; watched PRs
+#630/#607/#436 still open; no new mlx-swift tag.

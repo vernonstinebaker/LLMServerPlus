@@ -66,25 +66,22 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.5** from tag `v0.8.5`
-  (`a28f3d4`, deployed 2026-11-07) — the first release on the fleet
-  date-based versioning scheme: bundle identity **`2026-11-07` (build
-  `a28f3d4`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.8.4`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.8.6** from tag `v0.8.6`
+  (`3f06777`, deployed 2026-11-07) — bundle identity **`2026-11-07` (build
+  `3f06777`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.8.5`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.8.5 ships Phase 57 (carried KV reuse for tool-bearing sessions +
-  implicit session keys), the stateless-tools routing fix, the fork lane
-  at `a23dac4` (upstream `c8dabc6` + `splitAlongBatch` fix), and the
-  refreshed 10-model benchmark matrix. Release validation: see
-  `docs/releases/v0.8.5.md` — release matrix 10/10 with 9/10 models faster
-  than 2026-11-06; c3 revalidation closed the GLM exception (−2.4% vs
-  baseline after the split fix).
+  v0.8.6 adds the profile-resolved speculation fix (carried reuse now
+  engages under `auto` — production verified `cached_tokens: 19`, matrix
+  −2% to −19% vs v0.8.5 production). Prior: v0.8.5 (`a28f3d4`) shipped
+  Phase 57 (carried KV reuse for tool-bearing sessions + implicit session
+  keys), the stateless-tools routing fix, and the fork lane at `a23dac4`.
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
-  `results/2026-11-07-v0.8.5-release-local-matrix-c1-c1` (10/10, 0 failed
-  turns) and `results/2026-11-07-v0.8.5-c3-c3-c3` (c3 gate: worst row +0.2%
-  vs the 2026-10-23 baseline). Prior: v0.8.3 pair
-  `2026-09-29-v0.8.3-*`.
+  `results/2026-11-07-v0.8.6-release-local-matrix-c1-c1` (10/10, 0 failed
+  turns) and `results/2026-11-07-v0.8.6-production-matrix-c1-c1`
+  (production, all 10 models improved vs v0.8.5 production). Prior:
+  v0.8.5 pair `2026-11-07-v0.8.5-*`.
 
 Recent validation:
 
@@ -6370,15 +6367,18 @@ periphery scan
   surfacing it. If clients should see thinking alongside tool calls, this
   needs an emitter-level look at how the held attempt finalizes.
 - **`speculativeDecodingProfile: auto` disables carried reuse** (found
-  2026-11-07 via the production benchmark): with drafters on disk
-  (`Qwen3.8-27B-MTP-4bit`, DFlash2), `auto` resolves a non-nil draft
-  strategy, and Phase 57's static `draftStrategy != nil` exclusion (plus the
-  pre-57 `routesToDirectGeneration` route) sends every request off the
-  carried lane — while the speculative path itself falls back to plain
-  decode, so neither reuse nor speculation is gained. Bisected on an
-  isolated server: profile `off` restores reuse (`cached_tokens: 19`),
-  `auto` kills it, slots are irrelevant. Fix direction: let the carried
-  policy admit requests whose resolved speculation degraded to plain decode
-  (fall back to reuse when the drafter is not actually engaged), or surface
-  the interaction in settings docs. Until fixed, a config with `auto` gets
-  no Phase 57 reuse on models with sidecars.
+  2026-11-07 via the production benchmark; **FIXED same day in v0.8.6**,
+  `3f06777`): with drafters on disk (`Qwen3.8-27B-MTP-4bit`, DFlash2), `auto`
+  resolved a non-nil draft strategy, and Phase 57's static `draftStrategy !=
+  nil` exclusion (plus the pre-57 `routesToDirectGeneration` route) sent
+  every request off the carried lane — while the speculative path itself
+  fell back to plain decode, so neither reuse nor speculation was gained.
+  Bisected on an isolated server: profile `off` restores reuse (`cached_
+  tokens: 19`), `auto` killed it, slots are irrelevant. Fix:
+  `GenerationParameters.draftStrategyFromProfile` marks resolver-produced
+  strategies; the backend treats them as transparent to the carried lane
+  (carried turns run plain; stateless/lane-busy traffic still reaches
+  generateDirect so profile-resolved MTP/DFlash is preserved). Verified on
+  production: `cached_tokens: 19` on the probe, and the production matrix
+  improved −2.3% to −19.3% across all 10 models
+  (`results/2026-11-07-v0.8.6-production-matrix-c1-c1`).

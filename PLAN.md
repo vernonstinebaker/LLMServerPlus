@@ -66,22 +66,23 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.6** from tag `v0.8.6`
-  (`3f06777`, deployed 2026-11-07) — bundle identity **`2026-11-07` (build
-  `3f06777`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.8.5`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.8.7** from tag `v0.8.7`
+  (`63658fd`, deployed 2026-11-07) — bundle identity **`2026-11-07` (build
+  `63658fd`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.8.6`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.8.6 adds the profile-resolved speculation fix (carried reuse now
-  engages under `auto` — production verified `cached_tokens: 19`, matrix
-  −2% to −19% vs v0.8.5 production). Prior: v0.8.5 (`a28f3d4`) shipped
-  Phase 57 (carried KV reuse for tool-bearing sessions + implicit session
-  keys), the stateless-tools routing fix, and the fork lane at `a23dac4`.
+  v0.8.7 ships the LFM2.5/LFM3 lane advance (`1e4bd74`: upstream `4ab2679` —
+  also VLM float32-image fix #766, YaRN #761, steering #608, surrogate
+  decode #769) with three new matrix models; LFM2.5-8B-A1B measured
+  **147.9 tok/s** decode — the fastest model on this host by ~2x. Prior:
+  v0.8.6 (`3f06777`, profile-auto reuse fix), v0.8.5 (`a28f3d4`, Phase 57
+  carried KV reuse + stateless-tools routing fix).
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
-  `results/2026-11-07-v0.8.6-release-local-matrix-c1-c1` (10/10, 0 failed
-  turns) and `results/2026-11-07-v0.8.6-production-matrix-c1-c1`
-  (production, all 10 models improved vs v0.8.5 production). Prior:
-  v0.8.5 pair `2026-11-07-v0.8.5-*`.
+  `results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` (13/13 models,
+  39/39 turns, 0 failed) and the LFM serving-validation
+  `results/2026-11-07-lfm-serving-validation.txt`. Prior:
+  `2026-11-07-v0.8.6-*` and `2026-11-07-v0.8.5-*`.
 
 Recent validation:
 

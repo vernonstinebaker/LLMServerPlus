@@ -13,7 +13,9 @@ voice/merged fine-tunes are not benchmark targets.
 `NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit`, `Muse-Glimmer-30B-4bit`, and
 `Ternary-Bonsai-8B-mlx-2bit` were removed from disk and the matrix on
 2026-11-06; `gemma-4-e4b-it-4bit` and `Ternary-Bonsai-2-9B-mlx-2bit` were
-added the same day.
+added the same day. `LFM2.5-8B-A1B-MLX-4bit`, `LFM2.5-24B-A2B-OptiQ-4bit`,
+and `LFM3-1.7B-OptiQ-4bit` were added on 2026-11-07 with the LFM lane
+advance (now a 13-model matrix).
 `ornith-ai/Ornith-1.5-35B-A3B-MLX` is also excluded from the default matrix,
 for host capacity rather than compatibility: it declares the upstream-supported
 `qwen3_5_moe` architecture and loads and prefills normally (TTFT ~5 s), but the
@@ -704,3 +706,35 @@ Upstream note: lm `main` advanced +7 past `c8dabc6` (LFM3/LFM2.5, #766 VLM
 float32-image, #761 YaRN, #608 ChatSession mid-turn steering, #769
 surrogate decode) — fold at the next routine lane advance; watched PRs
 #630/#607/#436 still open; no new mlx-swift tag.
+
+## v0.8.7 release run: 2026-11-07-v0.8.7-release-local-matrix (LFM2.5 + LFM3 lane advance)
+
+Isolated Release server on **5802** (archive binary from the v0.8.7 build,
+`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmsp-v087-bench`, `--wired-limit 32768`).
+Pair: mlx-swift `7ede4fd` (**0.33.0**) + vMLX `1e4bd74`
+(`llmserverplus/mlx-swift-0.33.0`; upstream `4ab2679`: LFM2.5 #528, LFM3
+#750, VLM float32-image fix #766, YaRN #761, steering #608, surrogate
+decode #769). Harness: `run_bench.sh` three-turn session-reuse,
+`max_tokens=300`, `PASSES=1`. Artifact:
+`results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` — **13/13 models,
+39/39 turns, zero failed turns**.
+
+New-model first-run numbers (release binary):
+
+| Model | mean TTFT (ms) | mean total (ms) | decode tok/s |
+| --- | --- | --- | --- |
+| mlx-community/LFM2.5-8B-A1B-MLX-4bit | 821 | 2834 | **147.9** |
+| mlx-community/LFM3-1.7B-OptiQ-4bit | 676 | 3084 | 124.5 |
+| mlx-community/LFM2.5-24B-A2B-OptiQ-4bit | 2098 | 6118 | 74.7 |
+
+LFM2.5-8B-A1B is the fastest decode ever measured on this host (~2x the
+previous best, Nemotron-Lightning). The ten prior models moved within the
+established single-pass noise band (±5–21%, no directional pattern).
+Serving probes: carried-session reuse engages on LFM caches
+(`cached_tokens: 14`,
+`results/2026-11-07-lfm-serving-validation.txt`). Observation: LFM2.5
+emits `<think>` inline in content (no `reasoningConfig` resolved for the
+family — same class as Phi-4-mini; an upstream conventions entry could
+segment it later). Gate watch item: one `swiftpm-testing-helper` teardown
+crash (NIO "leaking promise", after all 387 tests passed; two full re-runs
+exited 0) — if it recurs, trace the #551 progress-promise code.

@@ -1,5 +1,5 @@
 {
-  "originHash" : "1b0256113ef4db1da8f77b9d36a5bfe1207c794e4eaca2c315307e5c59e0058d",
+  "originHash" : "e432950aa162e66a655597d864bd3049aecdb188f3e05d1f48c0d415d47bf38a",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -158,7 +158,7 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
       "state" : {
-        "revision" : "a23dac42cb3da571ce6b2f2c3429db25ca96cb06"
+        "revision" : "1e4bd74031e81965527dbab80cbd66bc89d9504c"
       }
     },
     {

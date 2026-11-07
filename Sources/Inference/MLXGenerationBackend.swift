@@ -380,7 +380,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                     // strategy the client never requested.
                     var carriedGenParams = genParams
                     carriedGenParams.draftStrategy = nil
-                    nonisolated(unsafe) let sessionMessages = requestMessages
+                    let sessionMessages = requestMessages
                     if let sessionStream = await sessionCache.stream(
                         key: cacheKey,
                         container: container,
@@ -567,6 +567,11 @@ public actor MLXGenerationBackend: GenerationBackend {
                 reason: rejection.reason.rawValue,
                 toolName: rejection.toolName
             )]
+        case .steering:
+            // ChatSession mid-turn steering lifecycle events (#608). The
+            // server exposes no steering API, so these never fire; mapped to
+            // no runtime events rather than leaking internal bookkeeping.
+            return []
         case let .info(info):
             let usage = Self.usageCounts(from: info)
             return [

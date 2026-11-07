@@ -15,12 +15,17 @@ voice/merged fine-tunes are not benchmark targets.
 2026-11-06; `gemma-4-e4b-it-4bit` and `Ternary-Bonsai-2-9B-mlx-2bit` were
 added the same day. `LFM2.5-8B-A1B-MLX-4bit`, `LFM2.5-24B-A2B-OptiQ-4bit`,
 and `LFM3-1.7B-OptiQ-4bit` were added on 2026-11-07 with the LFM lane
-advance (a 13-model matrix); the same day the two smaller LFMs were
-removed again — LFM tool-calling is not compelling for this server's
-agent workloads, so the family keeps one representative, the largest
-that fits the memory budget (`LFM2.5-24B-A2B-OptiQ-4bit`; the 8-bit
-Preview conversion's ~25 GB of weights would collide with the 32 GB
-wired limit) — now an 11-model matrix.
+advance; the same day the two smaller LFMs were removed again — LFM
+tool-calling is not compelling for this server's agent workloads, so the
+family keeps one representative, the largest that fits the memory budget
+(`LFM2.5-24B-A2B-OptiQ-4bit`; the 8-bit Preview conversion's ~25 GB of
+weights would collide with the 32 GB wired limit). The same audit added
+`Qwen3.6-35B-A3B-4bit` (the largest model this host can run) and
+`Ternary-Bonsai-2-27B-mlx-2bit` (our Phase 54 port; a 27B at 8 GB) — a
+13-model matrix. **No sub-2B class is a conscious decision (2026-11-07):**
+this server targets agentic serving on a 64 GB workstation host; tiny
+models do not earn matrix slots here, and the smallest matrix row
+(Phi-4-mini, 3.8 B) already covers the fast-small niche.
 `ornith-ai/Ornith-1.5-35B-A3B-MLX` is also excluded from the default matrix,
 for host capacity rather than compatibility: it declares the upstream-supported
 `qwen3_5_moe` architecture and loads and prefills normally (TTFT ~5 s), but the
@@ -32,16 +37,18 @@ that can hold the working set, or once a quantized Ornith exists. Historical
 tables below still record the retired 9B id.
 
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
-- `lmstudio-community/NVIDIA-Nemotron-3-Nano-30B-A3B-MLX-4bit`
 - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
 - `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit`
+- `mlx-community/LFM2.5-24B-A2B-OptiQ-4bit`
+- `mlx-community/Qwen3.6-35B-A3B-4bit`
 - `mlx-community/gemma-4-12B-it-8bit`
 - `mlx-community/gemma-4-31b-it-4bit`
-- `mlx-community/Muse-Glimmer-30B-4bit`
+- `mlx-community/gemma-4-e4b-it-4bit`
 - `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit`
 - `mlx-community/Qwen3.6-27B-4bit`
 - `mlx-community/Qwen3.8-27B-4bit`
-- `prism-ml/Ternary-Bonsai-8B-mlx-2bit`
+- `prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`
+- `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`
 
 The DFlash drafter is not an independently runnable benchmark target. DFlash
 and DDTree are validated by the dedicated live speculative-decoding integration
@@ -746,3 +753,32 @@ family — same class as Phi-4-mini; an upstream conventions entry could
 segment it later). Gate watch item: one `swiftpm-testing-helper` teardown
 crash (NIO "leaking promise", after all 387 tests passed; two full re-runs
 exited 0) — if it recurs, trace the #551 progress-promise code.
+
+## Coverage audit run: 2026-11-07-gapfill-35b-bonsai27b (largest-runnable + Phase 54 port)
+
+Size-coverage audit of the matrix against host capacity (vdsmini: M4 Pro,
+64 GB, 32 GB wired) closed the two gaps at the extremes. Release binary
+(v0.8.7 archive, `63658fd`), isolated 5802, standard protocol. Artifact:
+`results/2026-11-07-gapfill-35b-bonsai27b-c1-c1` — 2/2 models, 6/6 turns,
+zero failures.
+
+| Model | mean TTFT (ms) | mean total (ms) | decode tok/s |
+| --- | --- | --- | --- |
+| mlx-community/Qwen3.6-35B-A3B-4bit | 2096 | 7141 | 74.9 |
+| prism-ml/Ternary-Bonsai-2-27B-mlx-2bit | 4083 | 24120 | 14.9 |
+
+- `Qwen3.6-35B-A3B-4bit` (19 GB on disk) is now the **largest model this
+  host can run** in the matrix, and it performs squarely in the large-MoE
+  class (74.9 t/s vs LFM-24B-A2B 74.7 and Nemotron-Lightning 78.2 from the
+  same-binary v0.8.7 run). The bf16 Ornith-35B exclusion above remains —
+  this 4-bit A3B is the quantized alternative that fits.
+- `Ternary-Bonsai-2-27B-mlx-2bit` (8 GB on disk) is the Phase 54 Prism
+  Hadamard port's first matrix entry: a 27B dense-class model at 2-bit,
+  decoding **~34% faster than the 27B dense 4-bit rows** (14.9 vs
+  11.1–11.4 t/s) at less than half the memory footprint.
+- **No sub-2B matrix class is a conscious decision** (see the Local Models
+  intro): agentic serving on this host does not earn tiny models matrix
+  slots; Phi-4-mini (3.8 B) covers the fast-small niche.
+
+The matrix is now 13 models spanning ~2 GB (Phi-4-mini) to 19 GB
+(Qwen3.6-35B-A3B) with four architecture families.

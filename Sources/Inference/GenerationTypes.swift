@@ -135,6 +135,11 @@ public struct GenerationParameters: Sendable {
     public let enableThinking: Bool?
     public let thinkingBudgetTokens: Int?
     public let draftStrategy: DraftStrategy?
+    /// True when `draftStrategy` was resolved by the configured speculative
+    /// profile (e.g. `auto`) rather than requested by the client. Carried
+    /// sessions may drop profile-resolved speculation in favor of KV reuse;
+    /// client-requested speculation always keeps its explicit path.
+    public let draftStrategyFromProfile: Bool
 
     public init(
         temperature: Float?,
@@ -156,7 +161,8 @@ public struct GenerationParameters: Sendable {
         topLogprobs: Int? = nil,
         enableThinking: Bool? = nil,
         thinkingBudgetTokens: Int? = nil,
-        draftStrategy: DraftStrategy? = nil
+        draftStrategy: DraftStrategy? = nil,
+        draftStrategyFromProfile: Bool = false
     ) {
         self.temperature = temperature
         self.maxTokens = maxTokens
@@ -178,6 +184,7 @@ public struct GenerationParameters: Sendable {
         self.enableThinking = enableThinking
         self.thinkingBudgetTokens = thinkingBudgetTokens
         self.draftStrategy = draftStrategy
+        self.draftStrategyFromProfile = draftStrategyFromProfile
     }
 }
 

@@ -66,16 +66,16 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.9** from tag `v0.8.9`
-  (`e78cec4`, deployed 2026-11-08) — bundle identity **`2026-11-08` (build
-  `e78cec4`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.8.8`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.9.0** from tag `v0.9.0`
+  (`69740a3`, deployed 2026-11-08) — bundle identity **`2026-11-08` (build
+  `69740a3`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.8.9`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.8.9 hides drafter sidecars from client listings, maps unknown models
-  to 404, and logs mid-stream failures to server.log (diagnosis record for
-  the harness capacity finding in §15). Prior: v0.8.8 (`b548eb3`,
-  prompt-token attribution), v0.8.7 (`63658fd`, LFM lane), v0.8.6
-  (`3f06777`, profile-auto reuse fix), v0.8.5 (`a28f3d4`, Phase 57).
+  v0.9.0 adds the KV working-set reserve to residency admission (server-side
+  overuse protection) and pins production `maxCachedModels: 1`. Prior:
+  v0.8.9 (`e78cec4`, sidecar hygiene + 404 + stream-error logging), v0.8.8
+  (`b548eb3`, prompt-token attribution), v0.8.7 (`63658fd`, LFM lane),
+  v0.8.6 (`3f06777`, profile-auto reuse fix), v0.8.5 (`a28f3d4`, Phase 57).
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
   `results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` (13/13 models,
@@ -6380,7 +6380,14 @@ periphery scan
   22.2 GB) or raise the client timeout past prefill time. Server-side
   enablers shipped in v0.8.9: `[stream-error]` logging in server.log
   (recurrence is now diagnosable) and 404 mapping for the stale-name probes
-  the harness was making.
+  the harness was making. **Server-side overuse protection shipped in
+  v0.9.0 (`69740a3`):** the residency admission reserves a KV/working-set
+  margin (15% of the wired limit, capped at 8 GiB) so coexistence admits
+  only below `limit − reserve` — wired exhaustion from client rotation is
+  structurally prevented, no harness cooperation required — and production
+  `maxCachedModels` is 1 (resident weights capped at the largest single
+  model; restore 2 for two-model hit-rate patterns once server.log shows a
+  clean window).
 - **Sidecar exposed as a model**: `Qwen3.8-27B-MTP-4bit` (the speculative
   drafter) was requested as a standalone chat model 3 times in production.
   **Fixed in v0.8.9**: `ModelDiscovery.isDrafterSidecar` (MTP `model_type`

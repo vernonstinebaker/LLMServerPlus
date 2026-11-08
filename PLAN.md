@@ -5521,6 +5521,36 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-11-08 — upstream check (main quiet since our merge; batching series opened)
+
+- `ml-explore/mlx-swift-lm` `main` is **0 commits past `4ab2679`** (2026-11-06)
+  — already absorbed by our lane advance yesterday (`1e4bd74`). Nothing to
+  integrate. `ml-explore/mlx-swift` unchanged from the 11-06 audit: still no
+  tag past `0.33.0`, `main` +3 (#517 JACCL trait, #518, #519).
+- **The convergence-relevant event: a continuous-batching push (issue #771 +
+  PRs #772/#773/#775/#776/#777, all opened 2026-11-07 by @ronaldmannak).**
+  Follows the mlx-lm/mlx-vlm architecture: correctness fixes for 14
+  architectures, full-attention + sliding-window + recurrent/composite batch
+  KV caches, per-row masks/positions, then a continuous batching iterator,
+  benchmarks and perf work as later stack entries. Claimed on an M5 Max:
+  ~3x aggregate decode at batch 4, ~0.5% solo overhead. Unreviewed, unmerged
+  — **watch, do not act**: if it lands it is convergence exit (1) for the
+  fork's engine tier (BatchEngine), the same shape our engine tier provides.
+  Note our fork's BatchEngine/DFlash machinery remains justified until this
+  ships in a tagged release we pin.
+- Other new PRs: **#781 LFM3-VL image/video input, #782 LFM3-Omni multimodal
+  + speech** (extends the LFM3 family we serve), #779 GLM-5-Next text model,
+  #778 `ModelTypeRegistry.contains` (check whether it enables deleting our
+  `FlintModelRegistration` shim), #780 render null tool-call arguments in
+  chat history (relevant to the Phase 57 tool ledger), #774 token logprobs
+  during speculative decoding.
+- Watched PRs stale: #630 (Bonsai) and #607 (DFlash2) untouched since
+  2026-10-14, #436 since 2026-09-28, #629 RFC since 2026-10-06.
+- New bug issues worth awareness: #768 guided generation not repeatable
+  (schema field order from dict hashing — affects our xgrammar exposure),
+  #762 generation traps after an MLX error inside `withError`, #753 Qwen3.5
+  MTP verify runs Gated DeltaNet twice (perf, our MTP path).
+
 ### 2026-11-06 — upstream re-audit (lane advance executed; Phase 57 opened)
 
 - `ml-explore/mlx-swift`: **no tag past `0.33.0`** — pin stays `7ede4fd`.

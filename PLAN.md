@@ -66,16 +66,16 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.8.8** from tag `v0.8.8`
-  (`b548eb3`, deployed 2026-11-07) — bundle identity **`2026-11-07` (build
-  `b548eb3`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.8.7`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.8.9** from tag `v0.8.9`
+  (`e78cec4`, deployed 2026-11-08) — bundle identity **`2026-11-08` (build
+  `e78cec4`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.8.8`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.8.8 adds prompt-token attribution for streams that end without usage
-  (mid-generation errors and cancels — the Insights "--" fix). Prior:
-  v0.8.7 (`63658fd`, LFM lane + new matrix models), v0.8.6 (`3f06777`,
-  profile-auto reuse fix), v0.8.5 (`a28f3d4`, Phase 57 carried KV reuse +
-  stateless-tools routing fix).
+  v0.8.9 hides drafter sidecars from client listings, maps unknown models
+  to 404, and logs mid-stream failures to server.log (diagnosis record for
+  the harness capacity finding in §15). Prior: v0.8.8 (`b548eb3`,
+  prompt-token attribution), v0.8.7 (`63658fd`, LFM lane), v0.8.6
+  (`3f06777`, profile-auto reuse fix), v0.8.5 (`a28f3d4`, Phase 57).
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
   `results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` (13/13 models,
@@ -6367,18 +6367,27 @@ periphery scan
   surfacing it. If clients should see thinking alongside tool calls, this
   needs an emitter-level look at how the held attempt finalizes.
 - **Mid-generation stream errors on the 35B agent traffic** (found
-  2026-11-07 via the Insights attribution audit): 159 of 400 recent
-  production rows are `Qwen3.6-35B-A3B-4bit` streams that error out
-  mid-generation (status 200, finishReason null, SSE error event,
-  1–3 effective tok/s). The prompt-attribution fix (v0.8.8) makes these
-  rows measurable, but the root cause — most plausibly residency-eviction
-  contention as the agent harness alternates models (production
-  `maxCachedModels: 2`, wired 32 GB) — is open and worth diagnosing: check
-  server logs for the error payloads on those turns.
+  2026-11-07 via the Insights attribution audit; **diagnosed 2026-11-08,
+  v0.8.9**): 159 of 400 recent production rows are `Qwen3.6-35B-A3B-4bit`
+  streams that error out mid-generation. Root cause is capacity, not a
+  server bug: the agent harness rotates 35B (19 GB) + flint-int4 (21 GB) +
+  Qwen3.8-27B (15 GB) + Bonsai-2-9B (3.2 GB) ≈ 58 GB against the 32 GB
+  wired budget (`maxCachedModels: 2`), so no pair of the big three fits and
+  long-prefill turns die mid-generation; the harness client (`OpenAI/JS`)
+  additionally aborts at ~20 s (median nil-row duration 21.2 s), killing
+  turns that need 40-90 s. **Remedy is fleet-config, not server code:**
+  rotate at most two models totaling ≤ ~28 GB (e.g. 35B + Bonsai-2-9B =
+  22.2 GB) or raise the client timeout past prefill time. Server-side
+  enablers shipped in v0.8.9: `[stream-error]` logging in server.log
+  (recurrence is now diagnosable) and 404 mapping for the stale-name probes
+  the harness was making.
 - **Sidecar exposed as a model**: `Qwen3.8-27B-MTP-4bit` (the speculative
   drafter) was requested as a standalone chat model 3 times in production.
-  Either clients are misconfigured or model discovery should exclude
-  drafter sidecars from `/v1/models`; decide which.
+  **Fixed in v0.8.9**: `ModelDiscovery.isDrafterSidecar` (MTP `model_type`
+  suffix, `dflash_config`, `*DraftModel` architectures) is applied by
+  `MLXService.listModels` at the client boundary; `scanModels` stays
+  complete for the speculative resolver. Unknown models now return 404
+  naming the model instead of 500.
 - **`speculativeDecodingProfile: auto` disables carried reuse** (found
   2026-11-07 via the production benchmark; **FIXED same day in v0.8.6**,
   `3f06777`): with drafters on disk (`Qwen3.8-27B-MTP-4bit`, DFlash2), `auto`

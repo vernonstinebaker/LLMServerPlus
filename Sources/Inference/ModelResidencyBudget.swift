@@ -8,7 +8,16 @@ import Foundation
 public struct ModelResidencyBudget: Sendable, Equatable {
     public static let installedRAMHeadroomFraction = 0.85
 
+    /// Fraction of the budget reserved for KV growth, prefill activation
+    /// buffers, and the allocator's cached buffers when more than one model
+    /// is resident. Weights-only admission otherwise lets a coexistence that
+    /// "fits" starve an in-flight generation's KV growth and fail mid-stream
+    /// at the wired ceiling. Bounded so huge budgets don't over-reserve.
+    public static let workingSetReserveFraction = 0.15
+    public static let workingSetReserveCapBytes: Int64 = 8 * 1_048_576 * 1_048_576
+
     public let limitBytes: Int64
+    public let workingSetReserveBytes: Int64
 
     public static func resolve(installedRAMBytes: Int64?, wiredLimitMB: Int?) -> ModelResidencyBudget? {
         if let wiredLimitMB, wiredLimitMB > 0 {
@@ -18,6 +27,18 @@ public struct ModelResidencyBudget: Sendable, Equatable {
         return ModelResidencyBudget(
             limitBytes: Int64(Double(installedRAMBytes) * installedRAMHeadroomFraction)
         )
+    }
+
+    init(limitBytes: Int64, workingSetReserveBytes: Int64? = nil) {
+        self.limitBytes = limitBytes
+        if let workingSetReserveBytes {
+            self.workingSetReserveBytes = max(0, workingSetReserveBytes)
+        } else {
+            let derived = Int64(
+                Double(limitBytes) * Self.workingSetReserveFraction
+            )
+            self.workingSetReserveBytes = min(derived, Self.workingSetReserveCapBytes)
+        }
     }
 
     /// Outcome of admitting a candidate model alongside current residents.
@@ -31,11 +52,16 @@ public struct ModelResidencyBudget: Sendable, Equatable {
     }
 
     public func admit(candidateBytes: Int64, residentBytes: Int64) -> Admission {
-        if candidateBytes + residentBytes <= limitBytes {
+        // A lone model admits against the full wired limit — the reserve
+        // exists to keep room for the working set beside *other* weights.
+        let effectiveLimit = residentBytes > 0
+            ? limitBytes - workingSetReserveBytes
+            : limitBytes
+        if candidateBytes + residentBytes <= effectiveLimit {
             return .fits
         }
         if candidateBytes <= limitBytes {
-            return .fitsAfterEvicting(evictBytesNeeded: candidateBytes + residentBytes - limitBytes)
+            return .fitsAfterEvicting(evictBytesNeeded: candidateBytes + residentBytes - effectiveLimit)
         }
         return .exceeds(byBytes: candidateBytes - limitBytes)
     }

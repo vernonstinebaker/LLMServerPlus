@@ -86,6 +86,26 @@ public struct ModelDiscovery {
         modelType(at: url) == "qwen3_5_mtp"
     }
 
+    /// Whether this checkpoint is a speculative-decoding drafter rather than
+    /// a chat model: MTP sidecars (`model_type: *_mtp`) and DFlash drafters
+    /// (`dflash_config`, or a `*DraftModel` architecture declaration).
+    ///
+    /// Deliberately NOT applied inside `scanModels`: the speculative-decoding
+    /// resolver discovers drafters from the same listing. Callers presenting
+    /// models to clients (`listModels`) apply it at that boundary.
+    public func isDrafterSidecar(at url: URL, config: [String: Any]? = nil) -> Bool {
+        let parsed = config ?? jsonObject(at: url.appendingPathComponent("config.json"))
+        if parsed["dflash_config"] != nil {
+            return true
+        }
+        let modelType = (parsed["model_type"] as? String)?.lowercased() ?? ""
+        if modelType.hasSuffix("_mtp") {
+            return true
+        }
+        let architectures = (parsed["architectures"] as? [String] ?? []).map { $0.lowercased() }
+        return architectures.contains { $0.contains("draft") }
+    }
+
     public func capabilities(at path: String, modelID: String? = nil) -> ModelCapabilities {
         capabilities(at: URL(filePath: path), modelID: modelID)
     }

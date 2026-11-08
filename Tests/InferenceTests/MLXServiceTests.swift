@@ -1841,3 +1841,43 @@ private final class SlowStreamingBackend: GenerationBackend, @unchecked Sendable
         return stream
     }
 }
+
+extension MLXServiceTests {
+    @Test("listModels hides drafter sidecars from clients but keeps chat models")
+    func listModelsHidesDrafterSidecars() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true).path
+        try FileManager.default.createDirectory(atPath: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: root) }
+
+        func makeModel(_ rel: String, config: String) throws {
+            let dir = URL(fileURLWithPath: root).appendingPathComponent(rel, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            try config.write(to: dir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+            try Data().write(to: dir.appendingPathComponent("tokenizer.json"))
+            try Data([1]).write(to: dir.appendingPathComponent("model.safetensors"))
+        }
+        try makeModel("org/test-4bit", config: #"{"model_type": "qwen3_5"}"#)
+        try makeModel("org/test-4bit-MTP-4bit", config: #"{"model_type": "qwen3_5_mtp"}"#)
+        try makeModel(
+            "org/test-4bit-dflash",
+            config: #"{"model_type": "qwen3", "architectures": ["DFlash2DraftModel"], "dflash_config": {}}"#
+        )
+
+        let service = MLXService(modelsDirectory: root, runtime: StubRuntime())
+        let listed = await service.listModels().map(\.id)
+        #expect(listed.contains("org/test-4bit"), "the chat model stays listed")
+        #expect(!listed.contains("org/test-4bit-MTP-4bit"), "MTP sidecars must not be listed to clients")
+        #expect(
+            !listed.contains("org/test-4bit-dflash"),
+            "DFlash drafters must not be listed to clients"
+        )
+
+        // The resolver's own discovery path still sees the sidecars.
+        let candidates = ModelDiscovery(fileManager: .default).draftModelCandidates(
+            for: "org/test-4bit",
+            at: root
+        )
+        #expect(!candidates.isEmpty, "drafter discovery is unaffected by the client-facing filter")
+    }
+}

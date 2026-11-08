@@ -104,6 +104,8 @@ public struct OpenAIHandler {
                 errorJSON(error.admissionMessage ?? error.localizedDescription),
                 bp.headers
             )
+        } catch let error as MLXServiceError where error.isModelNotFound {
+            return (.notFound, errorJSON(errorMessage(error)), bp.headers)
         } catch {
             return (.internalServerError, errorJSON(errorMessage(error)), bp.headers)
         }
@@ -223,6 +225,7 @@ public struct OpenAIHandler {
                     ) else { return Self.zeroUsage }
                 return await Self.drainDefaultStream(
                     stream,
+                    model: request.model,
                     writer: writer,
                     keepAliveTask: keepAliveTask,
                     context: context,
@@ -241,6 +244,7 @@ public struct OpenAIHandler {
 
     private static func drainDefaultStream(
         _ stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>,
+        model: String,
         writer: SSEStream.BufferedWriter,
         keepAliveTask: Task<Void, Never>,
         context: NIOLoopBound<ChannelHandlerContext>,
@@ -278,6 +282,15 @@ public struct OpenAIHandler {
         } catch {
             keepAliveTask.cancel()
             writer.flush()
+            // Mid-generation stream failures were previously invisible: the
+            // error went to the SSE wire only, so production logs showed
+            // status-200 rows with no finish reason and no way to diagnose
+            // the failure (e.g. wired-limit exhaustion on big-model
+            // rotations). Record it server-side.
+            FileHandle.standardError.write(Data(
+                "[stream-error] path=/v1/chat/completions model=\(model) error=\(errorMessage(error))\n"
+                    .utf8
+            ))
             SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
         }
@@ -405,6 +418,12 @@ public struct OpenAIHandler {
                 } catch {
                     keepAliveTask.cancel()
                     writer.flush()
+                    // Mirror the default-drain logging: mid-generation
+                    // failures must be diagnosable from server.log.
+                    FileHandle.standardError.write(Data(
+                        "[stream-error] path=/v1/chat/completions model=\(model) error=\(errorMessage(error))\n"
+                            .utf8
+                    ))
                     SSEStream.writeError(errorMessage(error), context: context, eventLoop: eventLoop)
                     SSEStream.writeDone(context: context, eventLoop: eventLoop)
                 }

@@ -234,7 +234,13 @@ public final class MLXService: ModelService, @unchecked Sendable {
     }
 
     public func listModels(detail: ModelScanDetail) async -> [ModelInfo] {
-        discovery.scanModels(at: modelsDirectory, detail: detail)
+        discovery.scanModels(at: modelsDirectory, detail: detail).filter { model in
+            // Drafter sidecars (MTP, DFlash) are speculative-decoding
+            // components, not chat targets: the resolver still discovers
+            // them from the full scan, but clients must not select them as
+            // models (production saw exactly that fail).
+            !discovery.isDrafterSidecar(at: URL(fileURLWithPath: model.path))
+        }
     }
 
     public func createEmbeddings(
@@ -1004,6 +1010,15 @@ public enum MLXServiceError: Error, Sendable, Equatable, CustomStringConvertible
     case unsupportedQuantization(Int)
     case emptyEmbeddingInput
     case unsupportedEmbeddingEncodingFormat(String)
+
+    /// Whether this error means the requested model does not exist — callers
+    /// map it to HTTP 404 rather than 500.
+    public var isModelNotFound: Bool {
+        if case .modelNotFound = self {
+            return true
+        }
+        return false
+    }
 
     public var description: String {
         switch self {

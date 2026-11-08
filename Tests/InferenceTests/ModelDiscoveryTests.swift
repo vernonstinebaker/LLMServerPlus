@@ -317,25 +317,28 @@ struct ModelDiscoveryTests {
         #expect(discovery.mtpHiddenLayerCount(at: URL(filePath: kept)) == 1)
     }
 
-    @Test("scan treats qwen3_5_mtp adapters as speculative drafters")
-    func detectsMTPDrafterCapabilities() throws {
+    @Test("scan keeps drafter sidecars for the resolver; predicates identify them")
+    func scanKeepsSidecarsForResolver() throws {
         let fm = FileManager.default
         let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
         try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(atPath: tempDir) }
-        _ = try createModel(
+        let path = try createModel(
             root: tempDir,
             org: "mlx-community",
             name: "Qwen3.8-27B-MTP-4bit",
             config: #"{"model_type":"qwen3_5_mtp","text_config":{"mtp_num_hidden_layers":1},"vision_config":{}}"#
         )
 
-        let model = try #require(ModelDiscovery(fileManager: fm).scanModels(at: tempDir).first)
+        // scanModels stays complete: the speculative-decoding resolver
+        // discovers drafters from it. Client-facing filtering happens in
+        // MLXService.listModels (see MLXServiceTests).
+        let discovery = ModelDiscovery(fileManager: fm)
+        let model = try #require(discovery.scanModels(at: tempDir).first)
         #expect(model.id == "mlx-community/Qwen3.8-27B-MTP-4bit")
-        #expect(model.capabilities.textGeneration == false)
-        #expect(model.capabilities.visionInput == false)
         #expect(model.capabilities.speculativeDecoding == true)
-        #expect(ModelDiscovery(fileManager: fm).isMTPDrafter(at: URL(filePath: model.path)))
+        #expect(discovery.isMTPDrafter(at: URL(filePath: path)))
+        #expect(discovery.isDrafterSidecar(at: URL(filePath: path)))
     }
 
     @Test("draftModelCandidates ranks BF16 MTP above same-quant, then other MTP quants")

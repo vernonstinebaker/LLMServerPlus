@@ -1,4 +1,5 @@
 import Foundation
+import Inference
 import LLMServerModels
 import ServerCore
 import Testing
@@ -661,6 +662,7 @@ private actor EndpointModelService: ModelService {
     let runtimeDiagnostics: LocalRuntimeDiagnostics
     let streamBehavior: EndpointStreamBehavior
     let normalizedEvents: [NormalizedStreamEvent]?
+    let unknownModelFails: Bool
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
     private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
@@ -674,12 +676,14 @@ private actor EndpointModelService: ModelService {
             appliedWiredLimitMB: nil
         ),
         streamBehavior: EndpointStreamBehavior = .immediate,
-        normalizedEvents: [NormalizedStreamEvent]? = nil
+        normalizedEvents: [NormalizedStreamEvent]? = nil,
+        unknownModelFails: Bool = false
     ) {
         self.models = models
         self.runtimeDiagnostics = runtimeDiagnostics
         self.streamBehavior = streamBehavior
         self.normalizedEvents = normalizedEvents
+        self.unknownModelFails = unknownModelFails
     }
 
     func listModels() async -> [ModelInfo] {
@@ -711,6 +715,9 @@ private actor EndpointModelService: ModelService {
     ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
         lastPriority = priority
+        if unknownModelFails, !models.contains(where: { $0.id == request.model }) {
+            throw MLXServiceError.modelNotFound(request.model)
+        }
         return OpenAIModels.ChatCompletionResponse(
             id: "endpoint-response",
             created: 0,
@@ -814,5 +821,29 @@ private actor EndpointModelService: ModelService {
             recommendedAction: "disabled",
             notes: []
         )
+    }
+}
+
+extension OpenAIEndpointIntegrationTests {
+    @Test("chat completions returns 404 for an unknown model")
+    func chatCompletionsReturns404ForUnknownModel() async throws {
+        let service = EndpointModelService(models: [], unknownModelFails: true)
+        let server = makeServer(modelService: service)
+        let port = try await server.start()
+        defer { _ = makeServerStopTask(server) }
+
+        var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(port)/v1/chat/completions")))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "mlx-community/does-not-exist",
+            messages: [.init(role: "user", content: .text("Hi"))]
+        ))
+
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let http = try #require(response as? HTTPURLResponse)
+        #expect(http.statusCode == 404, "unknown models must map to 404, got \(http.statusCode)")
+        let body = try #require(String(data: data, encoding: .utf8))
+        #expect(body.contains("does-not-exist"), "the error names the missing model")
     }
 }

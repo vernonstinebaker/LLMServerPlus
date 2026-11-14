@@ -66,16 +66,16 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.9.0** from tag `v0.9.0`
-  (`69740a3`, deployed 2026-11-08) — bundle identity **`2026-11-08` (build
-  `69740a3`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.8.9`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.9.1** from tag `v0.9.1`
+  (`996e9bb`, deployed 2026-11-14) — bundle identity **`2026-11-14` (build
+  `996e9bb`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.9.0`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.9.0 adds the KV working-set reserve to residency admission (server-side
-  overuse protection) and pins production `maxCachedModels: 1`. Prior:
-  v0.8.9 (`e78cec4`, sidecar hygiene + 404 + stream-error logging), v0.8.8
-  (`b548eb3`, prompt-token attribution), v0.8.7 (`63658fd`, LFM lane),
-  v0.8.6 (`3f06777`, profile-auto reuse fix), v0.8.5 (`a28f3d4`, Phase 57).
+  v0.9.1 is a lane advance to upstream `6352907` (lane `da54751`): #724
+  batched MTP verify readback (Qwen3.8 MTP decode perf), #774 spec-decode
+  logprobs, #711 load robustness, #778, minors; batching series still
+  unmerged upstream. Prior: v0.9.0 (`69740a3`, KV working-set reserve +
+  cache=1), v0.8.9 (`e78cec4`), v0.8.8 (`b548eb3`), v0.8.7 (`63658fd`),
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
   `results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` (13/13 models,
@@ -5569,6 +5569,8 @@ manual check covers the gap. Baseline shifts:
   PythonLiteralParser, #787 EmbeddingGemma 2 memory measure, #790 MLXLogger
   warning. **Batching series #772/#773/#775/#776/#777 still unmerged** —
   convergence exit (1) not triggered. New baseline: lm main `6352907`.
+  **Incorporated 2026-11-14:** lane advanced to `6352907` (`da54751`),
+  deployed as v0.9.1 (`996e9bb`) — these 8 are now in our pin.
 - `ml-explore/mlx-swift`: still no tag past `0.33.0`; `main` now +4
   (new: #523 Linux exclude-path typo — trivial). JACCL opt-out evaluation
   still deferred. New baseline: main tip `a557dd6`.

@@ -782,3 +782,24 @@ zero failures.
 
 The matrix is now 13 models spanning ~2 GB (Phi-4-mini) to 19 GB
 (Qwen3.6-35B-A3B) with four architecture families.
+
+## v0.9.1 release run: 2026-11-14-v0.9.1-release-local-matrix (lane advance to upstream 6352907)
+
+Isolated Release server on **5802** (archive binary from the v0.9.1 build,
+`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmsp-v091-bench`, `--wired-limit 32768`).
+Pair: mlx-swift `7ede4fd` (**0.33.0**) + vMLX `da54751`
+(`llmserverplus/mlx-swift-0.33.0`; upstream `6352907` — #724 batched MTP
+verify readback, #774 spec-decode logprobs, #711 load robustness, #778).
+Harness: `run_bench.sh` three-turn session-reuse, `max_tokens=300`,
+`PASSES=1`. Artifact:
+`results/2026-11-14-v0.9.1-release-local-matrix-c1-c1` — **13/13 models,
+39/39 turns, zero failed turns**.
+
+- Deltas vs the 2026-11-07 v0.8.7 matrix are within the established
+  single-pass noise band (±5–26%); decode throughput flat everywhere
+  (e.g. Qwen3.8-27B −0.3%, Bonsai-2-9B −10.1%, Nemotron +19.3%).
+- The two gapfill rows against their 2026-11-07 reference: Qwen3.6-35B-A3B
+  **−7.1%** (7141 → 6633 ms), Bonsai-2-27B +1.5%.
+- #724's batched MTP verify readback does not affect this matrix (the bench
+  does not request MTP); it benefits the production Qwen3.8 MTP speculative
+  path directly.

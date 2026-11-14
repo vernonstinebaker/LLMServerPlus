@@ -220,16 +220,19 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `b626ef60fa0c93f16ae3ac8f8df0976f94517d4f` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-06; previous pin
-  `fdb64403`), paired with mlx-swift
+  `1e4bd74031e81965527dbab80cbd66bc89d9504c` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-07; history:
+  `b626ef60` = upstream `c8dabc6` merge 2026-11-06, `a23dac4` =
+  `splitAlongBatch` stacked-state fix, `1e4bd74` = upstream `4ab2679` LFM
+  merge 2026-11-07; previous pin `fdb64403`), paired with mlx-swift
   **0.33.0** (`7ede4fd`). The lane merges upstream `ml-explore/mlx-swift-lm`
-  `main` `c8dabc6` (2026-11-05) — everything from the previous merge base
-  `f5b0677` (reasoning streaming #563, absolute-cache-offset masks #728,
-  quantized-KV prefill #703, Nemotron 3.5 #712, Qwen 3.5 geometry #737) plus
-  #581 resumable Qwen MTP in ChatSession, #641 ChatSession cache forking,
-  #644 reused-prefix reporting, #700 text-only mask drop (absorbs the
-  Qwen3VL delta), #715/#732 guided generation with vendored `MLXCXGrammar`
+  `main` `4ab2679` (2026-11-06) — everything from the previous merge bases
+  `f5b0677` and `c8dabc6` (reasoning streaming #563, absolute-cache-offset
+  masks #728, quantized-KV prefill #703, Nemotron 3.5 #712, Qwen 3.5
+  geometry #737, #581 resumable Qwen MTP in ChatSession, #641 ChatSession
+  cache forking, #644 reused-prefix reporting, #700 text-only mask drop
+  (absorbs the Qwen3VL delta), #715/#732 guided generation with vendored
+  `MLXCXGrammar`
   (xgrammar), #740 MLXFast gated-delta kernel, #747 pinned-prefix masks,
   #746 tensor-buffer memory, #637 miniCPM5 tool parser, #754 Nemotron-H
   Mamba dtype — and the fork's `closingStopStrings` extended for

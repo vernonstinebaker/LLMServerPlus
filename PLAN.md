@@ -5551,7 +5551,34 @@ the corresponding local divergence is deleted in the same change.
   #762 generation traps after an MLX error inside `withError`, #753 Qwen3.5
   MTP verify runs Gated DeltaNet twice (perf, our MTP path).
 
-### 2026-11-06 — upstream re-audit (lane advance executed; Phase 57 opened)
+### 2026-11-14 — upstream watch (manual; automation missed Nov 10-14 fires)
+
+The daily automation fired only once (Nov 9) — the Nov 10-14 09:00 slots
+were missed (host asleep or app closed); next scheduled fire Nov 15. This
+manual check covers the gap. Baseline shifts:
+
+- `ml-explore/mlx-swift-lm` `main`: **+8 past `4ab2679`**, tip `6352907`.
+  Relevant: **#724 batch greedy MTP verification into one GPU readback per
+  round** (perf on our supported Qwen3.8 MTP path), #774 token logprobs
+  during speculative decoding (feeds our `topLogprobs` plumbing),
+  #711 skip checkpoint components a model does not have (load robustness).
+  Also: #778 `ModelTypeRegistry.contains` (2026-11-10) — on merge, checked:
+  it disambiguates `MTPDrafterTypeRegistry` for DSpark-drafters-under-qwen3,
+  **not** flint registration, so the `FlintModelRegistration` shim stays.
+  Minor: #784 flaky usage test, #786 triple-quoted strings in
+  PythonLiteralParser, #787 EmbeddingGemma 2 memory measure, #790 MLXLogger
+  warning. **Batching series #772/#773/#775/#776/#777 still unmerged** —
+  convergence exit (1) not triggered. New baseline: lm main `6352907`.
+- `ml-explore/mlx-swift`: still no tag past `0.33.0`; `main` now +4
+  (new: #523 Linux exclude-path typo — trivial). JACCL opt-out evaluation
+  still deferred. New baseline: main tip `a557dd6`.
+- All watched PRs OPEN (batching series, #781 LFM3-VL, #782 LFM3-Omni,
+  #780, #630, #607, #436).
+- Incorporation: the 8 commits are routine lane-advance material (the MTP
+  readback batching is the standout); no urgent pin move — fold at the next
+  advance or when the batching stack starts merging.
+
+### 2026-11-08 — upstream check (main quiet since our merge; batching series opened)
 
 - `ml-explore/mlx-swift`: **no tag past `0.33.0`** — pin stays `7ede4fd`.
   `main` is +3: **#517 JACCL package trait** (default-on RDMA opt-out;

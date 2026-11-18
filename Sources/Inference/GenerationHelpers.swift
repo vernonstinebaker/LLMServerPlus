@@ -69,7 +69,7 @@ public func isVisionModel(at modelURL: URL) -> Bool {
 
     // Prism Hadamard packs carry a vision tower but serve text-only through the
     // registered Prism model type; the VLM path would refuse or bypass rotation.
-    if object.modelType == PrismHadamardManifest.modelType {
+    if object.modelType == "prism_hadamard_qwen35" {
         return false
     }
 

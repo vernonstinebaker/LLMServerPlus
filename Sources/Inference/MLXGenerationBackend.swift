@@ -1119,7 +1119,6 @@ public actor MLXGenerationBackend: GenerationBackend {
         modelName: String,
         policy: PrefixCachePolicy
     ) async throws -> ModelEntry {
-        await PrismHadamardModelRegistration.registerTextModel()
         let isVLM = isVisionModel(at: modelURL)
         let container = try await loadContainerForURL(modelURL, isVLM: isVLM)
         if container.cacheCoordinator == nil {

@@ -66,16 +66,17 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.9.1** from tag `v0.9.1`
-  (`996e9bb`, deployed 2026-11-14) — bundle identity **`2026-11-14` (build
-  `996e9bb`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.9.0`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.9.2** from tag `v0.9.2`
+  (`d8f2769`, deployed 2026-11-18) — bundle identity **`2026-11-18` (build
+  `d8f2769`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.9.1`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.9.1 is a lane advance to upstream `6352907` (lane `da54751`): #724
-  batched MTP verify readback (Qwen3.8 MTP decode perf), #774 spec-decode
-  logprobs, #711 load robustness, #778, minors; batching series still
-  unmerged upstream. Prior: v0.9.0 (`69740a3`, KV working-set reserve +
-  cache=1), v0.8.9 (`e78cec4`), v0.8.8 (`b548eb3`), v0.8.7 (`63658fd`),
+  v0.9.2 is a lane advance to upstream `ca661dc` (lane `5540eea`, +17
+  commits incl. **#630 Prism Hadamard — local port deleted, upstream covers
+  text + vision**) plus mid-stream `[stream-error]` logging and 404
+  mapping. Prior: v0.9.1 (`996e9bb`, lane `6352907`), v0.9.0 (`69740a3`,
+  KV working-set reserve + cache=1), v0.8.9 (`e78cec4`), v0.8.8
+  (`b548eb3`), v0.8.7 (`63658fd`),
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
   `results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` (13/13 models,
@@ -2106,7 +2107,20 @@ Procedure used (kept for reference on any future dependency migration):
 
 ### Prism Ternary Bonsai (prism_hadamard_qwen35) Upstream Watch
 
-Status: **Watch** (trigger 1 fired 2026-09-19: outside PR #630 open and
+Status: **CLOSED — absorbed.** Upstream **#630 merged 2026-11-14** (commit
+`e589f33`, in our lane `5540eea`/v0.9.2): the full `prism_hadamard_qwen35`
+stack now lives in mlx-swift-lm — rotation in MLXLMCommon,
+manifest-driven substitution, text (MLXLLM) and vision (MLXVLM) classes in
+both factories. The local port was deleted in v0.9.2 (rule 3; −1,152
+lines) after a live Bonsai-2-27B probe proved fluent generation on the
+upstream implementation (`results/2026-11-18-v0.9.2-prism-and-drafter-validation.txt`).
+The text-only serving guard in GenerationHelpers pins the model-type
+literal. Our own upstream submission stays on hold permanently — upstream
+shipped first.
+
+Historical watch record below.
+
+Status (superseded): **Watch** (trigger 1 fired 2026-09-19: outside PR #630 open and
 unmerged; our own upstream submission is **on hold** as a duplicate — see
 the 2026-09-21 audit update below).
 
@@ -6447,6 +6461,17 @@ periphery scan
   `maxCachedModels` is 1 (resident weights capped at the largest single
   model; restore 2 for two-model hit-rate patterns once server.log shows a
   clean window).
+
+- **Prism Hadamard absorbed upstream (#630, merged `e589f33` in the
+  2026-11-14 watch window): local port DELETED in v0.9.2 (`dea9d03`,
+  8 source + 6 test files, −1,152 lines).** Upstream ships the full stack —
+  rotation in MLXLMCommon, manifest-driven substitution, text AND vision
+  model classes registered in both factories (the vision side the local
+  port deferred). Rule-4 proof: Bonsai-2-27B live generation on the
+  upstream implementation is fluent and rotation-clean
+  (`results/2026-11-18-v0.9.2-prism-and-drafter-validation.txt`). The
+  text-only serving guard in GenerationHelpers now matches the
+  `prism_hadamard_qwen35` literal. Prism watch item CLOSED — absorbed.
 - **Sidecar exposed as a model**: `Qwen3.8-27B-MTP-4bit` (the speculative
   drafter) was requested as a standalone chat model 3 times in production.
   **Fixed in v0.8.9**: `ModelDiscovery.isDrafterSidecar` (MTP `model_type`

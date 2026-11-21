@@ -46,19 +46,22 @@ Current runtime pair (`Package.swift` / `Package.resolved`, moved 2026-10-26;
 see the Phase 55 Flint-enablement entry):
 
 - MLX-Swift: official `ml-explore/mlx-swift` pinned at exact revision
-  `19601207e9a0de51e03ee6ec0c3c5f3784275075` — the **`0.32.3` tag**
-  (2026-09-30). Upstream has since released **`0.33.0`** (2026-10-27,
-  `7ede4fd`); the advance is Phase 56.
+  `7ede4fd6d05f63305c1c0ebf4f8c1909a637c574` — the **`0.33.0` tag**
+  (2026-10-27, adopted Phase 56). No tag past `0.33.0` upstream; the JACCL
+  trait opt-out evaluation stays deferred (see `AGENTS.md`).
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `300855328bb83816ed9ef442bfa00f2f9587c5be` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.0`** (2026-10-30) — upstream merge
-  `f5b0677` (`ml-explore/mlx-swift-lm` `main`, 2026-10-28) plus the
-  RecursiveSI Flint runtime, paired with mlx-swift **0.33.0**
-  (`7ede4fd`). The Phase 53 WIP lives on this lane (rebased in 55.4 as
-  `0227d88`). **Do not pin fork `main` / vMLX HEAD.** Branch hygiene
+  `bab1d99676251e7b341141646c4e2713dc75069d` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-21) — merge of
+  upstream `ml-explore/mlx-swift-lm` `main` `6759555` (+6: batching #772 —
+  the series' first merge, #812 Qwen rejection args, #716 cache checkpoint
+  restore, #809 DiffusionGemma chunking, #813 Gemma-4 warm-KV image
+  attention, #817 Idefics3 validation) onto the RecursiveSI Flint runtime
+  line, paired with mlx-swift **0.33.0** (`7ede4fd`). Full lane history in
+  `AGENTS.md`. **Do not pin fork `main` / vMLX HEAD.** Branch hygiene
   (2026-10-30 cleanup): the fork carries only `main` and the current pin
-  lane; all historical branches are tagged `archive/*` — the rollback
-  pair commit `9e80b75d5` is preserved at
+  lane (plus the two `upstream-pr/*` branches awaiting the user's
+  submission); all historical branches are tagged `archive/*` — the
+  rollback pair commit `9e80b75d5` is preserved at
   `archive/llmserverplus-2026-08-17-upstream-sync` (rollback: that commit
   + mlx-swift `0.31.6`). **Never delete or force-push the current pin
   lane or any `archive/*` tag**; tag the old lane before deleting it when
@@ -66,15 +69,18 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.9.2** from tag `v0.9.2`
-  (`d8f2769`, deployed 2026-11-18) — bundle identity **`2026-11-18` (build
-  `d8f2769`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.9.1`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.9.3** from tag `v0.9.3`
+  (`e003f33`, deployed 2026-11-21) — bundle identity **`2026-11-21` (build
+  `e003f33`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.9.2`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.9.2 is a lane advance to upstream `ca661dc` (lane `5540eea`, +17
-  commits incl. **#630 Prism Hadamard — local port deleted, upstream covers
-  text + vision**) plus mid-stream `[stream-error]` logging and 404
-  mapping. Prior: v0.9.1 (`996e9bb`, lane `6352907`), v0.9.0 (`69740a3`,
+  v0.9.3 is a lane advance to upstream `6759555` (lane `bab1d99`, +6
+  commits — **batching #772 is the first continuous-batching PR to merge**,
+  though exit (1) is not triggered; plus #812 rejection args, #716 cache
+  checkpoint restore, #809/#813/#817) with no app-code change. Full gates:
+  fork 1070/0, package exit 0, lint/format/periphery 0, live gate exit 0
+  (`docs/releases/v0.9.3.md`). Prior: v0.9.2 (`d8f2769`, lane `5540eea`),
+  v0.9.1 (`996e9bb`, lane `6352907`), v0.9.0 (`69740a3`,
   KV working-set reserve + cache=1), v0.8.9 (`e78cec4`), v0.8.8
   (`b548eb3`), v0.8.7 (`63658fd`),
 - Isolated work: use **5803+** with a separate config dir. Shut test

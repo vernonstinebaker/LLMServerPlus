@@ -220,13 +220,22 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `1e4bd74031e81965527dbab80cbd66bc89d9504c` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-07; history:
+  `bab1d99676251e7b341141646c4e2713dc75069d` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-21; history:
   `b626ef60` = upstream `c8dabc6` merge 2026-11-06, `a23dac4` =
   `splitAlongBatch` stacked-state fix, `1e4bd74` = upstream `4ab2679` LFM
-  merge 2026-11-07; previous pin `fdb64403`), paired with mlx-swift
-  **0.33.0** (`7ede4fd`). The lane merges upstream `ml-explore/mlx-swift-lm`
-  `main` `4ab2679` (2026-11-06) — everything from the previous merge bases
+  merge 2026-11-07, `5540eea` = upstream `ca661dc` (+17) merge 2026-11-14 —
+  Prism Hadamard absorbed upstream via #630, local port deleted,
+  `bab1d99` = upstream `6759555` (+6) merge 2026-11-21 — **#772 the first
+  continuous-batching PR merged** (per-row grouped-query mask for Gemma 2;
+  stack #773/#775/#776/#777 still open, so exit (1) is not yet triggered),
+  #812 Qwen undeclared-tool rejections keep every argument + name (sharpens
+  the Phase 57 rejection channel), #716 restore a prompt checkpoint when
+  the cache cannot trim back, #809 DiffusionGemma chunked prompts +
+  cross-turn cache reuse, #813 Gemma-4 bidirectional image attention on a
+  warm KV cache, #817 Idefics3 input validation; previous pin `5540eea`),
+  paired with mlx-swift **0.33.0** (`7ede4fd`). The `4ab2679` merge base
+  (2026-11-06) brought — everything from the previous merge bases
   `f5b0677` and `c8dabc6` (reasoning streaming #563, absolute-cache-offset
   masks #728, quantized-KV prefill #703, Nemotron 3.5 #712, Qwen 3.5
   geometry #737, #581 resumable Qwen MTP in ChatSession, #641 ChatSession
@@ -236,8 +245,8 @@ The current local inference dependencies are:
   (xgrammar), #740 MLXFast gated-delta kernel, #747 pinned-prefix masks,
   #746 tensor-buffer memory, #637 miniCPM5 tool parser, #754 Nemotron-H
   Mamba dtype — and the fork's `closingStopStrings` extended for
-  `miniCPM5`. Merge conflicts: `Tests/MLXLMTests/ToolTests.swift` only
-  (union). Plus the RecursiveSI `flint` runtime (`model_type: flint`,
+  `miniCPM5`. (The `5540eea` and `bab1d99` merges were conflict-free.)
+  Plus the RecursiveSI `flint` runtime (`model_type: flint`,
   group-64 affine int4 +
   int8 embeddings, learned attention sinks). Upstream still does **not**
   register `flint` in `LLMTypeRegistry.shared`, so
@@ -249,8 +258,11 @@ The current local inference dependencies are:
   upstreamable file-by-file); **PR candidates** —
   `ToolCallFormat.closingStopStrings` + the Phase 53 reasoning-span
   capture (closed locally 2026-11-07 — scanner fix verified live on both
-  routes; still an upstream PR candidate as a delta on #548/#563-era
-  scanner doctrine; the Qwen3VL
+  routes; upstream PR branches prepared 2026-11-20 on the fork —
+  `upstream-pr/closing-stop-strings` (`ab6dca8`) and the stacked
+  `upstream-pr/reasoning-span-doctrine` (`9849dab`) — awaiting the user's
+  submission: upstream AGENTS.md forbids agents from opening PRs on the
+  user's behalf; the Qwen3VL
   text-only mask drop was **absorbed by upstream #700**, merged
   2026-10-15 — lane `fdb6440` reverted the local patch); **temp shims** —
   the `BatchCompile` `@unchecked Sendable` bridges (until upstream
@@ -263,13 +275,17 @@ The current local inference dependencies are:
   MTP remains the supported speculative path; DFlash 2 remains
   requestable via `draft_strategy: dflash2`. Fork gate:
   `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`
-  — 863+ tests, **0 failures** (the last known baseline failure,
+  — 1070 tests, **0 failures** as of `bab1d99` (2026-11-21; the last known
+  baseline failure,
   `BatchRuntimeTests.continuationStateStacksAlongBatch`, was fixed 2026-11-07,
   fork `a23dac4`: `splitAlongBatch` collected only batch-of-1 rows and split
   every stacked state to nil). **Do not pin fork `main` / vMLX HEAD.**
 - **Branch hygiene (2026-10-30 cleanup).** The fork carries exactly two
   branches: `main` (the osaurus-era default, never pinned) and the current
-  pin lane. Every historical sync/lane/feature branch was tagged under
+  pin lane — plus the two `upstream-pr/*` branches noted above, pending the
+  user's submission; delete them once upstream rules on those PRs to
+  restore the two-branch shape. Every historical sync/lane/feature branch
+  was tagged under
   `archive/*` and deleted — the rollback pair commit `9e80b75d5` is
   preserved at `archive/llmserverplus-2026-08-17-upstream-sync` (rollback:
   that commit + mlx-swift `0.31.6`). The app repo carries only `main`;

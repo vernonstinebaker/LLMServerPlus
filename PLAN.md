@@ -5565,6 +5565,32 @@ the corresponding local divergence is deleted in the same change.
   #762 generation traps after an MLX error inside `withError`, #753 Qwen3.5
   MTP verify runs Gated DeltaNet twice (perf, our MTP path).
 
+### 2026-11-21 — upstream watch (manual catch-up; automation missed Nov 17-21 fires)
+
+The 09:00 schedule fired Nov 15-16 then went dormant again (host asleep);
+the Nov 17-21 slots were missed. Manual check covers the gap.
+
+- `ml-explore/mlx-swift-lm` `main`: **+6 past our lane tip** (past
+  `ca661dc`, absorbed in 5540eea/v0.9.2; the 23-commit raw count from the
+  6352907 base double-counts our absorbed batch), tip `6759555`.
+  **Headline: batching PR #772 is MERGED** (2026-11-21) — the first of the
+  continuous-batching series (#771 tracking) has landed. #773/#775/#776/#777
+  remain open; convergence exit (1) is **not** yet triggered (the batch KV
+  caches, iterator, and benchmarks are still pending), but the series has
+  started merging and cadence is no longer the bottleneck.
+- Other new commits, all relevant to serving: **#812 keep every Qwen
+  argument and name in undeclared-tool rejections** (improves our Phase 57
+  rejection channel — undeclared calls currently keep only a name
+  candidate), **#716 restore a prompt checkpoint when the cache cannot trim
+  back** (cache robustness relevant to carried sessions), **#809 chunk
+  every DiffusionGemma prompt and reuse its cache across turns**, **#813
+  Gemma 4 bidirectional image attention on a warm KV cache**.
+- `ml-explore/mlx-swift`: no tag past `0.33.0`; main unchanged (+6, tip
+  `00afc1d`). JACCL opt-out evaluation still deferred.
+- Incorporation: a lane advance (+6) is due at the next session — #812 and
+  #716 are worth taking promptly; the automation sleep-miss problem makes
+  manual catch-ups like this one the operating pattern.
+
 ### 2026-11-14 — upstream watch (manual; automation missed Nov 10-14 fires)
 
 The daily automation fired only once (Nov 9) — the Nov 10-14 09:00 slots

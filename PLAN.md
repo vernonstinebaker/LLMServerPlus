@@ -6504,6 +6504,17 @@ periphery scan
   (`results/2026-11-18-v0.9.2-prism-and-drafter-validation.txt`). The
   text-only serving guard in GenerationHelpers now matches the
   `prism_hadamard_qwen35` literal. Prism watch item CLOSED — absorbed.
+- **mlx-core affine `qmv_mma` batched-decode family is post-our-core**
+  (found 2026-11-23 while classifying an X post): our vendored MLX core
+  (v0.32.4, released 2026-10-14) predates the whole family — #4787
+  (gen 13/14 incl. our M4 Pro, merged 2026-11-02), #4890 (M1/M2 Ultra from
+  4 rows, merged 2026-11-21; ~3× decode at batch 8 on an M1 Ultra),
+  #4827 (M3 Ultra, still open). Until the next mlx tag → mlx-swift vendor
+  bump → pin advance, this machine's BatchEngine batched quantized decode
+  (concurrent agent traffic) runs on the linear-cost vector path. When the
+  pin advance lands, re-run a **concurrent-request** benchmark scenario to
+  capture the gain — the v0.9.1 release matrix measured single-stream
+  sessions and will not show it.
 - **Sidecar exposed as a model**: `Qwen3.8-27B-MTP-4bit` (the speculative
   drafter) was requested as a standalone chat model 3 times in production.
   **Fixed in v0.8.9**: `ModelDiscovery.isDrafterSidecar` (MTP `model_type`

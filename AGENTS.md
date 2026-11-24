@@ -312,6 +312,19 @@ libraries as a standalone package consuming official mlx-swift → pin that;
 (3) neither → the fork persists as a thin, documented patch set, shrunk at
 every upstream release.
 
+## Upstream Watch
+
+The 06:00/18:00 automation (`automation-8ecac6fc`, "Daily upstream watch…
+06:00 and 18:00") is **best-effort only**: it fires only while the ZCode app
+is running and the host is awake, and missed fires are never replayed (it
+went unfired Nov 17–24, 2026, through multiple reschedules). **At the start
+of any session that touches this repo, if PLAN.md has no
+`### <today> — upstream watch` entry, run the watch check before other
+work**: fetch `lmupstream`/`upstream`, compare against the newest recorded
+baseline, check the watched-PR list, and record per the automation prompt's
+steps 4–6. The automation prompt is the source of truth for the watch list
+and baselines.
+
 ## Skills
 
 Apple-published agent skills are installed in `~/.agents/skills/` (exported from Xcode 27 with `xcrun agent skills export`) and are auto-discovered by OpenCode. Load the relevant skill before working in its area — do not rely on training memory for these topics.

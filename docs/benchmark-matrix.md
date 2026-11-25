@@ -36,6 +36,17 @@ otherwise idle isolated server still produced no completion token within 600 s
 that can hold the working set, or once a quantized Ornith exists. Historical
 tables below still record the retired 9B id.
 
+`mlx-community/Inkling-2-Mini-4bit` (installed 2026-11-21, flat, 17.3 GB) is
+likewise on disk but excluded from the stable list and this matrix: its
+`inkling2_loop` architecture has no creator in either the pinned vMLX fork or
+upstream `ml-explore/mlx-swift-lm` (main through 2026-11-20), and a live probe
+on an isolated Release server returned `Unsupported model type: inkling2_loop`.
+The only working implementation is the unmerged Python
+[mlx-lm#2086](https://github.com/ml-explore/mlx-lm/pull/2086) named in the
+model card. Re-add only after upstream Swift registers the architecture and a
+live load succeeds; tracking details are in the fleet doc
+`llmserverplus-local-models.md` (Upstream watch).
+
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
 - `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit`

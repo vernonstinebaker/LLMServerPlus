@@ -824,6 +824,27 @@ make the dependency graph explainable, and retain a safe rollback path.
   passing hardware regression gate. The remaining MLX-Swift and vMLX PRs are
   external follow-up only and do not block this completed documentation phase.
 
+## Open Upstream Watch Items
+
+### 2026-11-21: Inkling 2 Mini (`inkling2_loop`)
+
+- Installed `mlx-community/Inkling-2-Mini-4bit` at
+  `/Volumes/EnvoyUltra/models/mlx-community/Inkling-2-Mini-4bit/` (flat layout,
+  17.3 GB, 4 shards, byte-size verified against the hub).
+- **Not a serving or matrix target.** The pinned vMLX fork and upstream
+  `ml-explore/mlx-swift-lm` main (through 2026-11-20) register no creator for
+  `inkling2_loop`; an isolated Release-server probe returned
+  `Unsupported model type: inkling2_loop`. The model card's only runnable path
+  is the unmerged Python [mlx-lm#2086](https://github.com/ml-explore/mlx-lm/pull/2086).
+- No local reimplementation: there is no upstream Swift source to port, and
+  the repo's upstream-preference policy forbids compensating for a gap
+  upstream has not shipped. Re-evaluate on each upstream lane advance; close
+  this item only when upstream registers the architecture and a live load and
+  benchmark pass. Tracked in fleet docs `llmserverplus-local-models.md`.
+  Re-check 2026-11-21 against the `bab1d99` pin lane: no change — upstream
+  `mlx-swift-lm` main and the lane have no `inkling` symbols, and Python
+  `mlx-lm` PR #2086 is still open/unmerged.
+
 ## Recently Closed Architecture Gaps
 
 ### 2026-08-12: NVIDIA Nemotron-3.5-Lightning-30B-A3B

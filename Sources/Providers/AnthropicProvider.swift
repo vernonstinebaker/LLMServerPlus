@@ -34,9 +34,7 @@ public struct AnthropicProvider: ProviderService {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
-        for (header, value) in customHeaders {
-            request.setValue(value, forHTTPHeaderField: header)
-        }
+        ProviderRequestHeaders.apply(to: &request, configured: customHeaders)
         request.timeoutInterval = 30
 
         let (data, response) = try await modelListTransport.data(for: request)
@@ -64,14 +62,7 @@ public struct AnthropicProvider: ProviderService {
         }
         var httpRequest = URLRequest(url: messagesURL)
         httpRequest.httpMethod = "POST"
-        httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
-        httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
-        httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
-        for (header, value) in customHeaders {
-            httpRequest.setValue(value, forHTTPHeaderField: header)
-        }
-        httpRequest.timeoutInterval = 120
+        makeMessagesHTTPHeaders(&httpRequest, for: request)
         httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
             request,
             stream: false
@@ -90,14 +81,19 @@ public struct AnthropicProvider: ProviderService {
         return AnthropicFormatMapper.anthropicResponseToOpenAI(anthropicResponse, model: request.model)
     }
 
-    private func makeMessagesHTTPHeaders(_ httpRequest: inout URLRequest) {
+    private func makeMessagesHTTPHeaders(
+        _ httpRequest: inout URLRequest,
+        for chatRequest: OpenAIModels.ChatCompletionRequest
+    ) {
         httpRequest.setValue(apiKey, forHTTPHeaderField: "x-api-key")
         httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
         httpRequest.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         httpRequest.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
-        for (header, value) in customHeaders {
-            httpRequest.setValue(value, forHTTPHeaderField: header)
-        }
+        ProviderRequestHeaders.apply(
+            to: &httpRequest,
+            configured: customHeaders,
+            chatRequest: chatRequest
+        )
         httpRequest.timeoutInterval = 120
     }
 
@@ -109,7 +105,7 @@ public struct AnthropicProvider: ProviderService {
         }
         var httpRequest = URLRequest(url: messagesURL)
         httpRequest.httpMethod = "POST"
-        makeMessagesHTTPHeaders(&httpRequest)
+        makeMessagesHTTPHeaders(&httpRequest, for: request)
         httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
             request,
             stream: true
@@ -191,7 +187,7 @@ public struct AnthropicProvider: ProviderService {
         }
         var httpRequest = URLRequest(url: messagesURL)
         httpRequest.httpMethod = "POST"
-        makeMessagesHTTPHeaders(&httpRequest)
+        makeMessagesHTTPHeaders(&httpRequest, for: request)
         httpRequest.httpBody = try JSONCoding.encode(AnthropicFormatMapper.openAIRequestToAnthropic(
             request,
             stream: true

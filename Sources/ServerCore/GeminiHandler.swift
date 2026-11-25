@@ -39,7 +39,8 @@ public struct GeminiHandler {
         body: Data?,
         priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>? = nil,
-        eventLoop: EventLoop? = nil
+        eventLoop: EventLoop? = nil,
+        forwardedSessionID: String? = nil
     ) async -> (
         status: HTTPResponseStatus,
         json: String,
@@ -54,6 +55,7 @@ public struct GeminiHandler {
         }
 
         let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
+            .with(forwardedSessionID: forwardedSessionID)
 
         let bp = await modelService.backpressureHeaders()
         let service = modelService
@@ -94,7 +96,8 @@ public struct GeminiHandler {
         priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
-        corsHeaders: [(String, String)]
+        corsHeaders: [(String, String)],
+        forwardedSessionID: String? = nil
     ) async -> StreamUsage {
         guard
             let body,
@@ -107,6 +110,7 @@ public struct GeminiHandler {
         }
 
         let openAIRequest = GeminiFormatMapper.geminiRequestToOpenAI(request, model: model)
+            .with(forwardedSessionID: forwardedSessionID)
 
         let bp = await modelService.backpressureHeaders()
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)

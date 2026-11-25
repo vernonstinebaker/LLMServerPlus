@@ -32,9 +32,7 @@ public struct OpenAIProvider: ProviderService {
         var request = URLRequest(url: url)
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
-        for (header, value) in customHeaders {
-            request.setValue(value, forHTTPHeaderField: header)
-        }
+        ProviderRequestHeaders.apply(to: &request, configured: customHeaders)
         request.timeoutInterval = 30
 
         let (data, response) = try await modelListTransport.data(for: request)
@@ -50,12 +48,13 @@ public struct OpenAIProvider: ProviderService {
             path: "",
             sizeBytes: 0,
             format: .safetensors,
-            contextLength: $0.contextLength
+            contextLength: $0.contextLength,
+            capabilities: $0.capabilities ?? .textGeneration
         )
         }
     }
 
-    private func makeChatRequest() throws -> URLRequest {
+    private func makeChatRequest(for chatRequest: OpenAIModels.ChatCompletionRequest) throws -> URLRequest {
         guard let url = URL(string: "\(baseURL)/chat/completions") else {
             throw ProviderError.requestFailed("invalid chat URL: \(baseURL)/chat/completions")
         }
@@ -64,9 +63,7 @@ public struct OpenAIProvider: ProviderService {
         request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("gzip", forHTTPHeaderField: "Accept-Encoding")
-        for (header, value) in customHeaders {
-            request.setValue(value, forHTTPHeaderField: header)
-        }
+        ProviderRequestHeaders.apply(to: &request, configured: customHeaders, chatRequest: chatRequest)
         request.timeoutInterval = 120
         return request
     }
@@ -74,7 +71,7 @@ public struct OpenAIProvider: ProviderService {
     public func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels
         .ChatCompletionResponse
     {
-        var httpRequest = try makeChatRequest()
+        var httpRequest = try makeChatRequest(for: request)
         httpRequest.httpBody = try JSONCoding.encode(request.with(stream: false))
 
         let (data, response) = try await chatTransport.data(for: httpRequest)
@@ -92,7 +89,7 @@ public struct OpenAIProvider: ProviderService {
     private func rawChunkStream(request: OpenAIModels
         .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.StreamChunk, Error>
     {
-        var httpRequest = try makeChatRequest()
+        var httpRequest = try makeChatRequest(for: request)
         httpRequest.httpBody = try JSONCoding.encode(request.with(stream: true))
 
         let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)

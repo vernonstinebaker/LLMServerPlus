@@ -93,6 +93,7 @@ struct ProvidersHandler {
     }
 
     static func applyCustomHeaders(_ headers: [String: String], to request: inout URLRequest) {
+        request.setValue(LLMServerIdentity.defaultUserAgent, forHTTPHeaderField: "User-Agent")
         for (header, value) in headers {
             request.setValue(value, forHTTPHeaderField: header)
         }

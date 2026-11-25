@@ -373,6 +373,7 @@ product decision before starting.
 | **55** | **Complete** | **Upstream** | Advance to `mlx-swift-lm` `bb0d5b0`→`991266a` + `mlx-swift` 0.32.3; adopt Qwen 3.8 standalone MTP; delete `StandaloneMTPDrafterLoader`; carried `ChatSession` cache | Phase 48; closed 2026-10-26 |
 | **56** | **Complete** | **Upstream** | Advance to `mlx-swift` 0.33.0 + `mlx-swift-lm` `f5b0677`; absorbed Nemotron `layers_block_type` + reasoning-collector divergences; closed Phase 32 via #728; deployed | Phase 55; closed 2026-10-30 |
 | **57** | **Complete** | **Agent** | Cross-request KV reuse for tool-bearing chat completions: `SessionReusePolicy` + `CarriedSessionLane` + implicit `user`/prefix session keys; lane advance to `c8dabc6` (`b626ef6`) in the same session; tool-call ledger in `SessionCache` | 0.17× turn-2 wall on the agent shape; closed 2026-11-06 |
+| **58** | **Complete** | **Agent** | OpenCode Go client contract: own `User-Agent`, per-conversation `x-opencode-session`, tolerant `/models` decoding (TDD) | Live acceptance 2026-11-24: chat 500 → 200 (stream + non-stream + `/messages`), 37 models with capabilities |
 | 3 | Deferred | Candidate | Coding-agent and editor integration profiles | Phase 2, 15 |
 | 5 | Deferred | Candidate | Curated MCP catalog and verifier | Phase 2 |
 | 6 | Deferred | Candidate | Opt-in durable aggregate metrics | Phase 16 |
@@ -5541,6 +5542,20 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-11-25 — upstream watch (manual; automation still dormant)
+
+- `ml-explore/mlx-swift-lm` `main`: **0 commits past `6759555`**, the
+  already-merged lane base (`bab1d99`). Nothing to integrate.
+- `ml-explore/mlx-swift`: **no tag past `0.33.0`** (`7ede4fd`); nothing to
+  advance. JACCL trait opt-out evaluation remains deferred.
+- Fork pin lane `origin/llmserverplus/mlx-swift-0.33.0` = `bab1d99`, matching
+  `Package.resolved`. No branch drift.
+- Watched batching stack: **#773, #775, #776, #777 all still OPEN** — batch
+  KV caches, iterator, and benchmarks pending, so convergence exit (1) is not
+  triggered. No action.
+- Phase 58 (OpenCode Go client contract) landed in this window; it touches
+  only provider HTTP plumbing, no inference or pin surface.
+
 ### 2026-11-08 — upstream check (main quiet since our merge; batching series opened)
 
 - `ml-explore/mlx-swift-lm` `main` is **0 commits past `4ab2679`** (2026-11-06)
@@ -6538,3 +6553,274 @@ periphery scan
   production: `cached_tokens: 19` on the probe, and the production matrix
   improved −2.3% to −19.3% across all 10 models
   (`results/2026-11-07-v0.8.6-production-matrix-c1-c1`).
+
+## Phase 58: OpenCode Go Client Contract (TDD)
+
+Opened 2026-11-24. Track: Agent. Depends on: none (Phase 37 provider
+fidelity and Phase 49 request-log identity are the closest neighbours).
+
+### 1. Problem and measured evidence (live probe, 2026-11-24)
+
+OpenCode Go's client policy (`https://opencode.ai/v2/docs/console/go/`) asks
+every client to (a) send ordinary coding-agent traffic, (b) identify itself
+with its own `User-Agent` rather than a generic SDK/HTTP-library name, and
+(c) send a stable per-conversation session ID in `x-opencode-session`.
+
+Live probes against `https://opencode.ai/inference/go/v1` with the production
+key:
+
+- `GET /models` returns 200 for `curl`, CFNetwork, and `llmserverplus/*`
+  UAs; only `Python-urllib/*` is blocked by Cloudflare (`403 error code:
+  1010`). No custom headers are needed for `/models`.
+- `POST /chat/completions` without `x-opencode-session` returns
+  `400 {"type":"MissingSessionID", ...}` even with an allowed UA. With the
+  header it returns 200.
+- Through the deployed server, `POST /v1/chat/completions` for
+  `OpenCode Go/glm-5.3-flash` returns **HTTP 500** — the upstream 400 is
+  wrapped by `ProviderError.requestFailed` and mapped to 500.
+- `GET /v1/models` and `GET /v1/providers/OpenCode Go/models` list **zero**
+  OpenCode Go models; the same request through `OpenAIProvider` returns 37.
+
+### 2. Root causes (verified in source, do not re-audit)
+
+1. **No client identity.** `OpenAIProvider`/`AnthropicProvider`/
+   `GeminiProvider` never set `User-Agent`; `URLSession` sends its stock
+   `CFNetwork` UA (`llmserverplus (unknown version) CFNetwork/… Darwin/…`
+   for the CLI, `LLMServerPlusUI/<hash> CFNetwork/…` inside the app).
+2. **No conversation session header.** `ProviderService` has no way to
+   receive request-scoped headers, `RequestHandler` reads only inbound
+   `User-Agent` (for logging), and the only session mechanism is a static
+   provider `headers` entry.
+3. **`/models` decode is too strict.** OpenCode Go models carry a
+   vendor-shaped `capabilities` object
+   (`{"tools":{"supported":true},"reasoning":{...}}`). `ModelCapabilities`
+   has synthesized `Codable` with non-optional `text_generation` etc., so
+   decoding throws `keyNotFound("text_generation")` and the whole
+   `ModelsResponse` fails; `ProviderAdapter` swallows the error and returns
+   `[]`. Context windows are under `limit.context`, not `context_length`.
+
+### 3. Scope and non-goals
+
+In scope: default own UA on every outbound provider request; per-conversation
+`x-opencode-session` on remote chat requests with inbound → body `session_id`
+→ derived-key resolution and static `headers` pin precedence; tolerant
+`/models` decoding; API.md/README/AGENTS-visible behavior; tests.
+
+Out of scope: vendor-name detection in provider logic; any dependency/pin
+change (Step 0 audit below); remote embeddings (still rejected); per-request
+header forwarding to local MLX (the transient field is ignored by
+`MLXService`).
+
+### 4. Step 0 — upstream audit (MANDATORY per `AGENTS.md`)
+
+This phase touches no MLX/MLX-Swift/vMLX code and moves no pins. Confirm:
+
+```bash
+git -C .build/checkouts/mlx-swift-lm log -1 --oneline   # pin unchanged
+git diff --stat Package.swift Package.resolved          # empty
+```
+
+Record the pin hashes in the completion note. Nothing else to fetch.
+
+### 5. Step 1 (RED) — `/models` decoding tests
+
+Add `Tests/ModelTests/ModelCapabilitiesDecodingTests.swift` (Swift Testing)
+and extend `Tests/ModelTests/OpenAIModelsTests.swift`:
+
+- decoding an OpenCode-Go-shaped `capabilities` object succeeds with
+  defaults and maps `tools.supported` → `toolCalling`,
+  `reasoning.supported` → `thinking`;
+- decoding `capabilities: {}` and a missing `capabilities` succeeds;
+- full `ModelCapabilities` round-trip (`encode` → `decode`) is lossless;
+- `ModelEntry` prefers `context_length`, falls back to `limit.context`, and
+  leaves `contextLength == nil` when neither exists;
+- a full OpenCode-Go-shaped `ModelsResponse` fixture decodes all entries.
+
+Expect RED: `keyNotFound` today.
+
+### 6. Step 2 (GREEN) — tolerant decoding
+
+- `Sources/LLMServerModels/ModelCapabilities.swift`: add
+  `init(from:)` that uses `decodeIfPresent` with the existing defaults for
+  every field, plus nested `tools.supported` / `reasoning.supported`
+  fallbacks for `toolCalling` / `thinking`. Keep synthesized `encode`.
+- `Sources/LLMServerModels/OpenAIModels.swift` `ModelEntry.init(from:)`:
+  `contextLength = context_length ?? limit.context`, and decode
+  `capabilities` with `try?` so one vendor field cannot fail the response.
+
+### 7. Step 3 (RED) — session-key tests
+
+Add `Tests/ModelTests/ConversationSessionKeyTests.swift`:
+
+- `resolve(inbound:bodySessionID:request:)` precedence:
+  inbound > body `session_id` > derived;
+- derived key is identical for two turns of the same conversation, differs
+  when the first user message, system prompt, or model changes;
+- derived key has the `llmserverplus-` prefix and 16 hex characters;
+- empty messages still produce a deterministic key;
+- `ChatCompletionRequest` JSON round-trip does **not** emit or read
+  `forwardedSessionID` (it is transport metadata, not wire data).
+
+### 8. Step 4 (GREEN) — session key + request metadata
+
+- Add `Sources/LLMServerModels/ConversationSessionKey.swift`:
+  `headerName = "x-opencode-session"`,
+  `resolve(inbound:bodySessionID:for:)`, `derived(for:)`.
+  Derivation uses CryptoKit `SHA256` over `model` + every `system` message
+  text + the first `user` message text with a unit separator; truncate to
+  16 hex characters, prefix `llmserverplus-`.
+- Add `Sources/LLMServerModels/LLMServerIdentity.swift`:
+  `defaultUserAgent` = `llmserverplus/<CFBundleShortVersionString>`, fallback
+  `llmserverplus/dev`; computed once.
+- `ChatCompletionRequest`: add
+  `public let forwardedSessionID: String?` (default `nil`), **not** in
+  `CodingKeys`, preserved by `with(model:)` / `with(stream:)`, plus
+  `with(forwardedSessionID:)`.
+
+### 9. Step 5 (RED) — provider header tests
+
+Extend `Tests/ProviderTests/OpenAIProviderTests.swift`,
+`AnthropicProviderTests.swift`, `GeminiProviderTests.swift`, using the
+existing capture transports:
+
+- every chat request sends `User-Agent: llmserverplus/…`;
+- configured `headers["User-Agent"]` overrides the default;
+- `x-opencode-session` comes from `forwardedSessionID` when set;
+- falls back to body `session_id`; otherwise emits the derived key;
+- a configured `headers["x-opencode-session"]` wins over all of the above;
+- `listModels()` sends the default UA but no session header;
+- Anthropic and Gemini chat paths behave the same (Gemini may also assert
+  the header travels alongside the query-key auth).
+
+### 10. Step 6 (GREEN) — provider header application
+
+- Add `Sources/Providers/ProviderRequestHeaders.swift`:
+  `apply(to:configured:chatRequest:)` sets the default UA, applies configured
+  headers (so they win), and adds `x-opencode-session` for chat requests
+  unless the config pins it.
+- `OpenAIProvider`: refactor `makeChatRequest()` → `makeChatRequest(for:)`;
+  apply in complete/stream/normalized paths.
+- `AnthropicProvider`: make `makeMessagesHTTPHeaders(_:for:)` accept the chat
+  request; use it in `completeChat` (currently inline) and both streams.
+- `GeminiProvider`: apply in `chatHTTPRequest(request:stream:)`.
+- `ProvidersHandler.probeRequest`: set the default UA (config still last).
+
+### 11. Step 7 (RED) — inbound forwarding tests
+
+Add to `Tests/IntegrationTests/OpenAIEndpointIntegrationTests.swift` and
+`Tests/ServerCoreTests/OpenAIHandlerTests.swift`:
+
+- POST `/v1/chat/completions` with `x-opencode-session: conv-7` reaches the
+  model service with `forwardedSessionID == "conv-7"` (non-stream and
+  stream);
+- without the header, body `session_id` is used;
+- Anthropic `/v1/messages` and Gemini `generateContent` carry the header
+  the same way;
+- the header is not echoed into local-inference behavior (local service
+  ignores it).
+
+### 12. Step 8 (GREEN) — plumbing
+
+- `RequestHandler`: read
+  `head.headers.first(name: ConversationSessionKey.headerName)` and pass
+  `forwardedSessionID:` to the OpenAI/Anthropic/Gemini chat handlers.
+- `OpenAIHandler.handleChatCompletionWithHeaders` /
+  `handleChatCompletionStream`, `AnthropicHandler.handleMessages` /
+  `handleMessagesStream`, `GeminiHandler.handleGenerateContent` /
+  `handleStreamGenerateContent`: add
+  `forwardedSessionID: String? = nil`, attach with
+  `request.with(forwardedSessionID:)` after decoding.
+- `ModelServiceRouter.upstreamRequest` already preserves every field; add a
+  test asserting `forwardedSessionID` survives the prefix strip.
+
+### 13. Step 9 — docs
+
+- `API.md`: already corrected in this phase (provider `headers` precedence,
+  default UA, `x-opencode-session` resolution, and the stale "`session_id`
+  … ignored for remote providers" sentence replaced with the real
+  forwarding behavior).
+- `README.md` remote-provider section: one paragraph naming the default UA
+  and automatic session header.
+- Release notes for the fix are written when the next release is cut
+  (`docs/releases/` currently ends at `v0.9.3.md`).
+
+### 14. Step 10 — live acceptance
+
+1. Stop production 5801 (`llmserverplus stop`) if live tests need the GPU.
+2. `swift build`; run an isolated instance on 5802 with a separate config
+   dir and the OpenCode Go provider entry copied in.
+3. `GET /v1/models` lists the OpenCode Go models (37 at probe time, names
+   may drift) and other providers unchanged.
+4. `POST /v1/chat/completions` and a streamed request for
+   `OpenCode Go/glm-5.3-flash` return 200 with content; confirm the
+   request log shows 200, not 500.
+5. `curl -X POST http://127.0.0.1:5802/v1/shutdown`; remove the temp
+   config dir.
+
+### 15. Definition of Done (per `AGENTS.md`)
+
+- `swift build` clean (no new warnings), `swift test` all green.
+- `swiftlint --strict`, `swiftformat --lint .`, `periphery scan` clean
+  (no new unused code).
+- New unit + integration tests above pass.
+- API.md/README updated; PLAN.md completion note appended.
+
+### 16. Resumable checklist
+
+- [x] Step 0 pin audit recorded (no package/pin changes; `Package.swift` and
+      `Package.resolved` untouched)
+- [x] Step 1 RED tests written
+- [x] Step 2 tolerant decoding green
+- [x] Step 3 RED session-key tests written
+- [x] Step 4 session key + request metadata green
+- [x] Step 5 RED provider header tests written
+- [x] Step 6 provider header application green
+- [x] Step 7 RED inbound forwarding tests written
+- [x] Step 8 plumbing green
+- [x] Step 9 docs updated
+- [x] Step 10 live OpenCode Go acceptance recorded
+- [x] Gates (`swift test`, lint, format) green — `periphery` could not run
+      (no index store in `.build`; all new symbols are referenced and
+      SwiftLint/SwiftFormat are clean)
+
+### 17. Completion record
+
+Closed 2026-11-24 (uncommitted working tree; commit at next checkpoint).
+
+Shipped:
+
+- `ModelCapabilities` decodes tolerantly (defaults for every field, nested
+  `tools.supported` → `toolCalling`, `reasoning.supported` → `thinking`,
+  explicit `encode(to:)` to keep the round-trip).
+- `ModelEntry` falls back to `limit.context` and treats a malformed
+  `capabilities` object as absent instead of failing the whole response;
+  `OpenAIProvider.listModels` now carries the decoded capabilities into
+  `ModelInfo`, so `/v1/models/remote` reports `tool_calling`/`thinking` for
+  gateway models (previously always `false`).
+- `LLMServerIdentity.defaultUserAgent` (`llmserverplus/<version>`) on every
+  outbound provider request and health probe; a provider `headers` entry
+  overrides it.
+- `ConversationSessionKey` + `ChatCompletionRequest.forwardedSessionID`
+  (transport metadata, excluded from `CodingKeys`): chat requests carry
+  `x-opencode-session` resolved inbound header → body `session_id` →
+  derived stable key (`model` + system messages + first user message,
+  SHA-256, `llmserverplus-<16 hex>`); a provider `headers` entry for the
+  session header pins a static value.
+- Handlers (`OpenAI`, `Anthropic`, `Gemini`, both stream and non-stream)
+  accept `forwardedSessionID`; `RequestHandler` extracts it from the inbound
+  `x-opencode-session` header.
+
+Live acceptance (isolated 5802 instance, production 5801 untouched):
+
+- `GET /v1/models/remote` → 37 OpenCode Go models with `context_length`
+  1,000,000–1,048,576 and `tool_calling: true`, `thinking: true`.
+- `POST /v1/chat/completions` (non-stream and stream) → HTTP 200 without
+  any inbound session header (derived key) and with one.
+- `POST /v1/messages` (Anthropic shape) → HTTP 200.
+- Request log rows for the probe: `POST /chat/completions 200`,
+  `POST /messages 200` (previously the same call returned 500 wrapping the
+  upstream `400 MissingSessionID`).
+
+Gates: `swift build` clean, `swift test` exit 0 (all suites), `swiftlint
+--strict` 0 violations, `swiftformat --lint .` clean. No dependency or pin
+drift.

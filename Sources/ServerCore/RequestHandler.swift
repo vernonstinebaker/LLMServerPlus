@@ -755,7 +755,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 body: bodyData,
                 priority: priority,
                 context: ctxBound,
-                eventLoop: loop
+                eventLoop: loop,
+                forwardedSessionID: head.headers.first(name: ConversationSessionKey.headerName)
             )
             log.status = status
             if status.code == GeminiHandler.clientClosedStatus.code {
@@ -797,7 +798,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 priority: priority,
                 context: ctxBound,
                 eventLoop: loop,
-                corsHeaders: cors
+                corsHeaders: cors,
+                forwardedSessionID: head.headers.first(name: ConversationSessionKey.headerName)
             )
             log.promptTokens = usage.promptTokens
             log.completionTokens = usage.completionTokens
@@ -868,7 +870,12 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         log.stream = chatReq?.stream ?? false
         if chatReq?.stream == true {
             let streamUsage = await openAIHandler.handleChatCompletionStream(
-                body: bodyData, priority: priority, context: ctxBound, eventLoop: loop, corsHeaders: cors
+                body: bodyData,
+                priority: priority,
+                context: ctxBound,
+                eventLoop: loop,
+                corsHeaders: cors,
+                forwardedSessionID: head.headers.first(name: ConversationSessionKey.headerName)
             )
             log.promptTokens = streamUsage.promptTokens
             log.completionTokens = streamUsage.completionTokens
@@ -890,7 +897,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 body: bodyData,
                 priority: priority,
                 context: ctxBound,
-                eventLoop: loop
+                eventLoop: loop,
+                forwardedSessionID: head.headers.first(name: ConversationSessionKey.headerName)
             )
             log.status = status
             if status.code == OpenAIHandler.clientClosedStatus.code {
@@ -949,7 +957,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 priority: priority,
                 context: ctxBound,
                 eventLoop: loop,
-                corsHeaders: cors
+                corsHeaders: cors,
+                forwardedSessionID: head.headers.first(name: ConversationSessionKey.headerName)
             )
             log.promptTokens = usage.promptTokens
             log.completionTokens = usage.completionTokens
@@ -969,7 +978,8 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
                 body: bodyData,
                 priority: priority,
                 context: ctxBound,
-                eventLoop: loop
+                eventLoop: loop,
+                forwardedSessionID: head.headers.first(name: ConversationSessionKey.headerName)
             )
             log.status = status
             if status.code == AnthropicHandler.clientClosedStatus.code {

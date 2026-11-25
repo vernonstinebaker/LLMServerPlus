@@ -64,15 +64,17 @@ public struct OpenAIHandler {
         body: Data?,
         priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>? = nil,
-        eventLoop: EventLoop? = nil
+        eventLoop: EventLoop? = nil,
+        forwardedSessionID: String? = nil
     ) async -> (status: HTTPResponseStatus, json: String, headers: [(String, String)]) {
         guard let body else {
             return (.badRequest, errorJSON("Missing request body"), [])
         }
 
-        guard let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
+        guard let decoded = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
             return (.badRequest, errorJSON("Invalid request body"), [])
         }
+        let request = decoded.with(forwardedSessionID: forwardedSessionID)
 
         let bp = await modelService.backpressureHeaders()
 
@@ -149,17 +151,19 @@ public struct OpenAIHandler {
         priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
-        corsHeaders: [(String, String)]
+        corsHeaders: [(String, String)],
+        forwardedSessionID: String? = nil
     ) async -> StreamUsage {
         guard
             let body,
-            let request = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else
+            let decoded = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else
         {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
             return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
         }
+        let request = decoded.with(forwardedSessionID: forwardedSessionID)
 
         let bp = await modelService.backpressureHeaders()
 

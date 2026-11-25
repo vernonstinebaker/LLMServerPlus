@@ -190,7 +190,7 @@ llmserverplus provider test openai
 llmserverplus provider remove openai
 ```
 
-Once configured, provider models appear in `GET /v1/models` as `<provider>/<model-id>` and can be used in any API request.
+Once configured, provider models appear in `GET /v1/models/remote` as `<provider>/<model-id>` and can be used in any API request. Chat requests identify themselves with `User-Agent: llmserverplus/<version>` and carry a per-conversation `x-opencode-session` (from the inbound header, the body `session_id`, or a stable key derived from the conversation), so gateways such as OpenCode Go accept them without extra configuration; a `headers` entry on the provider pins either header.
 
 ## MCP
 

@@ -39,9 +39,7 @@ public struct GeminiProvider: ProviderService {
         }
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
-        for (header, value) in customHeaders {
-            request.setValue(value, forHTTPHeaderField: header)
-        }
+        ProviderRequestHeaders.apply(to: &request, configured: customHeaders)
 
         let (data, response) = try await modelListTransport.data(for: request)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
@@ -79,15 +77,18 @@ public struct GeminiProvider: ProviderService {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        for (header, value) in customHeaders {
-            request.setValue(value, forHTTPHeaderField: header)
-        }
+        ProviderRequestHeaders.apply(to: &request, configured: customHeaders)
         request.timeoutInterval = 120
         return request
     }
 
     private func chatHTTPRequest(_ request: OpenAIModels.ChatCompletionRequest, stream: Bool) throws -> URLRequest {
         var httpRequest = try makeGenerateRequest(model: request.model, stream: stream)
+        ProviderRequestHeaders.apply(
+            to: &httpRequest,
+            configured: customHeaders,
+            chatRequest: request
+        )
         httpRequest.httpBody = try JSONCoding.encode(GeminiFormatMapper.openAIToGeminiRequest(request))
         return httpRequest
     }

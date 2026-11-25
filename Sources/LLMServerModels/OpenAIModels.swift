@@ -29,6 +29,9 @@ public enum OpenAIModels {
         public let topLogprobs: Int?
         public let thinkingBudget: Int?
         public let user: String?
+        /// Inbound `x-opencode-session`, transport metadata forwarded to
+        /// remote providers; deliberately absent from `CodingKeys`.
+        public let forwardedSessionID: String?
 
         private enum CodingKeys: String, CodingKey {
             case model, messages, temperature, stream, stop, tools, logprobs, user
@@ -89,6 +92,7 @@ public enum OpenAIModels {
             } else {
                 stop = nil
             }
+            forwardedSessionID = nil
         }
 
         public init(
@@ -118,7 +122,8 @@ public enum OpenAIModels {
             logprobs: Bool? = nil,
             topLogprobs: Int? = nil,
             thinkingBudget: Int? = nil,
-            user: String? = nil
+            user: String? = nil,
+            forwardedSessionID: String? = nil
         ) {
             self.model = model
             self.messages = messages
@@ -147,6 +152,7 @@ public enum OpenAIModels {
             self.topLogprobs = topLogprobs
             self.thinkingBudget = thinkingBudget
             self.user = user
+            self.forwardedSessionID = forwardedSessionID
         }
 
         /// Lossless copy with a replaced model id. Every accepted control is
@@ -179,7 +185,41 @@ public enum OpenAIModels {
                 logprobs: logprobs,
                 topLogprobs: topLogprobs,
                 thinkingBudget: thinkingBudget,
-                user: user
+                user: user,
+                forwardedSessionID: forwardedSessionID
+            )
+        }
+
+        public func with(forwardedSessionID newSessionID: String?) -> ChatCompletionRequest {
+            ChatCompletionRequest(
+                model: model,
+                messages: messages,
+                sessionId: sessionId,
+                maxTokens: maxTokens,
+                temperature: temperature,
+                topP: topP,
+                topK: topK,
+                minP: minP,
+                stream: stream,
+                stop: stop,
+                tools: tools,
+                toolChoice: toolChoice,
+                responseFormat: responseFormat,
+                includeReasoning: includeReasoning,
+                repetitionPenalty: repetitionPenalty,
+                presencePenalty: presencePenalty,
+                frequencyPenalty: frequencyPenalty,
+                draftModel: draftModel,
+                numDraftTokens: numDraftTokens,
+                draftStrategy: draftStrategy,
+                drafterPath: drafterPath,
+                blockSize: blockSize,
+                branchingBudget: branchingBudget,
+                logprobs: logprobs,
+                topLogprobs: topLogprobs,
+                thinkingBudget: thinkingBudget,
+                user: user,
+                forwardedSessionID: newSessionID
             )
         }
 
@@ -213,7 +253,8 @@ public enum OpenAIModels {
                 logprobs: logprobs,
                 topLogprobs: topLogprobs,
                 thinkingBudget: thinkingBudget,
-                user: user
+                user: user,
+                forwardedSessionID: forwardedSessionID
             )
         }
     }
@@ -882,6 +923,11 @@ public enum OpenAIModels {
             case ownedBy = "owned_by"
             case contextLength = "context_length"
             case capabilities
+            case limit
+        }
+
+        private struct ModelLimit: Decodable {
+            let context: Int64?
         }
 
         public init(
@@ -906,8 +952,11 @@ public enum OpenAIModels {
             object = try (c.decodeIfPresent(String.self, forKey: .object)) ?? "model"
             created = try (c.decodeIfPresent(Int64.self, forKey: .created)) ?? 0
             ownedBy = try (c.decodeIfPresent(String.self, forKey: .ownedBy)) ?? "unknown"
-            contextLength = try c.decodeIfPresent(Int64.self, forKey: .contextLength)
-            capabilities = try c.decodeIfPresent(ModelCapabilities.self, forKey: .capabilities)
+            let directLength = try c.decodeIfPresent(Int64.self, forKey: .contextLength)
+            let limit = (try? c.decodeIfPresent(ModelLimit.self, forKey: .limit)).flatMap(\.self)
+            contextLength = directLength ?? limit?.context
+            capabilities = (try? c.decodeIfPresent(ModelCapabilities.self, forKey: .capabilities))
+                .flatMap(\.self)
         }
 
         public func encode(to encoder: any Encoder) throws {

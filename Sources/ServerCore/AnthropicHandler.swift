@@ -38,7 +38,8 @@ public struct AnthropicHandler {
         body: Data?,
         priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>? = nil,
-        eventLoop: EventLoop? = nil
+        eventLoop: EventLoop? = nil,
+        forwardedSessionID: String? = nil
     ) async -> (
         status: HTTPResponseStatus,
         json: String,
@@ -53,6 +54,7 @@ public struct AnthropicHandler {
         }
 
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
+            .with(forwardedSessionID: forwardedSessionID)
 
         let bp = await modelService.backpressureHeaders()
         let service = modelService
@@ -92,7 +94,8 @@ public struct AnthropicHandler {
         priority: RequestPriority = .normal,
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop,
-        corsHeaders: [(String, String)]
+        corsHeaders: [(String, String)],
+        forwardedSessionID: String? = nil
     ) async -> StreamUsage {
         guard
             let body,
@@ -105,6 +108,7 @@ public struct AnthropicHandler {
         }
 
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
+            .with(forwardedSessionID: forwardedSessionID)
 
         let bp = await modelService.backpressureHeaders()
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)

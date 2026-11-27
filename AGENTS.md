@@ -220,8 +220,8 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `bab1d99676251e7b341141646c4e2713dc75069d` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-21; history:
+  `8432b904ac24c5b05c8a05ebf578291814d752d8` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-27; history:
   `b626ef60` = upstream `c8dabc6` merge 2026-11-06, `a23dac4` =
   `splitAlongBatch` stacked-state fix, `1e4bd74` = upstream `4ab2679` LFM
   merge 2026-11-07, `5540eea` = upstream `ca661dc` (+17) merge 2026-11-14 —
@@ -233,7 +233,13 @@ The current local inference dependencies are:
   the Phase 57 rejection channel), #716 restore a prompt checkpoint when
   the cache cannot trim back, #809 DiffusionGemma chunked prompts +
   cross-turn cache reuse, #813 Gemma-4 bidirectional image attention on a
-  warm KV cache, #817 Idefics3 input validation; previous pin `5540eea`),
+  warm KV cache, #817 Idefics3 input validation,
+  `8432b90` = upstream `026d599` (+6) merge 2026-11-27 — **#773 second
+  continuous-batching PR** (per-row rotary positions + attention scaling;
+  #775/#776/#777/#785 still open, exit (1) still not triggered), #835 fused
+  single-pass `SignedBlockHadamard` rotation (Bonsai prefill win — verified
+  with a live Bonsai probe), #727 rotating-cache rewind reserve,
+  #822/#829/#830 mlx-lm parity fixes; previous pin `bab1d99`),
   paired with mlx-swift **0.33.0** (`7ede4fd`). The `4ab2679` merge base
   (2026-11-06) brought — everything from the previous merge bases
   `f5b0677` and `c8dabc6` (reasoning streaming #563, absolute-cache-offset
@@ -275,7 +281,7 @@ The current local inference dependencies are:
   MTP remains the supported speculative path; DFlash 2 remains
   requestable via `draft_strategy: dflash2`. Fork gate:
   `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`
-  — 1070 tests, **0 failures** as of `bab1d99` (2026-11-21; the last known
+  — 1079 tests, **0 failures** as of `8432b90` (2026-11-27; the last known
   baseline failure,
   `BatchRuntimeTests.continuationStateStacksAlongBatch`, was fixed 2026-11-07,
   fork `a23dac4`: `splitAlongBatch` collected only batch-of-1 rows and split

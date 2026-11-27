@@ -237,8 +237,10 @@ The current local inference dependencies are:
   `8432b90` = upstream `026d599` (+6) merge 2026-11-27 — **#773 second
   continuous-batching PR** (per-row rotary positions + attention scaling;
   #775/#776/#777/#785 still open, exit (1) still not triggered), #835 fused
-  single-pass `SignedBlockHadamard` rotation (Bonsai prefill win — verified
-  with a live Bonsai probe), #727 rotating-cache rewind reserve,
+  single-pass `SignedBlockHadamard` rotation (author-measured ~15% prefill
+  on M6; A/B on our M4 Pro showed no measurable delta —
+  `results/2026-11-27-v0.9.5-bonsai-prefill-probe.txt`), #727
+  rotating-cache rewind reserve,
   #822/#829/#830 mlx-lm parity fixes; previous pin `bab1d99`),
   paired with mlx-swift **0.33.0** (`7ede4fd`). The `4ab2679` merge base
   (2026-11-06) brought — everything from the previous merge bases

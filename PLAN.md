@@ -5542,6 +5542,32 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-11-27 — upstream watch (manual; automation dormant)
+
+- `ml-explore/mlx-swift-lm` `main`: **+6 past our baseline** (`6759555` →
+  `026d599`, 2026-11-26). New lane-advance candidate (v0.9.5).
+- **Batching stack: #773 MERGED 2026-11-26** — "Use per-row rotary positions
+  and attention scaling in LLM and VLM models", the **second** of the series
+  to land (after #772). #775/#776/#777/#785 still OPEN — exit (1) not
+  triggered; the stack is merging incrementally.
+- **#835 Bonsai 2.5 fused Hadamard rotation** (aleroot, follow-up to #630):
+  `SignedBlockHadamard` replaces the 3-op fp32 round-trip
+  (cast → `hadamardTransform` → cast) per rotation with one Metal kernel —
+  register butterflies + `simd_shuffle_xor`, single rounding on store;
+  ~15% of prefill time in the author's measurement (401 rotations/token on
+  Bonsai). **Directly relevant: our Ternary-Bonsai-2-27B/9B serve on the
+  prism Hadamard path** — prefill win to verify with a live Bonsai probe
+  after the lane advance.
+- #727 rotating-cache rewind reserve in place — keeps the long-chat/tool-call
+  rewind benefit without carrying-state decode slowdown (carried-session
+  relevance).
+- #822 full-vocabulary entropy with token logprobs; #829 segsum batch mask
+  expanded once (mlx-lm parity); #830 LFM2-MoE expert selection in
+  argpartition order.
+- `ml-explore/mlx-swift`: still no tag past `0.33.0`; JACCL evaluation
+  deferred. Inkling: #821 still OPEN (2 review comments, +1.8k lines under
+  review) — not incorporable yet.
+
 ### 2026-11-25 — upstream watch (manual; automation still dormant)
 
 - `ml-explore/mlx-swift-lm` `main`: **0 commits past `6759555`**, the

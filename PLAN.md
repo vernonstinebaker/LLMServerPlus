@@ -69,19 +69,24 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.9.3** from tag `v0.9.3`
-  (`e003f33`, deployed 2026-11-21) — bundle identity **`2026-11-21` (build
-  `e003f33`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.9.2`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.9.5** from tag `v0.9.5`
+  (`c72f411`, deployed 2026-11-27) — bundle identity **`2026-11-27` (build
+  `c72f411`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.9.4`. Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
-  v0.9.3 is a lane advance to upstream `6759555` (lane `bab1d99`, +6
-  commits — **batching #772 is the first continuous-batching PR to merge**,
-  though exit (1) is not triggered; plus #812 rejection args, #716 cache
-  checkpoint restore, #809/#813/#817) with no app-code change. Full gates:
-  fork 1070/0, package exit 0, lint/format/periphery 0, live gate exit 0
-  (`docs/releases/v0.9.3.md`). Prior: v0.9.2 (`d8f2769`, lane `5540eea`),
-  v0.9.1 (`996e9bb`, lane `6352907`), v0.9.0 (`69740a3`,
-  KV working-set reserve + cache=1), v0.8.9 (`e78cec4`), v0.8.8
+  v0.9.5 is a lane advance to upstream `026d599` (lane `8432b90`, +6
+  commits — **#773, the second continuous-batching PR**, exit (1) still not
+  triggered; #835 fused Bonsai Hadamard rotation; #727 rotating-cache
+  rewind reserve; #822/#829/#830 parity) with no app-code change. Full
+  gates: fork 1079/0, package exit 0, lint/format/periphery 0, live gate
+  exit 0. The #835 Bonsai prefill A/B on this M4 Pro showed **no measurable
+  gain** (±7% noise; author's ~15% was M6) —
+  `results/2026-11-27-v0.9.5-bonsai-prefill-probe.txt`
+  (`docs/releases/v0.9.5.md`). Prior: v0.9.4 (`d43e33a`, 2026-11-25,
+  Phase 58 OpenCode Go client contract; the production section had not been
+  updated for it until now), v0.9.3 (`e003f33`, lane `bab1d99`), v0.9.2
+  (`d8f2769`, lane `5540eea`), v0.9.1 (`996e9bb`, lane `6352907`), v0.9.0
+  (`69740a3`, KV working-set reserve + cache=1), v0.8.9 (`e78cec4`), v0.8.8
   (`b548eb3`), v0.8.7 (`63658fd`),
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:

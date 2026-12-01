@@ -220,8 +220,8 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `8432b904ac24c5b05c8a05ebf578291814d752d8` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-27; history:
+  `ecd78834cac76c31b662d320f48534dcbd2a2220` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-12-01; history:
   `b626ef60` = upstream `c8dabc6` merge 2026-11-06, `a23dac4` =
   `splitAlongBatch` stacked-state fix, `1e4bd74` = upstream `4ab2679` LFM
   merge 2026-11-07, `5540eea` = upstream `ca661dc` (+17) merge 2026-11-14 —
@@ -241,7 +241,16 @@ The current local inference dependencies are:
   on M6; A/B on our M4 Pro showed no measurable delta —
   `results/2026-11-27-v0.9.5-bonsai-prefill-probe.txt`), #727
   rotating-cache rewind reserve,
-  #822/#829/#830 mlx-lm parity fixes; previous pin `bab1d99`),
+  #822/#829/#830 mlx-lm parity fixes,
+  `ecd7883` = upstream `c0f3a9f` (+12) merge 2026-12-01 — **#821 Inkling 2
+  Mini and Small merged** (`inkling2_loop`: looped text stack + fused Metal
+  kernels + adapter-framed tool protocol; makes the on-disk
+  `Inkling-2-Mini-4bit` servable), #845 system-segment preamble checkpoint
+  (new conversations resume after the system prompt), #840 Qwen3.5 MTP
+  verification compiled like single-token decode, #834 KV capacity trim to
+  a prompt checkpoint, #842 Onyx rejection parity, #832/#839/#848/#844/
+  #810/#838 parity+plumbing, #789 Ricursive Ripple-65B (awareness only —
+  exceeds the 32 GB wired budget); previous pin `8432b90`),
   paired with mlx-swift **0.33.0** (`7ede4fd`). The `4ab2679` merge base
   (2026-11-06) brought — everything from the previous merge bases
   `f5b0677` and `c8dabc6` (reasoning streaming #563, absolute-cache-offset
@@ -270,7 +279,11 @@ The current local inference dependencies are:
   `upstream-pr/closing-stop-strings` (`ab6dca8`) and the stacked
   `upstream-pr/reasoning-span-doctrine` (`9849dab`) — awaiting the user's
   submission: upstream AGENTS.md forbids agents from opening PRs on the
-  user's behalf; the Qwen3VL
+  user's behalf; **upstream-bug carriage** — `Checkpoints.copy(from:to:)`
+  keeps the `preamble` slot that upstream #834 dropped (fork `ecd7883`;
+  bisect-verified on pure upstream: passes at `5fe817b`, fails at
+  `f88d37e`; exit: delete once upstream fixes #834 — issue to be filed);
+  the Qwen3VL
   text-only mask drop was **absorbed by upstream #700**, merged
   2026-10-15 — lane `fdb6440` reverted the local patch); **temp shims** —
   the `BatchCompile` `@unchecked Sendable` bridges (until upstream
@@ -283,7 +296,9 @@ The current local inference dependencies are:
   MTP remains the supported speculative path; DFlash 2 remains
   requestable via `draft_strategy: dflash2`. Fork gate:
   `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`
-  — 1079 tests, **0 failures** as of `8432b90` (2026-11-27; the last known
+  — 1108 tests, **0 failures** as of `ecd7883` (2026-12-01; plus 1683
+  Swift Testing tests, only the known TF32 flake class, passing in
+  isolation; the last known
   baseline failure,
   `BatchRuntimeTests.continuationStateStacksAlongBatch`, was fixed 2026-11-07,
   fork `a23dac4`: `splitAlongBatch` collected only batch-of-1 rows and split

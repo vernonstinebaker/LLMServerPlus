@@ -21,8 +21,11 @@ family keeps one representative, the largest that fits the memory budget
 (`LFM2.5-24B-A2B-OptiQ-4bit`; the 8-bit Preview conversion's ~25 GB of
 weights would collide with the 32 GB wired limit). The same audit added
 `Qwen3.6-35B-A3B-4bit` (the largest model this host can run) and
-`Ternary-Bonsai-2-27B-mlx-2bit` (our Phase 54 port; a 27B at 8 GB) — a
-13-model matrix. **No sub-2B class is a conscious decision (2026-11-07):**
+`Ternary-Bonsai-2-27B-mlx-2bit` (our Phase 54 port; a 27B at 8 GB). The
+2026-11-25 audit added `prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit` (the 2.5
+release: 2-bit VLM with an FP16 vision tower, same `prism_hadamard_qwen35`
+schema) and removed `Ternary-Bonsai-2-27B-mlx-2bit` from disk after the
+matrix run showed 2.5 to be faster or equal in every profile — a 13-model matrix. **No sub-2B class is a conscious decision (2026-11-07):**
 this server targets agentic serving on a 64 GB workstation host; tiny
 models do not earn matrix slots here, and the smallest matrix row
 (Phi-4-mini, 3.8 B) already covers the fast-small niche.
@@ -36,18 +39,21 @@ otherwise idle isolated server still produced no completion token within 600 s
 that can hold the working set, or once a quantized Ornith exists. Historical
 tables below still record the retired 9B id.
 
-`mlx-community/Inkling-2-Mini-4bit` (installed 2026-11-21, flat, 17.3 GB) is
-likewise on disk but excluded from the stable list and this matrix: its
-`inkling2_loop` architecture has no creator in either the pinned vMLX fork or
-upstream `ml-explore/mlx-swift-lm` (main through 2026-11-20), and a live probe
-on an isolated Release server returned `Unsupported model type: inkling2_loop`.
-The only working implementation is the unmerged Python
-[mlx-lm#2086](https://github.com/ml-explore/mlx-lm/pull/2086) named in the
-model card. Re-add only after upstream Swift registers the architecture and a
-live load succeeds; tracking details are in the fleet doc
-`llmserverplus-local-models.md` (Upstream watch).
+`mlx-community/Inkling-2-Mini-4bit` was on disk-but-excluded from 2026-11-21
+(unimplemented `inkling2_loop`; the exclusion note's re-add condition was
+"upstream registers the architecture and a live load succeeds"). Both
+conditions are now met: upstream #821 landed the full stack (absorbed in the
+v0.9.6 lane), and the 2026-12-01 live probe on an isolated server returned
+fluent prose plus a structured `get_weather` tool call with
+`finish_reason: tool_calls` (the adapter-framed protocol works end-to-end
+through the server). It joins the matrix below. The probe needed two
+fork-side fixes — `BatchArraysCache` sized by `stateSlotCount` (Inkling's
+5-slot conv-state caches trapped the hardcoded size-2 MambaCache init) and
+`swift-jinja` ≥ 3.0 (#85) for the template's `tojson(separators=…)` — both
+in v0.9.6.
 
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
+- `mlx-community/Inkling-2-Mini-4bit`
 - `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
 - `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit`
 - `mlx-community/LFM2.5-24B-A2B-OptiQ-4bit`
@@ -58,8 +64,8 @@ live load succeeds; tracking details are in the fleet doc
 - `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit`
 - `mlx-community/Qwen3.6-27B-4bit`
 - `mlx-community/Qwen3.8-27B-4bit`
-- `prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`
 - `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`
+- `prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit`
 
 The DFlash drafter is not an independently runnable benchmark target. DFlash
 and DDTree are validated by the dedicated live speculative-decoding integration
@@ -814,3 +820,70 @@ Harness: `run_bench.sh` three-turn session-reuse, `max_tokens=300`,
 - #724's batched MTP verify readback does not affect this matrix (the bench
   does not request MTP); it benefits the production Qwen3.8 MTP speculative
   path directly.
+
+## v0.9.4 run: 2026-11-25-bonsai25-clean (Bonsai 2.5 admission, 14-model matrix at collection)
+
+`Ternary-Bonsai-2-27B-mlx-2bit` was removed from disk after this run (see the
+13-model target list above); its rows below are retained as the comparison
+baseline for 2.5.
+
+Isolated Xcode-built **Release** server on **5802**
+(`LLMSERVERPLUS_CONFIG_DIR=/tmp/llmsp-bonsai25-bench`, `--wired-limit 32768`,
+single slot, `speculativeProfile: off`). HEAD at collection `59acf32`;
+mlx-swift `7ede4fd` (**0.33.0**) + vMLX `bab1d99` (upstream `6759555`).
+Production 5801 was stopped via the menu-bar app and `MLX-Serve.app` on 11234
+was stopped for the GPU window; both were restored and verified healthy after
+the run. Harness: `.venv-bench/bin/python` via `run_bench.sh`, `max_tokens=300`,
+`PASSES=1`. **Remote suite not run** (provider credentials live only in the
+production config, not the isolated config dir).
+
+A first attempt (`2026-11-25-bonsai25-full-local-matrix-c1-*`) was discarded
+and renamed `-CONTAMINATED`: `MLX-Serve.app` held two resident checkpoints
+(18.1 GB + 16.1 GB), leaving ~92 MB free host memory; four models timed out at
+300 s with ~1–8 tok/s decode. All numbers below are from the clean re-run.
+
+| Suite | Result | Artifact |
+| --- | --- | --- |
+| Local session matrix (14 x 3 turns) | 42/42 turns, zero failures | `results/2026-11-25-bonsai25-clean-local-matrix-c1` |
+| Local large-system (14 x 3 turns) | 42/42 turns, zero failures | `results/2026-11-25-bonsai25-clean-large-system-c1` |
+| Stateless two-pass prefix (14 x 2 x 2 turns) | 56/56 turns, zero failures | `results/2026-11-25-bonsai25-clean-stateless-prefix-c1` |
+| Decode-only, both 27B Bonsai (8 prompts each) | 16/16 prompts | `results/2026-11-25-bonsai25-clean-decode-c1` |
+| c3 concurrency gate (14 x 3 slots) | 126/126 turns, zero failures | `results/2026-11-25-bonsai25-clean-c3-c3` |
+| Agent preset (Qwen3.8 MTP, large-system) | 3/3 turns | `results/2026-11-25-bonsai25-clean-agent-preset-c1` |
+
+Local session-reuse means (clean matrix, single slot):
+
+| Model | mean TTFT (ms) | mean total (ms) | decode tok/s |
+| --- | ---: | ---: | ---: |
+| lmstudio-community/GLM-4.7-Flash-MLX-6bit | 2,597 | 13,085 | 34.5 |
+| lmstudio-community/Phi-4-mini-reasoning-MLX-4bit | 922 | 5,966 | 59.6 |
+| lmstudio-community/Phi-4-reasoning-plus-MLX-4bit | 1,785 | 18,966 | 17.3 |
+| mlx-community/LFM2.5-24B-A2B-OptiQ-4bit | 2,017 | 6,686 | 73.6 |
+| mlx-community/Qwen3.6-35B-A3B-4bit | 2,079 | 6,046 | 75.3 |
+| mlx-community/gemma-4-12B-it-8bit | 2,363 | 22,603 | 14.7 |
+| mlx-community/gemma-4-31b-it-4bit | 3,774 | 32,204 | 10.5 |
+| mlx-community/gemma-4-e4b-it-4bit | 783 | 5,749 | 60.3 |
+| mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit | 1,909 | 5,556 | 82.3 |
+| mlx-community/Qwen3.6-27B-4bit | 3,740 | 26,430 | 13.6 |
+| mlx-community/Qwen3.8-27B-4bit | 2,858 | 23,592 | 14.2 |
+| prism-ml/Ternary-Bonsai-2-27B-mlx-2bit (retired) | 3,240 | 15,896 | 23.6 |
+| prism-ml/Ternary-Bonsai-2-9B-mlx-2bit | 977 | 5,230 | 70.3 |
+| **prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit** | **3,172** | **15,722** | **23.7** |
+
+New-model detail against the prior 27B Bonsai (same binary, same window):
+
+| Suite | 2-27B | 2.5-27B | Delta |
+| --- | --- | --- | --- |
+| Session mean total | 15,896 ms | 15,722 ms | −1.1% |
+| Large-system mean total | 23,131 ms | 20,031 ms | −13.4% |
+| Stateless pass 1 / pass 2 | 20,897 / 18,066 ms | 19,808 / 17,705 ms | −5.2% / −2.0% |
+| Decode-only median tok/s | 20.0 | 20.9 | +4.4% |
+| c3 mean total (3 slots) | 40,681 ms | 40,346 ms | −0.8% |
+
+Verdict: Bonsai 2.5 is a clean drop-in replacement for the 2.x 27B slot —
+identical session/c3 performance, ~4% faster serial decode, and a clear win on
+the large-system prompt (−13.4%). The vision tower and optional MTP sidecar in
+the pack do not interfere with text serving; VLM image input was validated
+separately (solid-red image → "Red"). Cache counters in this run were
+authoritative for session reuse (`hits=28 misses=14`, 66.7%) and zero for the
+stateless prefix path, consistent with prior runs.

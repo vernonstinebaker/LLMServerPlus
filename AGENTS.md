@@ -220,7 +220,7 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `ecd78834cac76c31b662d320f48534dcbd2a2220` on pin-lane branch
+  `16c7d0d1cf87e9f363cd5c74e69348c31da5a9be` on pin-lane branch
   **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-12-01; history:
   `b626ef60` = upstream `c8dabc6` merge 2026-11-06, `a23dac4` =
   `splitAlongBatch` stacked-state fix, `1e4bd74` = upstream `4ab2679` LFM
@@ -250,7 +250,10 @@ The current local inference dependencies are:
   verification compiled like single-token decode, #834 KV capacity trim to
   a prompt checkpoint, #842 Onyx rejection parity, #832/#839/#848/#844/
   #810/#838 parity+plumbing, #789 Ricursive Ripple-65B (awareness only —
-  exceeds the 32 GB wired budget); previous pin `8432b90`),
+  exceeds the 32 GB wired budget),
+  `16c7d0d` = lane fixups on top (see the three fork commits below —
+  `.inkling` closingStopStrings, #834 preamble restore, BatchArraysCache
+  slot sizing); previous pin `8432b90`),
   paired with mlx-swift **0.33.0** (`7ede4fd`). The `4ab2679` merge base
   (2026-11-06) brought — everything from the previous merge bases
   `f5b0677` and `c8dabc6` (reasoning streaming #563, absolute-cache-offset
@@ -283,7 +286,11 @@ The current local inference dependencies are:
   keeps the `preamble` slot that upstream #834 dropped (fork `ecd7883`;
   bisect-verified on pure upstream: passes at `5fe817b`, fails at
   `f88d37e`; exit: delete once upstream fixes #834 — issue to be filed);
-  the Qwen3VL
+  **Inkling engine accomodation** — `BatchArraysCache` is now sized by
+  `stateSlotCount` and `MambaCache.init(size:)` is variadic (the inherited
+  size-2 init trapped index-out-of-range for Inkling's 5-slot conv-state
+  caches, lane `4047031`/`16c7d0d`; exit: upstream's own batch engine, if
+  it ever arrives, owns this); the Qwen3VL
   text-only mask drop was **absorbed by upstream #700**, merged
   2026-10-15 — lane `fdb6440` reverted the local patch); **temp shims** —
   the `BatchCompile` `@unchecked Sendable` bridges (until upstream
@@ -303,6 +310,11 @@ The current local inference dependencies are:
   `BatchRuntimeTests.continuationStateStacksAlongBatch`, was fixed 2026-11-07,
   fork `a23dac4`: `splitAlongBatch` collected only batch-of-1 rows and split
   every stacked state to nil). **Do not pin fork `main` / vMLX HEAD.**
+- swift-jinja: floor raised `2.4.2` → **`3.0.0`** (resolved `3.2.1`,
+  2026-12-01) — #85 accepts `separators`/`sort_keys` in `tojson`, which
+  Inkling's chat template needs; the 2.x filter rejected them
+  ("Unexpected keyword argument 'separators'"). swift-transformers'
+  `from: 2.4.2` intersects fine at 3.x.
 - **Branch hygiene (2026-10-30 cleanup).** The fork carries exactly two
   branches: `main` (the osaurus-era default, never pinned) and the current
   pin lane — plus the two `upstream-pr/*` branches noted above, pending the

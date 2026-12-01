@@ -42,8 +42,11 @@ BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 # supported `qwen3_5_moe` architecture; see docs/benchmark-matrix.md.
 # Removed from LOCAL_MODELS (no longer on disk, 2026-11-06): Nemotron-3-Nano-30B,
 # Muse-Glimmer-30B, Ternary-Bonsai-8B. Added: gemma-4-e4b-it-4bit,
-# Ternary-Bonsai-2-9B-mlx-2bit.
-LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/LFM2.5-24B-A2B-OptiQ-4bit,mlx-community/Qwen3.6-35B-A3B-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-31b-it-4bit,mlx-community/gemma-4-e4b-it-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-2-27B-mlx-2bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit"
+# Ternary-Bonsai-2-9B-mlx-2bit. Removed 2026-11-25:
+# Ternary-Bonsai-2-27B-mlx-2bit (8 GB) — superseded by 2.5-27B-mlx-2bit.
+# Added 2026-12-01: Inkling-2-Mini-4bit (inkling2_loop, upstream #821,
+# absorbed in the v0.9.6 lane; live-load verified before matrix inclusion).
+LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/Inkling-2-Mini-4bit,mlx-community/LFM2.5-24B-A2B-OptiQ-4bit,mlx-community/Qwen3.6-35B-A3B-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-31b-it-4bit,mlx-community/gemma-4-e4b-it-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit,prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit"
 REMOTE_MODELS="MiniMax/MiniMax-M3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,OpenCode Go/qwen3.8-max,OpenCode Go/kimi-k3"
 
 if [[ $# -gt 0 ]]; then

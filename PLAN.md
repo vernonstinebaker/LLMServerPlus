@@ -5547,6 +5547,39 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-01 — upstream watch (manual; automation fired Nov 29/30 no-change, skipped Dec 01 06:00)
+
+- `ml-explore/mlx-swift-lm` `main`: **+12 past our lane tip** (`026d599` →
+  `c0f3a9f`, landed 2026-11-30 → 12-01). Lane advance (v0.9.6) candidate.
+- **Inkling #821 MERGED 2026-11-30** (`8a87065`) — `inkling2_loop` (Mini,
+  looped stack + fused Metal kernels) and Small are now upstream. The
+  on-disk `Inkling-2-Mini-4bit` becomes servable at the next lane advance;
+  re-evaluate the `docs/benchmark-matrix.md` exclusion after a live load +
+  tool-calling probe (that file carries uncommitted edits from another
+  session — coordinate there first).
+- **Batching stack unchanged**: #775/#776/#777/#785 all still OPEN —
+  convergence exit (1) not triggered.
+- Other landed, with relevance:
+  - **#840 Qwen3.5 MTP verification step compiled like single-token
+    decode** — speculation-path perf for Qwen3.5-class models.
+  - **#845 system-segment checkpoint** — a new conversation resumes after
+    the system prompt without re-prefill (carried-session/prefix
+    relevance).
+  - **#842 unparsable Onyx tool frames reported as rejected tool calls** —
+    rejection-channel parity with our Phase 53/57 doctrine (AtEm dialect).
+  - #834 KV capacity trimmed back to a prompt checkpoint (extends the
+    #716 robustness line); #832 StreamingDetokenizer U+FFFD hold fix;
+    #839 Qwen2/2.5-VL fused M-RoPE decode; #848 pre-estimate what
+    generation needs before it runs; #844 CompositeLogitProcessor retired
+    for ChainedLogitProcessor; #810 MaterializedArray Sendable part 1;
+    #838 reranker instruction reporting; **#789 Ricursive Ripple-65B text
+    model** (new family; 65B exceeds this host's 32 GB wired budget —
+    awareness only).
+- `ml-explore/mlx-swift`: main moved `00afc1d` → `1b5b52c` (+7); still
+  **no tag past `0.33.0`** — the JACCL evaluation and the mlx-core affine
+  `qmv_mma` batched-decode family (#4787/#4890) stay gated on the next
+  tag.
+
 ### 2026-11-27 — upstream watch (manual; automation dormant)
 
 - `ml-explore/mlx-swift-lm` `main`: **+6 past our baseline** (`6759555` →

@@ -6600,6 +6600,20 @@ periphery scan
   (`results/2026-11-18-v0.9.2-prism-and-drafter-validation.txt`). The
   text-only serving guard in GenerationHelpers now matches the
   `prism_hadamard_qwen35` literal. Prism watch item CLOSED — absorbed.
+- **Inkling long-context repetition loops (found 2026-12-01 via LLMChat
+  report, fixed same day, lane `94f64b8` / v0.9.7)**: Inkling 2 Mini
+  repeated its thinking once the prompt passed ~1.1-1.4k tokens (clean at
+  633; 6-gram ×16-×20 at 1389; ×42 at 2.3k; at 8k it leaked raw
+  `<|content_thinking|>` frames). Onset = the model's 1024-token sliding
+  window. Root cause was ours: `BatchEngine` wrapped the layer's
+  `RotatingKVCache` inside `BatchCacheList` as a plain `BatchKVCache`,
+  losing the ring past the window. Fix: `BatchCacheList.isBatchRepresentable`
+  refuses rotating caches/composites; decode routes them through per-slot
+  decode on their own caches (B>1 serializes for such models —
+  correctness first). Boundary probes now clean at 984/2118/3009/6033
+  tokens; `BatchCacheRepresentabilityTests` guards it. Follow-up: a real
+  `BatchRotatingKVCache` to restore B>1 batching for sliding-window
+  composites.
 - **Upstream bug found by our fork gate (2026-12-01, fixed on lane
   `ecd7883`)**: upstream #834 ("trim a requested KV capacity back to a
   prompt checkpoint", `f88d37e`, committed 20 min after #845) rewrote

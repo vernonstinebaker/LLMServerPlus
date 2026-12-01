@@ -220,7 +220,7 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `16c7d0d1cf87e9f363cd5c74e69348c31da5a9be` on pin-lane branch
+  `94f64b8a50cc50355303f593b04d19c4ddbf9009` on pin-lane branch
   **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-12-01; history:
   `b626ef60` = upstream `c8dabc6` merge 2026-11-06, `a23dac4` =
   `splitAlongBatch` stacked-state fix, `1e4bd74` = upstream `4ab2679` LFM
@@ -251,9 +251,11 @@ The current local inference dependencies are:
   a prompt checkpoint, #842 Onyx rejection parity, #832/#839/#848/#844/
   #810/#838 parity+plumbing, #789 Ricursive Ripple-65B (awareness only —
   exceeds the 32 GB wired budget),
-  `16c7d0d` = lane fixups on top (see the three fork commits below —
+  `16c7d0d` = lane fixups on top (see the fork commits below —
   `.inkling` closingStopStrings, #834 preamble restore, BatchArraysCache
-  slot sizing); previous pin `8432b90`),
+  slot sizing), `94f64b8` = rotating-composite decode fix (Inkling
+  long-context loops; `BatchCacheList.isBatchRepresentable`) + regression
+  test; previous pin `8432b90`),
   paired with mlx-swift **0.33.0** (`7ede4fd`). The `4ab2679` merge base
   (2026-11-06) brought — everything from the previous merge bases
   `f5b0677` and `c8dabc6` (reasoning streaming #563, absolute-cache-offset
@@ -289,8 +291,14 @@ The current local inference dependencies are:
   **Inkling engine accomodation** — `BatchArraysCache` is now sized by
   `stateSlotCount` and `MambaCache.init(size:)` is variadic (the inherited
   size-2 init trapped index-out-of-range for Inkling's 5-slot conv-state
-  caches, lane `4047031`/`16c7d0d`; exit: upstream's own batch engine, if
-  it ever arrives, owns this); the Qwen3VL
+  caches, lane `4047031`/`16c7d0d`); and `BatchCacheList.isBatchRepresentable`
+  refuses rotating caches inside composites, routing those slots through
+  per-slot decode (the batch view wrapped Inkling's 1024-token sliding
+  window as a plain `BatchKVCache`, looping past the window — found
+  2026-12-01 via an LLMChat report, fixed `ae7b7d0`, test `94f64b8`);
+  a batched `BatchRotatingKVCache` would restore B>1 batching and is the
+  exit for the serialization half; exit for all of it: upstream's own batch
+  engine, if it ever arrives; the Qwen3VL
   text-only mask drop was **absorbed by upstream #700**, merged
   2026-10-15 — lane `fdb6440` reverted the local patch); **temp shims** —
   the `BatchCompile` `@unchecked Sendable` bridges (until upstream

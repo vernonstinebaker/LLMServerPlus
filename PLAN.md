@@ -80,8 +80,16 @@ Production vs HEAD:
   closingStopStrings, the upstream #834 preamble-copy regression, and
   BatchArraysCache slot sizing; plus swift-jinja 3.2.1 (Inkling templates);
   Inkling joins the 14-model matrix. Gates: fork 1108/0, package exit 0,
-  lint/format/periphery 0, live gate pending re-run post-fix
-  (`docs/releases/v0.9.6.md`). Prior: v0.9.5 (`c72f411`, lane `8432b90`). Port **5801** is the
+  lint/format/periphery 0, live gate exit 0 (re-run on the final tree).
+  Regression check (2026-12-01, same-conditions A/B): **no throughput
+  regression** — the cross-version matrix deltas (−9..−20% on 5 models)
+  were run-to-run noise; the same v0.9.5 binary varies ±5% decode / up to
+  ±20% mean-total between runs on this host, streaming inter-token is
+  unchanged (65.7 vs 64.9), streaming wall and non-streaming are faster
+  (+46% non-streaming on Phi-4-mini). Treat single-run matrix decode
+  deltas below ~10% as unattributable
+  (`results/2026-12-01-v0.9.6-regression-ab.txt`). Prior: v0.9.5
+  (`c72f411`, lane `8432b90`). Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
   v0.9.5 is a lane advance to upstream `026d599` (lane `8432b90`, +6
   commits — **#773, the second continuous-batching PR**, exit (1) still not

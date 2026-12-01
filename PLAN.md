@@ -6583,6 +6583,18 @@ periphery scan
   (`results/2026-11-18-v0.9.2-prism-and-drafter-validation.txt`). The
   text-only serving guard in GenerationHelpers now matches the
   `prism_hadamard_qwen35` literal. Prism watch item CLOSED — absorbed.
+- **Upstream bug found by our fork gate (2026-12-01, fixed on lane
+  `ecd7883`)**: upstream #834 ("trim a requested KV capacity back to a
+  prompt checkpoint", `f88d37e`, committed 20 min after #845) rewrote
+  `Checkpoints.copy(from:to:)` and **dropped the new `preamble` slot** —
+  every `ChatSession.fork` lost the system-segment checkpoint, so a fork
+  starting a new conversation prefilled from scratch
+  (`ChatSessionCheckpointTests.testAForkThatStartsAnotherConversationResumesAfterThePreamble`;
+  bisected on pure upstream: passes at `bd3c2ba`/`5fe817b`, fails at
+  `f88d37e`). Our lane carries the one-line fix (copy `preamble` too) with
+  a divergence note; **follow-up: file an upstream issue** against #834
+  citing the test and the bisect, and delete the lane fix once upstream
+  lands it.
 - **mlx-core affine `qmv_mma` batched-decode family is post-our-core**
   (found 2026-11-23 while classifying an X post): our vendored MLX core
   (v0.32.4, released 2026-10-14) predates the whole family — #4787

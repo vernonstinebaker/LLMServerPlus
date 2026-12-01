@@ -69,10 +69,19 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.9.5** from tag `v0.9.5`
-  (`c72f411`, deployed 2026-11-27) — bundle identity **`2026-11-27` (build
-  `c72f411`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.9.4`. Port **5801** is the
+- Deployed `/Applications` menu-bar app is **v0.9.6** from tag `v0.9.6`
+  (`76aab64`, deployed 2026-12-01) — bundle identity **`2026-12-01` (build
+  `76aab64`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.9.5`. v0.9.6 is the lane
+  advance to upstream `c0f3a9f` (lane `16c7d0d`, +12 — **#821 Inkling 2
+  Mini/Small merged and live-probed**, #845 preamble checkpoint, #840
+  Qwen3.5 MTP compile, #842 Onyx rejection parity, #834/#832/#839/#848/
+  #844/#810/#838/#789) carrying three fork fixes: `.inkling`
+  closingStopStrings, the upstream #834 preamble-copy regression, and
+  BatchArraysCache slot sizing; plus swift-jinja 3.2.1 (Inkling templates);
+  Inkling joins the 14-model matrix. Gates: fork 1108/0, package exit 0,
+  lint/format/periphery 0, live gate pending re-run post-fix
+  (`docs/releases/v0.9.6.md`). Prior: v0.9.5 (`c72f411`, lane `8432b90`). Port **5801** is the
   production instance; the app supervises and auto-restarts the server.
   v0.9.5 is a lane advance to upstream `026d599` (lane `8432b90`, +6
   commits — **#773, the second continuous-batching PR**, exit (1) still not

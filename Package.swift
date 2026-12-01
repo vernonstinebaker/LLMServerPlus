@@ -20,7 +20,7 @@ let package = Package(
         .package(url: "https://github.com/ml-explore/mlx-swift", revision: "7ede4fd6d05f63305c1c0ebf4f8c1909a637c574"),
         .package(
             url: "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
-            revision: "ecd78834cac76c31b662d320f48534dcbd2a2220"
+            revision: "16c7d0d1cf87e9f363cd5c74e69348c31da5a9be"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
@@ -28,7 +28,7 @@ let package = Package(
             url: "https://github.com/huggingface/swift-transformers",
             from: "1.3.3"
         ),
-        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "2.4.2"),
+        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "3.0.0"),
         .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins", from: "0.63.2"),
         .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.61.0")
     ],

@@ -611,7 +611,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
             frequencyPenalty: request.frequencyPenalty.map(Float.init),
             sessionId: request.sessionId,
             cacheHint: nil,
-            clientSessionId: request.sessionId,
+            clientSessionId: ConversationSessionKey.effective(
+                sessionID: request.sessionId,
+                forwardedSessionID: request.forwardedSessionID
+            ),
             user: request.user,
             priority: priority,
             draftModelId: request.draftModel,

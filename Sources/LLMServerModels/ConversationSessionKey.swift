@@ -18,6 +18,19 @@ public enum ConversationSessionKey {
         return derived(for: request)
     }
 
+    /// The session key for local inference: the body's explicit `session_id`
+    /// wins, then the inbound conversation header captured by the route
+    /// (`forwardedSessionID`). Empty values count as absent.
+    public static func effective(sessionID: String?, forwardedSessionID: String?) -> String? {
+        if let sessionID, !sessionID.isEmpty {
+            return sessionID
+        }
+        if let forwardedSessionID, !forwardedSessionID.isEmpty {
+            return forwardedSessionID
+        }
+        return nil
+    }
+
     /// Stable for every turn of a conversation: the key covers the model,
     /// the system messages, and the first user message, all of which stay
     /// fixed as the transcript grows.

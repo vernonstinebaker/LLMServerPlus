@@ -115,7 +115,7 @@ Public paths exempt from auth: `/health`, `/` (HEAD/GET).
 
 | Header | Description |
 |---|---|
-| `X-Session-ID` | Reuse the previous turn's KV prefix on plain text requests. The server keeps one carried `ChatSession` per model + session id, bounded by `maxPrefixCachesPerModel`; a diverged transcript or a busy session rebuilds. Carried sessions are used only when the server runs one inference slot (`maxConcurrentInferenceSlots=1`); multi-slot servers keep the batched engine. Omit for a stateless (ephemeral) session. |
+| `X-Session-ID` | Per-conversation session key for local KV-prefix reuse. Sent as `X-Session-ID`, `X-OpenCode-Session`, `X-OpenCode-Session-ID`, or `X-Session-Affinity` (first non-empty wins in that order, canonical alias first); a body `session_id` overrides all of them. The server keeps carried sessions bounded by `maxCarriedSessions`; a diverged transcript or a busy session rebuilds. Omit for a stateless (ephemeral) session. OpenCode (v2.4.3) sends this header natively, so its conversations get carried reuse with no client configuration. |
 | `X-Request-Priority` | `high`, `normal` (default), or `low`. Affects local inference queue dispatch order. |
 
 ### Response headers (inference)

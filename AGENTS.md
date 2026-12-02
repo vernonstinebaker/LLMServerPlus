@@ -325,7 +325,7 @@ The current local inference dependencies are:
   MTP remains the supported speculative path; DFlash 2 remains
   requestable via `draft_strategy: dflash2`. Fork gate:
   `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`
-  — 1108 tests, **0 failures** as of `ecd7883` (2026-12-01; plus 1683
+  — 1133 tests, **0 failures** as of `3506454` (lane tip `250ef39` is test-only) (2026-12-01; plus 1683
   Swift Testing tests, only the known TF32 flake class, passing in
   isolation; the last known
   baseline failure,

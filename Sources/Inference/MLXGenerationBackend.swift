@@ -9,6 +9,11 @@ import MLXVLM
 import Tokenizers
 
 public actor MLXGenerationBackend: GenerationBackend {
+    /// Product decision: an undeclared call is delivered to the client as a
+    /// structured tool call; the library default stays reject-undeclared.
+    /// The contract test pins this; see `ToolCallPolicyContractTests`.
+    static let generationToolCallPolicy = ToolCallPolicy(authorization: .surfaceToClient)
+
     public nonisolated let identifier: GenerationBackendIdentifier = .mlx
     public nonisolated let streamMode: MLXStreamMode
     private let maxPromptTokens: Int?
@@ -295,9 +300,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             enableCompiledBatchDecode: shouldEnableCompiledBatchDecode()
         )
         genParams.extraStopStrings = batchStopSeqs
-        // Product decision: an undeclared call is delivered to the client as a
-        // structured tool call. The library default stays reject-undeclared.
-        genParams.toolCallPolicy = ToolCallPolicy(authorization: .surfaceToClient)
+        genParams.toolCallPolicy = Self.generationToolCallPolicy
         #if DEBUG || ENABLE_TESTING
             lastAppliedDraftStrategy = nil
         #endif

@@ -69,10 +69,19 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.9.6** from tag `v0.9.6`
-  (`76aab64`, deployed 2026-12-01) — bundle identity **`2026-12-01` (build
-  `76aab64`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.9.5`. v0.9.6 is the lane
+- Deployed `/Applications` menu-bar app is **v0.9.8** from tag `v0.9.8`
+  (`acff4b5`, deployed 2026-12-02) — bundle identity **`2026-12-02` (build
+  `acff4b5`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.9.7`. v0.9.8 is the lane
+  advance to upstream `d8b2841` (lane `3506454`) **minus an explicit revert
+  of #704** (whose own new `Qwen3PrefillLogitsTests` fail on its own code):
+  #818 Qwen3.8-Flash-Next, #851 KV-cache settle every 256 decode steps,
+  #846 LFM2.5 reasoning semantics (follow-up on surfacing below), #848
+  (which also restored #834's preamble — our divergence deleted), plus
+  conflict unions in Qwen35/Qwen3. Gates: fork 1133/0, package exit 0,
+  lint/format/periphery 0, live gate exit 0
+  (`docs/releases/v0.9.8.md`). Prior: v0.9.7 (`d22995c`, Inkling
+  long-context fix), v0.9.6 (`76aab64`, lane `16c7d0d`). v0.9.6 is the lane
   advance to upstream `c0f3a9f` (lane `16c7d0d`, +12 — **#821 Inkling 2
   Mini/Small merged and live-probed**, #845 preamble checkpoint, #840
   Qwen3.5 MTP compile, #842 Onyx rejection parity, #834/#832/#839/#848/
@@ -6641,6 +6650,13 @@ periphery scan
   tokens; `BatchCacheRepresentabilityTests` guards it. Follow-up: a real
   `BatchRotatingKVCache` to restore B>1 batching for sliding-window
   composites.
+- **LFM2.5-24B-A2B reasoning surfacing after upstream #846 (probe
+  2026-12-02, v0.9.8)**: the model serves, but its thinking arrives in
+  `content` with `reasoning_content` empty (reasoning_chars=0,
+  content opens with "The user asks…"). #846 marked LFM2.5-24B-A2B as a
+  reasoning model upstream; check whether the app's chat-conventions
+  registration (model-type keyed) surfaces it — if not, align the
+  registration or the template's reasoning tags.
 - **Upstream #704 excluded (2026-12-02, reverted on lane `3506454`)**:
   upstream tip `d8b2841` ("Start quantized KV caches at token 0 when the
   model declares its head dim") **adds its own two

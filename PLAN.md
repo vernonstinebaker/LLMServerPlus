@@ -5564,6 +5564,33 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-02 — upstream watch (manual; automation skipped Dec 02 06:00)
+
+- `ml-explore/mlx-swift-lm` `main`: **+8 past our absorbed baseline**
+  (`c0f3a9f` → `d8b2841`, landed 2026-12-01). Lane advance (v0.9.8)
+  candidate.
+- **#818 Qwen3.8-Flash-Next (`qwen4_exp`) MERGED 2026-12-01** — a new Qwen
+  generation now upstream. The MTP drafter for it (#819) is still open;
+  watch it before enabling dflash/mtp on Flash-Next.
+- Other landed, with relevance:
+  - **#851 settle the KV cache state every 256 decode steps, not every
+    step** — decode hot-path win; engine-relevant, verify with the standard
+    probes after the lane advance.
+  - **#704 start quantized KV caches at token 0 when the model declares
+    its head dim** — corrects quantized-KV (`kv_bits`) prefill alignment.
+  - **#846 mark LFM2.5-24B-A2B as reasoning and skip LFM2.5 Base
+    checkpoints** — our matrix model: chat conventions now treat it as a
+    reasoning model; re-check its matrix row after the advance.
+  - **#847 accept `rope_type: "proportional"` in LFM3 configs** —
+    tolerance fix, no action.
+  - #852 generation estimation from a model's configuration (follow-up to
+    #748), #676 Qwen3 reranker protocols (feature; not chat serving —
+    awareness), #848 test fix on main.
+- **Batching stack unchanged**: #775/#776/#777/#785 all still OPEN — exit
+  (1) not triggered.
+- `ml-explore/mlx-swift`: still **no tag past `0.33.0`** — JACCL and the
+  mlx-core affine `qmv_mma` batched-decode family stay gated on it.
+
 ### 2026-12-01 — upstream watch (manual; automation fired Nov 29/30 no-change, skipped Dec 01 06:00)
 
 - `ml-explore/mlx-swift-lm` `main`: **+12 past our lane tip** (`026d599` →

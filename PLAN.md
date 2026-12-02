@@ -5575,6 +5575,14 @@ the corresponding local divergence is deleted in the same change.
 
 ### 2026-12-02 — upstream watch (manual; automation skipped Dec 02 06:00)
 
+**Delta at 2026-12-02 (later same day)**: upstream moved `d8b2841` →
+`f6b6bfe` (+1) — **#781 LFM3-VL image/video input merged**. Not in the
+lane yet (arrived after the v0.9.8/v0.9.9 lane point). Additive vision
+support for LFM3-VL; no LFM3-VL checkpoint on this host, so zero behavior
+change for served models. Fold into the next lane advance with #819 (Flash-
+Next MTP drafter) or the next batching PRs. #704 remains unfixed upstream
+(lane revert stands).
+
 - `ml-explore/mlx-swift-lm` `main`: **+8 past our absorbed baseline**
   (`c0f3a9f` → `d8b2841`, landed 2026-12-01). Lane advance (v0.9.8)
   candidate.

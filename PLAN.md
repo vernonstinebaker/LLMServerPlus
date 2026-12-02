@@ -6650,6 +6650,27 @@ periphery scan
   tokens; `BatchCacheRepresentabilityTests` guards it. Follow-up: a real
   `BatchRotatingKVCache` to restore B>1 batching for sliding-window
   composites.
+- **Qwen3.8 undeclared-tool surfacing — claim assessed, no defect
+  (2026-12-02)**: a report claimed the lane's `Qwen35ToolCallParser` /
+  `isDeclaredTool` gate the undeclared-call fix out of v0.9.9. Verified:
+  the lane's Qwen35 and XMLFunction parsers are **ungated** (syntax
+  parsing separated from authorization since the Phase 53 work);
+  `isDeclaredTool` exists only in GLM4's markerless dialect, where a
+  declared name is structurally required to detect a call at all. The gate
+  is `ToolCallPolicy.authorization`'s **default** `.rejectUndeclared` in
+  `ToolCallProcessor` — and the app overrides it at
+  `MLXGenerationBackend.swift:300` with `.surfaceToClient`, so production
+  surfaces undeclared calls as structured `tool_calls` (client decides).
+  ad47689's test on fork main asserts the **default** policy; ported to
+  the lane with the app's explicit policy it passes for `.xmlFunction`,
+  `.qwen35`, and `tools: nil` (`Qwen38UndeclaredToolRegressionTests`, fork
+  lane tip `250ef39`, test-only). Live probes on Qwen3.8 did not elicit
+  the hallucinated `bash` emission in four prompt shapes, so no
+  user-facing reproduction; the unit-level proof covers the mechanism.
+  **Contract risk noted**: the load-bearing line is the app's policy
+  assignment — if it ever flips to the default, undeclared calls would be
+  suppressed again; the fork test documents the expectation but cannot
+  guard the app line.
 - **LFM2.5-24B-A2B reasoning surfacing after upstream #846 (probe
   2026-12-02, v0.9.8)**: the model serves, but its thinking arrives in
   `content` with `reasoning_content` empty (reasoning_chars=0,

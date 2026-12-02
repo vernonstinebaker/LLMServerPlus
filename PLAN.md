@@ -121,6 +121,24 @@ Production vs HEAD:
   `results/2026-11-07-lfm-serving-validation.txt`. Prior:
   `2026-11-07-v0.8.6-*` and `2026-11-07-v0.8.5-*`.
 
+**Queued: next lane advance (pending trigger).** Trigger: **#819
+(Qwen3.8-Flash-Next MTP drafter) merged upstream**. On that day, bundle
+everything outstanding into one lane advance instead of piecemeal merges:
+
+- **#781 LFM3-VL** image/video input (`f6b6bfe`, merged 2026-12-02 —
+  additive vision support; no LFM3-VL checkpoint on this host, no local
+  probe possible without a download).
+- Any further `main` commits since `d8b2841` (batching stack #775/#776/
+  #777/#785 if they merge; new tags on `mlx-swift` — still none past
+  `0.33.0`).
+- **#819 drafter**: after the merge, gate + release; a live Flash-Next
+  speculation probe needs the `qwen4_exp` checkpoint + drafter on disk —
+  download only on request, otherwise record the probe as deferred.
+- Re-check **#704**: if upstream fixed its own failing tests, drop the
+  lane revert (`3506454`'s revert-of-revert) in the same advance.
+- Re-audit kept divergences per the AGENTS convergence policy; update the
+  pin paragraph, fork gate count, and probe the matrix per release.
+
 Recent validation:
 
 - Qwen 3.8 split MTP sidecar wiring landed; live MLX tests and isolated 5802

@@ -1,6 +1,7 @@
 import Foundation
 import LLMServerModels
 import NIOCore
+import NIOHTTP1
 @testable import ServerCore
 import Testing
 
@@ -43,6 +44,23 @@ struct ChatRequestSessionForwardingTests {
     private static let chatBody = Data("""
     {"model": "OpenCode Go/glm-5.3-flash", "messages": [{"role": "user", "content": "hi"}]}
     """.utf8)
+
+    @Test("session header aliases resolve to the same forwarded key")
+    func headerAliasesResolve() async {
+        let service = SessionCapturingService()
+        let handler = OpenAIHandler(modelService: service)
+        let (status, _, _) = await handler.handleChatCompletionWithHeaders(
+            body: Self.chatBody,
+            forwardedSessionID: ConversationSessionHeader.resolve(
+                HTTPHeaders([
+                    ("content-type", "application/json"),
+                    ("x-session-id", "ses_alias_probe")
+                ])
+            )
+        )
+        #expect(status == .ok)
+        #expect(await service.lastRequest?.forwardedSessionID == "ses_alias_probe")
+    }
 
     @Test("OpenAI chat handler attaches the inbound session header")
     func openAIForwardsSession() async {

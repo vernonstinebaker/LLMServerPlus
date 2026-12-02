@@ -6641,18 +6641,25 @@ periphery scan
   tokens; `BatchCacheRepresentabilityTests` guards it. Follow-up: a real
   `BatchRotatingKVCache` to restore B>1 batching for sliding-window
   composites.
-- **Upstream bug found by our fork gate (2026-12-01, fixed on lane
-  `ecd7883`)**: upstream #834 ("trim a requested KV capacity back to a
-  prompt checkpoint", `f88d37e`, committed 20 min after #845) rewrote
-  `Checkpoints.copy(from:to:)` and **dropped the new `preamble` slot** —
-  every `ChatSession.fork` lost the system-segment checkpoint, so a fork
-  starting a new conversation prefilled from scratch
-  (`ChatSessionCheckpointTests.testAForkThatStartsAnotherConversationResumesAfterThePreamble`;
-  bisected on pure upstream: passes at `bd3c2ba`/`5fe817b`, fails at
-  `f88d37e`). Our lane carries the one-line fix (copy `preamble` too) with
-  a divergence note; **follow-up: file an upstream issue** against #834
-  citing the test and the bisect, and delete the lane fix once upstream
-  lands it.
+- **Upstream #704 excluded (2026-12-02, reverted on lane `3506454`)**:
+  upstream tip `d8b2841` ("Start quantized KV caches at token 0 when the
+  model declares its head dim") **adds its own two
+  `Qwen3PrefillLogitsTests` cases and they fail against its own code**
+  (reproduced on pure upstream; the tests do not exist at `f38d0d6`, where
+  the suite is green). The lane carries an explicit revert (19 files,
+  −340/+60) so the gate and the pin stay aligned; the rest of the +8
+  batch is absorbed. Exit: re-apply the revert-of-revert (or advance past
+  #704) once upstream fixes it. **Follow-up: report upstream** — their
+  merged tip fails its own new tests.
+- **~~Upstream bug found by our fork gate (2026-12-01)~~ — CLOSED
+  2026-12-02, absorbed upstream**: #834 dropped `preamble` from
+  `Checkpoints.copy(from:to:)` (upstream test
+  `testAForkThatStartsAnotherConversationResumesAfterThePreamble` failed;
+  bisect: passes `bd3c2ba`/`5fe817b`, fails `f88d37e`). Our lane carried
+  the one-line fix from `ecd7883`; **upstream #848 (`3d8891a`, 2026-12-02)
+  restored the preamble slot itself** — the merge conflict resolved to
+  upstream's identical line and the lane divergence was deleted. No
+  upstream issue needed.
 - **mlx-core affine `qmv_mma` batched-decode family is post-our-core**
   (found 2026-11-23 while classifying an X post): our vendored MLX core
   (v0.32.4, released 2026-10-14) predates the whole family — #4787

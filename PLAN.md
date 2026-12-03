@@ -5591,6 +5591,30 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-03 — upstream watch (manual; automation skipped Dec 03 06:00)
+
+- `ml-explore/mlx-swift-lm` `main`: **+4 past our absorbed base**
+  (`d8b2841` → `0e4e170`, 2026-12-02/03). Pending in the queued next lane
+  advance (still triggered on #819).
+- **#825 properly address speculative sampling (draft models)**
+  (`0e4e170`) — correctness in the speculation path; directly relevant to
+  our native Qwen 3.8 MTP and DFlash2 serving. Verify with the standard
+  speculation probes at the lane advance.
+- **#854 Llama and Qwen3 MLP: SwiGLU as one compiled kernel**
+  (`d5d4b3f`) — decode perf for the Qwen3 family (our Qwen3.6/3.8 models);
+  expect a matrix delta, verify with the benchmark.
+- **#858 make the KV cache start explicit with `KVCacheStart`**
+  (`11169ed`) — cache-start API change (likely the principled successor to
+  the reverted #704 territory); gate carefully and check whether it makes
+  the #704 revert moot or conflicting.
+- **#781 LFM3-VL** image/video input (`f6b6bfe`, already noted 2026-12-02).
+- **#819 still OPEN** — the queued lane-advance trigger is not reached;
+  the batching stack (#775/#776/#777/#785) also still open. `mlx-swift`:
+  still no tag past `0.33.0`.
+- If #825/#854/#858 are judged worth advancing before #819, treat that as
+  a deliberate early lane advance (user call); otherwise they ride in the
+  queued advance.
+
 ### 2026-12-02 — upstream watch (manual; automation skipped Dec 02 06:00)
 
 **Delta at 2026-12-02 (later same day)**: upstream moved `d8b2841` →

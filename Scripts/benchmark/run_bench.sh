@@ -46,6 +46,10 @@ BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 # Ternary-Bonsai-2-27B-mlx-2bit (8 GB) — superseded by 2.5-27B-mlx-2bit.
 # Added 2026-12-01: Inkling-2-Mini-4bit (inkling2_loop, upstream #821,
 # absorbed in the v0.9.6 lane; live-load verified before matrix inclusion).
+# Removed from disk 2026-12-04 (never in LOCAL_MODELS; DFlash 2 unsupported):
+# mlx-community/Qwen3.8-27B-DFlash2-4bit, -b4, -badlayer,
+# z-lab/Qwen3.8-27B-DFlash2, arbora-anon/arbora-qwen3.8-27b-drafter.
+# Do not add them to LOCAL_MODELS.
 LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,lmstudio-community/Phi-4-mini-reasoning-MLX-4bit,lmstudio-community/Phi-4-reasoning-plus-MLX-4bit,mlx-community/Inkling-2-Mini-4bit,mlx-community/LFM2.5-24B-A2B-OptiQ-4bit,mlx-community/Qwen3.6-35B-A3B-4bit,mlx-community/gemma-4-12B-it-8bit,mlx-community/gemma-4-31b-it-4bit,mlx-community/gemma-4-e4b-it-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit,prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit"
 REMOTE_MODELS="MiniMax/MiniMax-M3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,OpenCode Go/qwen3.8-max,OpenCode Go/kimi-k3"
 

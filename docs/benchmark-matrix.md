@@ -71,7 +71,11 @@ The DFlash drafter is not an independently runnable benchmark target. DFlash
 and DDTree are validated by the dedicated live speculative-decoding integration
 test and targeted benchmarks using `mlx-community/Qwen3.6-27B-4bit` and
 `z-lab/Qwen3.6-27B-DFlash`. That official DFlash pair is now on disk. Qwen 3.8
-DFlash 2 exists on Hugging Face but is not a supported local runtime path yet.
+DFlash 2 still exists on Hugging Face and is not a supported local runtime path
+yet. The local copies (`mlx-community/Qwen3.8-27B-DFlash2-4bit`, the `-b4` and
+`-badlayer` variants, `z-lab/Qwen3.8-27B-DFlash2`, and
+`arbora-anon/arbora-qwen3.8-27b-drafter`) were removed from disk on 2026-12-04
+and must not be added to the matrix.
 Local 4-bit Qwen3.6 MLX conversions drop `mtp.*`
 tensors; full-precision `Qwen/Qwen3.6-27B` still includes them. Qwen 3.8-27B
 drafting uses the official split MLX pair: keep

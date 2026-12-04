@@ -1624,6 +1624,11 @@ Completion record (2026-09-13):
   (`mlx-community/Qwen3.8-27B-4bit` +
   `Qwen3.8-27B-DFlash2-4bit-b4`): 146-char shared head, then the documented
   quantized near-tie flip, deterministic, both outputs fluent.
+  Those DFlash 2 drafter bundles (mlx-community `Qwen3.8-27B-DFlash2-4bit`,
+  `-b4`, `-badlayer`; `z-lab/Qwen3.8-27B-DFlash2`;
+  `arbora-anon/arbora-qwen3.8-27b-drafter`) were removed from disk on
+  2026-12-04. Re-download before any further Phase 29 local work. The
+  Qwen 3.8-27B-4bit target and its MTP sidecar remain.
 - Measured (debug Xcode binary, isolated 5802, 192 max tokens, greedy):
   b4 7.1-7.3s vs plain 10.8-11.4s for the same prompt (~1.36-1.48× wall);
   b8 neutral-to-slower on this quant (matches upstream's "b8 is the wrong
@@ -1699,9 +1704,11 @@ for block-diffusion strategies is a product decision (API.md documents
    `textOnlyForwardCapturing`), then lossless smoke (greedy string
    equality vs plain decode — THE gate), then bench b4/b8 on the local
    4-bit pair (measured b4 ≈ 1.36× decode rate even with the head bug),
-   then dispatch-reachability test. Models are local
-   (`mlx-community/Qwen3.8-27B-DFlash2-4bit`,
-   `mlx-community/Qwen3.8-27B-4bit`, `z-lab` full precision).
+   then dispatch-reachability test. At the time of this checklist the
+   models were local (`mlx-community/Qwen3.8-27B-DFlash2-4bit`,
+   `mlx-community/Qwen3.8-27B-4bit`, `z-lab` full precision). The DFlash 2
+   drafters were removed from disk on 2026-12-04; the Qwen 3.8-27B-4bit
+   target remains.
 6. Adaptive block size is opt-in upstream (`VMLX_DFLASH2_ADAPTIVE_BLOCK`)
    and can crash with compiled staged verify — treat as a separate
    follow-up phase, not part of the initial port.

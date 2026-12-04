@@ -6780,6 +6780,14 @@ periphery scan
   assignment — if it ever flips to the default, undeclared calls would be
   suppressed again; the fork test documents the expectation but cannot
   guard the app line.
+- **Extreme model-load latency observed on the merged build
+  (2026-12-04)**: GLM-4.7-6bit took **240 s to first token** (normally
+  ~3-5 s), Inkling 32 s, Nemotron 96 s on a clean isolated server. This is
+  the user-visible face of the compile-contention blocking the v0.9.10
+  candidate: per-load Metal compiled-trace cost after the #854/#863
+  swiGLU-kernel work, not a deadlock. The bench matrix needs TIMEOUT=600
+  minimum on this build. Production (v0.9.9) loads normally (Bonsai-9B
+  first-token 1.9 s). Part of the v0.9.10 blocker, not a separate issue.
 - **Full-suite GPU contention after lane #863 (2026-12-04)**: two
   serialized-lock live tests (`unload clears coordinator-backed cache
   state`, `two batched Metal requests complete with compiled multi-slot

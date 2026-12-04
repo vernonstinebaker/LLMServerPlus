@@ -400,13 +400,16 @@ Scripts/benchmark/run_bench.sh
 BENCHMARK_PRESET=agent LLMSP_BASE=http://127.0.0.1:5802 Scripts/benchmark/run_bench.sh
 
 # Compare Qwen3.6 DFlash against autoregressive decoding (keep the server profile off).
-# Official z-lab DFlash exists for Qwen3.6-27B. Qwen 3.8 DFlash 2 exists
+# Official z-lab DFlash exists upstream for Qwen3.6-27B, but the local
+# z-lab/Qwen3.6-27B-DFlash sidecar was removed from disk on 2026-12-04
+# (unwired in production; the 4-bit target remains). Re-download the sidecar
+# before running the draft commands below. Qwen 3.8 DFlash 2 exists
 # upstream but is not a supported local runtime path yet.
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit \
   --draft-strategy dflash --draft-model z-lab/Qwen3.6-27B-DFlash
 
-# Repeat with DDTree
+# Repeat with DDTree (also requires the sidecar on disk)
 Scripts/benchmark/run_bench.sh --model mlx-community/Qwen3.6-27B-4bit \
   --draft-strategy ddtree --draft-model z-lab/Qwen3.6-27B-DFlash
 

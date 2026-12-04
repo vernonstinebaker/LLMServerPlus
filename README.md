@@ -36,7 +36,7 @@ LLMServerPlus ships as two independent binaries:
 
 LLMServerPlus automatically handles certain model format differences:
 
-**Gemma 4 unified models**: Gemma 4 bundles with `model_type: "gemma4_unified"`, including `gemma-4-12B-it-8bit` and `gemma-4-12B-it-bf16`, are supported by the reconciled vMLX pin. Both variants have loaded and completed local benchmark runs. Older benchmark records that list them as unsupported remain historical context only.
+**Gemma 4 unified models**: Gemma 4 bundles with `model_type: "gemma4_unified"`, including `gemma-4-12B-it-8bit` and `gemma-4-12B-it-bf16`, are supported by the reconciled vMLX pin. Both variants have loaded and completed local benchmark runs. Older benchmark records that list them as unsupported remain historical context only. The on-disk Gemma 4 IT bundles (`gemma-4-12B-it-8bit`, `gemma-4-31b-it-4bit`, `gemma-4-e4b-it-4bit`) were removed from this host on 2026-12-04; the architecture support remains.
 
 **Muse Glimmer and Nemotron Lightning**: `mlx-community/Muse-Glimmer-30B-4bit` and `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` have both completed live local generation. Muse Glimmer is detected as a VLM and its Onyx/ATEM protocol correctly separates framed reasoning and response text in the batch runtime. Nemotron Lightning supports its `layers_block_type` configuration and ignores its unused `mtp.*` prediction head during load.
 
@@ -124,8 +124,9 @@ Use this split:
 - `Scripts/xcode-mlx.sh test-ui` for macOS UI tests
 
 `Scripts/xcode-mlx.sh test` uses
-`/Volumes/EnvoyUltra/models/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
-for its live two-request Metal test. Set `LLM_MODELS_DIR` to use another model
+`/Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`
+for its live two-request Metal test (the previous Phi-4-mini default was
+removed from disk on 2026-12-04). Set `LLM_MODELS_DIR` to use another model
 root, or `LLMSERVERPLUS_TEST_MODEL_PATH` to select an exact model directory.
 
 ## Usage

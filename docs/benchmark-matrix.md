@@ -27,8 +27,13 @@ release: 2-bit VLM with an FP16 vision tower, same `prism_hadamard_qwen35`
 schema) and removed `Ternary-Bonsai-2-27B-mlx-2bit` from disk after the
 matrix run showed 2.5 to be faster or equal in every profile — a 13-model matrix. **No sub-2B class is a conscious decision (2026-11-07):**
 this server targets agentic serving on a 64 GB workstation host; tiny
-models do not earn matrix slots here, and the smallest matrix row
-(Phi-4-mini, 3.8 B) already covers the fast-small niche.
+models do not earn matrix slots here. On 2026-12-04 both Phi-4 reasoning
+bundles and all three Gemma 4 IT bundles (`Phi-4-mini-reasoning-MLX-4bit`,
+`Phi-4-reasoning-plus-MLX-4bit`, `gemma-4-12B-it-8bit`,
+`gemma-4-31b-it-4bit`, `gemma-4-e4b-it-4bit`) were removed from disk and
+the matrix after production logs showed no real non-test use; historical
+tables below still record them. The smallest remaining matrix row is
+`prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`.
 `ornith-ai/Ornith-1.5-35B-A3B-MLX` is also excluded from the default matrix,
 for host capacity rather than compatibility: it declares the upstream-supported
 `qwen3_5_moe` architecture and loads and prefills normally (TTFT ~5 s), but the
@@ -54,13 +59,8 @@ in v0.9.6.
 
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `mlx-community/Inkling-2-Mini-4bit`
-- `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
-- `lmstudio-community/Phi-4-reasoning-plus-MLX-4bit`
 - `mlx-community/LFM2.5-24B-A2B-OptiQ-4bit`
 - `mlx-community/Qwen3.6-35B-A3B-4bit`
-- `mlx-community/gemma-4-12B-it-8bit`
-- `mlx-community/gemma-4-31b-it-4bit`
-- `mlx-community/gemma-4-e4b-it-4bit`
 - `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit`
 - `mlx-community/Qwen3.6-27B-4bit`
 - `mlx-community/Qwen3.8-27B-4bit`
@@ -799,7 +799,8 @@ zero failures.
   11.1–11.4 t/s) at less than half the memory footprint.
 - **No sub-2B matrix class is a conscious decision** (see the Local Models
   intro): agentic serving on this host does not earn tiny models matrix
-  slots; Phi-4-mini (3.8 B) covers the fast-small niche.
+  slots. After the 2026-12-04 Phi/Gemma removal, the smallest remaining
+  matrix row is `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`.
 
 The matrix is now 13 models spanning ~2 GB (Phi-4-mini) to 19 GB
 (Qwen3.6-35B-A3B) with four architecture families.

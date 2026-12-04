@@ -53,6 +53,7 @@ BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 # Removed from disk and LOCAL_MODELS 2026-12-04 (no real non-test use):
 # Phi-4-mini-reasoning-MLX-4bit, Phi-4-reasoning-plus-MLX-4bit,
 # gemma-4-12B-it-8bit, gemma-4-31b-it-4bit, gemma-4-e4b-it-4bit.
+# RecursiveSI/flint-int4 was never in LOCAL_MODELS; removed from disk 2026-12-04.
 LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,mlx-community/Inkling-2-Mini-4bit,mlx-community/LFM2.5-24B-A2B-OptiQ-4bit,mlx-community/Qwen3.6-35B-A3B-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit,prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit"
 REMOTE_MODELS="MiniMax/MiniMax-M3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,OpenCode Go/qwen3.8-max,OpenCode Go/kimi-k3"
 

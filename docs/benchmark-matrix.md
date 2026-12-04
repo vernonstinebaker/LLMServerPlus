@@ -32,8 +32,9 @@ bundles and all three Gemma 4 IT bundles (`Phi-4-mini-reasoning-MLX-4bit`,
 `Phi-4-reasoning-plus-MLX-4bit`, `gemma-4-12B-it-8bit`,
 `gemma-4-31b-it-4bit`, `gemma-4-e4b-it-4bit`) were removed from disk and
 the matrix after production logs showed no real non-test use; historical
-tables below still record them. The smallest remaining matrix row is
-`prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`.
+tables below still record them. `RecursiveSI/flint-int4` was also removed
+from disk on 2026-12-04 (it was never a matrix target). The smallest
+remaining matrix row is `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`.
 `ornith-ai/Ornith-1.5-35B-A3B-MLX` is also excluded from the default matrix,
 for host capacity rather than compatibility: it declares the upstream-supported
 `qwen3_5_moe` architecture and loads and prefills normally (TTFT ~5 s), but the

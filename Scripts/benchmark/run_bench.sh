@@ -46,6 +46,11 @@ BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 # Ternary-Bonsai-2-27B-mlx-2bit (8 GB) — superseded by 2.5-27B-mlx-2bit.
 # Added 2026-12-01: Inkling-2-Mini-4bit (inkling2_loop, upstream #821,
 # absorbed in the v0.9.6 lane; live-load verified before matrix inclusion).
+# Library slim-down 2026-12-04: removed on-disk (host model management,
+# not compatibility): Phi-4-mini, Phi-4-reasoning-plus, LFM2.5-24B,
+# gemma-4-12B/31b/e4b, flint-int4. Matrix is 8 models until the library
+# grows again. Qwen4-35B-A3B-4bit is on disk but unservable (qwen4_moe
+# has no Swift port yet).
 # Removed from disk 2026-12-04 (never in LOCAL_MODELS; DFlash 2 unsupported):
 # mlx-community/Qwen3.8-27B-DFlash2-4bit, -b4, -badlayer,
 # z-lab/Qwen3.8-27B-DFlash2, arbora-anon/arbora-qwen3.8-27b-drafter.
@@ -60,7 +65,7 @@ BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 # mlx-community/Qwen3-4B-Instruct-2507-4bit,
 # z-lab/Qwen3.6-27B-DFlash (unwired official sidecar for Qwen3.6-27B-4bit;
 # the 4-bit target remains). The empty z-lab/ parent was removed.
-LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,mlx-community/Inkling-2-Mini-4bit,mlx-community/Qwen3.6-35B-A3B-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit,prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit"
+LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,mlx-community/Inkling-2-Mini-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.6-35B-A3B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit,prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit"
 REMOTE_MODELS="MiniMax/MiniMax-M3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,OpenCode Go/qwen3.8-max,OpenCode Go/kimi-k3"
 
 if [[ $# -gt 0 ]]; then

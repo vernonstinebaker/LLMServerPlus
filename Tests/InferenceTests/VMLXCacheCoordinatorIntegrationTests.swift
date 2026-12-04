@@ -35,7 +35,9 @@ struct VMLXCacheCoordinatorIntegrationTests {
         #expect(coordinator?.pagedCache?.maxBlocks == 4)
     }
 
-    @Test("unload clears coordinator-backed cache state", .timeLimit(.minutes(1)))
+    /// The per-test budget includes waiting on the global serialized-MLX
+    /// lock; under full-suite parallelism that queue can exceed five minutes.
+    @Test("unload clears coordinator-backed cache state", .timeLimit(.minutes(10)))
     func unloadClearsCoordinatorBackedCacheState() async throws {
         guard runtimeTestsEnabled, let modelPath = testModelPath else {
             return

@@ -33,8 +33,13 @@ bundles and all three Gemma 4 IT bundles (`Phi-4-mini-reasoning-MLX-4bit`,
 `gemma-4-31b-it-4bit`, `gemma-4-e4b-it-4bit`) were removed from disk and
 the matrix after production logs showed no real non-test use; historical
 tables below still record them. `RecursiveSI/flint-int4` was also removed
-from disk on 2026-12-04 (it was never a matrix target). The smallest
-remaining matrix row is `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`.
+from disk on 2026-12-04 (it was never a matrix target). The same day
+`mlx-community/LFM2.5-24B-A2B-OptiQ-4bit` left the matrix and disk after
+logs showed no real non-test use; `mlx-community/Qwen3-4B-Instruct-2507-4bit`
+and the unwired `z-lab/Qwen3.6-27B-DFlash` sidecar were also removed (the
+`Qwen3.6-27B-4bit` target remains). Historical tables below still record
+LFM. The smallest remaining matrix row is
+`prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`.
 `ornith-ai/Ornith-1.5-35B-A3B-MLX` is also excluded from the default matrix,
 for host capacity rather than compatibility: it declares the upstream-supported
 `qwen3_5_moe` architecture and loads and prefills normally (TTFT ~5 s), but the
@@ -60,7 +65,6 @@ in v0.9.6.
 
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `mlx-community/Inkling-2-Mini-4bit`
-- `mlx-community/LFM2.5-24B-A2B-OptiQ-4bit`
 - `mlx-community/Qwen3.6-35B-A3B-4bit`
 - `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit`
 - `mlx-community/Qwen3.6-27B-4bit`
@@ -69,11 +73,13 @@ in v0.9.6.
 - `prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit`
 
 The DFlash drafter is not an independently runnable benchmark target. DFlash
-and DDTree are validated by the dedicated live speculative-decoding integration
+and DDTree were validated by the dedicated live speculative-decoding integration
 test and targeted benchmarks using `mlx-community/Qwen3.6-27B-4bit` and
-`z-lab/Qwen3.6-27B-DFlash`. That official DFlash pair is now on disk. Qwen 3.8
-DFlash 2 still exists on Hugging Face and is not a supported local runtime path
-yet. The local copies (`mlx-community/Qwen3.8-27B-DFlash2-4bit`, the `-b4` and
+`z-lab/Qwen3.6-27B-DFlash`. The 4-bit target remains on disk; the official
+`z-lab/Qwen3.6-27B-DFlash` sidecar was removed on 2026-12-04 (it was never
+wired in production `draftModelPaths`). Re-download it before running those
+draft benches. Qwen 3.8 DFlash 2 still exists on Hugging Face and is not a
+supported local runtime path yet. The local copies (`mlx-community/Qwen3.8-27B-DFlash2-4bit`, the `-b4` and
 `-badlayer` variants, `z-lab/Qwen3.8-27B-DFlash2`, and
 `arbora-anon/arbora-qwen3.8-27b-drafter`) were removed from disk on 2026-12-04
 and must not be added to the matrix.

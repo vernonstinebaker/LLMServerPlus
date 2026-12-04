@@ -1647,7 +1647,8 @@ size (crashes with compiled staged verify); verify prefetch pipelining.
 Loose-end sweep (2026-09-13, post-activation): DFlash v1 and DDTree
 through the HTTP server CRASH the process (MLX precondition,
 MLXArray.swift:332, no message — reprefill runtime on Qwen3.6-27B-4bit +
-z-lab/Qwen3.6-27B-DFlash at trained width 16). GATED OFF: the resolver
+z-lab/Qwen3.6-27B-DFlash at trained width 16; that sidecar left disk on
+2026-12-04, so reproduce only after re-downloading it). GATED OFF: the resolver
 now admits only `.dflash2` past the vision gate; v1/ddtree requests fall
 back to plain decode (prior safe behavior). Two follow-ups when
 revisited: (a) debug the v1 reprefill crash — probe cycle narrowed it to
@@ -3990,7 +3991,9 @@ returned `reloaded`; `/log?limit=2` newest-first with `nextCursor`,
 Live MLX safety matrix on the same 5802 process: greedy AR on Phi-mini;
 streaming client cancel after the first bytes; DFlash and DDTree on
 `mlx-community/Qwen3.6-27B-4bit` + `z-lab/Qwen3.6-27B-DFlash` (`block_size`
-16) with `activeDraftStrategy` `dflash`/`ddtree` and no fallback; MTP on
+16) with `activeDraftStrategy` `dflash`/`ddtree` and no fallback (the
+official DFlash sidecar was later removed from disk on 2026-12-04; the
+4-bit target remains); MTP on
 `mlx-community/Qwen3.8-27B-4bit` + `Qwen3.8-27B-MTP-4bit` with strategy
 `mtp`; `POST /v1/models/unload` returned both 27B ids; cache
 `invalidations=3`, `availability=authoritative`. Idle eviction remains covered

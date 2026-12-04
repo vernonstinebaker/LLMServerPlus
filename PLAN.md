@@ -121,6 +121,28 @@ Production vs HEAD:
   `results/2026-11-07-lfm-serving-validation.txt`. Prior:
   `2026-11-07-v0.8.6-*` and `2026-11-07-v0.8.5-*`.
 
+**BLOCKED: v0.9.10 candidate (2026-12-04).** The fork lane carries the
+`0570424` merge (`0287d9b`, fork gate 1133/0; package gates green), but the
+live Xcode gate fails in two distinct ways after the merge:
+
+- **Parallel**: per-test time budgets include global serialized-MLX lock
+  queue wait; the suite now starves one GPU test per run (timeout rotates:
+  unload/coordinator → compiled multi-slot decode → SessionCacheLiveTests)
+  even with 10-minute limits. Raising limits only moves the victim.
+- **Serial (`--no-parallel`)**: 10 real issues in live server tests —
+  `xcode built server supports three-turn session reuse` fails decoding a
+  server error missing `id`, and tool-session/cached-token/stateless-tool
+  tests time out. These passed on v0.9.9, so the merged engine breaks the
+  live serving/session-reuse path.
+- Suspects: #858 `KVCacheStart`/deferred caches interacting with the app's
+  SessionCache/carried-lane restore, #837 drafter registration, and the
+  #854/#863 compiled swiGLU traces adding per-load compile cost.
+- Disposition: **production stays v0.9.9 (`17b001f`)**; pin uncommitted and
+  reverted; lane `0287d9b` remains pushed for the investigation branch.
+  Next: reproduce one live session-reuse test against the merged build,
+  sample the server process, fix (app-side if SessionCache restore, else
+  fork-side), then complete the gate and release.
+
 **Queued: next lane advance (pending trigger).** Trigger: **#819
 (Qwen3.8-Flash-Next MTP drafter) merged upstream**. On that day, bundle
 everything outstanding into one lane advance instead of piecemeal merges:
@@ -5601,6 +5623,33 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-04 — upstream watch (manual; automation skipped Dec 04 06:00)
+
+- `ml-explore/mlx-swift-lm` `main`: **+7 since yesterday** (`0e4e170` →
+  `0570424`) — merged onto the fork lane (`0287d9b`; fork gate 1133/0)
+  but **NOT pinned/shipped: the v0.9.10 candidate is blocked** on live
+  server-test regressions (see the blocked-release note below): #825
+  speculative sampling correctness, #854/#863 compiled swiGLU kernels,
+  #858 explicit `KVCacheStart` (**which let us drop the #704 revert —
+  upstream's own `Qwen3PrefillLogitsTests` now pass**), #837 drafters
+  self-register, #717 TurboQuant fused SDPA prefill, #827 VLM KV reuse,
+  #864 logprobs, #867 audio, #853 tests.
+- **#819 (Flash-Next MTP drafter) still OPEN** — batching stack
+  (#775/#776/#777/#785) also still open. `mlx-swift`: no tag past `0.33.0`.
+- **Qwen4-35B-A3B**: mlx-community published `Qwen4-35B-A3B-{3,4,6}bit`,
+  `-text` variants, and `oQ{3,4,6}e-mtp` OptiQ+MTP conversions today.
+  Downloaded `Qwen4-35B-A3B-4bit` (30 GB, 7 shards); **load fails —
+  `Unsupported model type: qwen4_moe`** (no Swift port; upstream registers
+  only `qwen4_exp`; mlx-lm Python has no qwen4_moe module either). Staged
+  on disk, excluded from the matrix; re-add when a port lands
+  (`results/2026-12-04-qwen4-load-attempt.txt`).
+- **Host model library slim-down** (model management, 2026-12-04):
+  removed Phi-4-mini, Phi-4-reasoning-plus, LFM2.5-24B, gemma-4-12B/31b/
+  e4b, flint-int4. Matrix rescoped to the 8 survivors (GLM-4.7, Inkling,
+  Nemotron-3.5, Qwen3.6-27B, Qwen3.6-35B-A3B, Qwen3.8-27B, Bonsai-2-9B,
+  Bonsai-2.5-27B); Gemma4 live probe now skips when its checkpoint is
+  absent.
+
 ### 2026-12-03 — upstream watch (manual; automation skipped Dec 03 06:00)
 
 - `ml-explore/mlx-swift-lm` `main`: **+4 past our absorbed base**
@@ -6731,6 +6780,17 @@ periphery scan
   assignment — if it ever flips to the default, undeclared calls would be
   suppressed again; the fork test documents the expectation but cannot
   guard the app line.
+- **Full-suite GPU contention after lane #863 (2026-12-04)**: two
+  serialized-lock live tests (`unload clears coordinator-backed cache
+  state`, `two batched Metal requests complete with compiled multi-slot
+  decode`) exceed their 60 s / 180 s limits **only under full-suite
+  parallelism** — ~435 s waits each, twice roughly simultaneously —
+  while passing alone (1.6 s / 2.5 s) and paired (1.9 s / 3.7 s).
+  Suspect the merge's compiled-swiGLU traces (#854/#863) stretching Metal
+  compile contention under many concurrent model loads; time limits
+  raised (5 min / 10 min) for the v0.9.10 gate. Follow-up: investigate
+  the compile contention (upstream issue candidate if it reproduces on
+  their suite), then restore tighter limits.
 - **LFM2.5-24B-A2B reasoning surfacing after upstream #846 (probe
   2026-12-02, v0.9.8)**: the model serves, but its thinking arrives in
   `content` with `reasoning_content` empty (reasoning_chars=0,
@@ -6738,16 +6798,12 @@ periphery scan
   reasoning model upstream; check whether the app's chat-conventions
   registration (model-type keyed) surfaces it — if not, align the
   registration or the template's reasoning tags.
-- **Upstream #704 excluded (2026-12-02, reverted on lane `3506454`)**:
-  upstream tip `d8b2841` ("Start quantized KV caches at token 0 when the
-  model declares its head dim") **adds its own two
-  `Qwen3PrefillLogitsTests` cases and they fail against its own code**
-  (reproduced on pure upstream; the tests do not exist at `f38d0d6`, where
-  the suite is green). The lane carries an explicit revert (19 files,
-  −340/+60) so the gate and the pin stay aligned; the rest of the +8
-  batch is absorbed. Exit: re-apply the revert-of-revert (or advance past
-  #704) once upstream fixes it. **Follow-up: report upstream** — their
-  merged tip fails its own new tests.
+- **~~Upstream #704 excluded~~ — CLOSED 2026-12-04, adopted wholesale**:
+  #858's explicit `KVCacheStart` redesign superseded the broken token-0
+  mechanism; on the merged tree both previously-failing
+  `Qwen3PrefillLogitsTests` pass, the lane revert was dropped in the
+  v0.9.10 advance, and `VarianceNormalizedKVCache` is back (upstream
+  evolved it). No upstream issue needed.
 - **~~Upstream bug found by our fork gate (2026-12-01)~~ — CLOSED
   2026-12-02, absorbed upstream**: #834 dropped `preamble` from
   `Checkpoints.copy(from:to:)` (upstream test

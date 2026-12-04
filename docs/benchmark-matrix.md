@@ -63,6 +63,17 @@ fork-side fixes — `BatchArraysCache` sized by `stateSlotCount` (Inkling's
 `swift-jinja` ≥ 3.0 (#85) for the template's `tojson(separators=…)` — both
 in v0.9.6.
 
+**Library slim-down (2026-12-04, host model management, not
+compatibility).** Removed from disk: Phi-4-mini-reasoning,
+Phi-4-reasoning-plus, LFM2.5-24B-A2B-OptiQ, gemma-4-12B-it-8bit,
+gemma-4-31b-it-4bit, gemma-4-e4b-it-4bit, and flint-int4. The matrix below
+is the surviving set of 8. `mlx-community/Qwen4-35B-A3B-4bit` (installed
+2026-12-04, 30 GB) is on disk but **excluded**: its `qwen4_moe`
+architecture has no Swift or Python runtime yet — a live probe on the
+merged v0.9.10 build returns `Unsupported model type: qwen4_moe`
+(`results/2026-12-04-qwen4-load-attempt.txt`). Re-add when a `qwen4_moe`
+port lands and a live load succeeds.
+
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `mlx-community/Inkling-2-Mini-4bit`
 - `mlx-community/Qwen3.6-35B-A3B-4bit`

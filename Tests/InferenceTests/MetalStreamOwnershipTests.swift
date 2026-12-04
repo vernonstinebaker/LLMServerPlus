@@ -53,8 +53,11 @@ struct MetalStreamOwnershipTests {
     }
 
     @Test(
+        // Full-suite parallelism can stretch this test to several minutes
+        // through Metal compiled-trace compile contention (#863 in the lane);
+        // solo and paired runs finish in ~2-4 s.
         "two batched Metal requests complete with compiled multi-slot decode",
-        .timeLimit(.minutes(3))
+        .timeLimit(.minutes(10))
     )
     func concurrentRequestsCompleteWithCompiledMultiSlotDecode() async throws {
         guard

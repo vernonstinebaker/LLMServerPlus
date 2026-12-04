@@ -6780,14 +6780,19 @@ periphery scan
   assignment — if it ever flips to the default, undeclared calls would be
   suppressed again; the fork test documents the expectation but cannot
   guard the app line.
-- **Extreme model-load latency observed on the merged build
-  (2026-12-04)**: GLM-4.7-6bit took **240 s to first token** (normally
-  ~3-5 s), Inkling 32 s, Nemotron 96 s on a clean isolated server. This is
-  the user-visible face of the compile-contention blocking the v0.9.10
-  candidate: per-load Metal compiled-trace cost after the #854/#863
-  swiGLU-kernel work, not a deadlock. The bench matrix needs TIMEOUT=600
-  minimum on this build. Production (v0.9.9) loads normally (Bonsai-9B
-  first-token 1.9 s). Part of the v0.9.10 blocker, not a separate issue.
+- **Extreme model-load latency observed (2026-12-04)**: GLM-4.7-6bit
+  took **240 s to first token** (normally ~3-5 s), Inkling 32 s, Nemotron
+  96 s on a clean isolated server. **Root cause is NOT the merge — it is
+  my own test setup**: the production app supervisor had been relaunched
+  before the matrix (`open LLMServerPlusUI.app`), so two MLX servers shared
+  the GPU and the 32 GB wired budget; with `maxCachedModels: 1`, each
+  cross-model request evicted and reloaded weights, giving eviction/reload
+  churn per turn. Once production was stopped (documented convention), the
+  same binary served GLM normally and the 8-model matrix completed
+  24/24 turns. **Retract the earlier compiled-trace-contention framing for
+  this measurement** — the surviving matrix on v0.9.9 is not evidence
+  about the merged build either way.
+
 - **Full-suite GPU contention after lane #863 (2026-12-04)**: two
   serialized-lock live tests (`unload clears coordinator-backed cache
   state`, `two batched Metal requests complete with compiled multi-slot

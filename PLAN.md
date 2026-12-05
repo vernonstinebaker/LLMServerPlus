@@ -5623,6 +5623,36 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-05 — upstream watch (manual; automation skipped Dec 05 06:00)
+
+- `ml-explore/mlx-swift-lm` `main`: **+7 past the last recorded baseline**
+  (`0570424` → `d8d2de2`, landed 2026-12-04/05). Queued for the next lane
+  advance (trigger still #819, but see #843/#707 below — worth an early
+  advance).
+- **#843 asynchronous tool calling** (`d8d2de2`) — runs tool calls while
+  the model writes the step; the biggest agentic-serving change upstream
+  has shipped. Evaluate at the advance: requires app-side wiring to
+  benefit (async dispatch in our MCP loop), and may interact with the
+  Phase 53/57 rejection channel.
+- **#707 recovery: an unclosed reasoning span that opens on a tool call
+  dispatches it** (`1a1c979`) — **overlaps our unsubmitted Phase 53
+  reasoning-span doctrine PR directly**. Check whether upstream #707
+  supersedes/conflicts with our scanner delta before submitting PR #2;
+  verify our live captures against the merged behavior.
+- **#868 Inkling 2 drafter self-registers** (`5be3fec`) — speculative
+  drafter support for Inkling; pairs with our Inkling serving work.
+- **#861 MTP: preserve chunked prompt prefill when target aggregates
+  drafter features** (`4ca1bf6`) — our native Qwen 3.8 MTP path; verify
+  with the standard speculation probes after the advance.
+- **#713 reversible component and session cache eviction** (`96eb212`) —
+  CacheCoordinator/session-cache relevance.
+- **#794 GPT-OSS attention sinks with quantized KV** (`ebc444c`) — kv_bits
+  users; **#665 Qwen3-VL text+image embeddings** (`18713a4`) — embeddings
+  feature.
+- **#819 (Flash-Next MTP drafter) still OPEN** — trigger not reached;
+  batching stack (#775/#776/#777/#785) still open. `mlx-swift`: still no
+  tag past `0.33.0`.
+
 ### 2026-12-04 — upstream watch (manual; automation skipped Dec 04 06:00)
 
 - `ml-explore/mlx-swift-lm` `main`: **+7 since yesterday** (`0e4e170` →

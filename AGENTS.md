@@ -220,8 +220,8 @@ The current local inference dependencies are:
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `3506454ddd6872fd4126e641ad59e4246b406567` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-12-02; history:
+  `ca5ea68b05d58425a5e2f441a812718c375425cf` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-12-05; history:
   `b626ef60` = upstream `c8dabc6` merge 2026-11-06, `a23dac4` =
   `splitAlongBatch` stacked-state fix, `1e4bd74` = upstream `4ab2679` LFM
   merge 2026-11-07, `5540eea` = upstream `ca661dc` (+17) merge 2026-11-14 —
@@ -264,10 +264,22 @@ The current local inference dependencies are:
   (fork capture helper + upstream per-layer-type masks). **The #834
   preamble divergence was deleted this merge — upstream #848 (`3d8891a`)
   restored `Checkpoints.copy`'s preamble slot**,
-  `3506454` = **explicit revert of upstream #704** (its own new
-  `Qwen3PrefillLogitsTests` fail on its own code; reproduced on pure
-  upstream, tests absent at `f38d0d6`) — the lane excludes the broken tip
-  commit and keeps the rest of the +8; previous pin `94f64b8`),
+  `3506454` = explicit revert of upstream #704 (2026-12-02; **dropped
+  2026-12-05** — #858's `KVCacheStart` supersedes it, see `0287d9b`),
+  `0287d9b` = upstream `0570424` (+7) merge 2026-12-04 — #825 spec
+  sampling, #854/#863 compiled swiGLU, #858 `KVCacheStart` (drops the
+  #704 exclusion; tests green), #837 drafters self-register, #717
+  TurboQuant prefill, #827 VLM KV reuse, #864/#867/#853; unions in
+  Qwen35/Qwen3 (fork stash/capture + upstream lengths/kvCacheStart);
+  stacked-state helpers restored after a take-theirs wipe; Mamba2
+  vestigial `throws` dropped,
+  `ca5ea68` = upstream `d8d2de2` (+7) merge 2026-12-05 — **#843 async
+  tool calling** (`ToolDispatchOptions`: whenWritten/concurrent/
+  prefillResult; unioned with our `authorization` field), #707
+  reasoning-span recovery (overlaps our unsubmitted PR2 — re-diff before
+  submitting), #868 Inkling drafter self-registers, #861 MTP chunked
+  prefill, #713 reversible session-cache eviction, #794 GPT-OSS
+  quantized-KV sinks, #665 Qwen3-VL embeddings; previous pin `94f64b8`),
   paired with mlx-swift **0.33.0** (`7ede4fd`). The `4ab2679` merge base
   (2026-11-06) brought — everything from the previous merge bases
   `f5b0677` and `c8dabc6` (reasoning streaming #563, absolute-cache-offset
@@ -306,10 +318,7 @@ The current local inference dependencies are:
   2026-12-01 via an LLMChat report, fixed `ae7b7d0`, test `94f64b8`);
   a batched `BatchRotatingKVCache` would restore B>1 batching and is the
   exit for the serialization half; exit for all of it: upstream's own batch
-  engine, if it ever arrives; **temp upstream exclusion** — upstream #704
-  (quantized-KV token-0 start) is reverted on the lane (`3506454`; its own
-  new tests fail on its own code — follow-up: report upstream; exit:
-  revert-of-revert once fixed); the Qwen3VL
+  engine, if it ever arrives; the Qwen3VL
   text-only mask drop was **absorbed by upstream #700**, merged
   2026-10-15 — lane `fdb6440` reverted the local patch); **temp shims** —
   the `BatchCompile` `@unchecked Sendable` bridges (until upstream
@@ -318,14 +327,17 @@ The current local inference dependencies are:
   `layers_block_type` fix (#712, upstream is a superset), the
   `TextOnlyContinuationStateReplayable` marker (2026-10-30 — #728's
   absolute-offset masks subsume it; the hard-asserted live Qwen session
-  probe passes without it), and the #834 preamble-copy carriage
+  probe passes without it), the #834 preamble-copy carriage
   (2026-12-02 — upstream #848 `3d8891a` restored `preamble` in
   `Checkpoints.copy(from:to:)`; the merge resolved to upstream's identical
-  line and the divergence note was deleted). Native Qwen 3.8
+  line and the divergence note was deleted), and the #704 exclusion
+  (2026-12-05 — upstream #858's `KVCacheStart` superseded the broken
+  token-0 mechanism; both previously-failing `Qwen3PrefillLogitsTests`
+  pass on the merged tree). Native Qwen 3.8
   MTP remains the supported speculative path; DFlash 2 remains
   requestable via `draft_strategy: dflash2`. Fork gate:
   `xcodebuild test -scheme mlx-swift-lm-Package -destination 'platform=macOS' -skipPackagePluginValidation`
-  — 1133 tests, **0 failures** as of `3506454` (lane tip `250ef39` is test-only) (2026-12-01; plus 1683
+  — 1236 tests, **0 failures** as of `ca5ea68` (2026-12-05; plus 1683
   Swift Testing tests, only the known TF32 flake class, passing in
   isolation; the last known
   baseline failure,

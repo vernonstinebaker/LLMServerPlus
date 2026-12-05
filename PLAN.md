@@ -70,8 +70,8 @@ see the Phase 55 Flint-enablement entry):
 Production vs HEAD:
 
 - Deployed `/Applications` menu-bar app is **v0.9.10** from tag `v0.9.10`
-  (`TAG-SHA`, deployed 2026-12-05) — bundle identity **`2026-12-05` (build
-  `TAG-SHA`)**, Apple Development signed, not notarized. Rollback backup:
+  (`1db8fa1`, deployed 2026-12-05) — bundle identity **`2026-12-05` (build
+  `1db8fa1`)**, Apple Development signed, not notarized. Rollback backup:
   `/Applications/LLMServerPlusUI.app.bak-v0.9.9`. v0.9.10 is the lane
   advance to `ca5ea68` (upstream `0570424` + `d8d2de2`, +14) — #843 async
   tool calling (ToolDispatchOptions; app wiring follow-up), #707
@@ -80,7 +80,10 @@ Production vs HEAD:
   compiled swiGLU, #858 KVCacheStart (drops the #704 exclusion), #837,
   #717, #713, #827, #794, #665, #864/#867/#853. Gates: fork 1236/0,
   package exit 0, lint/format/periphery 0, live gate exit 0
-  (381+13 tests). The "v0.9.10 blocker" was three layers of environment +
+  (381+13 tests), release matrix 8/8 models 24/24 turns 0 failures
+  (`results/2026-12-05-v0.9.10-survivors-matrix-c1`; no attributable
+  regression vs the v0.9.9 rerun, Qwen-family +7–16% consistent with
+  compiled swiGLU). The "v0.9.10 blocker" was three layers of environment +
   one real cause: live tests hard-coded the deleted Phi-4-mini model —
   fixed by substituting Bonsai-2-9B (`docs/releases/v0.9.10.md`).
 - Isolated work: use **5803+** with a separate config dir. Shut test

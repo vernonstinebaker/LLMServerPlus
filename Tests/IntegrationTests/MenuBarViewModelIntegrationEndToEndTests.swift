@@ -243,7 +243,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
 
         try await viewModel.upsertProvider(
             name: "xiaome",
-            baseURL: "https://token-plan-cn.xiaomimimo.com/v1",
+            baseURL: "https://api.example.com/v1",
             apiKey: "test-key",
             env: [:],
             enabled: true
@@ -280,7 +280,7 @@ struct MenuBarViewModelIntegrationEndToEndTests {
         do {
             try await viewModel.upsertProvider(
                 name: "xiaome",
-                baseURL: "https://token-plan-cn.xiaomimimo.com/v1",
+                baseURL: "https://api.example.com/v1",
                 apiKey: "test-key",
                 env: [:],
                 enabled: true

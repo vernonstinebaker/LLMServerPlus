@@ -374,7 +374,7 @@ Validation ladder (each gates the next): unit (done) → lossless smoke
 (greedy string equality vs plain iterator on Qwen3.8-27B — the correctness
 gate) → bench b4 first on `mlx-community/Qwen3.8-27B-DFlash2-4bit` +
 `mlx-community/Qwen3.8-27B-4bit` (the target remains at
-`/Volumes/EnvoyUltra/models/`; the DFlash 2 drafter bundles, including
+`/path/to/models/`; the DFlash 2 drafter bundles, including
 this 4-bit id, the `-b4`/`-badlayer` variants, `z-lab/Qwen3.8-27B-DFlash2`,
 and `arbora-anon/arbora-qwen3.8-27b-drafter`, were removed from disk on
 2026-12-04) → optional parity/probe goldens.

@@ -13,7 +13,7 @@ deterministic fixtures the Swift spike test compares against:
 
 Usage:
   .prism-venv/bin/python Scripts/prism-reference/generate_reference.py \
-      --pack /Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit
+      --pack /path/to/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit
 """
 
 import argparse

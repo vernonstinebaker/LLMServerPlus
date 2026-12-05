@@ -795,7 +795,7 @@ exited 0) — if it recurs, trace the #551 progress-promise code.
 
 ## Coverage audit run: 2026-11-07-gapfill-35b-bonsai27b (largest-runnable + Phase 54 port)
 
-Size-coverage audit of the matrix against host capacity (a Mac: M4 Pro,
+Size-coverage audit of the matrix against host capacity (the build host: M4 Pro,
 64 GB, 32 GB wired) closed the two gaps at the extremes. Release binary
 (v0.8.7 archive, `63658fd`), isolated 5802, standard protocol. Artifact:
 `results/2026-11-07-gapfill-35b-bonsai27b-c1-c1` — 2/2 models, 6/6 turns,

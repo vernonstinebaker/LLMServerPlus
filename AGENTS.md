@@ -157,8 +157,8 @@ Scripts/xcode-mlx.sh build
 Scripts/xcode-mlx.sh test                  # MLX-backed package tests
 Scripts/xcode-mlx.sh test-ui               # noninteractive macOS settings/view tests
 Scripts/xcode-mlx.sh test-ui-interactive   # native macOS UI automation (takes desktop focus)
-Scripts/xcode-mlx.sh run serve --port 5801 --models-dir /Volumes/EnvoyUltra/models --expose
-Scripts/xcode-mlx.sh run serve --port 5802 --models-dir /Volumes/EnvoyUltra/models  # test instance
+Scripts/xcode-mlx.sh run serve --port 5801 --models-dir /path/to/models --expose
+Scripts/xcode-mlx.sh run serve --port 5802 --models-dir /path/to/models  # test instance
 ```
 
 ## Multiple Server Instances
@@ -167,7 +167,7 @@ Scripts/xcode-mlx.sh run serve --port 5802 --models-dir /Volumes/EnvoyUltra/mode
 
 ```bash
 # Long-running primary (reads ~/.llmserverplus/config.json)
-llmserverplus serve --port 5801 --models-dir /Volumes/EnvoyUltra/models --expose &
+llmserverplus serve --port 5801 --models-dir /path/to/models --expose &
 
 # Ephemeral test instance (isolated config dir)
 LLMSERVERPLUS_CONFIG_DIR=/tmp/llmtest llmserverplus serve --port 5802 &

@@ -37,7 +37,7 @@ final class LLMServerPlusUITests: XCTestCase {
               "name": "lightpanda-mcp",
               "enabled": true,
               "transport": "stdio",
-              "command": "/Users/user/bin/lightpanda-mcp",
+              "command": "~/bin/lightpanda-mcp",
               "arguments": ["mcp"],
               "environment": {},
               "headers": {},
@@ -172,7 +172,7 @@ final class LLMServerPlusUITests: XCTestCase {
 
         XCTAssertTrue(nameField.waitForExistence(timeout: 3))
         XCTAssertEqual(nameField.value as? String, "lightpanda-mcp")
-        XCTAssertEqual(commandField.value as? String, "/Users/user/bin/lightpanda-mcp")
+        XCTAssertEqual(commandField.value as? String, "~/bin/lightpanda-mcp")
         XCTAssertEqual(toolPrefixField.value as? String, "lightpanda_mcp")
     }
 

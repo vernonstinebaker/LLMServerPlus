@@ -36,7 +36,7 @@ struct MCPIntegrationTests {
     }
 
     private var playwrightURL: String {
-        ProcessInfo.processInfo.environment["LLMSERVERPLUS_MCP_PLAYWRIGHT_URL"] ?? "http://a Mac:8931/mcp"
+        ProcessInfo.processInfo.environment["LLMSERVERPLUS_MCP_PLAYWRIGHT_URL"] ?? "http://localhost:8931/mcp"
     }
 
     @Test("http mcp endpoints list and call tools")

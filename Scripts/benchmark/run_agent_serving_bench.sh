@@ -3,7 +3,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PORT="${PORT:-5802}"
-MODELS_DIR="${MODELS_DIR:-/Volumes/EnvoyUltra/models}"
+MODELS_DIR="${MODELS_DIR:-/path/to/models}"
 WIRED_MB="${WIRED_MB:-32768}"
 DATE_TAG="${DATE_TAG:-$(date +%Y-%m-%d)}"
 CONFIG_DIR="${CONFIG_DIR:-/tmp/llmtest-agent-preset-${DATE_TAG}}"

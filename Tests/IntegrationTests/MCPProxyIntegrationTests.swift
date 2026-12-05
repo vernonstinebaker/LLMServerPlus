@@ -674,7 +674,7 @@ struct MCPProxyIntegrationTests {
 
     @Test("MCP proxy accepts a remote Host header when the server is exposed")
     func proxyAcceptsRemoteHostHeaderWhenExposed() async throws {
-        // Reproduces the 15t-over-Tailscale topology: the server is exposed
+        // Reproduces the remote-client-over-Tailscale topology: the server is exposed
         // (mcpAllowedHosts == ["*"], matching listenHost == "0.0.0.0") and the
         // client sends a Host header addressed to the server's Tailscale IP.
         // The MCP Streamable-HTTP proxy must not reject it with 421.
@@ -699,8 +699,8 @@ struct MCPProxyIntegrationTests {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        // The Host header a remote Tailscale client would send to a Mac:5801.
-        request.setValue("192.0.2.10:5801", forHTTPHeaderField: "Host")
+        // The Host header a remote Tailscale client would send to the host:5801.
+        request.setValue("198.51.100.10:5801", forHTTPHeaderField: "Host")
         request.httpBody = try JSONSerialization.data(withJSONObject: body)
         let (data, response) = try await URLSession.shared.data(for: request)
 

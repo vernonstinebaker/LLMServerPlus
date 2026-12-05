@@ -60,7 +60,7 @@ struct ServerConfigTests {
             allowedOrigins: ["https://example.com"],
             trustLoopback: false,
             mcpEnabled: true,
-            mcpServers: [.init(name: "playwright", transport: .streamableHTTP, url: "http://a Mac:8931/mcp")]
+            mcpServers: [.init(name: "playwright", transport: .streamableHTTP, url: "http://localhost:8931/mcp")]
         )
         #expect(config.port == 8080)
         #expect(config.modelsDirectory == "/custom/path")
@@ -99,7 +99,7 @@ struct ServerConfigTests {
             allowedOrigins: ["*"],
             trustLoopback: true,
             mcpEnabled: true,
-            mcpServers: [.init(name: "webdav", transport: .stdio, command: "/Users/user/bin/webdav-mcp")],
+            mcpServers: [.init(name: "webdav", transport: .stdio, command: "~/bin/webdav-mcp")],
             maxConcurrentInferenceSlots: 4,
             maxInferenceQueueDepth: 20,
             localTopP: 0.85,
@@ -113,7 +113,7 @@ struct ServerConfigTests {
                 discoveryEnabled: true,
                 trustMode: .allowlist,
                 allowedPeerFingerprints: ["peer-a"],
-                staticPeers: [.init(host: "10.0.0.2", port: 7000)]
+                staticPeers: [.init(host: "192.0.2.2", port: 7000)]
             )
         )
         let data = try JSONCoding.encode(config)
@@ -136,7 +136,7 @@ struct ServerConfigTests {
         #expect(decoded.distributedInference.discoveryEnabled == true)
         #expect(decoded.distributedInference.trustMode == .allowlist)
         #expect(decoded.distributedInference.allowedPeerFingerprints == ["peer-a"])
-        #expect(decoded.distributedInference.staticPeers == [.init(host: "10.0.0.2", port: 7000)])
+        #expect(decoded.distributedInference.staticPeers == [.init(host: "192.0.2.2", port: 7000)])
     }
 
     @Test("with() returns new instance with changed values")

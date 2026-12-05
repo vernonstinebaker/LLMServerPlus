@@ -18,7 +18,7 @@ struct LiveInferenceIntegrationTests {
             return explicit
         }
 
-        let derivedDataBinary = "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.deriveddata-current/Build/Products/Debug/llmserverplus"
+        let derivedDataBinary = "/path/to/llmserverplus/.deriveddata-current/Build/Products/Debug/llmserverplus"
         return FileManager.default.fileExists(atPath: derivedDataBinary) ? derivedDataBinary : nil
     }
 
@@ -31,20 +31,20 @@ struct LiveInferenceIntegrationTests {
             return explicit
         }
 
-        let derivedDataFrameworks = "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.deriveddata-current/Build/Products/Debug"
+        let derivedDataFrameworks = "/path/to/llmserverplus/.deriveddata-current/Build/Products/Debug"
         return FileManager.default.fileExists(atPath: derivedDataFrameworks) ? derivedDataFrameworks : nil
     }
 
     private var swiftPMExecutablePath: String? {
         let candidates = [
-            "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.build/debug/llmserverplus",
-            "/Volumes/EnvoyUltra/Programming/Swift/llmserverplus/.build/arm64-apple-macosx/debug/llmserverplus"
+            "/path/to/llmserverplus/.build/debug/llmserverplus",
+            "/path/to/llmserverplus/.build/arm64-apple-macosx/debug/llmserverplus"
         ]
         return candidates.first(where: { FileManager.default.fileExists(atPath: $0) })
     }
 
     private var modelsDirectory: String {
-        ProcessInfo.processInfo.environment["LLM_MODELS_DIR"] ?? "/Volumes/EnvoyUltra/models"
+        ProcessInfo.processInfo.environment["LLM_MODELS_DIR"] ?? "/path/to/models"
     }
 
     private var liveToolTranscriptEnabled: Bool {

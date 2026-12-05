@@ -12,12 +12,12 @@ struct SessionCacheLiveTests {
 
     private var phiModelPath: String {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_SESSION_MODEL_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
+            ?? "/path/to/models/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
     }
 
     private var qwenModelPath: String {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_SESSION_QWEN_MODEL_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/mlx-community/Qwen3.8-27B-4bit"
+            ?? "/path/to/models/mlx-community/Qwen3.8-27B-4bit"
     }
 
     @Test("a repeated session id reuses the previous turn's KV prefix", .timeLimit(.minutes(10)))

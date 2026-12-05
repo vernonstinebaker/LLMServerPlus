@@ -27,10 +27,10 @@ struct MCPServiceTests {
                 .init(
                     name: "webdav",
                     transport: .stdio,
-                    command: "/Users/user/bin/webdav-mcp",
-                    environment: ["WEBDAV_URL": "http://orangepi:8080/remote.php/dav/files/bot"]
+                    command: "~/bin/webdav-mcp",
+                    environment: ["WEBDAV_URL": "http://your-webdav.example:8080/remote.php/dav/files/user"]
                 ),
-                .init(name: "playwright", transport: .streamableHTTP, url: "http://a Mac:8931/mcp")
+                .init(name: "playwright", transport: .streamableHTTP, url: "http://localhost:8931/mcp")
             ]
         )
 
@@ -251,7 +251,7 @@ struct MCPServiceTests {
         let server = MCPServerConfig(
             name: "lightpanda-legacy",
             transport: .stdio,
-            command: "/Users/user/bin/lightpanda-mcp mcp",
+            command: "~/bin/lightpanda-mcp mcp",
             autoConnect: true
         )
         let manager = MCPServiceManager(configuredServers: [server])
@@ -679,7 +679,7 @@ struct MCPServiceTests {
         // OriginValidator, so a Tailscale/remote Host header must be rejected with 421.
         let manager = MCPServiceManager(configuredServers: [])
 
-        let response = try await postInitialize(via: manager, host: "192.0.2.10:5801")
+        let response = try await postInitialize(via: manager, host: "198.51.100.10:5801")
 
         let resp = try #require(response)
         #expect(resp.statusCode == 421)
@@ -713,7 +713,7 @@ struct MCPServiceTests {
         // the same Tailscale Host header now reaches the proxy successfully.
         let manager = MCPServiceManager(configuredServers: [], mcpAllowedHosts: ["*"])
 
-        let response = try await postInitialize(via: manager, host: "192.0.2.10:5801")
+        let response = try await postInitialize(via: manager, host: "198.51.100.10:5801")
 
         let resp = try #require(response)
         #expect(resp.statusCode == 200)
@@ -725,7 +725,7 @@ struct MCPServiceTests {
 
     /// Builds and POSTs an MCP `initialize` request through `handleProxyRequest`
     /// with the given `Host` header. This mirrors the real `/mcp` flow
-    /// exercised by remote MCP clients (e.g. the 15t nullclaw over Tailscale).
+    /// exercised by remote MCP clients (e.g. a remote client over Tailscale).
     private func postInitialize(
         via manager: MCPServiceManager,
         host: String

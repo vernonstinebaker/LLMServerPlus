@@ -11,22 +11,22 @@ struct MLXSpeculativeDecodingIntegrationTests {
 
     private var targetModelPath: String {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_SPECULATIVE_TARGET_MODEL_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/mlx-community/Qwen3.6-27B-4bit"
+            ?? "/path/to/models/mlx-community/Qwen3.6-27B-4bit"
     }
 
     private var drafterModelPath: String {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_DFLASH_DRAFTER_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/z-lab/Qwen3.6-27B-DFlash"
+            ?? "/path/to/models/z-lab/Qwen3.6-27B-DFlash"
     }
 
     private var mtpTargetModelPath: String {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MTP_TARGET_MODEL_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/mlx-community/Qwen3.8-27B-4bit"
+            ?? "/path/to/models/mlx-community/Qwen3.8-27B-4bit"
     }
 
     private var mtpDrafterModelPath: String {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_MTP_DRAFTER_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/mlx-community/Qwen3.8-27B-MTP-4bit"
+            ?? "/path/to/models/mlx-community/Qwen3.8-27B-MTP-4bit"
     }
 
     @Test("DFlash and DDTree generate through MLXGenerationBackend", .timeLimit(.minutes(10)))

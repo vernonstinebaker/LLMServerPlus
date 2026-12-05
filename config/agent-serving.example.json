@@ -1,6 +1,6 @@
 {
   "port": 5801,
-  "modelsDirectory": "/Volumes/EnvoyUltra/models",
+  "modelsDirectory": "/path/to/models",
   "localWiredLimitMB": 32768,
   "runtimeProfile": "agent",
   "speculativeDecodingProfile": "mtp",

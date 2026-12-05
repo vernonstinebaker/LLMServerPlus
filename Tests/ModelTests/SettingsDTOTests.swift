@@ -107,7 +107,7 @@ struct SettingsDTOTests {
             discoveryEnabled: true,
             trustMode: .allowlist,
             allowedPeerFingerprints: ["peer-a"],
-            staticPeers: [.init(host: "10.0.0.2", port: 7000)]
+            staticPeers: [.init(host: "192.0.2.2", port: 7000)]
         )
         let config = ServerConfig(distributedInference: distributed)
         let dto = SettingsDTO(from: config)
@@ -189,7 +189,7 @@ struct SettingsDTOTests {
             discoveryEnabled: true,
             trustMode: .allowlist,
             allowedPeerFingerprints: ["peer-a"],
-            staticPeers: [.init(host: "10.0.0.2", port: 7000)]
+            staticPeers: [.init(host: "192.0.2.2", port: 7000)]
         )
         var patch = SettingsPatchDTO()
         patch.distributedInference = distributed

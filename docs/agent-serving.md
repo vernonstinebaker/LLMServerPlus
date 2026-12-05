@@ -17,7 +17,7 @@ cp config/agent-serving.example.json ~/.llmserverplus/config.json
 ```
 
 2. Set `modelsDirectory` to your local MLX model root (for example
-   `/Volumes/EnvoyUltra/models`).
+   `/path/to/models`).
 
 3. For Qwen 3.8-27B, ensure both models are on disk:
 
@@ -29,7 +29,7 @@ cp config/agent-serving.example.json ~/.llmserverplus/config.json
 ```bash
 Scripts/xcode-mlx.sh run --release serve \
   --port 5801 \
-  --models-dir /Volumes/EnvoyUltra/models \
+  --models-dir /path/to/models \
   --wired-limit 32768
 ```
 
@@ -125,7 +125,7 @@ Isolated test instance (port 5802):
 ```bash
 LLMSERVERPLUS_CONFIG_DIR=/tmp/llmtest-agent \
   Scripts/xcode-mlx.sh run --release serve --port 5802 \
-  --models-dir /Volumes/EnvoyUltra/models --wired-limit 32768 &
+  --models-dir /path/to/models --wired-limit 32768 &
 
 BENCHMARK_PRESET=agent \
 LLMSP_BASE=http://127.0.0.1:5802 \

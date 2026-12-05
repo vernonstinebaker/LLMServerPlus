@@ -36,7 +36,7 @@ LLMServerPlus ships as two independent binaries:
 
 LLMServerPlus automatically handles certain model format differences:
 
-**Gemma 4 unified models**: Gemma 4 bundles with `model_type: "gemma4_unified"`, including `gemma-4-12B-it-8bit` and `gemma-4-12B-it-bf16`, are supported by the reconciled vMLX pin. Both variants have loaded and completed local benchmark runs. Older benchmark records that list them as unsupported remain historical context only. The on-disk Gemma 4 IT bundles (`gemma-4-12B-it-8bit`, `gemma-4-31b-it-4bit`, `gemma-4-e4b-it-4bit`) were removed from this host on 2026-12-04; the architecture support remains.
+**Gemma 4 unified models**: Gemma 4 bundles with `model_type: "gemma4_unified"`, including `gemma-4-12B-it-8bit` and `gemma-4-12B-it-bf16`, are supported by the reconciled vMLX pin. Both variants have loaded and completed local benchmark runs. Older benchmark records that list them as unsupported remain historical context only. Architecture support remains even when specific on-disk bundles are not present.
 
 **Muse Glimmer and Nemotron Lightning**: `mlx-community/Muse-Glimmer-30B-4bit` and `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` have both completed live local generation. Muse Glimmer is detected as a VLM and its Onyx/ATEM protocol correctly separates framed reasoning and response text in the batch runtime. Nemotron Lightning supports its `layers_block_type` configuration and ignores its unused `mtp.*` prediction head during load.
 
@@ -44,7 +44,7 @@ The server also auto-detects vision models from `processor_config.json` (in addi
 
 **Prism ternary packs** (e.g. `prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`): registered under `prism_hadamard_qwen35`. Weights carry a Hadamard-rotated basis and require a manifest-driven activation transform at load; the server applies it and refuses to load any pack whose manifest fails fail-safe validation. The pack ships a vision tower but is served through the text path (vision routing requires a future VLM registration pass — Phase 54.6 in `PLAN.md`).
 
-**Flint models** (e.g. `RecursiveSI/flint-int4`): registered as `flint`. The Flint architecture ships in the bundled `vmlx-swift-lm`, but the fork does not register it in `LLMTypeRegistry`, so LLMServerPlus registers it at load time in `Sources/Inference/FlintModelRegistration.swift`. Delete that file when the fork registers `flint` itself. Flint also needs mixed-precision quantization: every weight in the published int4 bundle is 4-bit/64 except `model.embed_tokens`, which is 8-bit/64 affine, so the bundle's `config.json` carries `quantization."model.embed_tokens": {"bits": 8, "group_size": 64}`. Without that entry the loader builds a 4-bit embedding and rejects the checkpoint's 8-bit tensor with a `Mismatched parameter model.embed_tokens.weight ... shape` error. The on-disk `RecursiveSI/flint-int4` bundle was removed from this host on 2026-12-04; the architecture support remains.
+**Flint models** (e.g. `RecursiveSI/flint-int4`): registered as `flint`. The Flint architecture ships in the bundled `vmlx-swift-lm`, but the fork does not register it in `LLMTypeRegistry`, so LLMServerPlus registers it at load time in `Sources/Inference/FlintModelRegistration.swift`. Delete that file when the fork registers `flint` itself. Flint also needs mixed-precision quantization: every weight in the published int4 bundle is 4-bit/64 except `model.embed_tokens`, which is 8-bit/64 affine, so the bundle's `config.json` carries `quantization."model.embed_tokens": {"bits": 8, "group_size": 64}`. Without that entry the loader builds a 4-bit embedding and rejects the checkpoint's 8-bit tensor with a `Mismatched parameter model.embed_tokens.weight ... shape` error. Architecture support remains even when a specific on-disk Flint bundle is not present.
 
 **Supported local model types** (as of the bundled `vmlx-swift-lm`):
 
@@ -70,7 +70,7 @@ The important restriction is narrower: LLMServerPlus should not be used as a dir
 Build from source:
 
 ```bash
-git clone https://github.com/anomalyco/llmserverplus
+git clone https://github.com/vernonstinebaker/LLMServerPlus.git
 cd llmserverplus
 swift build -c release
 ```
@@ -124,7 +124,7 @@ Use this split:
 - `Scripts/xcode-mlx.sh test-ui` for macOS UI tests
 
 `Scripts/xcode-mlx.sh test` uses
-`/Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`
+`/path/to/models/prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`
 for its live two-request Metal test (the previous Phi-4-mini default was
 removed from disk on 2026-12-04). Set `LLM_MODELS_DIR` to use another model
 root, or `LLMSERVERPLUS_TEST_MODEL_PATH` to select an exact model directory.
@@ -153,7 +153,7 @@ Each `llmserverplus serve` process is fully independent. Run any number of insta
 
 ```bash
 # Long-running primary
-llmserverplus serve --port 5801 --models-dir /Volumes/EnvoyUltra/models --expose &
+llmserverplus serve --port 5801 --models-dir /path/to/models --expose &
 
 # Ephemeral test instance with isolated config
 LLMSERVERPLUS_CONFIG_DIR=/tmp/llmtest llmserverplus serve --port 5802 &
@@ -199,20 +199,20 @@ LLMServerPlus can connect to external MCP servers so their tools are surfaced th
 
 ### MCP Hub
 
-`llmserverplus` can also act as a small MCP hub for remote clients on the same VPN or Tailscale network.
+`llmserverplus` can also act as a small MCP hub for remote clients on the same private network.
 
 - Host role: connect to local stdio or remote streamable HTTP MCP servers, aggregate their tools, and expose them over HTTP
 - Remote client role: initialize against the host, list host tools, and invoke them through the hub
 - MCP transport endpoint: `/mcp`
 - Current `GET /mcp` behavior: the hub does not offer an SSE stream and returns `405 Method Not Allowed`
 
-This setup assumes network transport security is handled externally by your VPN or Tailscale deployment. If `authToken` is configured, remote clients must also send `Authorization: Bearer <token>`.
+This setup assumes network transport security is handled externally by your VPN or private network. If `authToken` is configured, remote clients must also send `Authorization: Bearer <token>`.
 
 ### Remote Client Setup
 
 Typical host plus remote-client flow:
 
-1. Start `llmserverplus` on the host with a reachable VPN or Tailscale address.
+1. Start `llmserverplus` on the host with a reachable private-network address.
 2. Configure one or more MCP servers on the host.
 3. Open `llmservercontrol` on iPhone, iPad, or another Mac and point it at the host URL.
 4. If the host has `authToken` configured, enter the same bearer token in `llmservercontrol` Settings.
@@ -227,32 +227,32 @@ Recommended host launch example:
 ```bash
 swift run llmserverplus serve \
   --port 5801 \
-  --models-dir /Volumes/EnvoyUltra/models \
+  --models-dir /path/to/models \
   --expose
 ```
 
 Recommended remote-client settings example:
 
-- Server URL: `http://<tailscale-hostname-or-ip>:5801`
-- Auth token: recommended even over VPN/Tailscale; if the host config uses `authToken`, remote clients must send the same bearer token
+- Server URL: `http://<hostname-or-ip>:5801`
+- Auth token: recommended even over a private network; if the host config uses `authToken`, remote clients must send the same bearer token
 
 Known MVP limitations:
 
 - Remote MCP transport is `POST /mcp`. `GET` and `DELETE /mcp` return `405 Method Not Allowed` because the stateless hub does not offer SSE or session termination.
 - Tool search is lexical ranking only.
 - The mobile client currently focuses on simple string-argument forms generated from the tool schema.
-- Network security is expected to come from VPN or Tailscale unless you add your own reverse proxy or TLS termination.
+- Network security is expected to come from your private network unless you add your own reverse proxy or TLS termination.
 
 Host-side note for app-bundled stdio MCP servers:
 
 - If an MCP stdio `command` points inside a macOS `.app` bundle, `llmserverplus` now prelaunches that app bundle before starting the configured MCP binary.
 - This is intended for generic app-bundled MCP servers, not just `iMCP`.
-- For `iMCP`, the companion `iMCP.app` still provides the Bonjour-advertised service that `imcp-server` expects. The host now launches it automatically on cold start when the configured command is `/Users/user/bin/iMCP.app/Contents/MacOS/imcp-server`.
+- For `iMCP`, the companion `iMCP.app` still provides the Bonjour-advertised service that `imcp-server` expects. The host now launches it automatically on cold start when the configured command points at `iMCP.app/Contents/MacOS/imcp-server`.
 
 Example host-native MCP workflow with `iMCP`:
 
-1. Configure `iMCP` on the host with `command` set to `/Users/user/bin/iMCP.app/Contents/MacOS/imcp-server`.
-2. Start `llmserverplus` on a Tailscale-reachable address.
+1. Configure `iMCP` on the host with `command` set to the path of `imcp-server` inside `iMCP.app`.
+2. Start `llmserverplus` on a privately reachable address.
 3. In `llmservercontrol`, set the host URL and bearer token.
 4. Search for host-native tools such as reminders, calendars, maps, or weather in the MCP tab.
 5. Open the tool detail and invoke it remotely through the host.
@@ -260,12 +260,12 @@ Example host-native MCP workflow with `iMCP`:
 For stdio servers, store the executable path in `command` and pass each CLI token separately in `arguments` rather than packing a shell string.
 
 ```bash
-llmserverplus mcp add-stdio webdav ~/bin/webdav-mcp \
-  --env WEBDAV_URL=http://orangepi:8080/remote.php/dav/files/bot/ \
-  --env WEBDAV_USERNAME=bot \
-  --env WEBDAV_PASSWORD=bot
+llmserverplus mcp add-stdio webdav /path/to/webdav-mcp \
+  --env WEBDAV_URL=http://your-webdav.example:8080/remote.php/dav/files/user/ \
+  --env WEBDAV_USERNAME=your-username \
+  --env WEBDAV_PASSWORD=your-password
 
-llmserverplus mcp add-http playwright http://a Mac:8931/mcp
+llmserverplus mcp add-http playwright http://127.0.0.1:8931/mcp
 
 llmserverplus mcp servers
 llmserverplus mcp remove webdav
@@ -457,6 +457,6 @@ renders it as `2026-10-23 (build <commit>)`.
 - `docs/releases/v0.5.4.md`
 - `docs/releases/v0.5.3.md`
 
-## License
+## License and support
 
-[MIT](LICENSE.md)
+This project is licensed under the MIT License (see LICENSE.md). The software is provided "as is", without warranty of any kind, including merchantability or fitness for a particular purpose. There is no guarantee of ongoing development, maintenance, or support.

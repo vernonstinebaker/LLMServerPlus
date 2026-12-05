@@ -56,7 +56,7 @@ Inference log archive: `~/.llmserverplus/inference-log.jsonl`
 Each `serve` process binds its own port and is fully independent. To isolate configs use `LLMSERVERPLUS_CONFIG_DIR`:
 
 ```bash
-llmserverplus serve --port 5801 --models-dir /Volumes/models --expose &
+llmserverplus serve --port 5801 --models-dir /path/to/models --expose &
 LLMSERVERPLUS_CONFIG_DIR=/tmp/llmtest llmserverplus serve --port 5802 &
 ```
 
@@ -682,7 +682,7 @@ Accept: application/json
 The MCP Streamable-HTTP transport validates the request `Host` header to prevent DNS-rebinding attacks. The accepted `Host` patterns are controlled by the `mcp_allowed_hosts` config field:
 
 - **Unset (default):** derived from `listenHost`. A loopback-bound server (`127.0.0.1`) accepts only `localhost`/`127.0.0.1`/`[::1]` Hosts; a server bound to `0.0.0.0` (started with `--expose`) accepts any `Host`. This matches the HTTP server's own exposed posture, so remote clients (e.g. an agent connecting over a tailnet) work without extra configuration.
-- **Set to an explicit list:** each entry is a host pattern in the swift-sdk's format — `host:port` for an exact port, or `host:*` for any port. Example: `["192.0.2.10:*", "127.0.0.1:*"]`.
+- **Set to an explicit list:** each entry is a host pattern in the swift-sdk's format — `host:port` for an exact port, or `host:*` for any port. Example: `["198.51.100.10:*", "127.0.0.1:*"]`.
 - **Sentinel `["*"]`:** disables Host validation entirely (equivalent to the HTTP layer being exposed). Use only when the server is intentionally reachable from untrusted networks and the Host header is not a meaningful trust signal.
 
 A request whose `Host` header does not match is rejected with `421 Misdirected Request` and a JSON-RPC error body (`"Misdirected Request: Host header not allowed"`).

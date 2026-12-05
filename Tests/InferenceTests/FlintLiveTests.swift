@@ -11,7 +11,7 @@ struct FlintLiveTests {
 
     private var modelPath: String {
         ProcessInfo.processInfo.environment["LLMSERVERPLUS_TEST_FLINT_MODEL_PATH"]
-            ?? "/Volumes/EnvoyUltra/models/RecursiveSI/flint-int4"
+            ?? "/path/to/models/RecursiveSI/flint-int4"
     }
 
     private var modelReady: Bool {

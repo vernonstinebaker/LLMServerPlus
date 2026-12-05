@@ -232,7 +232,7 @@ public final actor MCPServiceManager: MCPService {
     /// The swift-sdk's `StatelessHTTPServerTransport()` default enforces
     /// `OriginValidator.localhost()`, which rejects any `Host` header that isn't
     /// `localhost`/`127.0.0.1`/`[::1]` with HTTP 421. That breaks remote MCP clients
-    /// (e.g. a nullclaw instance connecting over Tailscale) even when the HTTP server
+    /// (e.g. a remote client connecting over Tailscale) even when the HTTP server
     /// is intentionally exposed (`--expose` / `listenHost == "0.0.0.0"`).
     ///
     /// - Parameter allowedHosts: Host patterns in the swift-sdk's format

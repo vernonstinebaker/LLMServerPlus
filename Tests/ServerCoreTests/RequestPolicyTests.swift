@@ -124,7 +124,7 @@ struct RequestPolicyTests {
     func authDoesNotTrustNonLoopback() throws {
         var head = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/v1/models")
         head.headers.add(name: "Authorization", value: "Bearer wrong")
-        let address = try SocketAddress(ipAddress: "192.168.1.5", port: 8080)
+        let address = try SocketAddress(ipAddress: "192.0.2.1", port: 8080)
 
         let error = RequestPolicy.authError(
             for: head,

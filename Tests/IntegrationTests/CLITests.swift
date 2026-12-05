@@ -96,11 +96,11 @@ struct CLITests {
         )
         #expect(
             CLI.parse([
-                "llmserverplus", "mcp", "add-http", "playwright", "http://a Mac:8931/mcp",
+                "llmserverplus", "mcp", "add-http", "playwright", "http://localhost:8931/mcp",
                 "--header", "Authorization: Bearer token"
             ]) == .mcpAddHTTP(
                 name: "playwright",
-                url: "http://a Mac:8931/mcp",
+                url: "http://localhost:8931/mcp",
                 headers: ["Authorization": "Bearer token"]
             )
         )
@@ -219,14 +219,14 @@ struct CLITests {
     func parseStressCommandOptions() {
         let command = CLI.parse([
             "llmserverplus", "stress",
-            "--models-dir", "/Volumes/EnvoyUltra/models",
+            "--models-dir", "/path/to/models",
             "--cooldown", "3.5",
             "mlx-community/Qwen3.6-27B-4bit",
             "mlx-community/gemma-4-12B-it-8bit"
         ])
 
         #expect(command == .stress(
-            modelsDir: "/Volumes/EnvoyUltra/models",
+            modelsDir: "/path/to/models",
             models: ["mlx-community/Qwen3.6-27B-4bit", "mlx-community/gemma-4-12B-it-8bit"],
             cooldownSeconds: 3.5
         ))

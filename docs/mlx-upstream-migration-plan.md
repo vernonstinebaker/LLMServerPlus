@@ -698,7 +698,7 @@ periphery scan
 - Jinja revision: `7d0b8880ef8e567dd4e0089f8b99fb354129017c`
 - Transformers revision: `2fa33e1f5e7131a7fc64c28e6d161dcec0d24820`
 - Live model identifier: `lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`
-- Live test result: `MetalStreamOwnershipTests` passed the two-request Metal test in 2.741 seconds using `/Volumes/EnvoyUltra/models/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`.
+- Live test result: `MetalStreamOwnershipTests` passed the two-request Metal test in 2.741 seconds using `/path/to/models/lmstudio-community/Phi-4-mini-reasoning-MLX-4bit`.
 - `Scripts/xcode-mlx.sh test` passed all 10 live-inference integration tests.
 - 2026-08-09: after the test harness began supplying the documented model path,
   `Scripts/xcode-mlx.sh test --filter MetalStreamOwnershipTests` completed the
@@ -829,7 +829,7 @@ make the dependency graph explainable, and retain a safe rollback path.
 ### 2026-11-21: Inkling 2 Mini (`inkling2_loop`)
 
 - Installed `mlx-community/Inkling-2-Mini-4bit` at
-  `/Volumes/EnvoyUltra/models/mlx-community/Inkling-2-Mini-4bit/` (flat layout,
+  `/path/to/models/mlx-community/Inkling-2-Mini-4bit/` (flat layout,
   17.3 GB, 4 shards, byte-size verified against the hub).
 - **Not a serving or matrix target.** The pinned vMLX fork and upstream
   `ml-explore/mlx-swift-lm` main (through 2026-11-20) register no creator for

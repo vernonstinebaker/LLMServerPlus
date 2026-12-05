@@ -270,7 +270,7 @@ struct MenuBarViewModelTests {
     @Test("saved config is loaded into editable directory field")
     func savedModelsDirectoryLoadsIntoEditableField() {
         let store = InMemoryAppStateStore(
-            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "/Users/user/MLXModels"),
+            config: ServerConfig(port: ServerConfig.defaultPort, modelsDirectory: "~/MLXModels"),
             launchState: .init(hasCompletedOnboarding: true)
         )
         let viewModel = MenuBarViewModel(
@@ -279,7 +279,7 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        #expect(viewModel.editableConfig.modelsDirectory == "/Users/user/MLXModels")
+        #expect(viewModel.editableConfig.modelsDirectory == "~/MLXModels")
     }
 
     @Test("configured MCP servers report as unknown until diagnostics run")
@@ -326,7 +326,7 @@ struct MenuBarViewModelTests {
                 MCPServerConfig(
                     name: "lightpanda-mcp",
                     transport: .stdio,
-                    command: "/Users/user/bin/lightpanda-mcp",
+                    command: "~/bin/lightpanda-mcp",
                     arguments: ["mcp"]
                 )
             ]
@@ -347,7 +347,7 @@ struct MenuBarViewModelTests {
                 MCPServerConfig(
                     name: "lightpanda-mcp",
                     transport: .stdio,
-                    command: "/Users/user/bin/lightpanda-mcp"
+                    command: "~/bin/lightpanda-mcp"
                 )
             ]
         )
@@ -407,7 +407,7 @@ struct MenuBarViewModelTests {
                 MCPServerConfig(
                     name: "lightpanda-mcp",
                     transport: .stdio,
-                    command: "/Users/user/bin/lightpanda-mcp",
+                    command: "~/bin/lightpanda-mcp",
                     arguments: ["mcp"]
                 )
             ]

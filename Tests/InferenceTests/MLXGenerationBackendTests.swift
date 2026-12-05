@@ -384,7 +384,7 @@ struct MLXGenerationBackendTests {
             return
         }
 
-        let modelPath = "/Volumes/EnvoyUltra/models/mlx-community/gemma-4-12B-it-8bit"
+        let modelPath = "/path/to/models/mlx-community/gemma-4-12B-it-8bit"
         guard FileManager.default.fileExists(atPath: modelPath) else {
             // The checkpoint is host model-management state: skip when the
             // library slim-down removes it rather than failing the gate.

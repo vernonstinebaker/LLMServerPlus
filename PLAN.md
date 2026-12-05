@@ -24,7 +24,7 @@ The product remains a focused macOS local-model server and management app:
 Last audited: 2026-11-06 (pre-Phase 57 upstream re-audit + lane advance; see
 the Phase 56 section's 2026-11-06 note).
 
-Current branch: `main`, tracking `orangepi/main`. Last commit: `155bc97`
+Current branch: `main`, tracking `origin/main`. Last commit: `155bc97`
 (Release-signing fix on the v0.8.4 line, tag `e3a3172`); the working tree is
 clean. The Phase 54 Prism material, the Xcode-project migration, and the doc
 edits called out in earlier audits are all committed.
@@ -615,7 +615,7 @@ and informative about memory fit — without multi-root scaffolding or
 download support.
 
 Scope decision: the user keeps all models in one directory
-(`/Volumes/EnvoyUltra/models`) and manages downloads externally. Multi-root,
+(`/path/to/models`) and manages downloads externally. Multi-root,
 HF cache discovery, source/root identity, and model download are out of
 scope. This phase focuses on correctness and transparency within a single
 serving root.
@@ -1550,12 +1550,12 @@ production 5801.**
 2. Isolated config:
    `export LLMSERVERPLUS_CONFIG_DIR=/tmp/llmserverplus-mlxfast-5802`
 3. Copy or write a minimal config: `port` 5802, `modelsDirectory`
-   `/Volumes/EnvoyUltra/models`, `speculativeDecodingProfile` `mtp`,
+   `/path/to/models`, `speculativeDecodingProfile` `mtp`,
    `speculativeBlockSize` 4, `localWiredLimitMB` 32768,
    `maxConcurrentInferenceSlots` 1,
    `draftModelPaths` mapping Qwen 3.8 4-bit → MTP-4bit (or omit mapping
    if Phase 26 finds a BF16 sidecar).
-4. Start: `Scripts/xcode-mlx.sh run --release serve --port 5802 --models-dir /Volumes/EnvoyUltra/models --wired-limit 32768`
+4. Start: `Scripts/xcode-mlx.sh run --release serve --port 5802 --models-dir /path/to/models --wired-limit 32768`
    Wait until `/v1/models` lists `mlx-community/Qwen3.8-27B-4bit`.
 5. Serial baseline:
    `LLMSP_BASE=http://127.0.0.1:5802 MODELS=mlx-community/Qwen3.8-27B-4bit Scripts/benchmark/run_decode_bench.sh`
@@ -4087,7 +4087,7 @@ app's timeout behavior.
 - [x] The repository has deterministic regression tests for the stream/client
   contract and KV-limit rejection, plus a reproducible live Qwen command.
 - [x] Full quality/live/release gates, deployment validation, commit, and push
-  are recorded. Commit `f2a5651` is pushed to `orangepi/main`; the installed
+  are recorded. Commit `f2a5651` is pushed to `origin/main`; the installed
   signed Release bundle reports build `ede468f`.
 
 ### Follow-up outside this repository
@@ -4805,7 +4805,7 @@ silently.
 ### Step 0 — reproduce before changing anything (blocking)
 
 - Serve a tool-capable local model (Qwen3.5/3.8 4-bit first, then one GLM-4.x
-  and one Nemotron row if present in `/Volumes/EnvoyUltra/models`).
+  and one Nemotron row if present in `/path/to/models`).
 - Send a production-client-shaped streaming request that includes `tools`, and capture
   the raw SSE plus the `~/.llmserverplus/request-log.jsonl` rows.
 - Per model, record: `finish_reason` (`tool_calls` vs `stop`), whether any
@@ -4955,7 +4955,7 @@ check out `c61cdcb` or pin `ad14bda`.
 
 ### Exact repository state
 
-- LLMServerPlus checkout: `/Volumes/EnvoyUltra/Programming/Swift/llmserverplus`
+- LLMServerPlus checkout: `/path/to/llmserverplus`
   is at `c61cdcb Record vMLX compatibility regressions`. Uncommitted files:
   `Package.swift`, `Package.resolved` (vMLX pin
   `ad14bda38b2b36c76565610d5ebcf09bcf121bc8`), `PLAN.md`, and
@@ -5157,7 +5157,7 @@ speculative-decoding interaction.
 ### References and pins
 
 - Pack: `hf://prism-ml/Ternary-Bonsai-2-27B-mlx-2bit` → local
-  `/Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`
+  `/path/to/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`
   (8.60 GB; text 7.67 GB + FP16 vision tower 0.92 GB).
 - Reference runtime (Apache-2.0, ships in the pack): `runtime/artifact.py`
   (MLX-pack text entry), `runtime/vision_artifact.py`, `runtime/codec.py`,
@@ -5276,7 +5276,7 @@ speculative-decoding interaction.
 ```bash
 # Pack (once):
 hf download prism-ml/Ternary-Bonsai-2-27B-mlx-2bit \
-  --local-dir /Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit
+  --local-dir /path/to/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit
 
 # Python reference env (once):
 python3 -m venv .prism-venv
@@ -5285,11 +5285,11 @@ python3 -m venv .prism-venv
 
 # Reference fixtures:
 .prism-venv/bin/python Scripts/prism-reference/generate_reference.py \
-  --pack /Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit
+  --pack /path/to/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit
 
 # Swift spike (live-gated):
 LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS=1 \
-LLMSERVERPLUS_TEST_PRISM_PACK_PATH=/Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit \
+LLMSERVERPLUS_TEST_PRISM_PACK_PATH=/path/to/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit \
 swift test --filter PrismHadamardSpikeTests
 ```
 
@@ -5308,7 +5308,7 @@ entry point. Verify artifacts exist before redoing work (pack dir, `.ref/`,
   `hadamardTransform` (Ops.swift:1649), `quantizedMatmul`, `dequantized`.
   Next: start pack download, then 54.1.
 - **2026-09-18 (opencode): 54.1 COMPLETE — SPIKE GREEN.**
-  - Pack downloaded to `/Volumes/EnvoyUltra/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`
+  - Pack downloaded to `/path/to/models/prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`
     (8.0 GiB on disk). `.prism-venv` built with the pinned reference stack.
   - Contract facts learned (must carry into 54.2+):
     (a) the published pack is **schema v2** and `runtime/artifact.py`
@@ -5559,7 +5559,7 @@ App pin moves to `36de524` and the app is rebuilt/redeployed as date version
   `MLXGenerationBackend.loadContainerForURL(_:isVLM:)`. Exit: delete that file
   and the call when the fork registers `flint` itself.
 - **Discovery:** `knownLLMTypes` now contains `flint`.
-- **Model data.** `/Volumes/EnvoyUltra/models/RecursiveSI/flint-int4/config.json`
+- **Model data.** `/path/to/models/RecursiveSI/flint-int4/config.json`
   carries `quantization."model.embed_tokens": {"bits": 8, "group_size": 64}`;
   the upstream original is kept as `config.json.orig`. Every other tensor in the
   bundle is 4-bit/64 affine, but `model.embed_tokens` is 8-bit/64 (bias/scale
@@ -6081,7 +6081,7 @@ osaurus-era `feature/*`/`fix/*` quarry branches — were tagged
   referencing `dflash2-foundation` or `2026-09-upstream-sync`) now
   resolve to their `archive/*` tags; the entries are left as-recorded.
 
-App repo: local/remote branches reduced to `main` (+ `orangepi/main`).
+App repo: local/remote branches reduced to `main` (+ `origin/main`).
 The merged `vds/phase55-upstream` worktree was removed (clean);
 `llmserverplus-stream-repro` was retained (uncommitted work). New policy
 in AGENTS.md "Branch hygiene": never delete the current pin lane or any
@@ -6294,7 +6294,7 @@ Run before writing any local code. The checkout currently has only a local
 mirror as `origin`; add the real upstream if the network allows:
 
 ```bash
-cd /Volumes/EnvoyUltra/Programming/Swift/llmserverplus
+cd /path/to/llmserverplus
 git -C .build/checkouts/vmlx-swift-lm remote -v
 # If no https://github.com/ml-explore/mlx-swift-lm.git remote exists:
 git -C .build/checkouts/vmlx-swift-lm remote add upstream https://github.com/ml-explore/mlx-swift-lm.git

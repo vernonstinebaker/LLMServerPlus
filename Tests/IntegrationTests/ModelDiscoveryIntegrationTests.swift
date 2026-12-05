@@ -6,7 +6,7 @@ import Testing
 struct ModelDiscoveryIntegrationTests {
     private static var modelsPath: String {
         ProcessInfo.processInfo.environment["LLM_MODELS_DIR"]
-            ?? "/Volumes/EnvoyUltra/models"
+            ?? "/path/to/models"
     }
 
     private static var hasModels: Bool {

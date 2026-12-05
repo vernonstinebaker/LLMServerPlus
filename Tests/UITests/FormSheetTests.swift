@@ -29,7 +29,7 @@ struct MCPServerFormSheetTests {
             name: "lightpanda-mcp",
             enabled: true,
             transport: .stdio,
-            command: "/Users/user/bin/lightpanda-mcp",
+            command: "~/bin/lightpanda-mcp",
             arguments: ["mcp"],
             toolPrefix: "lightpanda_mcp"
         )
@@ -63,7 +63,7 @@ struct MCPServerFormSheetTests {
             name: "lightpanda-mcp",
             enabled: true,
             transport: .stdio,
-            command: "/Users/user/bin/lightpanda-mcp",
+            command: "~/bin/lightpanda-mcp",
             arguments: ["mcp"],
             toolPrefix: "lightpanda_mcp"
         )

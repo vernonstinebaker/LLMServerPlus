@@ -257,8 +257,8 @@ public enum CLI {
       llmserverplus providers
       llmserverplus provider test openai
       llmserverplus provider remove openai
-      llmserverplus mcp add-stdio webdav /Users/user/bin/webdav-mcp --env WEBDAV_URL=http://orangepi:8080/remote.php/dav/files/bot --env WEBDAV_USERNAME=bot --env WEBDAV_PASSWORD=bot
-      llmserverplus mcp add-http playwright http://a Mac:8931/mcp
+      llmserverplus mcp add-stdio webdav ~/bin/webdav-mcp --env WEBDAV_URL=http://your-webdav.example:8080/remote.php/dav/files/user --env WEBDAV_USERNAME=your-username --env WEBDAV_PASSWORD=your-password
+      llmserverplus mcp add-http playwright http://localhost:8931/mcp
       llmserverplus mcp servers
 
     Model Access:

@@ -102,7 +102,7 @@ For live MLX inference, use the Xcode build path described in `README.md`.
 **Date:** 2026-04-07  
 **Git commit:** `53dc2acd9ca40335993d367f73d110c8db6f9b1e`  
 **Hardware:** Apple M4 Pro, 64 GB unified memory  
-**Server config:** port 5801, models dir `/Volumes/EnvoyUltra/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`
+**Server config:** port 5801, models dir `/path/to/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`
 
 ### Session-reuse baseline (`prompt_profile=default`)
 
@@ -330,7 +330,7 @@ Wired-memory takeaway:
 **Git commit:** `f2ed9fc40397efab5f3bae95374e7dd335a03dee`  
 **Build path:** Xcode-built binary at `.build-xcode/Build/Products/Debug/llmserverplus`  
 **Hardware:** Apple M4 Pro, 64 GB unified memory  
-**Server config:** port 5802, models dir `/Volumes/EnvoyUltra/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`, `localWiredLimitMB=4096`, `maxInferenceQueueDepth=10`
+**Server config:** port 5802, models dir `/path/to/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`, `localWiredLimitMB=4096`, `maxInferenceQueueDepth=10`
 
 Purpose:
 
@@ -392,7 +392,7 @@ Session-reuse (`prompt_profile=default`):
 **Git commit:** `5427acac53109d2743924ece0c7a88a8e3e1b33f`  
 **Build path:** Xcode-built production binary at `.build-xcode/Build/Products/Debug/llmserverplus` with `PackageFrameworks` on `DYLD_FRAMEWORK_PATH`  
 **Hardware:** Apple M4 Pro, 64 GB unified memory  
-**Server config:** port 5801, models dir `/Volumes/EnvoyUltra/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`, `localWiredLimitMB=4096`
+**Server config:** port 5801, models dir `/path/to/models`, `maxConcurrentInferenceSlots=3`, `maxCachedModels=2`, `modelIdleTimeoutSeconds=600`, `localWiredLimitMB=4096`
 
 Artifacts to use for this rerun:
 

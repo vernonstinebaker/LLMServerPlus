@@ -96,7 +96,7 @@ swift_test_safe() {
 }
 
 live_test_model_path() {
-  local models_directory="${LLM_MODELS_DIR:-/Volumes/EnvoyUltra/models}"
+  local models_directory="${LLM_MODELS_DIR:-/path/to/models}"
   printf '%s\n' "${LLMSERVERPLUS_TEST_MODEL_PATH:-$models_directory/prism-ml/Ternary-Bonsai-2-9B-mlx-2bit}"
 }
 
@@ -130,7 +130,7 @@ Usage:
   Scripts/xcode-mlx.sh test-ui-interactive [--release]
 
 The test command uses prism-ml/Ternary-Bonsai-2-9B-mlx-2bit under
-LLM_MODELS_DIR (default: /Volumes/EnvoyUltra/models). Override the exact model
+LLM_MODELS_DIR (default: /path/to/models). Override the exact model
 path with LLMSERVERPLUS_TEST_MODEL_PATH.
 EOF
 }

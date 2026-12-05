@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 PORT="${PORT:-5802}"
 MODEL="${MODEL:-mlx-community/Qwen3.8-27B-4bit}"
-MODELS_DIR="${MODELS_DIR:-/Volumes/EnvoyUltra/models}"
+MODELS_DIR="${MODELS_DIR:-/path/to/models}"
 WIRED_MB="${WIRED_MB:-32768}"
 DATE_TAG="${DATE_TAG:-$(date +%Y-%m-%d)}"
 RUN_ID="${RUN_ID:-disk-cache-restart}"

@@ -8,7 +8,7 @@ import Tokenizers
 private let qwen38MTPSidecar: URL = {
     let modelsDirectory = URL(
         filePath: ProcessInfo.processInfo.environment["LLM_MODELS_DIR"]
-            ?? "/Volumes/EnvoyUltra/models"
+            ?? "/path/to/models"
     )
     return modelsDirectory.appending(path: "mlx-community/Qwen3.8-27B-MTP-4bit")
 }()

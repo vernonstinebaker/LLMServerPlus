@@ -11,7 +11,7 @@ struct MCPServerCardTests {
         let server = MCPServerConfig(
             name: "lightpanda-mcp",
             transport: .stdio,
-            command: "/Users/user/bin/lightpanda-mcp"
+            command: "~/bin/lightpanda-mcp"
         )
         let diagnostic = MCPServerDiagnostic(
             name: "lightpanda-mcp",

@@ -5645,6 +5645,17 @@ the corresponding local divergence is deleted in the same change.
   only `qwen4_exp`; mlx-lm Python has no qwen4_moe module either). Staged
   on disk, excluded from the matrix; re-add when a port lands
   (`results/2026-12-04-qwen4-load-attempt.txt`).
+  **2026-12-05 recheck**: upstream `main` is still at `d8d2de2` (our pin).
+  The port exists only as **draft PR #870** (`aleroot`, "Add Qwen4 MoE
+  (Qwen4-35B-A3B)", opened 12-04, +6793 lines, CI green but unmerged;
+  `qwen4_moe` LLM+VLM, shares the `Qwen4Exp` backbone, includes MTP
+  drafters for both targets). The same-day alternative #871 (`jsflax`)
+  was closed unmerged. Adoption gate for the lane: wait for #870 to merge
+  (upstream preference — do not pin a draft), then bump **swift-jinja
+  past `cf4b7a9`** (#118 "Accept block tag names as variable names",
+  merged 2026-12-05): Qwen4's chat template uses `{% for call in ... %}`,
+  which our resolved `3104efd` (2026-11-17) cannot parse. Re-run the
+  load probe on the real checkpoint before re-adding to the matrix.
 - **Host model library slim-down** (model management, 2026-12-04):
   removed Phi-4-mini, Phi-4-reasoning-plus, LFM2.5-24B, gemma-4-12B/31b/
   e4b, flint-int4. Matrix rescoped to the 8 survivors (GLM-4.7, Inkling,

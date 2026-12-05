@@ -20,7 +20,7 @@ let package = Package(
         .package(url: "https://github.com/ml-explore/mlx-swift", revision: "7ede4fd6d05f63305c1c0ebf4f8c1909a637c574"),
         .package(
             url: "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
-            revision: "3506454ddd6872fd4126e641ad59e4246b406567"
+            revision: "ca5ea68b05d58425a5e2f441a812718c375425cf"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),

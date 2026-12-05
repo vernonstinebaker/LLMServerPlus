@@ -69,51 +69,20 @@ see the Phase 55 Flint-enablement entry):
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.9.8** from tag `v0.9.8`
-  (`acff4b5`, deployed 2026-12-02) — bundle identity **`2026-12-02` (build
-  `acff4b5`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.9.7`. v0.9.8 is the lane
-  advance to upstream `d8b2841` (lane `3506454`) **minus an explicit revert
-  of #704** (whose own new `Qwen3PrefillLogitsTests` fail on its own code):
-  #818 Qwen3.8-Flash-Next, #851 KV-cache settle every 256 decode steps,
-  #846 LFM2.5 reasoning semantics (follow-up on surfacing below), #848
-  (which also restored #834's preamble — our divergence deleted), plus
-  conflict unions in Qwen35/Qwen3. Gates: fork 1133/0, package exit 0,
-  lint/format/periphery 0, live gate exit 0
-  (`docs/releases/v0.9.8.md`). Prior: v0.9.7 (`d22995c`, Inkling
-  long-context fix), v0.9.6 (`76aab64`, lane `16c7d0d`). v0.9.6 is the lane
-  advance to upstream `c0f3a9f` (lane `16c7d0d`, +12 — **#821 Inkling 2
-  Mini/Small merged and live-probed**, #845 preamble checkpoint, #840
-  Qwen3.5 MTP compile, #842 Onyx rejection parity, #834/#832/#839/#848/
-  #844/#810/#838/#789) carrying three fork fixes: `.inkling`
-  closingStopStrings, the upstream #834 preamble-copy regression, and
-  BatchArraysCache slot sizing; plus swift-jinja 3.2.1 (Inkling templates);
-  Inkling joins the 14-model matrix. Gates: fork 1108/0, package exit 0,
-  lint/format/periphery 0, live gate exit 0 (re-run on the final tree).
-  Regression check (2026-12-01, same-conditions A/B): **no throughput
-  regression** — the cross-version matrix deltas (−9..−20% on 5 models)
-  were run-to-run noise; the same v0.9.5 binary varies ±5% decode / up to
-  ±20% mean-total between runs on this host, streaming inter-token is
-  unchanged (65.7 vs 64.9), streaming wall and non-streaming are faster
-  (+46% non-streaming on Phi-4-mini). Treat single-run matrix decode
-  deltas below ~10% as unattributable
-  (`results/2026-12-01-v0.9.6-regression-ab.txt`). Prior: v0.9.5
-  (`c72f411`, lane `8432b90`). Port **5801** is the
-  production instance; the app supervises and auto-restarts the server.
-  v0.9.5 is a lane advance to upstream `026d599` (lane `8432b90`, +6
-  commits — **#773, the second continuous-batching PR**, exit (1) still not
-  triggered; #835 fused Bonsai Hadamard rotation; #727 rotating-cache
-  rewind reserve; #822/#829/#830 parity) with no app-code change. Full
-  gates: fork 1079/0, package exit 0, lint/format/periphery 0, live gate
-  exit 0. The #835 Bonsai prefill A/B on this M4 Pro showed **no measurable
-  gain** (±7% noise; author's ~15% was M6) —
-  `results/2026-11-27-v0.9.5-bonsai-prefill-probe.txt`
-  (`docs/releases/v0.9.5.md`). Prior: v0.9.4 (`d43e33a`, 2026-11-25,
-  Phase 58 OpenCode Go client contract; the production section had not been
-  updated for it until now), v0.9.3 (`e003f33`, lane `bab1d99`), v0.9.2
-  (`d8f2769`, lane `5540eea`), v0.9.1 (`996e9bb`, lane `6352907`), v0.9.0
-  (`69740a3`, KV working-set reserve + cache=1), v0.8.9 (`e78cec4`), v0.8.8
-  (`b548eb3`), v0.8.7 (`63658fd`),
+- Deployed `/Applications` menu-bar app is **v0.9.10** from tag `v0.9.10`
+  (`TAG-SHA`, deployed 2026-12-05) — bundle identity **`2026-12-05` (build
+  `TAG-SHA`)**, Apple Development signed, not notarized. Rollback backup:
+  `/Applications/LLMServerPlusUI.app.bak-v0.9.9`. v0.9.10 is the lane
+  advance to `ca5ea68` (upstream `0570424` + `d8d2de2`, +14) — #843 async
+  tool calling (ToolDispatchOptions; app wiring follow-up), #707
+  reasoning-span recovery (re-diff our PR2 before submitting), #868
+  Inkling drafter, #861 MTP chunked prefill, #825 spec sampling, #854/#863
+  compiled swiGLU, #858 KVCacheStart (drops the #704 exclusion), #837,
+  #717, #713, #827, #794, #665, #864/#867/#853. Gates: fork 1236/0,
+  package exit 0, lint/format/periphery 0, live gate exit 0
+  (381+13 tests). The "v0.9.10 blocker" was three layers of environment +
+  one real cause: live tests hard-coded the deleted Phi-4-mini model —
+  fixed by substituting Bonsai-2-9B (`docs/releases/v0.9.10.md`).
 - Isolated work: use **5803+** with a separate config dir. Shut test
   instances with `POST /v1/shutdown`. Release benchmark artifacts:
   `results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` (13/13 models,

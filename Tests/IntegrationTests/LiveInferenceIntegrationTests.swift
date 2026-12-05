@@ -89,7 +89,7 @@ struct LiveInferenceIntegrationTests {
         #expect(modelsHTTP.statusCode == 200)
 
         let models = try JSONCoding.decode(OpenAIModels.ModelsResponse.self, from: modelsData)
-        let phiModel = try #require(models.data.first { $0.id == "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit" }?
+        let phiModel = try #require(models.data.first { $0.id == "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit" }?
             .id)
 
         var request = try URLRequest(url: #require(URL(string: "http://127.0.0.1:\(serverPort)/v1/chat/completions")))
@@ -144,7 +144,7 @@ struct LiveInferenceIntegrationTests {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
-            model: "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+            model: "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit",
             messages: [
                 .init(role: "system", content: .text("Use tool results as authoritative. Reply briefly.")),
                 .init(role: "user", content: .text("What is the weather?")),
@@ -194,7 +194,7 @@ struct LiveInferenceIntegrationTests {
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
-            model: "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit",
+            model: "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit",
             messages: [.init(role: "user", content: .text("Reply with the single word OK."))],
             maxTokens: 8,
             temperature: 0,
@@ -226,7 +226,7 @@ struct LiveInferenceIntegrationTests {
         defer { stopServer(process) }
 
         let sessionID = "live-session-reuse"
-        let model = "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
+        let model = "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit"
         let prompts = [
             "Reply with the single word OK.",
             "Now reply with the single word STILL.",
@@ -400,7 +400,7 @@ struct LiveInferenceIntegrationTests {
         )
         defer { stopServer(process) }
 
-        let model = "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
+        let model = "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit"
         let tools = [OpenAIModels.ToolDefinition(function: .init(
             name: "read_dms",
             description: "Read a value from the DMS store by key.",
@@ -485,7 +485,7 @@ struct LiveInferenceIntegrationTests {
             "stress",
             "--models-dir", modelsDirectory,
             "--cooldown", "0",
-            "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
+            "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit"
         ]
         process.environment = ProcessInfo.processInfo.environment.merging([
             "DYLD_FRAMEWORK_PATH": frameworkPath,
@@ -500,7 +500,7 @@ struct LiveInferenceIntegrationTests {
 
         let output = try #require(String(data: outputPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8))
         #expect(process.terminationStatus == 0)
-        #expect(output.contains("[stress] lmstudio-community/Phi-4-mini-reasoning-MLX-4bit: ok"))
+        #expect(output.contains("[stress] prism-ml/Ternary-Bonsai-2-9B-mlx-2bit: ok"))
     }
 
     @Test("swiftpm cli stress command succeeds for a local model")
@@ -515,7 +515,7 @@ struct LiveInferenceIntegrationTests {
             "stress",
             "--models-dir", modelsDirectory,
             "--cooldown", "0",
-            "lmstudio-community/Phi-4-mini-reasoning-MLX-4bit"
+            "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit"
         ]
         process.environment = ProcessInfo.processInfo.environment.merging([
             "DYLD_FRAMEWORK_PATH": frameworkPath,
@@ -530,7 +530,7 @@ struct LiveInferenceIntegrationTests {
 
         let output = try #require(String(data: outputPipe.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8))
         #expect(process.terminationStatus == 0)
-        #expect(output.contains("[stress] lmstudio-community/Phi-4-mini-reasoning-MLX-4bit: ok"))
+        #expect(output.contains("[stress] prism-ml/Ternary-Bonsai-2-9B-mlx-2bit: ok"))
     }
 
     @Test("xcode built server proxies OpenRouter free model when enabled")

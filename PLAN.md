@@ -5595,6 +5595,28 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-06 — upstream watch (manual; automation skipped Dec 06 06:00)
+
+- `ml-explore/mlx-swift-lm` `main`: **unchanged at `d8d2de2`** — zero commits
+  past the v0.9.10 pin (`ca5ea68` already carries it).
+- `ml-explore/mlx-swift`: still **no tag past `0.33.0`** (`7ede4fd`).
+- **#870 Qwen4 MoE is no longer a draft — ready for review since 2026-12-05
+  17:29Z**. Opened 12-04 as draft; now rebased on `d8d2de2`, **MERGEABLE**,
+  head `f0472b6`, 9 commits: `qwen4_moe` LLM + VLM (text/image/video)
+  sharing the `Qwen4Exp` backbone; fused Metal decode kernels (router, MoE
+  experts, hyper-connections, PLE, QSA) reported bit-exact against the old
+  path except QSA (≤1 bf16 ulp); FP8 / oQ / per-layer-quantized checkpoint
+  loading; Qwen4-MoE MTP drafter for both text and vision targets (media
+  turns run unspeculated); chunked MTP prefill. `jsflax` contributed two
+  bit-exact kernel commits on top of `f1140f0`. **Still unmerged — do not
+  pin**; the lane-advance trigger is the merge.
+- **swift-jinja `3.3.0` is tagged at `cf4b7a9`** ("Accept block tag names
+  as variable names", #118) — the last adoption blocker for Qwen4's chat
+  template (`{% for call in ... %}`). Our resolved `3104efd` (3.2.1)
+  predates it; bump to `3.3.0` at the Qwen4 lane advance.
+- #819 (Flash-Next MTP drafter) and the batching stack
+  (#775/#776/#777/#785) still open.
+
 ### 2026-12-05 — upstream watch (manual; automation skipped Dec 05 06:00)
 
 - `ml-explore/mlx-swift-lm` `main`: **+7 past the last recorded baseline**

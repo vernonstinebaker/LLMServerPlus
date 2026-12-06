@@ -100,7 +100,7 @@ If `Scripts/xcode-mlx.sh build` fails before compilation starts:
 sudo xcodebuild -runFirstLaunch
 ```
 
-`swift build` and `swift test` are still the correct tools for normal development and CI.
+`swift build` and `swift test` are the correct tools for normal development and local validation; no CI is configured for this repository.
 
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
 pinned at revision `ea8a179690170ca891a97bc0473198ab1ecda5f4` (vendored MLX

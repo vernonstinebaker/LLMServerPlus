@@ -29,6 +29,11 @@ Current branch: `main`, tracking `origin/main`. Last commit: `155bc97`
 clean. The Phase 54 Prism material, the Xcode-project migration, and the doc
 edits called out in earlier audits are all committed.
 
+**2026-12-06:** `.github/workflows/ci.yml` has been removed and Actions is
+disabled on both the Gitea source repo and the GitHub mirror. All validation
+is manual via the `AGENTS.md` gates; see the dated log entry at the end of
+this file.
+
 **Long-term goal — full upstream convergence (2026-10-29).** The inference
 stack is to migrate entirely to the official `ml-explore` upstream —
 `mlx-swift` (which vendors MLX core/Cmlx) and `mlx-swift-lm`, the Swift port
@@ -742,7 +747,8 @@ Existing code to inspect first:
 - `Xcode/LLMServerPlus.entitlements`
 - `Scripts/xcode-mlx.sh`
 - `docs/releases/v0.6.1.md`
-- `.github/workflows/ci.yml`
+- No CI workflow: `.github/workflows/ci.yml` was removed on 2026-12-06 (see the
+  dated log entry at the end of this file).
 
 TDD and release-contract tasks:
 
@@ -768,8 +774,9 @@ Implementation tasks:
 3. Add archive, DMG, notarization, stapling, and assessment scripts under
    `Scripts/release/`. Make each script fail closed on missing credentials or
    unsigned nested code.
-4. Add a release CI workflow that uses temporary keychains, restricted file
-   permissions, explicit secret presence checks, and artifact retention.
+4. Add release signing scripts, not a CI workflow: use temporary keychains,
+   restricted file permissions, explicit secret presence checks, and artifact
+   retention, run manually on the release host.
 5. Add a separate CLI release artifact plan and document that it is not updated
    by the UI updater (when one exists).
 6. Audit `com.apple.security.cs.disable-library-validation` against the
@@ -779,8 +786,9 @@ Implementation tasks:
 
 Acceptance criteria:
 
-- A clean checkout plus authorized CI secrets can produce a signed, notarized,
-  stapled DMG and verify it before publication.
+- A clean checkout on the release host, with locally supplied signing
+  credentials, can produce a signed, notarized, stapled DMG and verify it
+  before publication. No CI workflow or CI secrets are involved.
 - The installed packaged application serves local MLX models, including a live
   Metal-backed request, after Gatekeeper assessment.
 - Rollback is a documented prior signed release, not an ad-hoc bundle copy.
@@ -7210,3 +7218,30 @@ Live acceptance (isolated 5802 instance, production 5801 untouched):
 Gates: `swift build` clean, `swift test` exit 0 (all suites), `swiftlint
 --strict` 0 violations, `swiftformat --lint .` clean. No dependency or pin
 drift.
+
+### 2026-12-06 — Remove CI workflow and disable Actions
+
+- The user confirmed CI is not wanted. Deleted `.github/workflows/ci.yml` in
+  the Gitea source repo (`vds/llmserverplus`) and pushed the deletion; the push
+  mirror (`sync_on_commit`) syncs it to GitHub, so the file is gone at `main`
+  on both. It remains in earlier commit history.
+- Why it ran on GitHub: the repo was published there on 2026-12-06 via the
+  Gitea push mirror; the mirrored commit contained `ci.yml` with
+  `on: push` / `pull_request` → `main`, so GitHub Actions ran it once on hosted
+  `macos-26` runners. `Lint & Format` and `Dead Code Scan` passed;
+  `Build & Test` built cleanly but `swift test` failed with
+  `MLX error: Failed to load the default metallib` — a missing Metal Toolchain
+  on the hosted runner (see the build prerequisite in `AGENTS.md`), not a code
+  regression.
+- Gitea Actions had queued hundreds of `ci.yml` push runs with zero tasks (no
+  runner carries a `macos-26` label); the two waiting runs were cancelled.
+  Actions is now disabled on both the Gitea repo and the GitHub mirror, so no
+  future push, PR, or stale branch can trigger a run.
+- Corrected the Status note, the release-plan references to
+  `.github/workflows/ci.yml`, the "release CI workflow" / "CI secrets"
+  acceptance criterion, and `README.md`. `REVIEW.md` and
+  `docs/releases/v0.5.3.md` keep their historical CI references as dated
+  records.
+- Docs/workflow-only change: no Swift source changed, so no build/test gates
+  were re-run. No hardware, service, credential, or production instance was
+  touched.

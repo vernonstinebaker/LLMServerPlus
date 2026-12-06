@@ -5616,6 +5616,44 @@ the corresponding local divergence is deleted in the same change.
   predates it; bump to `3.3.0` at the Qwen4 lane advance.
 - #819 (Flash-Next MTP drafter) and the batching stack
   (#775/#776/#777/#785) still open.
+- **Qwen4 probe on the #870 branch — UP AND RUNNING (2026-12-06).**
+  `refs/pull/870/head` (`f0472b6`) merged cleanly onto `ca5ea68` → probe
+  lane `8d01bf5`; CLI built via SwiftPM with a local package path (the
+  Xcode app build ignores `Package.swift` path overrides — it resolves the
+  xcproj's own pin, caught by a zero `qwen4_moe` string count). Engine
+  probes (IntegrationTesting scratch tests): the LLM factory and the
+  VLM text path both answer "The capital of France is Paris." (17.9 s /
+  19.4 s including the 30 GB load).
+  **Server first returned empty `stop` responses** (0 completion tokens).
+  Instrumented path: prompt tokens byte-identical to the working probe
+  (34, including `<think></think>`); `BatchEngine.admitPendingRequests`
+  threw `incompatibleCapacity(expected: 16384, count: 10)` from
+  `Qwen4ExpModel.newCache` — Qwen4's mixed KV + linear-state cache rejects
+  the runtime's typed 16k capacity — and swallowed it as a cancelled→stop
+  empty stream. Two fixes on the probe lane:
+  1. `BatchCacheList.isBatchRepresentable` refuses `AuxiliaryKVCache`
+     members (Qwen4's QSA `Qwen4ExpIndexerKeyCache` was wrapped as
+     `BatchKVCache`, losing its state) and `BatchEngine` retries cache
+     creation uncapped on `incompatibleCapacity` (fork `084926d`).
+  2. The app drops `maxKVSize`/`kvCache` per model after a one-time cache
+     compatibility check before routing — covers the carried-session
+     `ChatSession` path too (app probe branch `probe/qwen4-870`,
+     `27c1096`, not pushed; local lane path + swift-jinja 3.3.0).
+  Verified through the server: "The capital of France is Paris."
+  (34 prompt / 7 completion), the sheep riddle answers **9**, and
+  `session_id` turn 2 recalls Kyoto (60 prompt tokens carried).
+  **Adoption checklist when #870 merges:** carry both fixes; swift-jinja
+  `3.3.0`; and teach `ModelDiscovery.templateText` to read
+  `chat_template.jinja` — it reads only `tokenizer_config.json`/
+  `tokenizer.json`, so Qwen4's template is invisible and its reasoning
+  leaks into `content` (`</think>` inline) instead of
+  `reasoning_content`. Re-run the load probe and add the model to the
+  matrix after the lane advance.
+  **Crash note (same day):** a Mac rebooted twice while the 5802 server
+  and the IntegrationTesting probe each held a 30 GB copy of Qwen4
+  (~60 GB on 64 GB, plus Xcode); no panic file, only Jetsam reports.
+  Treat two resident copies as out of budget — one model instance per
+  host during probes.
 
 ### 2026-12-05 — upstream watch (manual; automation skipped Dec 05 06:00)
 
@@ -5678,6 +5716,12 @@ the corresponding local divergence is deleted in the same change.
   merged 2026-12-05): Qwen4's chat template uses `{% for call in ... %}`,
   which our resolved `3104efd` (2026-11-17) cannot parse. Re-run the
   load probe on the real checkpoint before re-adding to the matrix.
+  **2026-12-06 update**: #870 went ready-for-review and was probed live on
+  a lane copy — Qwen4 answers through the server after two engine fixes
+  (auxiliary-cache batch guard + uncapped fallback for capacity-incompatible
+  caches) plus an app-side per-model capacity fallback; see the 2026-12-06
+  watch entry for the full checklist and probe shas. The model stays out of
+  production until #870 merges.
 - **Host model library slim-down** (model management, 2026-12-04):
   removed Phi-4-mini, Phi-4-reasoning-plus, LFM2.5-24B, gemma-4-12B/31b/
   e4b, flint-int4. Matrix rescoped to the 8 survivors (GLM-4.7, Inkling,

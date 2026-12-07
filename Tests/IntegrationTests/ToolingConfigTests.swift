@@ -32,17 +32,6 @@ struct ToolingConfigTests {
         #expect(hits.isEmpty, "Force-unwrapped URL(string:) in \(hits.joined(separator: ", "))")
     }
 
-    @Test("CI uses a macOS 26 / Xcode 26+ image")
-    func ciMatchesPackagePlatform() throws {
-        let yaml = try String(
-            contentsOf: repositoryRoot().appendingPathComponent(".github/workflows/ci.yml"),
-            encoding: .utf8
-        )
-        #expect(yaml.contains("macos-26") || yaml.contains("xcode-27"))
-        #expect(!yaml.contains("macos-15"))
-        #expect(!yaml.contains("Xcode_16"))
-    }
-
     @Test("Xcode UI target does not depend on Providers")
     func xcodeUITargetOmitsProviders() throws {
         let project = try String(

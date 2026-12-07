@@ -57,8 +57,10 @@ struct DiagnosticsModelsTests {
 
     @Test("runtime diagnostics decodes prior endpoint responses")
     func runtimeDiagnosticsBackwardCompatibility() throws {
-        let data = Data(#"{"backendIdentifier":"mlx","streamMode":"scoped_new_stream","appliedWiredLimitMB":null}"#
-            .utf8)
+        let data = Data(
+            #"{"backendIdentifier":"mlx","streamMode":"scoped_new_stream","appliedWiredLimitMB":null}"#
+                .utf8
+        )
         let diagnostics = try JSONCoding.decode(LocalRuntimeDiagnostics.self, from: data)
 
         #expect(diagnostics.runtimeProfile == .balanced)

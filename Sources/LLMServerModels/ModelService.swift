@@ -63,9 +63,10 @@ public extension ModelService {
         try await streamChat(request: request)
     }
 
-    func streamNormalizedEvents(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
-    {
+    func streamNormalizedEvents(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         let chunks = try await streamChat(request: request)
         return AsyncThrowingStream { continuation in
             Task {

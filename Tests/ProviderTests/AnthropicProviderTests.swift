@@ -124,7 +124,7 @@ struct AnthropicProviderTests {
     }
 
     @Test("completeChat throws on non-200 response")
-    func completeChatThrowsOnError() async throws {
+    func completeChatThrowsOnError() async {
         let transport = TestHTTPTransport(
             dataHandler: { request in
                 let response = try HTTPURLResponse(

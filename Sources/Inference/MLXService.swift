@@ -373,9 +373,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
     }
 
-    public func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    public func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         try await streamChat(request: request, priority: .normal)
     }
 
@@ -407,9 +408,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
         return makeChatChunkStream(eventStream: eventStream, id: id, created: created, model: model)
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
-    {
+    public func streamNormalizedEvents(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         try await streamNormalizedEvents(request: request, priority: .normal)
     }
 
@@ -794,7 +796,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         case let .toolInvocation(name, argsJSON):
             toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
             return false
-        case let .rejectedToolCall(reason, toolName):
+        case .rejectedToolCall:
             rejectedToolCalls += 1
             return true
         case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):

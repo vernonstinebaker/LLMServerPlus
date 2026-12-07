@@ -521,15 +521,19 @@ private actor StubReloadModelService: ModelService, TaggedModelService {
         throw StubReloadError.notImplemented
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws
         -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
     {
         throw StubReloadError.notImplemented
     }
 
-    func streamNormalizedEvents(request: OpenAIModels
-        .ChatCompletionRequest) async throws
+    func streamNormalizedEvents(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws
         -> AsyncThrowingStream<NormalizedStreamEvent, Error>
     {
         throw StubReloadError.notImplemented

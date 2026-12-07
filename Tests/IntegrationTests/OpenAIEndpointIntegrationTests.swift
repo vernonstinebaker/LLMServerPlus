@@ -777,15 +777,17 @@ private actor EndpointModelService: ModelService {
         }
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         try await streamChat(request: request, priority: .normal)
     }
 
-    func streamNormalizedEvents(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
-    {
+    func streamNormalizedEvents(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         try await streamNormalizedEvents(request: request, priority: .normal)
     }
 

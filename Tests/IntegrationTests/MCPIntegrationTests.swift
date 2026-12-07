@@ -260,9 +260,10 @@ private struct MCPIntegrationModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }

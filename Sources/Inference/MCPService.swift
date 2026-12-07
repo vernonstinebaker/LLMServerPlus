@@ -336,11 +336,13 @@ public final actor MCPServiceManager: MCPService {
 
         let summaries = currentServerSummaries()
 
-        let tools = Dictionary(uniqueKeysWithValues: summaries
-            .flatMap { $0.tools ?? [] }
-            .map { ($0.name, $0) })
-            .values
-            .sorted { $0.name < $1.name }
+        let tools = Dictionary(
+            uniqueKeysWithValues: summaries
+                .flatMap { $0.tools ?? [] }
+                .map { ($0.name, $0) }
+        )
+        .values
+        .sorted { $0.name < $1.name }
         return MCPToolsResponse(servers: summaries, tools: tools)
     }
 

@@ -157,7 +157,7 @@ struct ProviderContractTests {
     }
 
     @Test("Anthropic rejects penalty controls with a structured capability error")
-    func anthropicRejectsPenalties() throws {
+    func anthropicRejectsPenalties() {
         #expect(throws: RemoteCapabilityError.self) {
             try AnthropicFormatMapper.openAIRequestToAnthropic(
                 Self.requestWithPenalties(model: "claude-x"), stream: false
@@ -166,7 +166,7 @@ struct ProviderContractTests {
     }
 
     @Test("Gemini rejects penalty controls with a structured capability error")
-    func geminiRejectsPenalties() throws {
+    func geminiRejectsPenalties() {
         #expect(throws: RemoteCapabilityError.self) {
             try GeminiFormatMapper.openAIToGeminiRequest(Self.requestWithPenalties(model: "gemini-x"))
         }

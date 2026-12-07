@@ -111,9 +111,10 @@ public struct GeminiProvider: ProviderService {
         return GeminiFormatMapper.geminiResponseToOpenAI(geminiResponse, model: request.model)
     }
 
-    public func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    public func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         let httpRequest = try chatHTTPRequest(request, stream: true)
 
         let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)
@@ -186,9 +187,10 @@ public struct GeminiProvider: ProviderService {
         continuation.finish()
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
-    {
+    public func streamNormalizedEvents(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         let httpRequest = try chatHTTPRequest(request, stream: true)
 
         let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)

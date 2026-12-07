@@ -479,9 +479,10 @@ private actor TestModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         lastStreamChatRequest = request
         return AsyncThrowingStream { continuation in
             continuation.finish()
@@ -518,18 +519,20 @@ private actor TestProviderService: ProviderService {
         )
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         lastStreamChatRequest = request
         return AsyncThrowingStream { continuation in
             continuation.finish()
         }
     }
 
-    func streamNormalizedEvents(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
-    {
+    func streamNormalizedEvents(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         lastStreamNormalizedRequest = request
         return AsyncThrowingStream { continuation in
             continuation.finish()
@@ -573,9 +576,10 @@ private actor CountingProviderService: ProviderService {
         )
     }
 
-    func streamChat(request _: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request _: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         AsyncThrowingStream { continuation in
             continuation.finish()
         }

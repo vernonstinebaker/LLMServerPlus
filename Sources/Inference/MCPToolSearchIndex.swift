@@ -60,14 +60,18 @@ public struct MCPToolSearchIndex: Sendable {
         let title = document.tool.title?.lowercased() ?? ""
         let description = document.tool.description?.lowercased() ?? ""
         let serverName = document.serverName.lowercased()
-        let allTokens = Set(tokens(from: [
-            document.tool.name,
-            document.tool.title,
-            document.tool.description,
-            document.serverName
-        ]
-        .compactMap(\.self)
-        .joined(separator: " ")))
+        let allTokens = Set(
+            tokens(
+                from: [
+                    document.tool.name,
+                    document.tool.title,
+                    document.tool.description,
+                    document.serverName
+                ]
+                .compactMap(\.self)
+                .joined(separator: " ")
+            )
+        )
         let normalizedRawQuery = rawQuery.lowercased().trimmingCharacters(in: .whitespacesAndNewlines)
 
         let exactAndPhraseScore = phraseScore(

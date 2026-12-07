@@ -753,10 +753,12 @@ public struct SettingsView: View {
                             in: 0 ... 86400,
                             step: 60
                         ) {
-                            Text(viewModel.editableConfig.modelIdleTimeoutSeconds == 0
-                                ? "Never"
-                                : "\(viewModel.editableConfig.modelIdleTimeoutSeconds)s")
-                                .monospacedDigit()
+                            Text(
+                                viewModel.editableConfig.modelIdleTimeoutSeconds == 0
+                                    ? "Never"
+                                    : "\(viewModel.editableConfig.modelIdleTimeoutSeconds)s"
+                            )
+                            .monospacedDigit()
                         }
                     }
                     SettingsDivider()
@@ -1313,12 +1315,14 @@ public struct SettingsView: View {
                     Text(inferenceEntries.isEmpty ? "No inference requests yet" : "No results")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.secondary)
-                    Text(inferenceEntries.isEmpty
-                        ? "Make a /v1/chat/completions or /v1/messages request to see data here."
-                        : "Try a different search term.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
+                    Text(
+                        inferenceEntries.isEmpty
+                            ? "Make a /v1/chat/completions or /v1/messages request to see data here."
+                            : "Try a different search term."
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)
@@ -1476,12 +1480,14 @@ public struct SettingsView: View {
                     Text(insightsLogsSearchText.isEmpty ? "No requests logged" : "No results")
                         .font(.system(size: 14, weight: .medium))
                         .foregroundStyle(.secondary)
-                    Text(insightsLogsSearchText
-                        .isEmpty ? "All server requests appear here after they are handled." :
-                        "Try a different search term.")
-                        .font(.system(size: 12))
-                        .foregroundStyle(.tertiary)
-                        .multilineTextAlignment(.center)
+                    Text(
+                        insightsLogsSearchText
+                            .isEmpty ? "All server requests appear here after they are handled." :
+                            "Try a different search term."
+                    )
+                    .font(.system(size: 12))
+                    .foregroundStyle(.tertiary)
+                    .multilineTextAlignment(.center)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 40)

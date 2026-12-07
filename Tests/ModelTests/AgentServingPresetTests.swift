@@ -40,8 +40,10 @@ struct AgentServingPresetTests {
 
     @Test("agent-serving documentation references exist")
     func documentationReferencesExist() {
-        #expect(FileManager.default.fileExists(atPath: repoRoot
-                .appendingPathComponent("docs/agent-serving.md").path))
+        #expect(FileManager.default.fileExists(
+            atPath: repoRoot
+                .appendingPathComponent("docs/agent-serving.md").path
+        ))
         #expect(FileManager.default.fileExists(atPath: exampleConfigURL.path))
     }
 }

@@ -336,9 +336,10 @@ private struct LogFetchNullModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }
@@ -362,9 +363,10 @@ private struct InsightsCaptureModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }
@@ -378,9 +380,10 @@ private struct InsightsStreamingModelService: ModelService {
         throw StubServiceError.notImplemented
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         let id = "chatcmpl-stream-test"
         let model = request.model
         return AsyncThrowingStream { continuation in

@@ -186,7 +186,7 @@ struct MCPServiceTests {
     }
 
     @Test("listToolsForServer throws for unknown server name")
-    func listToolsForServerThrowsForUnknown() async throws {
+    func listToolsForServerThrowsForUnknown() async {
         let manager = MCPServiceManager(configuredServers: [])
 
         await #expect(throws: MCPServiceError.self) {
@@ -1034,9 +1034,10 @@ private struct StubModelService: ModelService {
         )
     }
 
-    func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         AsyncThrowingStream { continuation in continuation.finish() }
     }
 }

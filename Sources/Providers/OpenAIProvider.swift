@@ -86,9 +86,10 @@ public struct OpenAIProvider: ProviderService {
         return try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
     }
 
-    private func rawChunkStream(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.StreamChunk, Error>
-    {
+    private func rawChunkStream(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.StreamChunk, Error> {
         var httpRequest = try makeChatRequest(for: request)
         httpRequest.httpBody = try JSONCoding.encode(request.with(stream: true))
 
@@ -137,9 +138,10 @@ public struct OpenAIProvider: ProviderService {
         return "\(errorValue)"
     }
 
-    public func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    public func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         let chunks = try await rawChunkStream(request: request)
         return AsyncThrowingStream { continuation in
             let task = Task {
@@ -184,9 +186,10 @@ public struct OpenAIProvider: ProviderService {
         }
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
-    {
+    public func streamNormalizedEvents(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         let chunks = try await rawChunkStream(request: request)
         return AsyncThrowingStream { continuation in
             let task = Task {

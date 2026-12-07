@@ -97,9 +97,10 @@ public struct AnthropicProvider: ProviderService {
         httpRequest.timeoutInterval = 120
     }
 
-    public func streamChat(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
-    {
+    public func streamChat(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         guard let messagesURL = URL(string: "\(baseURL)/messages") else {
             throw ProviderError.requestFailed("invalid messages URL: \(baseURL)/messages")
         }
@@ -179,9 +180,10 @@ public struct AnthropicProvider: ProviderService {
         continuation.finish()
     }
 
-    public func streamNormalizedEvents(request: OpenAIModels
-        .ChatCompletionRequest) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error>
-    {
+    public func streamNormalizedEvents(
+        request: OpenAIModels
+            .ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         guard let messagesURL = URL(string: "\(baseURL)/messages") else {
             throw ProviderError.requestFailed("invalid messages URL: \(baseURL)/messages")
         }

@@ -5603,6 +5603,26 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-07 — upstream watch (manual; automation skipped Dec 07 06:00)
+
+- `ml-explore/mlx-swift-lm` `main`: **unchanged at `d8d2de2`** — zero commits
+  past the v0.9.10 pin.
+- **#870 Qwen4 MoE: still OPEN, not merged.** Ready for review; mergeable,
+  but `mergeStateStatus` is **BLOCKED on `reviewDecision: REVIEW_REQUIRED`**
+  — the only gate left is maintainer review (no failing checks reported).
+  Head advanced **`f0472b6` → `c944f3c`** since the 12-06 probe; re-probe on
+  the new head when it merges. New comments: jsflax's Release A/B on an
+  M4 Max (`f0472b6` vs `f1140f0`) shows decode roughly doubled at every
+  context with the fused kernels (+91.8% @512, +96.4% @4k, +104.7% @32k);
+  aleroot traced the MoE slowdown to MLX's per-command-buffer input limit
+  (mlx#5073) and stacked the branch on #708 (file-backed PLE n-gram
+  tables) to run the 31 GB text model on a 32 GB M6 mini — #708 remains
+  open/mergeable, not required for our 64 GB host.
+- `ml-explore/mlx-swift`: still no tag past `0.33.0`. swift-jinja: `3.3.0`
+  remains newest.
+- #819 (Flash-Next MTP drafter) and the batching stack
+  (#775/#776/#777/#785) unchanged/open.
+
 ### 2026-12-06 — upstream watch (manual; automation skipped Dec 06 06:00)
 
 - `ml-explore/mlx-swift-lm` `main`: **unchanged at `d8d2de2`** — zero commits

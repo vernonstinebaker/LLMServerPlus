@@ -4,7 +4,10 @@ import Providers
 enum OpenAIProviderFactory {
     static let providerTypeName = "openai"
     static func make(config: RemoteProviderConfig, apiKey: String) -> any ProviderService {
-        OpenAIProvider(baseURL: config.baseURL, apiKey: apiKey, headers: config.headers)
+        OpenAIProvider(
+            baseURL: config.baseURL, apiKey: apiKey, headers: config.headers,
+            toolResultFields: config.toolResultFields
+        )
     }
 }
 
@@ -35,6 +38,9 @@ enum ProviderRegistry {
         if let factory = registry[config.name] {
             return factory(config, apiKey)
         }
-        return OpenAIProvider(baseURL: config.baseURL, apiKey: apiKey, name: config.name, headers: config.headers)
+        return OpenAIProvider(
+            baseURL: config.baseURL, apiKey: apiKey, name: config.name,
+            headers: config.headers, toolResultFields: config.toolResultFields
+        )
     }
 }

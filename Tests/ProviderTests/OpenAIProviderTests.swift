@@ -703,4 +703,156 @@ struct OpenAIProviderTests {
         ))
         #expect(await captured.get() == ["Bearer overridden"])
     }
+
+    private func toolTurnRequest() -> OpenAIModels.ChatCompletionRequest {
+        OpenAIModels.ChatCompletionRequest(
+            model: "subq-savant-1.4-free",
+            messages: [
+                .init(role: "user", content: .text("What is the weather in Paris?")),
+                .init(
+                    role: "assistant",
+                    toolCalls: [.init(
+                        id: "call_1",
+                        function: .init(name: "get_weather", arguments: "{\"city\":\"Paris\"}")
+                    )]
+                ),
+                .init(role: "tool", content: .text("{\"temp_c\":12}"), toolCallId: "call_1")
+            ],
+            tools: [.init(function: .init(name: "get_weather"))]
+        )
+    }
+
+    @Test("per-model toolResultFields .output moves tool results from content into output")
+    func toolResultFieldOutputRewritesToolMessages() async throws {
+        let payloadBox = LockedData()
+        let transport = TestHTTPTransport(
+            dataHandler: { request in
+                await payloadBox.set(request.httpBody)
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                return try (JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "subq-savant-1.4-free",
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
+                )), response)
+            },
+            streamHandler: { _ in throw ProviderError.notImplemented }
+        )
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "secret",
+            toolResultFields: ["subq-savant-1.4-free": .output],
+            transport: transport
+        )
+
+        _ = try await provider.completeChat(request: toolTurnRequest())
+
+        let payload = try #require(await payloadBox.get())
+        let json = try #require(try JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        let messages = try #require(json["messages"] as? [[String: Any]])
+        let tool = try #require(messages.last)
+        #expect(tool["role"] as? String == "tool")
+        #expect(tool["output"] as? String == "{\"temp_c\":12}")
+        #expect(tool["content"] == nil)
+        #expect(tool["tool_call_id"] as? String == "call_1")
+        let user = try #require(messages.first)
+        #expect(user["content"] as? String == "What is the weather in Paris?")
+    }
+
+    @Test("toolResultFields leaves unlisted models on content")
+    func toolResultFieldDefaultsToContent() async throws {
+        let payloadBox = LockedData()
+        let transport = TestHTTPTransport(
+            dataHandler: { request in
+                await payloadBox.set(request.httpBody)
+                let response = try HTTPURLResponse(
+                    url: #require(request.url),
+                    statusCode: 200,
+                    httpVersion: nil,
+                    headerFields: nil
+                )!
+                return try (JSONCoding.encode(OpenAIModels.ChatCompletionResponse(
+                    id: "chatcmpl-1",
+                    created: 0,
+                    model: "m",
+                    choices: [.init(
+                        index: 0,
+                        message: .init(role: "assistant", content: .text("ok")),
+                        finishReason: "stop"
+                    )]
+                )), response)
+            },
+            streamHandler: { _ in throw ProviderError.notImplemented }
+        )
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "secret",
+            toolResultFields: ["subq-savant-1.4-free": .output],
+            transport: transport
+        )
+
+        var request = toolTurnRequest()
+        request = OpenAIModels.ChatCompletionRequest(
+            model: "qwen3.8-max",
+            messages: request.messages,
+            tools: request.tools
+        )
+        _ = try await provider.completeChat(request: request)
+
+        let payload = try #require(await payloadBox.get())
+        let json = try #require(try JSONSerialization.jsonObject(with: payload) as? [String: Any])
+        let messages = try #require(json["messages"] as? [[String: Any]])
+        let tool = try #require(messages.last)
+        #expect(tool["content"] as? String == "{\"temp_c\":12}")
+        #expect(tool["output"] == nil)
+    }
+
+    @Test("streamChat surfaces the response body on a non-200 status")
+    func streamFailureIncludesResponseBody() async throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(
+            url: url,
+            statusCode: 400,
+            httpVersion: nil,
+            headerFields: nil
+        ))
+        let body = Data(
+            "{\"error\":{\"message\":\"[validation_error] input/2/output: must be string\"}}".utf8
+        )
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    continuation.yield(body)
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "secret",
+            transport: transport
+        )
+
+        do {
+            _ = try await provider.streamChat(request: .init(
+                model: "subq-savant-1.4-free",
+                messages: [.init(role: "user", content: .text("hi"))]
+            ))
+            Issue.record("expected streamChat to throw on HTTP 400")
+        } catch let ProviderError.requestFailed(message) {
+            #expect(message.contains("HTTP 400"))
+            #expect(message.contains("input/2/output"))
+        }
+    }
 }

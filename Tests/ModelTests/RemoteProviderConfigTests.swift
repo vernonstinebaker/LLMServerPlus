@@ -161,4 +161,27 @@ struct RemoteProviderConfigTests {
         let merged = incoming.mergingSecrets(from: existing)
         #expect(merged.headers == ["x-opencode-session": "stored-session", "X-New": "new"])
     }
+
+    @Test("toolResultFields defaults to an empty map")
+    func toolResultFieldsDefaultToEmpty() throws {
+        let json = Data(#"{"name":"OpenCode Go","baseURL":"https://example.com/v1"}"#.utf8)
+        let config = try JSONCoding.decode(RemoteProviderConfig.self, from: json)
+        #expect(config.toolResultFields.isEmpty)
+    }
+
+    @Test("toolResultFields round-trips and survives redaction")
+    func toolResultFieldsRoundTrip() throws {
+        let config = RemoteProviderConfig(
+            name: "OpenCode Go",
+            baseURL: "https://example.com/v1",
+            apiKey: "secret",
+            toolResultFields: ["subq-savant-1.4-free": .output]
+        )
+        let decoded = try JSONCoding.decode(
+            RemoteProviderConfig.self, from: JSONCoding.encode(config)
+        )
+        #expect(decoded.toolResultFields == ["subq-savant-1.4-free": .output])
+        #expect(config.redacted().toolResultFields == ["subq-savant-1.4-free": .output])
+        #expect(config.mergingSecrets(from: nil).toolResultFields == ["subq-savant-1.4-free": .output])
+    }
 }

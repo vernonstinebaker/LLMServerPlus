@@ -445,11 +445,12 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "apiKey": "sk-...",
   "env": {"OPENROUTER_API_KEY": ""},
   "headers": {"x-opencode-session": "llmserverplus"},
+  "toolResultFields": {"subq-savant-1.4-free": "output"},
   "enabled": true
 }
 ```
 
-`apiKey` — inline key. `env` — map of env var names to values; leave value empty to read from the process environment. At least one auth source is required. `headers` — extra HTTP headers sent on every request to this provider (model listing, chat, and health probes). Use it for gateways that require a session or routing header, such as OpenCode Go's `x-opencode-session`; a `headers` value pins that header statically, overriding the per-conversation resolution described below. Every outbound request identifies itself with `User-Agent: llmserverplus/<version>` unless the `headers` map sets `User-Agent`.
+`apiKey` — inline key. `env` — map of env var names to values; leave value empty to read from the process environment. At least one auth source is required. `toolResultFields` — per-model map from model id to the JSON key that carries a `role: tool` result upstream: `"content"` (default for unlisted models, standard OpenAI-compatible) or `"output"` for Responses-backed gateways whose chat shim expects a `function_call_output` field (OpenCode Go's `subq-savant-1.4-free`). An exact model-id match wins; otherwise the longest configured prefix applies. `headers` — extra HTTP headers sent on every request to this provider (model listing, chat, and health probes). Use it for gateways that require a session or routing header, such as OpenCode Go's `x-opencode-session`; a `headers` value pins that header statically, overriding the per-conversation resolution described below. Every outbound request identifies itself with `User-Agent: llmserverplus/<version>` unless the `headers` map sets `User-Agent`.
 
 `POST /providers` validates `baseURL` and rejects the request with `400` when it is empty, not a parseable URL with a host, or uses a scheme other than `http`/`https`; the previously stored configuration is left unchanged.
 

@@ -7013,6 +7013,26 @@ key:
    `ModelsResponse` fails; `ProviderAdapter` swallows the error and returns
    `[]`. Context windows are under `limit.context`, not `context_length`.
 
+### 2026-12-07 — tool-result field for Responses-backed gateway models
+
+Follow-up found while investigating an OpenCode Go tool turn:
+`OpenCode Go/subq-savant-1.4-free` returns 200 for plain chat but the upstream
+rejects a standard `role: tool` message with
+`400 [validation_error] input/2/output: must be string; ...` — the gateway
+maps the message to a Responses-style `function_call_output` and reads
+`output`, not `content`. `qwen3.8-max`/`kimi-k3`/`glm-5.3-flash` accept both
+shapes, but with `output` they ignore the value (`qwen3.8-max` replied `''`
+where `content` produced `MAGIC-42`), so a provider-wide rewrite is unsafe.
+Fix: per-model `toolResultFields` map on the provider config (default
+`content`; exact id then longest prefix), applied when encoding the outbound
+body; stream non-200 errors now include the upstream body prefix (previously
+only `HTTP 400` reached the UI). Verified live: subq tool turn → 200, qwen
+tool turn still quotes `MAGIC-42`. **Upstream caveat:** even with `output`,
+subq's backend receives an empty tool payload (`[]`) — a gateway translation
+defect we cannot fix from this side; report it upstream if it matters.
+Tests: `OpenAIProviderTests` (rewrite, default/prefix behavior, stream body)
+and `RemoteProviderConfigTests` (map round-trip/redaction/merge).
+
 ### 3. Scope and non-goals
 
 In scope: default own UA on every outbound provider request; per-conversation
@@ -7265,3 +7285,52 @@ drift.
 - Docs/workflow-only change: no Swift source changed, so no build/test gates
   were re-run. No hardware, service, credential, or production instance was
   touched.
+
+## Parked (2026-12-07) — model-ID namespace collision
+
+Decision deferred; do not implement without the user.
+
+Observed from PiChat: `/Volumes/EnvoyUltra/models/Qwen/Qwen3.6-27B` is a
+complete 52 GB local model, but `ModelServiceRouter.resolveService` matches
+provider names by prefix (`Qwen/` → the Qwen cloud provider) before consulting
+`localService`, so the ID is proxied upstream and answers `Model not exist`.
+`mlx-community/Qwen3.6-27B-4bit` works because `mlx-community` is not a
+provider name.
+
+Rejected option: "local IDs win over provider prefixes" only inverts the
+ambiguity; when an ID exists on both sides, one of them becomes unreachable.
+
+Options to weigh:
+
+1. Explicit provider syntax with a reserved separator that cannot appear in an
+   HF ID (`provider::model` or `provider@model`), advertised in `/v1/models`;
+   bare `org/model` means local; legacy `provider/model` remains only as a
+   fallback when nothing local matches.
+2. A `local/...` namespace for local models instead (provider prefix unchanged;
+   breaks existing local IDs unless aliased).
+3. Fail loudly on true ambiguity, naming both qualified forms.
+
+Constraints: PiChat persists `selectedModel` strings in sessions, so any rename
+needs a migration/alias. Provider names are user-defined, so the separator (not
+the names) must be the reserved part.
+
+## Parked (2026-12-07) — OpenCode Go tool-result contract
+
+The OpenCode Go upstream rejects standard Chat Completions `role: tool`
+messages with:
+
+```
+Upstream request failed: [validation_error]
+input/N/output: must be string; must be array; must match a schema in anyOf
+```
+
+Reproduced through the local server with a single tool result, and with every
+content shape tried (string, text-block array, `tool_name`, `name`, assistant
+content `null` or `""`). The assistant `tool_calls` message is accepted; only
+the tool result is rejected. Plain chat without tools works.
+
+Work in progress in the tree as of 2026-12-07: `ToolResultField` plus
+`RemoteProviderConfig.toolResultField` (`.content` default, `.output` for
+Responses-backed gateways). Before closing: verify `.output` against the live
+OpenCode Go upstream, and keep the upstream error body in stream failures
+(`OpenAIProvider.swift` currently drops it for the initial non-200 response).

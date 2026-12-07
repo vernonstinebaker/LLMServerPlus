@@ -6,6 +6,7 @@ public struct OpenAIProvider: ProviderService {
     private let baseURL: String
     private let apiKey: String
     private let customHeaders: [String: String]
+    private let toolResultFields: [String: ToolResultField]
     private let chatTransport: any HTTPTransport
     private let modelListTransport: any HTTPTransport
 
@@ -14,6 +15,7 @@ public struct OpenAIProvider: ProviderService {
         apiKey: String,
         name: String = "openai",
         headers: [String: String] = [:],
+        toolResultFields: [String: ToolResultField] = [:],
         transport: (any HTTPTransport)? = nil,
         modelListTransport: (any HTTPTransport)? = nil
     ) {
@@ -21,6 +23,7 @@ public struct OpenAIProvider: ProviderService {
         self.baseURL = baseURL.hasSuffix("/") ? String(baseURL.dropLast()) : baseURL
         self.apiKey = apiKey
         customHeaders = headers
+        self.toolResultFields = toolResultFields
         chatTransport = transport ?? URLSession.makePooledSession()
         self.modelListTransport = modelListTransport ?? transport ?? URLSession.makeModelListSession()
     }
@@ -54,6 +57,44 @@ public struct OpenAIProvider: ProviderService {
         }
     }
 
+    private func encodedBody(
+        for request: OpenAIModels.ChatCompletionRequest, stream: Bool
+    ) throws -> Data {
+        let data = try JSONCoding.encode(request.with(stream: stream))
+        guard toolResultField(for: request.model) == .output else { return data }
+        return try Self.movingToolResultsToOutput(data)
+    }
+
+    /// Unlisted models keep the standard `content` key. An exact model match
+    /// wins; otherwise the longest configured prefix (provider model ids may
+    /// carry a date or variant suffix).
+    private func toolResultField(for model: String) -> ToolResultField {
+        if let exact = toolResultFields[model] { return exact }
+        let prefix = toolResultFields
+            .filter { !$0.key.isEmpty && model.hasPrefix($0.key) }
+            .max { $0.key.count < $1.key.count }
+        return prefix?.value ?? .content
+    }
+
+    /// Responses-backed gateways read a tool result's `output` field; the
+    /// standard chat shape carries it in `content`.
+    private static func movingToolResultsToOutput(_ data: Data) throws -> Data {
+        guard
+            var root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+            var messages = root["messages"] as? [[String: Any]] else { return data }
+        var changed = false
+        for index in messages.indices where (messages[index]["role"] as? String) == "tool" {
+            guard let content = messages[index].removeValue(forKey: "content") else {
+                continue
+            }
+            messages[index]["output"] = content
+            changed = true
+        }
+        guard changed else { return data }
+        root["messages"] = messages
+        return try JSONSerialization.data(withJSONObject: root)
+    }
+
     private func makeChatRequest(for chatRequest: OpenAIModels.ChatCompletionRequest) throws -> URLRequest {
         guard let url = URL(string: "\(baseURL)/chat/completions") else {
             throw ProviderError.requestFailed("invalid chat URL: \(baseURL)/chat/completions")
@@ -72,7 +113,7 @@ public struct OpenAIProvider: ProviderService {
         .ChatCompletionResponse
     {
         var httpRequest = try makeChatRequest(for: request)
-        httpRequest.httpBody = try JSONCoding.encode(request.with(stream: false))
+        httpRequest.httpBody = try encodedBody(for: request, stream: false)
 
         let (data, response) = try await chatTransport.data(for: httpRequest)
         guard let http = response as? HTTPURLResponse else {
@@ -91,12 +132,22 @@ public struct OpenAIProvider: ProviderService {
             .ChatCompletionRequest
     ) async throws -> AsyncThrowingStream<OpenAIModels.StreamChunk, Error> {
         var httpRequest = try makeChatRequest(for: request)
-        httpRequest.httpBody = try JSONCoding.encode(request.with(stream: true))
+        httpRequest.httpBody = try encodedBody(for: request, stream: true)
 
         let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)
         guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
             let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            throw ProviderError.requestFailed("OpenAI stream failed (HTTP \(code))")
+            var body = ""
+            do {
+                for try await chunk in lineStream {
+                    body += String(data: chunk, encoding: .utf8) ?? ""
+                    if body.utf8.count >= 200 { break }
+                }
+            } catch {
+                body = ""
+            }
+            let detail = body.isEmpty ? "" : ": \(body.prefix(200))"
+            throw ProviderError.requestFailed("OpenAI stream failed (HTTP \(code))\(detail)")
         }
 
         return AsyncThrowingStream { continuation in

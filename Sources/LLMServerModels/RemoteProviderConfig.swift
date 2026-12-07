@@ -8,6 +8,11 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
     public let env: [String: String]
     public let headers: [String: String]
     public let enabled: Bool
+    /// Per-model overrides for the JSON key that carries a `role: tool`
+    /// result upstream. Unlisted models read `content` (standard OpenAI);
+    /// Responses-backed gateway models (e.g. OpenCode Go's subq-savant)
+    /// expect the `function_call_output` field `output`.
+    public let toolResultFields: [String: ToolResultField]
     /// Redaction presence flag: `true` when a stored (redacted) `apiKey`
     /// exists. Always `false` on decode unless explicitly provided.
     public let hasInlineAPIKey: Bool
@@ -22,6 +27,7 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         env: [String: String] = [:],
         headers: [String: String] = [:],
         enabled: Bool = true,
+        toolResultFields: [String: ToolResultField] = [:],
         hasInlineAPIKey: Bool = false,
         hasStoredEnvValue: Bool = false
     ) {
@@ -32,6 +38,7 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         self.env = env
         self.headers = headers
         self.enabled = enabled
+        self.toolResultFields = toolResultFields
         self.hasInlineAPIKey = hasInlineAPIKey
         self.hasStoredEnvValue = hasStoredEnvValue
     }
@@ -63,6 +70,8 @@ public struct RemoteProviderConfig: Codable, Sendable, Equatable {
         env = try (c.decodeIfPresent([String: String].self, forKey: .env)) ?? [:]
         headers = try (c.decodeIfPresent([String: String].self, forKey: .headers)) ?? [:]
         enabled = try (c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        toolResultFields =
+            try (c.decodeIfPresent([String: ToolResultField].self, forKey: .toolResultFields)) ?? [:]
         hasInlineAPIKey = try (c.decodeIfPresent(Bool.self, forKey: .hasInlineAPIKey)) ?? false
         hasStoredEnvValue = try (c.decodeIfPresent(Bool.self, forKey: .hasStoredEnvValue)) ?? false
     }
@@ -125,6 +134,7 @@ public extension RemoteProviderConfig {
             env: env.mapValues { $0.isEmpty ? $0 : "" },
             headers: headers.mapValues { $0.isEmpty ? $0 : "" },
             enabled: enabled,
+            toolResultFields: toolResultFields,
             hasInlineAPIKey: apiKey?.isEmpty == false,
             hasStoredEnvValue: env.values.contains { !$0.isEmpty }
         )
@@ -159,7 +169,8 @@ public extension RemoteProviderConfig {
             apiKeyEnvironmentVariable: apiKeyEnvironmentVariable,
             env: effectiveEnv,
             headers: effectiveHeaders,
-            enabled: enabled
+            enabled: enabled,
+            toolResultFields: toolResultFields
         )
     }
 }

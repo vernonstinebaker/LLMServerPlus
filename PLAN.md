@@ -5603,6 +5603,95 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-08 — upstream watch (manual; automation skipped Dec 08 06:00)
+
+Automation state: last fire **2026-11-30 06:00:13 CST** (`runCount` 7), no
+fire since. This entry is the session-start fallback check.
+
+- **`ml-explore/mlx-swift-lm` `main` moved `d8d2de2` → `d7b2cfc` (+6, all
+  2026-12-07). New baseline: `d7b2cfc`.**
+  - **#708 `b0d8493` — frozen input embeddings stay file-backed, ON BY
+    DEFAULT** (`ModelConfiguration.embeddingStorage = .automatic`;
+    `.resident` keeps today's behavior). Quantized frozen input tables in
+    Llama/Mistral, Qwen2/Qwen3/Qwen3 MoE/Qwen3.5 (LLM+VLM), Phi3/PhiMoE and
+    Gemma 4 (LLM+VLM) are mapped from the checkpoint and gathered on the CPU
+    stream; `ModelMemory.backed`/`.paged` report them (`model`/`total` still
+    include them). Author's numbers (M2 16 GB, mlx-swift `0.32.3`): 0.57–1.08
+    GB footprint saved on 9B models, identical tokens, same decode speed.
+    **Couples to the mlx-swift pin.** Under a wired limit, mlx wires a
+    caller-owned buffer whole unless it has mlx#4883 ("do not wire user
+    provided buffers", merged 2026-11-20): no saving, and the table is read
+    at wire time. Production runs `--wired-limit 32768`, so this applies to
+    us. mlx v0.32.4 (behind our `0.33.0` pin, released 2026-10-14) lacks
+    #4883; v0.32.5 (behind `0.33.1`, released 2026-11-25) should have it by
+    merge date, but the Metal allocator implementation is not in mlx-swift's
+    tracked sources, so it is **unverified**. At the next lane advance: move
+    mlx-swift to `0.33.1` in the same change and probe the footprint of a
+    file-backed model under `--wired-limit`; while `backed` is still
+    resident, set `.resident` app-side. (We do not size tickets from
+    `ModelMemory`, so no `backed` subtraction is needed.)
+  - **#875 `c8dafd4` — a cancelled prefill keeps the cache in step.** A
+    response cancelled after its first prefill chunk left the layers ahead
+    of the timeline: Debug traps on "Main attention cache offsets diverged
+    from model-cache progress", Release reuses a wrong timeline, and the
+    session's next turn is broken. Phase 57 relevance: after the advance,
+    cancel a long-prefill streamed response on a carried `session_id`
+    conversation and on a plain batched slot, then send the next turn. The
+    fork's `BatchEngine` has no cancellation handling of its own beyond its
+    run loop (`BatchEngine.swift:263`), so the fix does not reach a
+    cancelled batched-slot prefill — verify that slot's cache is discarded.
+  - **#879 `680d8d7` — GLM4 string tool arguments keep whitespace.** The
+    parser trimmed every `<arg_value>`, so file writes and edits lost
+    leading indentation and the final newline. Tool-dialect fix for the local
+    GLM matrix model; check a file-write tool call after the advance.
+  - Awareness only: #874 `dbda5c5` (tool-call continuation test), #878
+    `682baa8` (reranker checkpoint query — the app does not use
+    `MLXRerankers`), #709 `d7b2cfc` (LFM2-VL vision tower parity).
+  - **Lane-advance conflict surface** (in-memory `git merge-tree`, nothing
+    checked out): `ca5ea68` + `d7b2cfc` conflicts in the two usual files,
+    `Libraries/MLXLLM/Models/Qwen3.swift` and
+    `Libraries/MLXVLM/Models/Qwen35.swift`; `Package.swift`, `ToolTests.swift`
+    and `RerankerTests.swift` auto-merge.
+- **`ml-explore/mlx-swift` tagged `0.33.1` (`4838dd6`, 2026-12-07; `main` ==
+  the tag). New baseline.** 11 commits past our `7ede4fd` pin: mlx v0.32.5
+  (#532, includes mlx#4721 unaligned reads — confirmed in the vendored
+  sources), `checkpoint()` gradient checkpointing (#529), `asMTLBuffer`
+  zero-size crash fix (#522), `rmsNorm` nil weight (#524), bfloat16 scalars
+  without an astype node (#534).
+  - **The `JACCL` trait (#517) is now in a tag** — `0.33.1` declares it
+    default-on, so `traits: []` is a legal opt-out where `0.33.0` was the
+    SwiftPM `fatalError`. Evaluate at the pin advance, then re-run the
+    concurrent-request benchmark.
+  - #535 (`@_spi(UpdateCount)`, counts in-place updates so a caller can tell
+    whether a recorded array changed; `compile()` restores the counts when it
+    swaps state inputs) is unused by lm `main`: no floor pressure. Re-read it
+    against the `BatchCompile` `@unchecked Sendable` temp shim at the
+    advance.
+  - Not in `0.33.1`: mlx #4957 (count temp/output buffers instead of inputs
+    per command buffer — the MoE decode fix the #870 author calls the right
+    one) is still OPEN.
+- **#870 Qwen4 MoE: still OPEN, not merged** — `REVIEW_REQUIRED`, no formal
+  review submitted, no comments since 12-06 08:38Z. Rebased overnight onto
+  `d7b2cfc`: head **`c944f3c` → `e6f025a`**, 17 commits, mergeable against
+  the new main. Its #708 stack dependency is gone (merged) and replaced by a
+  Qwen4-specific commit (input tables file-backed, `e6f025a`); also new:
+  n-gram tables exposed, a vision-tower-first-image load test, and
+  expert-index validation. Its `KVCache.swift` change adds a sized
+  recurrent-cache init, speculative-checkpoint saving and a cache-list trim
+  fix — nothing touching cache *capacity*, so expect the two probe fixes to
+  still be needed. Only `Libraries/MLXLMCommon/KVCache.swift` overlaps the
+  fork lane; #870 does not touch the fork-only `BatchCacheList`/
+  `BatchEngine` files they live in. Re-probe on `e6f025a` after the advance.
+- #819 (Flash-Next MTP drafter — the queued lane-advance trigger) still open;
+  batching stack unchanged/open, with #775 and #785 now **DIRTY** (need a
+  rebase) and #776/#777 open; #782 LFM3-Omni, #816 DeepSeek-V4.1 and #607
+  open; #436 `CHANGES_REQUESTED`; issues #771/#629 open.
+- swift-jinja `3.3.0` still newest (we resolve `3.2.1`); swift-transformers
+  `1.4.0` is newest and current; mlx-swift-lm newest release `3.33.0`.
+- **No lane-advance trigger fired.** Queued for the next advance: lm `+6`
+  with the #708 ⇄ mlx-swift `0.33.1` coupling above, the `0.33.1` pin and
+  the JACCL evaluation.
+
 ### 2026-12-07 — upstream watch (manual; automation skipped Dec 07 06:00)
 
 - `ml-explore/mlx-swift-lm` `main`: **unchanged at `d8d2de2`** — zero commits

@@ -5603,6 +5603,93 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-09 — upstream watch (manual; automation skipped Dec 08 18:00 and Dec 09 06:00)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7);
+it is bound to this session, so a fire would land here. The host rebooted for
+a system upgrade mid-check (~11:19 CST; macOS 27.3 / Xcode 27.3, Metal
+toolchain present); production relaunched itself with `--expose`, 14 models.
+
+- **`ml-explore/mlx-swift-lm` `main` moved `d7b2cfc` → `ca540ca` (+7, all
+  2026-12-08). New baseline: `ca540ca`.**
+  - **#887 `8a51cdc` — file-backed tables are matched by
+    `MLXArray.updateCount` (mlx-swift #535), which raises lm's mlx-swift
+    floor to `0.33.1`.** An in-place update in `prepareCheckpoint` used to be
+    silently dropped from a mapped table. **Consequence: the next lane advance
+    now REQUIRES moving mlx-swift `7ede4fd` (`0.33.0`) → `4838dd6`
+    (`0.33.1`)** in the app's `Package.swift` and the lane's — no longer the
+    recommendation it was on 12-08. The #4883 footprint probe comes due with
+    it.
+  - **#891 `db15498` — JACCL is opt-in in lm.** lm now declares mlx-swift
+    with `traits: [.trait(name: "JACCL", condition: .when(traits:
+    ["JACCL"]))]` and exposes its own default-off `JACCL` trait; "SwiftPM
+    enables JACCL if any dependency in the package graph requests it". The
+    app also depends on mlx-swift directly (`Package.swift:20`), and both
+    that line and the lane's take mlx-swift's default traits, so JACCL would
+    stay built in. To drop it: `traits: []` on the app's direct line (legal
+    on `0.33.1`) and take upstream's trait-shaped line in the lane. Confirm
+    with `swift package resolve` + build at the advance.
+  - **#883 `31d971e` — vision input edge cases, and cancellation now reaches
+    the async weight loader.** Rank-one prompts with images on Qwen3-VL /
+    Qwen3.5, integer-pixel clipping, percent escapes in data URLs. App
+    relevance: `unloadModel` / `unloadAllModels(except:)` cancel
+    `loadingTasks` (`MLXGenerationBackend.swift:123`, `:156`), which nothing
+    on our load path acts on — a cancelled load keeps loading to completion
+    and the first waiter caches it (`:924`). After the advance it aborts, and
+    every request sharing it gets `CancellationError`. Probe: a request
+    awaiting a load that a model switch cancels.
+  - **#884 `880ad78` — rotating-cache window mask when a prefix is pinned.**
+    Needs a pinned prefix plus a window narrower than the cache; "the
+    library's current model constructors do not use that combination", so not
+    reachable through our models. Lands in the fork-diverged `KVCache.swift`
+    (auto-merges); run the fork gate for Inkling's window and DFlash/DDTree
+    rewinds after the advance.
+  - **#865 `ca540ca` — Gemma 4 MoE fast path** (compiled GeGLU product, fused
+    router top-k, sorted prefill reduction): +3.1% decode / +8.9% prefill on
+    26B-A4B. No Gemma model in production, so no direct gain. Shared-code
+    effect: `SwitchGLU` gains an optional `activationProduct` (default `nil`)
+    and `MoERouterTopK` / `SwitchGLU` gain CPU-device guards.
+  - Awareness only: #804 `e1b6a83` (new `MLXDecisions` target and the
+    LiquidAI d1-3B decision model), #886 `eafcb06` (SwiGLU test tolerance).
+  - **Lane-advance conflict surface** (in-memory `git merge-tree`, nothing
+    checked out): `ca5ea68` + `ca540ca` now conflicts in **three** files —
+    the usual `Libraries/MLXLLM/Models/Qwen3.swift` and
+    `Libraries/MLXVLM/Models/Qwen35.swift`, plus **`Package.swift`** (the
+    lane's exact-revision mlx-swift pin against upstream's `0.33.1` floor,
+    trait-shaped dependency line and `MLXDecisions` target). `KVCache.swift`,
+    `ToolTests.swift` and `RerankerTests.swift` auto-merge.
+- **`ml-explore/mlx-swift` `main` moved `4838dd6` → `923705e` (+1), no new
+  tag (still `0.33.1`).** #536 fixes `compile()` when the function returns a
+  state array ("Attempting to compile a function with uncaptured inputs") —
+  the second commit in the state-input series after #535. Untagged; when the
+  next tag lands, re-check the `BatchCompile` closures for a returned state
+  array.
+- **swift-jinja `3.4.0` (2026-12-08) supersedes `3.3.0`** and changes how
+  some templates render, to match Jinja2: a `set` in a `for` loop no longer
+  carries into the next iteration, integer `//` and `%` round down, `round`
+  goes ties-to-even, and `truncate` / `dictsort` raise where Jinja2 does. We
+  resolve `3.2.1`. For the Qwen4 bump, go to `3.4.0` (it includes the `#118`
+  parse fix) and diff rendered prompts across the production matrix
+  before/after. swift-transformers `1.4.0` is newest and current;
+  mlx-swift-lm newest release `3.33.0`.
+- **#870 Qwen4 MoE: still OPEN, not merged** — `REVIEW_REQUIRED`, zero
+  formal reviews, no comments since 12-06 08:38Z. Head **`e6f025a` →
+  `76f0bb5`**, 19 commits, still based on `d7b2cfc`, mergeable. New:
+  `27e2571` loads Qwen3.8-Flash-Next images through the Qwen4 MoE model
+  (ties #870 to the family #819 targets), `76f0bb5` relaxes the Gated
+  DeltaNet kernel comparison to rounding steps. Lane overlap unchanged
+  (`Libraries/MLXLMCommon/KVCache.swift`); it shares `SwitchLayers.swift`
+  with #865, so expect another rebase. Re-probe on `76f0bb5` after the
+  advance.
+- **The whole batching stack is now DIRTY**: #775/#776/#777/#785 and #819
+  (Flash-Next MTP drafter — the queued lane-advance trigger) all conflict
+  with `main`; none merged. #782 LFM3-Omni head moved to `822b00a`; #816
+  DeepSeek-V4.1 and #607 open; #436 `CHANGES_REQUESTED`; issues #771/#629
+  open.
+- **No lane-advance trigger fired**, but the advance's mandatory content grew:
+  mlx-swift `0.33.1` (required by #887), the JACCL opt-out, the #4883
+  footprint probe, the load-cancellation probe.
+
 ### 2026-12-08 — upstream watch (manual; automation skipped Dec 08 06:00)
 
 Automation state: last fire **2026-11-30 06:00:13 CST** (`runCount` 7), no

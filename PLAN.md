@@ -21,13 +21,11 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-11-06 (pre-Phase 57 upstream re-audit + lane advance; see
-the Phase 56 section's 2026-11-06 note).
+Last audited: 2026-12-09 (mlx-swift 0.33.1 / upstream `ca540ca` advance and
+release validation; see the Phase 56 section's 2026-12-09 entry).
 
-Current branch: `main`, tracking `origin/main`. Last commit: `155bc97`
-(Release-signing fix on the v0.8.4 line, tag `e3a3172`); the working tree is
-clean. The Phase 54 Prism material, the Xcode-project migration, and the doc
-edits called out in earlier audits are all committed.
+Current branch: `main`, tracking `orangepi/main`. Last dependency commit:
+`5e026b8`; the working tree is clean before the release-documentation commit.
 
 **2026-12-06:** `.github/workflows/ci.yml` has been removed and Actions is
 disabled on both the Gitea source repo and the GitHub mirror. All validation
@@ -47,96 +45,63 @@ state is a `Package.swift` with no fork dependency line. Ordered exit paths are
 in `AGENTS.md` under "Convergence policy"; recorded divergences and their
 exits live in `docs/dflash2-design-notes.md`.
 
-Current runtime pair (`Package.swift` / `Package.resolved`, moved 2026-10-26;
-see the Phase 55 Flint-enablement entry):
+Current runtime pair (`Package.swift` / `Package.resolved`, advanced
+2026-12-09; see the Phase 56 section's 2026-12-09 entry):
 
 - MLX-Swift: official `ml-explore/mlx-swift` pinned at exact revision
-  `7ede4fd6d05f63305c1c0ebf4f8c1909a637c574` — the **`0.33.0` tag**
-  (2026-10-27, adopted Phase 56). No tag past `0.33.0` upstream; the JACCL
-  trait opt-out evaluation stays deferred (see `AGENTS.md`).
+  `4838dd67987ffb10bfa75005cdf5f8766171d3e8` — the **`0.33.1` tag**
+  (2026-12-07). The app's direct dependency sets `traits: []`, omitting the
+  unused JACCL/Thunderbolt-5 RDMA backend now that the tag declares the trait
+  and upstream lm #891 makes it opt-in.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `bab1d99676251e7b341141646c4e2713dc75069d` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-11-21) — merge of
-  upstream `ml-explore/mlx-swift-lm` `main` `6759555` (+6: batching #772 —
-  the series' first merge, #812 Qwen rejection args, #716 cache checkpoint
-  restore, #809 DiffusionGemma chunking, #813 Gemma-4 warm-KV image
-  attention, #817 Idefics3 validation) onto the RecursiveSI Flint runtime
-  line, paired with mlx-swift **0.33.0** (`7ede4fd`). Full lane history in
-  `AGENTS.md`. **Do not pin fork `main` / vMLX HEAD.** Branch hygiene
-  (2026-10-30 cleanup): the fork carries only `main` and the current pin
-  lane (plus the two `upstream-pr/*` branches awaiting the user's
-  submission); all historical branches are tagged `archive/*` — the
-  rollback pair commit `9e80b75d5` is preserved at
-  `archive/llmserverplus-2026-08-17-upstream-sync` (rollback: that commit
-  + mlx-swift `0.31.6`). **Never delete or force-push the current pin
-  lane or any `archive/*` tag**; tag the old lane before deleting it when
-  a new one is cut.
+  `76c244980c9c37dcc3bfb18f16609d1b2b07f074` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.1`** — upstream `ca540ca` merged onto
+  `ca5ea68`. Swift-jinja is **3.4.0**. Fork gate: XCTest 1283 + Swift Testing
+  2206, 0 failures. Rollback pair: `archive/llmserverplus-mlx-swift-0.33.0`
+  (`ca5ea68`) + mlx-swift `0.33.0` (`7ede4fd`). Full lane history and kept
+  divergences in `AGENTS.md`. **Do not pin fork `main` / vMLX HEAD.** Branch
+  hygiene: the fork carries `main`, the current pin lane, and the two
+  `upstream-pr/*` branches awaiting the user's submission; historical branches
+  are tagged `archive/*`. **Never delete or force-push the current pin lane or
+  any `archive/*` tag**; tag the old lane before deleting it when a new one is
+  cut.
 
 Production vs HEAD:
 
-- Deployed `/Applications` menu-bar app is **v0.9.10** from tag `v0.9.10`
-  (`1db8fa1`, deployed 2026-12-05) — bundle identity **`2026-12-05` (build
-  `1db8fa1`)**, Apple Development signed, not notarized. Rollback backup:
-  `/Applications/LLMServerPlusUI.app.bak-v0.9.9`. v0.9.10 is the lane
-  advance to `ca5ea68` (upstream `0570424` + `d8d2de2`, +14) — #843 async
-  tool calling (ToolDispatchOptions; app wiring follow-up), #707
-  reasoning-span recovery (re-diff our PR2 before submitting), #868
-  Inkling drafter, #861 MTP chunked prefill, #825 spec sampling, #854/#863
-  compiled swiGLU, #858 KVCacheStart (drops the #704 exclusion), #837,
-  #717, #713, #827, #794, #665, #864/#867/#853. Gates: fork 1236/0,
-  package exit 0, lint/format/periphery 0, live gate exit 0
-  (381+13 tests), release matrix 8/8 models 24/24 turns 0 failures
-  (`results/2026-12-05-v0.9.10-survivors-matrix-c1`; no attributable
-  regression vs the v0.9.9 rerun, Qwen-family +7–16% consistent with
-  compiled swiGLU). The "v0.9.10 blocker" was three layers of environment +
-  one real cause: live tests hard-coded the deleted Phi-4-mini model —
-  fixed by substituting Bonsai-2-9B (`docs/releases/v0.9.10.md`).
-- Isolated work: use **5803+** with a separate config dir. Shut test
-  instances with `POST /v1/shutdown`. Release benchmark artifacts:
-  `results/2026-11-07-v0.8.7-release-local-matrix-c1-c1` (13/13 models,
-  39/39 turns, 0 failed) and the LFM serving-validation
-  `results/2026-11-07-lfm-serving-validation.txt`. Prior:
-  `2026-11-07-v0.8.6-*` and `2026-11-07-v0.8.5-*`.
+- **Release build pending deployment on 2026-12-09:** `main` carries the
+  mlx-swift `0.33.1` / vMLX `76c2449` / swift-jinja `3.4.0` advance from
+  `5e026b8`. Gates: fork XCTest 1283 + Swift Testing 2206, package 383/48,
+  live 383/48 + 13 live-inference, lint/format 0, periphery clean; release
+  matrix 8/8 models, 24/24 turns, 0 failures
+  (`results/2026-12-09-mlx0331-matrix-c1-c1`). The exact deployed bundle
+  identity and rollback path are recorded after deployment below.
+- Isolated work: use **5802** with a separate config dir. Shut test instances
+  with `POST /v1/shutdown`. Stop production on 5801 before the live MLX gate.
+  The Qwen4 on-disk bundle remains excluded until upstream #870 merges and its
+  adoption fixes are carried.
 
-**BLOCKED: v0.9.10 candidate (2026-12-04).** The fork lane carries the
-`0570424` merge (`0287d9b`, fork gate 1133/0; package gates green), but the
-live Xcode gate fails in two distinct ways after the merge:
-
-- **Parallel**: per-test time budgets include global serialized-MLX lock
-  queue wait; the suite now starves one GPU test per run (timeout rotates:
-  unload/coordinator → compiled multi-slot decode → SessionCacheLiveTests)
-  even with 10-minute limits. Raising limits only moves the victim.
-- **Serial (`--no-parallel`)**: 10 real issues in live server tests —
-  `xcode built server supports three-turn session reuse` fails decoding a
-  server error missing `id`, and tool-session/cached-token/stateless-tool
-  tests time out. These passed on v0.9.9, so the merged engine breaks the
-  live serving/session-reuse path.
-- Suspects: #858 `KVCacheStart`/deferred caches interacting with the app's
-  SessionCache/carried-lane restore, #837 drafter registration, and the
-  #854/#863 compiled swiGLU traces adding per-load compile cost.
-- Disposition: **production stays v0.9.9 (`17b001f`)**; pin uncommitted and
-  reverted; lane `0287d9b` remains pushed for the investigation branch.
-  Next: reproduce one live session-reuse test against the merged build,
-  sample the server process, fix (app-side if SessionCache restore, else
-  fork-side), then complete the gate and release.
+**Historical: v0.9.10 candidate blockage (resolved 2026-12-05).** The release
+candidate initially failed its live gate because of environmental contention,
+serialized-lock queue wait accounting, and hard-coded paths to a removed
+Phi-4-mini model. The final v0.9.10 gate passed and it was deployed with bundle
+identity `2026-12-05` (build `1db8fa1`). See `docs/releases/v0.9.10.md`; do not
+treat this resolved candidate note as the current production status.
 
 **Queued: next lane advance (pending trigger).** Trigger: **#819
-(Qwen3.8-Flash-Next MTP drafter) merged upstream**. On that day, bundle
-everything outstanding into one lane advance instead of piecemeal merges:
+(Qwen3.8-Flash-Next MTP drafter) merged upstream**. The 2026-12-09 advance is
+complete; on the next trigger, bundle everything outstanding into one lane
+advance instead of piecemeal merges:
 
-- **#781 LFM3-VL** image/video input (`f6b6bfe`, merged 2026-12-02 —
-  additive vision support; no LFM3-VL checkpoint on this host, no local
-  probe possible without a download).
-- Any further `main` commits since `d8b2841` (batching stack #775/#776/
-  #777/#785 if they merge; new tags on `mlx-swift` — still none past
-  `0.33.0`).
+- Any upstream `main` commits since `ca540ca` (batching stack #775/#776/
+  #777/#785 if they merge; new tags on `mlx-swift` beyond `0.33.1`).
 - **#819 drafter**: after the merge, gate + release; a live Flash-Next
   speculation probe needs the `qwen4_exp` checkpoint + drafter on disk —
   download only on request, otherwise record the probe as deferred.
-- Re-check **#704**: if upstream fixed its own failing tests, drop the
-  lane revert (`3506454`'s revert-of-revert) in the same advance.
-- Re-audit kept divergences per the AGENTS convergence policy; update the
-  pin paragraph, fork gate count, and probe the matrix per release.
+- **#870 Qwen4 MoE** if merged: carry the two probe cache fixes, keep
+  swift-jinja ≥3.4.0, and teach `ModelDiscovery.templateText` to read
+  `chat_template.jinja` before adding Qwen4 to the matrix.
+- Re-audit kept divergences per the AGENTS convergence policy; update the pin
+  paragraph, fork gate count, and probe the matrix per release.
 
 Recent validation:
 
@@ -156,18 +121,14 @@ Recent validation:
   a decode-only bench (`2026-08-22-decode`: serial 13.8 vs MTP 21.5 tok/s
   median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
-**Active workstream:** Phases **55** and **56** (upstream advances) are
-**complete** — see their sections at the end. Phase **56** merged upstream
-`f5b0677` onto `llmserverplus/mlx-swift-0.33.0` (mlx-swift `0.33.0`), absorbed
-the Nemotron `layers_block_type` and reasoning-collector divergences, closed
-**Phase 32** (upstream #728), and deployed 2026-10-30. Phase **53**
-(reasoning-span tool-call leak) is the open feature track: its WIP
-(`0227d88`-line, on the 0.33.0 lane) passed the merged fork gate including the
-reasoning-span probes and needs only its production closeout. Next pin/shim
-watch: upstream `mlx-swift-lm` beyond `f5b0677`, the Muse-Glimmer empty-turn
-template item, and the JACCL trait opt-out (the #517 trait landed after the
-0.33.0 tag — `traits: []` is illegal until a later pin; re-evaluate then).
-Phases 48–52 are complete.
+**Active workstream:** the 2026-12-09 advance to mlx-swift **0.33.1**,
+upstream **`ca540ca`**, and swift-jinja **3.4.0** is validated and queued for
+release deployment; see the Phase 56 section's dated entry. The JACCL opt-out
+is complete and verified in the built binary. Phase **53** (reasoning-span
+tool-call leak) remains the open feature track: re-diff its prepared upstream
+PR against #707 before submission. Next pin/shim watch: upstream `mlx-swift-lm`
+beyond `ca540ca`, #819/#870 merge triggers, and the Muse-Glimmer empty-turn
+template item. Phases 48–52 and 55–56 are complete.
 Remaining mlx-serve items are Watch only: Phase 34 (NAX metallib). Phase 32
 closed 2026-10-30 (upstream #728). Client-side tokenizer
 compaction is another app's work (Phase 45 follow-up). Previous tracks:

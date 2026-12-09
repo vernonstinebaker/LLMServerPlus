@@ -4,6 +4,19 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-09 — mlx-swift 0.33.1 / upstream `ca540ca`
+
+Release binary on isolated 5802; pins mlx-swift `4838dd6` (**0.33.1**,
+`traits: []`) + vMLX `76c2449` (`llmserverplus/mlx-swift-0.33.1`) +
+swift-jinja **3.4.0**. Artifact: `results/2026-12-09-mlx0331-matrix-c1-c1`.
+**8/8 models, 24/24 turns, 0 failures** (all HTTP 200). Decode p50 tok/s:
+Nemotron-3.5 86.0, Qwen3.6-35B-A3B 68.7, Bonsai-9B 65.5, Inkling-2-Mini 45.4,
+GLM-4.7 42.4, Bonsai-2.5-27B 21.1, Qwen3.6-27B 13.8, Qwen3.8-27B 13.3.
+Mean total wall improved on 6/8 models versus the 2026-12-05 v0.9.10 run.
+Inkling's +53% recovers the v0.9.10 run's documented one-turn median dip;
+Qwen3.6-35B's −13% p50 is turn-3 variance (turns 1–2 improved, all turns
+returned 300 tokens). No attributable decode regression.
+
 ## Local Models
 
 These are the supported local compatibility targets that remain on disk. The
@@ -68,11 +81,15 @@ compatibility).** Removed from disk: Phi-4-mini-reasoning,
 Phi-4-reasoning-plus, LFM2.5-24B-A2B-OptiQ, gemma-4-12B-it-8bit,
 gemma-4-31b-it-4bit, gemma-4-e4b-it-4bit, and flint-int4. The matrix below
 is the surviving set of 8. `mlx-community/Qwen4-35B-A3B-4bit` (installed
-2026-12-04, 30 GB) is on disk but **excluded**: its `qwen4_moe`
-architecture has no Swift or Python runtime yet — a live probe on the
-merged v0.9.10 build returns `Unsupported model type: qwen4_moe`
-(`results/2026-12-04-qwen4-load-attempt.txt`). Re-add when a `qwen4_moe`
-port lands and a live load succeeds.
+2026-12-04, 30 GB) is on disk but **excluded**: upstream #870's `qwen4_moe`
+port is not merged or bundled yet. The current v0.9.10 deployment and the
+2026-12-09 `ca540ca` build both reject a live load with `Unsupported model
+type: qwen4_moe` (`results/2026-12-04-qwen4-load-attempt.txt`). The 2026-12-06
+probe established the adoption checklist in PLAN; the 2026-12-09 swift-jinja
+3.4.0 bump now renders its chat template correctly, but template support alone
+does not make the architecture servable. Re-add only after #870 is bundled,
+the required cache/template-discovery fixes are carried, and a live load
+succeeds.
 
 - `lmstudio-community/GLM-4.7-Flash-MLX-6bit`
 - `mlx-community/Inkling-2-Mini-4bit`

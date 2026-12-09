@@ -46,10 +46,10 @@ The server also auto-detects vision models from `processor_config.json` (in addi
 
 **Flint models** (e.g. `RecursiveSI/flint-int4`): registered as `flint`. The Flint architecture ships in the bundled `vmlx-swift-lm`, but the fork does not register it in `LLMTypeRegistry`, so LLMServerPlus registers it at load time in `Sources/Inference/FlintModelRegistration.swift`. Delete that file when the fork registers `flint` itself. Flint also needs mixed-precision quantization: every weight in the published int4 bundle is 4-bit/64 except `model.embed_tokens`, which is 8-bit/64 affine, so the bundle's `config.json` carries `quantization."model.embed_tokens": {"bits": 8, "group_size": 64}`. Without that entry the loader builds a 4-bit embedding and rejects the checkpoint's 8-bit tensor with a `Mismatched parameter model.embed_tokens.weight ... shape` error. Architecture support remains even when a specific on-disk Flint bundle is not present.
 
-**Supported local model types** (as of the bundled `vmlx-swift-lm`):
+**Supported local model types** (from the bundled `vmlx-swift-lm` registries; `flint` is registered by the app at load time):
 
-- LLM: cohere, flint, gemma, gemma2, gemma3, gemma3_text, gemma3n, gemma4, gemma4_text, glm4, granite, granitemoehybrid, internlm2, llama, mimo, mimo_v2_flash, minicpm, minimax, mistral, mistral4, nemotron_h, openelm, phi, phi3, phimoe, prism_hadamard_qwen35, qwen2, qwen3, qwen3_5, qwen3_5_text, qwen3_moe, qwen3_next, starcoder2
-- VLM: fastvlm, gemma3, gemma4, gemma4_unified, glm_ocr, idefics3, lfm2_vl, llava_qwen2, ministral3, mistral3, muse_glimmer, nemotron_h_omni, paligemma, pixtral, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_vl, smolvlm, zaya1_vl
+- LLM: acereason, afmoe, apertus, baichuan_m1, bailing_moe, bitnet, cohere, deepseek_v2, deepseek_v3, ernie4_5, exaone4, falcon_h1, flint, gemma, gemma2, gemma3, gemma3_text, gemma3n, gemma4, gemma4_text, gemma4_unified, glm4, glm4_moe, glm4_moe_lite, gpt_oss, granite, granitemoehybrid, helium, hunyuan_v1_dense, internlm2, jamba, lfm2, lfm2_moe, lfm3, lille-130m, llama, mamba2, mellum, mimo, mimo_v2_flash, minicpm, minimax, mistral, mistral3, mixtral, nanochat, nanbeige, nemotron_h, nemotron_h_puzzle, nemotron_labs_diffusion, olmo2, olmo3, olmoe, openelm, phi, phi3, phimoe, prism_hadamard_qwen35, qwen2, qwen3, qwen3_5, qwen3_5_moe, qwen3_5_text, qwen3_8, qwen3_8_moe, qwen3_8_text, qwen3_moe, qwen3_next, qwen4_exp, ricursive, smollm3, starcoder2
+- VLM: diffusion_gemma, fastvlm, gemma3, gemma4, gemma4_unified, glm_ocr, idefics3, inkling2, inkling2_loop, lfm2_vl, lfm3_vl, llava_qwen2, mistral3, muse_glimmer, paligemma, pixtral, prism_hadamard_qwen35, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_8, qwen3_8_moe, qwen3_vl, qwen3_vl_moe, smolvlm
 
 These lists reflect what the bundled `vmlx-swift-lm` can load and may lag the registry. Support is decided at load time by that registry, not by a pre-flight check: model discovery lists all local bundles, and a model whose `model_type` is not registered fails when first loaded for a request, returning a descriptive error such as `Unsupported model type: <model_type>` (or a configuration-decoding error when a registered `model_type`'s schema has evolved).
 
@@ -103,19 +103,18 @@ sudo xcodebuild -runFirstLaunch
 `swift build` and `swift test` are the correct tools for normal development and local validation; no CI is configured for this repository.
 
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
-pinned at revision `ea8a179690170ca891a97bc0473198ab1ecda5f4` (vendored MLX
-v0.32.2 plus the wired-memory, deadlock, and stream fixes) with
-`vernonstinebaker/vmlx-swift-lm` revision
-`104332b5a0356a4de1dd727de719e1821545571e` on
-`llmserverplus/dflash2-foundation` (packed-stateful BatchEngine
-decode; 1.75× multi-stream C/A on Qwen 3.8-27B-4bit, plus mlx-swift-lm main
-through 2026-09-11 and the DFlash 2 eager path). Frozen historical line:
-`8616f2e86f8a2b3f525eaed0df617f0c71d075eb` on
-`llmserverplus/2026-09-upstream-sync`. Rollback pin: `9e80b75d51707b4db0b532d5116bab88306dfa7c`
-with mlx-swift `0.31.6`. The osaurus-ai/vmlx-swift-lm upstream went inactive;
-vMLX PR #8 was closed unmerged 2026-09-13 with its content already
-integrated. See `docs/mlx-upstream-migration-plan.md` for the rollback pair
-and validation record.
+**0.33.1**, pinned at revision `4838dd67987ffb10bfa75005cdf5f8766171d3e8`,
+with `vernonstinebaker/vmlx-swift-lm` revision
+`76c244980c9c37dcc3bfb18f16609d1b2b07f074` on
+**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `ca540ca`,
+plus the app's batching, cache-coordination, speculative-decoding, and Flint
+support). The direct mlx-swift dependency uses `traits: []` to omit the unused
+JACCL/Thunderbolt-5 RDMA backend. `swift-jinja` is **3.4.0**.
+
+Rollback pair: `archive/llmserverplus-mlx-swift-0.33.0` (`ca5ea68`) with
+mlx-swift **0.33.0** (`7ede4fd`). Do not pin fork `main`. See `AGENTS.md` for
+kept divergences and their exit conditions, and
+`docs/mlx-upstream-migration-plan.md` for the migration history.
 
 Use this split:
 
@@ -128,6 +127,11 @@ Use this split:
 for its live two-request Metal test (the previous Phi-4-mini default was
 removed from disk on 2026-12-04). Set `LLM_MODELS_DIR` to use another model
 root, or `LLMSERVERPLUS_TEST_MODEL_PATH` to select an exact model directory.
+The carried-session suite additionally uses
+`LLMSERVERPLUS_TEST_SESSION_QWEN_MODEL_PATH` (default placeholder:
+`/path/to/models/mlx-community/Qwen3.8-27B-4bit`); set it to a real local Qwen
+model when running the complete live gate. Tests whose model path is absent
+skip, so configure both variables before treating a run as a live gate.
 
 ## Usage
 

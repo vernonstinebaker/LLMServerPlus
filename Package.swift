@@ -17,10 +17,14 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-nio.git", from: "2.98.0"),
-        .package(url: "https://github.com/ml-explore/mlx-swift", revision: "7ede4fd6d05f63305c1c0ebf4f8c1909a637c574"),
+        .package(
+            url: "https://github.com/ml-explore/mlx-swift",
+            revision: "4838dd67987ffb10bfa75005cdf5f8766171d3e8",
+            traits: []
+        ),
         .package(
             url: "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
-            revision: "ca5ea68b05d58425a5e2f441a812718c375425cf"
+            revision: "76c244980c9c37dcc3bfb18f16609d1b2b07f074"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
@@ -28,7 +32,7 @@ let package = Package(
             url: "https://github.com/huggingface/swift-transformers",
             from: "1.3.3"
         ),
-        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "3.0.0"),
+        .package(url: "https://github.com/huggingface/swift-jinja.git", from: "3.4.0"),
         .package(url: "https://github.com/SimplyDanny/SwiftLintPlugins", from: "0.63.2"),
         .package(url: "https://github.com/nicklockwood/SwiftFormat", from: "0.61.0")
     ],

@@ -206,6 +206,67 @@ exits and quarry policy are at the end of this section.
 
 The current local inference dependencies are:
 
+- **Adopted 2026-12-09 (lane advance to upstream `ca540ca`):**
+  - MLX-Swift `ml-explore/mlx-swift` pinned at exact revision
+    `4838dd67987ffb10bfa75005cdf5f8766171d3e8` — the **`0.33.1` tag**
+    (2026-12-07). Required by upstream lm #887 (file-backed tables matched
+    by `MLXArray.updateCount`, mlx-swift #535). Vendors mlx v0.32.5 (#532,
+    includes mlx#4721 unaligned reads), `checkpoint()` (#529), asMTLBuffer
+    zero-size fix (#522), bfloat16 scalars (#534). **The `JACCL` trait
+    (#517) is now in a tag and is opt-in in lm (#891): the app declares its
+    direct mlx-swift dependency with `traits: []` to drop the
+    Thunderbolt-5 RDMA backend** — verified the built binary carries only
+    the 3 no-op stub entry points and zero RDMA strings (the old binary had
+    109 jaccl symbols / 23 RDMA strings). `0.33.0` declared no traits, so
+    `traits: []` was the SwiftPM fatalError on the old pin; legal now.
+    Two-step resolve when moving this pin: drop the `traits:` line,
+    `swift package resolve` to re-checkout `0.33.1`, restore the line,
+    resolve again — otherwise SwiftPM checks the trait line against the
+    stale `0.33.0` checkout and fails with "declares no traits". Xcode's
+    `.build-xcode/SourcePackages` cache needs the same two-step.
+  - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`76c2449`**
+    (local merge of upstream `ca540ca` onto the old `ca5ea68`; conflicts
+    only `Qwen3.swift`, `Qwen35.swift`, `Package.swift` — unioned fork
+    capture/stash helpers with upstream `inputOnlyEmbeddings`). Old lane
+    `llmserverplus/mlx-swift-0.33.0` (`ca5ea68`) tagged
+    `archive/llmserverplus-mlx-swift-0.33.0` and deleted; rollback pair =
+    `ca5ea68` + mlx-swift `0.33.0` (`7ede4fd`). Fork gate green on
+    `76c2449`: XCTest 1283 + Swift Testing 2206, **0 failures** (2 known
+    MiniCPM5 CDATA issues, upstream's documented baseline).
+  - **Divergence audit 2026-12-09:** none of the 13 upstream commits
+    (batches `d7b2cfc` + `ca540ca`) or mlx-swift `0.33.1` absorbs a kept
+    fork divergence. Upstream still does not register `flint`
+    (`FlintModelRegistration.swift` stays), has no sized recurrent-cache
+    init or batch engine (BatchEngine/CacheCoordinator/SpecDec tier
+    stays), and still ships `compile(inputs:outputs:)` without
+    `@Sendable` (the `BatchCompile` `@unchecked Sendable` bridges stay).
+  - **swift-jinja `3.4.0`** (was `3.2.1`; floor `from: 3.4.0`). Prompt-render
+    diff across all 15 production model dirs × 10 scenarios: the 140 renders
+    that worked on 3.2.1 are unchanged (90 byte-identical, 50 identical after
+    JSON-key normalization), and Qwen4's `chat_template.jinja` now renders
+    (failed on 3.2.1 with "Expected identifier but found call"). Verified
+    against Python Jinja2 as reference. Note `.automatic` file-backed
+    embeddings stay `.resident` for every current model (checkpoint smaller
+    than the GPU working set); forced-`.backed` probe under a 32 GB wired
+    limit confirmed mapped tables are NOT wired whole (715 MB backed, 2.8 MB
+    paged after a generation), so no `.resident` workaround is needed.
+  - Live gates green: `Scripts/xcode-mlx.sh test` 383 tests/48 suites + 13
+    live-inference tests, 0 failures (needs `LLM_MODELS_DIR` and
+    `LLMSERVERPLUS_TEST_SESSION_QWEN_MODEL_PATH` set to real paths or the
+    session suites silently skip). New live test
+    `SessionCacheLiveTests.cancelledPrefillKeepsCarriedSessionUsable`
+    covers #875: cancelling a carried turn discards it and the next turn
+    rebuilds with `cached == 0` (no reuse of the partial transcript).
+    Package `swift test` 383/48, swiftlint 0, swiftformat 0, periphery
+    clean. Benchmark 24/24 turns 0 failures, no decode regression vs
+    v0.9.10 (`results/2026-12-09-mlx0331-matrix-c1-c1`). Pre-existing
+    limitation (not from this bump): HTTP disconnect does not cancel the
+    backend's shared model-load task — the new upstream load-cancellation
+    (#883) fires on `unloadModel`/`unloadAllModels(except:)` cancelling
+    `loadingTasks`, not on client disconnect.
+
+The previous local inference dependencies were:
+
 - MLX-Swift: official `ml-explore/mlx-swift` pinned at exact revision
   `19601207e9a0de51e03ee6ec0c3c5f3784275075` — the **`0.32.3` tag**
   (2026-09-30). `0.32.2` is the previous pin; `0.32.3` adds the MLXLogger

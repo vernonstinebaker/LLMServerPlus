@@ -5603,6 +5603,92 @@ Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
 
+### 2026-12-09 — lane advance: mlx-swift 0.33.1 + upstream `ca540ca` + swift-jinja 3.4.0
+
+Status: **executed and validated.** Carried the two upstream batches from the
+12-08/12-09 watches (13 commits past `d8d2de2` → `ca540ca`) plus the required
+mlx-swift `0.33.1` pin move and the swift-jinja `3.4.0` bump. #870 (Qwen4) is
+still unmerged and was deliberately not pulled in — it lands on its own.
+
+**Fork lane.** Cut `llmserverplus/mlx-swift-0.33.1` from `ca5ea68`, merged
+upstream `ca540ca` → local merge **`76c2449`** (pushed). Conflicts were the
+three predicted files: `Qwen3.swift` and `Qwen35.swift` (unioned the fork's
+`HiddenStateCaptureModel`/`TokenEmbedderModel` capture helpers with upstream's
+new `InputOnlyEmbeddingsProviding`) and `Package.swift` (kept the
+exact-revision mlx-swift pin at `0.33.1` with the upstream trait-shaped line).
+Fork gate green: XCTest **1283** + Swift Testing **2206**, 0 failures (2 known
+MiniCPM5 CDATA issues = upstream's documented baseline). Old lane
+`llmserverplus/mlx-swift-0.33.0` tagged `archive/llmserverplus-mlx-swift-0.33.0`
+and deleted (it is an ancestor of the new lane); fork is back to the two-branch
+shape. Rollback pair = `ca5ea68` + mlx-swift `0.33.0`.
+
+**App pins.** `Package.swift`: mlx-swift `7ede4fd`(0.33.0) → `4838dd6`(0.33.1)
+with **`traits: []`**; vmlx `ca5ea68` → `76c2449`; swift-jinja floor `3.0.0` →
+`3.4.0` (resolved 3.2.1 → 3.4.0). Two-step resolve required at each pin move
+(drop `traits: []`, resolve to re-checkout `0.33.1`, restore, resolve) because
+SwiftPM otherwise evaluates the trait line against the stale `0.33.0` checkout
+("declares no traits"); the `.build-xcode` cache needed the same.
+
+**JACCL opt-out (the deferred AGENTS.md item) — done and verified.** `0.33.1`
+declares the `JACCL` trait and lm #891 makes it opt-in, so `traits: []` on the
+app's direct mlx-swift line is now legal and removes the Thunderbolt-5 RDMA
+backend: the new binary has only the 3 no-op stub entry points and zero RDMA
+strings, vs 109 jaccl symbols / 23 RDMA strings in the old binary.
+
+**Divergence audit.** None of the 13 upstream commits or mlx-swift `0.33.1`
+absorbs a kept divergence: upstream still does not register `flint`
+(`FlintModelRegistration.swift` stays), still has no sized recurrent-cache
+init or batch engine (BatchEngine/CacheCoordinator/SpecDec tier stays), and
+`compile(inputs:outputs:)` is still not `@Sendable` (the `BatchCompile`
+`@unchecked Sendable` bridges stay). Nothing deleted this round.
+
+**swift-jinja 3.4.0 prompt-render verification.** Dumped rendered prompts via
+the app's own `mapOpenAIChatToMLX` + the library template path across all 15
+production model dirs × 10 scenarios, before and after the bump, and against
+Python Jinja2 as reference. The 140 renders that worked on 3.2.1 are unchanged
+(90 byte-identical, 50 identical after JSON-key normalization), and Qwen4's
+`chat_template.jinja` now renders on all 10 scenarios (parse error on 3.2.1).
+Scratch harness deleted after use.
+
+**#708 file-backed embeddings / #4883 wired-limit question — resolved.**
+`.automatic` resolves to `.resident` for every current model (checkpoint
+smaller than the GPU working set), so the default is inert here. A forced-
+`.backed` probe on Qwen3.6-27B under a 32 GB wired limit: **715 MB** of
+embedding tables file-backed, only **80 KB** paged after load / **2.8 MB**
+after a generation — the mapped tables are NOT wired whole on the new pin, so
+no `.resident` workaround is needed. Probe deleted after use.
+
+**#875 cancelled-prefill.** Added live test
+`SessionCacheLiveTests.cancelledPrefillKeepsCarriedSessionUsable`: with a real
+Qwen3.8 session, cancelling a carried turn discards it and the next turn
+rebuilds with `cached == 0` (no reuse of the partial transcript) and normal
+output. The library-side cache-consistency is covered by upstream's own
+`CancelledPrefillTests` in the green fork gate. Server-side probes on isolated
+5802 confirmed a plain batched-slot cancel leaves no stuck model/cache and the
+carried next turn hits the session cache.
+
+**Gates.** `swift build` green (15 pre-existing source warnings, identical
+before/after the bump — none introduced); package `swift test` 383/48 0
+failures; full live gate `Scripts/xcode-mlx.sh test` 383/48 + 13 live-inference
+tests 0 failures (requires `LLM_MODELS_DIR` and
+`LLMSERVERPLUS_TEST_SESSION_QWEN_MODEL_PATH` set to real paths or session
+suites skip); `swiftlint --strict` 0; `swiftformat --lint` 0; periphery clean
+(91 known reports). Benchmark on the release binary, isolated 5802:
+**24/24 turns, 0 failures** (`results/2026-12-09-mlx0331-matrix-c1-c1`); mean
+total wall improved on 6/8 models; the two decode-p50 movers are one-turn
+variance (Inkling +53% recovers its flagged v0.9.10 dip; Qwen3.6-35B −13% is
+turn 3 only, turns 1–2 improved).
+
+**Pre-existing limitation (not from this bump).** HTTP client disconnect does
+not cancel the backend's shared model-load `Task`; upstream's new load
+cancellation (#883) fires on `unloadModel`/`unloadAllModels(except:)`
+cancelling `loadingTasks`, not on disconnect. Recorded for a future fix, not
+addressed here.
+
+**Deployment note.** These pins are on `main` but not yet in the deployed
+v0.9.10 app bundle; they ship with the next release build. Qwen4 (#870) remains
+a separate, future lane advance when it merges.
+
 ### 2026-12-09 — upstream watch (manual; automation skipped Dec 08 18:00 and Dec 09 06:00)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7);

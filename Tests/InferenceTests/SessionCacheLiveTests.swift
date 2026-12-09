@@ -76,6 +76,101 @@ struct SessionCacheLiveTests {
         #expect(input.video == nil)
     }
 
+    @Test("a cancelled carried turn rebuilds the next turn safely", .timeLimit(.minutes(10)))
+    func cancelledPrefillKeepsCarriedSessionUsable() async throws {
+        guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwenModelPath) else {
+            return
+        }
+        let lock = lockSerializedMLXTest()
+        defer { lock.unlock() }
+
+        let backend = MLXGenerationBackend(maxCachedModels: 1)
+        let modelName = "session-cache-cancelled-prefill"
+        let sessionId = "session-cache-cancelled-prefill-\(UUID().uuidString)"
+        _ = try await twoTurnCachedTokens(
+            backend: backend, modelPath: qwenModelPath, modelName: modelName,
+            sessionId: sessionId
+        )
+        let established = await backend._testLastSessionReuse()
+        #expect(established, "the cancellation test must start with a carried session")
+        let prompt = Array(repeating: "The quick brown fox jumps over the lazy dog. ", count: 512)
+            .joined()
+        let firstMessages: [OpenAIModels.ChatMessage] = [
+            .init(role: "system", content: .text("Answer concisely.")),
+            .init(role: "user", content: .text(prompt + "Reply OK."))
+        ]
+        let parameters = GenerationParameters(
+            temperature: 0,
+            maxTokens: 32,
+            sessionId: sessionId,
+            clientSessionId: sessionId,
+            enableThinking: false
+        )
+        let firstStream = backend.generate(
+            requestId: "cancelled-session-turn-1",
+            modelPath: qwenModelPath,
+            modelName: modelName,
+            messages: firstMessages,
+            parameters: parameters,
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        )
+        let firstTask = Task {
+            var answer = ""
+            for try await event in firstStream {
+                if case let .tokens(text) = event {
+                    answer += text
+                }
+            }
+            return answer
+        }
+        do {
+            try await Task.sleep(for: .milliseconds(100))
+        } catch {
+            firstTask.cancel()
+            _ = await firstTask.result
+            throw error
+        }
+        firstTask.cancel()
+        let result = await firstTask.result
+        let firstAnswer: String
+        switch result {
+        case let .success(answer):
+            firstAnswer = answer
+        case let .failure(error) where error is CancellationError:
+            firstAnswer = ""
+        case let .failure(error):
+            throw error
+        }
+
+        let secondMessages = firstMessages + [
+            .init(role: "assistant", content: .text(firstAnswer)),
+            .init(role: "user", content: .text("Reply OK again."))
+        ]
+        let second = try await collect(backend.generate(
+            requestId: "cancelled-session-turn-2",
+            modelPath: qwenModelPath,
+            modelName: modelName,
+            messages: secondMessages,
+            parameters: parameters,
+            stopSequences: [],
+            tools: [],
+            toolChoice: nil
+        ))
+        let answer = second.compactMap { event -> String? in
+            if case let .tokens(text) = event { return text }
+            return nil
+        }.joined()
+        #expect(!answer.isEmpty)
+        let cached = second.compactMap { event -> Int? in
+            if case let .usage(_, _, cachedTokens, _) = event { return cachedTokens }
+            return nil
+        }.last ?? 0
+        #expect(cached == 0, "a cancelled turn is discarded and must not reuse its partial transcript")
+        await backend.unloadModel(name: modelName)
+    }
+
     @Test("a tool-bearing session reuses the KV prefix", .timeLimit(.minutes(10)))
     func toolBearingSessionReusesPrefix() async throws {
         guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwenModelPath) else {

@@ -78,6 +78,95 @@ struct ToolingConfigTests {
         #expect(script.contains("--enable-index-store"))
         #expect(script.contains("-index-store-path"))
     }
+
+    @Test("release archive applies the signing identity and team to xcodebuild")
+    func releaseArchiveForwardsSigningSettings() throws {
+        let script = try String(
+            contentsOf: repositoryRoot().appendingPathComponent("Scripts/release/build_release.sh"),
+            encoding: .utf8
+        )
+        let start = try #require(script.range(of: "xcodebuild \\\n"))
+        let end = try #require(script.range(of: "\n    archive\n", range: start.upperBound ..< script.endIndex))
+        let arguments = script[start.upperBound ..< end.lowerBound]
+            .split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { $0.hasSuffix("\\") }
+            .map { String($0.dropLast()).trimmingCharacters(in: .whitespaces) }
+
+        #expect(arguments.contains("\"CODE_SIGN_STYLE=Manual\""))
+        #expect(arguments.contains("\"CODE_SIGN_IDENTITY=${CODE_SIGN_IDENTITY}\""))
+        #expect(arguments.contains("\"DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}\""))
+    }
+
+    @Test("signing env reads an unquoted identity with parentheses from the local xcconfig")
+    func signingEnvReadsLocalXcconfig() throws {
+        let output = try sourceSigningEnv(
+            xcconfig: """
+            // Local signing config (gitignored).
+            CODE_SIGN_IDENTITY = Apple Development: Test User (ABCDEFGHIJ)
+            DEVELOPMENT_TEAM = "TEAM123456"
+            // CODE_SIGN_IDENTITY = Apple Development: Commented Out (0000000000)
+            """,
+            overriding: [:]
+        )
+
+        #expect(output == "Apple Development: Test User (ABCDEFGHIJ)\nTEAM123456\n")
+    }
+
+    @Test("signing env lets the environment override the local xcconfig")
+    func signingEnvPrefersEnvironment() throws {
+        let output = try sourceSigningEnv(
+            xcconfig: "CODE_SIGN_IDENTITY = File Identity\nDEVELOPMENT_TEAM = FILETEAM\n",
+            overriding: ["CODE_SIGN_IDENTITY": "Environment Identity"]
+        )
+
+        #expect(output == "Environment Identity\nFILETEAM\n")
+    }
+
+    @Test("signing env leaves values unset when no source provides them")
+    func signingEnvEmptyWithoutSources() throws {
+        let output = try sourceSigningEnv(xcconfig: nil, overriding: [:])
+
+        #expect(output == "\n\n")
+    }
+}
+
+private func sourceSigningEnv(xcconfig: String?, overriding overrides: [String: String]) throws -> String {
+    let scriptPath = try repositoryRoot().appendingPathComponent("Scripts/release/signing_env.sh").path
+    let staging = FileManager.default.temporaryDirectory
+        .appendingPathComponent("signing-env-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: staging) }
+
+    let xcconfigURL = staging.appendingPathComponent("local.xcconfig")
+    if let xcconfig {
+        try xcconfig.write(to: xcconfigURL, atomically: true, encoding: .utf8)
+    }
+
+    var environment = ProcessInfo.processInfo.environment
+    environment["CODE_SIGN_IDENTITY"] = nil
+    environment["DEVELOPMENT_TEAM"] = nil
+    environment.merge(overrides) { _, overriding in overriding }
+
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/bin/bash")
+    process.arguments = [
+        "-c",
+        ". \"$1\" \"$2\"; printf '%s\\n%s\\n' \"${CODE_SIGN_IDENTITY:-}\" \"${DEVELOPMENT_TEAM:-}\" ",
+        "signing-env",
+        scriptPath,
+        xcconfigURL.path
+    ]
+    process.environment = environment
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = Pipe()
+    try process.run()
+    process.waitUntilExit()
+    try #require(process.terminationStatus == 0)
+
+    let data = output.fileHandleForReading.readDataToEndOfFile()
+    return String(bytes: data, encoding: .utf8) ?? ""
 }
 
 private func repositoryRoot(from filePath: String = #filePath) throws -> URL {

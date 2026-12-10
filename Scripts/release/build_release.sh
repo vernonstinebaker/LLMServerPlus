@@ -8,8 +8,12 @@
 #
 # Prerequisites:
 #   - Apple Developer ID Application certificate in keychain
-#   - Environment variables (or ReleaseSigning.local.xcconfig):
-#     CODE_SIGN_IDENTITY, DEVELOPMENT_TEAM
+#   - CODE_SIGN_IDENTITY and DEVELOPMENT_TEAM in the environment, or in the
+#     gitignored Xcode/ReleaseSigning.local.xcconfig (see signing_env.sh).
+#     The committed project carries placeholder signing values, so both are
+#     passed to `xcodebuild archive` as build-setting overrides, together
+#     with CODE_SIGN_STYLE=Manual (package targets use automatic signing and
+#     reject a manually specified identity otherwise).
 #   - For notarization (optional, skip with --skip-notarize):
 #     NOTARIZATION_APPLE_ID, NOTARIZATION_TEAM_ID,
 #     NOTARIZATION_PASSWORD (or NOTARIZATION_KEYCHAIN_PROFILE)
@@ -44,6 +48,10 @@ require_env() {
         exit 1
     fi
 }
+
+# The committed project carries placeholder signing values; the real identity
+# comes from the environment or the gitignored local xcconfig.
+. "$ROOT/Scripts/release/signing_env.sh" "$ROOT/Xcode/ReleaseSigning.local.xcconfig"
 
 require_env CODE_SIGN_IDENTITY
 require_env DEVELOPMENT_TEAM
@@ -86,6 +94,9 @@ xcodebuild \
     -skipPackagePluginValidation \
     -skipMacroValidation \
     ARCHS=arm64 \
+    "CODE_SIGN_STYLE=Manual" \
+    "CODE_SIGN_IDENTITY=${CODE_SIGN_IDENTITY}" \
+    "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}" \
     archive
 
 APP_PATH="$ARCHIVE_PATH/Products/Applications/LLMServerPlusUI.app"

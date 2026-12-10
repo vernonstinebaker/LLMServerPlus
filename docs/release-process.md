@@ -10,20 +10,26 @@ The release pipeline produces a signed, notarized DMG containing
 1. **Apple Developer ID Application certificate** in your keychain.
 2. **App-specific password** for notarization (create at
    appleid.apple.com → Sign-In and Security → App-Specific Passwords).
-3. **Signing xcconfig**: Copy `Xcode/ReleaseSigning.xcconfig` to
-   `Xcode/ReleaseSigning.local.xcconfig` and replace the placeholder
-   values:
+3. **Signing values**: the committed project carries placeholder signing
+   values (`TEAMID`), so `Scripts/release/build_release.sh` applies the real
+   identity itself. Put it in the gitignored
+   `Xcode/ReleaseSigning.local.xcconfig` (copy `Xcode/ReleaseSigning.xcconfig`
+   and replace the placeholders), or export the two variables; the
+   environment wins over the file.
 
    ```
    CODE_SIGN_IDENTITY = Developer ID Application: Your Name (TEAMID)
    DEVELOPMENT_TEAM = TEAMID
    ```
 
+   `Scripts/release/signing_env.sh` reads the two keys as text. Never
+   `source` the xcconfig: the unquoted parentheses in an identity name leave
+   the variable empty, and `xcodebuild` then fails with "An empty code signing
+   identity is not valid".
+
 4. **Environment variables** for notarization:
 
    ```bash
-   export CODE_SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)"
-   export DEVELOPMENT_TEAM="TEAMID"
    export NOTARIZATION_APPLE_ID="your@email.com"
    export NOTARIZATION_TEAM_ID="TEAMID"
    export NOTARIZATION_PASSWORD="xxxx-xxxx-xxxx-xxxx"
@@ -46,8 +52,11 @@ Scripts/release/build_release.sh --output-dir /tmp/release
 ```
 
 The script:
-1. Verifies the git tree is clean and a tag exists.
-2. Builds a Release archive via `xcodebuild archive`.
+1. Verifies the git tree is clean and resolves the signing identity and team.
+2. Builds a Release archive via `xcodebuild archive`, passing
+   `CODE_SIGN_IDENTITY`, `DEVELOPMENT_TEAM`, and `CODE_SIGN_STYLE=Manual` as
+   build-setting overrides (SwiftPM package targets default to automatic
+   signing and reject a manually specified identity otherwise).
 3. Runs `verify_release_bundle.sh` on the built app.
 4. Creates a DMG with the app and a symlink to /Applications.
 5. Signs the DMG.
@@ -126,8 +135,13 @@ For headless/server use without the UI:
 ```
 Scripts/release/
   build_release.sh         # Full build + sign + DMG + notarize + staple
+  signing_env.sh           # Resolve signing identity/team: environment, else local xcconfig
   verify_release_bundle.sh  # Validate signed bundle structure
-  check_version.sh          # Git tag/commit/plist agreement
+  check_version.sh          # Git commit date/commit vs plist agreement
+
+Run `check_version.sh <app>` against a freshly archived app before making new
+commits: it compares the plist with `HEAD`, so it fails once `HEAD` moves past
+the commit the bundle was built from.
 
 Xcode/
   ReleaseSigning.xcconfig          # Template (committed, placeholder values)

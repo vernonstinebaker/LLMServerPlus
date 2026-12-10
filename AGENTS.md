@@ -186,6 +186,21 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 ## Key findings
 - `.xcodeproj` uses the Xcode 27.2 JSON format (`project.xcproj`) — edit it directly, then run `xcprojformatter --update LLMServerPlus.xcodeproj` (full reference: workspace root `AGENTS.md`)
 - **App versioning is date-based (2026-11-01):** the `Inject Git Version` build phase stamps `CFBundleShortVersionString` with the commit date (`YYYY-MM-DD`, `git log -1 --format=%cs`) and `CFBundleVersion` with the short hash. `Scripts/release/check_version.sh` and `build_release.sh` enforce the same scheme. The phase writes only when values change (an unconditional write invalidates the incremental CodeSign seal and launchd rejects the app with errno 163). Deploy bundles with `ditto` (not `cp -R`, which breaks the Info.plist seal) and always verify with `codesign --verify --deep --strict`. This is the fleet-wide convention: canon is fleet-docs `docs/app-versioning.md`; sibling projects inherit it from `~/Programming/Swift/AGENTS.md`.
+- **Release signing (2026-12-10):** `project.xcproj` carries placeholder
+  signing values (`TEAMID`, scrubbed in `574e460`), so
+  `Scripts/release/build_release.sh` resolves `CODE_SIGN_IDENTITY`/
+  `DEVELOPMENT_TEAM` via `Scripts/release/signing_env.sh` (environment, else
+  the gitignored `Xcode/ReleaseSigning.local.xcconfig`) and passes both to
+  `xcodebuild archive` as build-setting overrides, with
+  `CODE_SIGN_STYLE=Manual` (SwiftPM package targets default to automatic
+  signing and reject a manually specified identity otherwise). Never
+  `source` the xcconfig — the unquoted parentheses in an identity name leave
+  the variable empty and the archive fails with "An empty code signing
+  identity". Only an Apple Development identity is installed here, so
+  releases are development-signed and not notarizable. Run
+  `Scripts/release/check_version.sh <app>` against a fresh archive **before**
+  any new commit: it compares the plist with `HEAD` and fails once `HEAD`
+  moves. Details: `docs/release-process.md`.
 
 ## MLX Upstream Follow-Up
 

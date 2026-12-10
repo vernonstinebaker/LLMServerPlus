@@ -21,8 +21,10 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-09 (mlx-swift 0.33.1 / upstream `ca540ca` advance and
-release validation; see the Phase 56 section's 2026-12-09 entry).
+Last audited: 2026-12-10 (upstream watch: lm `main` `2c84bb2`, +1 since the
+pins, no change; see the dated log entry). Pins last advanced 2026-12-09
+(mlx-swift 0.33.1 / upstream `ca540ca`; see the Phase 56 section's 2026-12-09
+entry).
 
 Current branch: `main`, tracking `orangepi/main`. Last dependency commit:
 `5e026b8`; the working tree is clean before the release-documentation commit.
@@ -92,8 +94,10 @@ treat this resolved candidate note as the current production status.
 complete; on the next trigger, bundle everything outstanding into one lane
 advance instead of piecemeal merges:
 
-- Any upstream `main` commits since `ca540ca` (batching stack #775/#776/
-  #777/#785 if they merge; new tags on `mlx-swift` beyond `0.33.1`).
+- Any upstream `main` commits since `ca540ca` — as of 2026-12-10 that is
+  #873 (`2c84bb2`, clean trial merge into the lane; VLM KV reuse + the Gemma
+  3 embedding-scale fix) — plus the batching stack #775/#776/#777/#785 and
+  #906 if they merge, and new tags on `mlx-swift` beyond `0.33.1`.
 - **#819 drafter**: after the merge, gate + release; a live Flash-Next
   speculation probe needs the `qwen4_exp` checkpoint + drafter on disk —
   download only on request, otherwise record the probe as deferred.
@@ -5563,6 +5567,69 @@ next pin/shim track. The long-term goal is full upstream convergence (see the
 Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
+
+### 2026-12-10 — upstream watch (manual; automation skipped Dec 09 18:00 and Dec 10 06:00)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+
+- **`ml-explore/mlx-swift-lm` `main` moved `ca540ca` → `2c84bb2` (+1). New
+  baseline: `2c84bb2`.**
+  - **#873 `2c84bb2` (merged 2026-12-09T06:34Z) — reuse the KV cache on text
+    turns after an image turn.** Ten more VLMs now conform to
+    `PreparedInputSplitting` (Muse-Glimmer, Inkling 2, LFM3-VL, LFM2-VL,
+    Gemma 3, Idefics3/SmolVLM2, Qwen2-VL, GLM-OCR; Gemma 4 refactored onto a
+    shared `ImagePromptSplit`), and `RewindToCommonPrefixRule` now accepts a
+    turn with new media when the model can split. Author's M5 Max numbers on
+    Muse-Glimmer-30B: turn 5 reuses 1418 tokens, first token 0.81 s vs 3.67 s
+    cold. **Relevance: awareness only** — the app routes media-bearing
+    requests statelessly (`MLXGenerationBackend` skips carried-session reuse
+    when a message has images/videos/audio), so this `ChatSession`-level
+    improvement needs no app wiring and reaches Inkling 2's VLM path only
+    through a future carried-media design. In-memory trial merge of the
+    `76c2449` lane + `2c84bb2` is **clean**; queued for the next lane advance,
+    not adopted now.
+  - The same commit carries a **Gemma 3 VLM correctness fix**: `GemmaModel`
+    cast the `sqrt(hidden_size)` embedding scale to the input dtype, so a
+    text-only prompt (token ids → integer scale, 50 instead of 50.5 for Gemma
+    3 4B) and every decoded token were scaled by the truncated value while an
+    image prompt used the real one. Awareness only: no Gemma model is in
+    production's 14-model set; it arrives with #873 at the next lane advance.
+- **`ml-explore/mlx-swift`:** no new tag (still `0.33.1`); `main` unchanged
+  at `923705e`.
+- **#870 Qwen4 MoE: still OPEN, not merged** — `REVIEW_REQUIRED`; head
+  `76f0bb5` → `e539702` (+1, "Refuse Qwen4 configurations that would trap").
+  Two `COMMENTED` reviews (Azazide, 12-09 19:32) are not approvals, and the
+  thread turned into a maintainer/contributor dispute over hand-crafted
+  `config.json` crash reports. Still based on `d7b2cfc`, now one commit
+  behind `main`.
+- **New watch item #906** (Azazide, OPEN/BLOCKED, head `95da7a8`, +93/−3):
+  "Rotate on the CPU without the Metal kernel and refuse a zero attention
+  interval". Two awareness items, both inherited from upstream `main`:
+  - **Zero interval traps the process.** The lane's `qwen4_exp` decoder (from
+    #818, `Libraries/MLXLLM/Models/Qwen4Exp.swift:160`) derives a missing
+    `layer_types` with `($0 + 1) % fullAttentionInterval` before validating
+    the interval, so a hand-crafted `qwen4_exp` `config.json` that omits
+    `layer_types` and sets `"full_attention_interval": 0` traps the **server
+    process** (division by zero) instead of throwing. Exposure is low: no
+    `qwen4_exp` checkpoint is on disk, and the one Qwen4-family bundle
+    (`mlx-community/Qwen4-35B-A3B-4bit`, `qwen4_moe`, unservable until #870)
+    lists `layer_types` explicitly with interval 4, so the guard would not
+    change it.
+  - **Hadamard inference on the CPU.** The #835 fused rotation always took
+    the Metal kernel in inference mode and aborted with
+    `[metal_kernel] Only supports the GPU`; #906 gates it on the default
+    device. Not reachable here: the app never sets a non-GPU default device
+    and has no device flag (Bonsai/Prism always run on the GPU).
+  - No local patch for either (upstream preference); both arrive with the
+    next lane advance if #906 merges first.
+- Batching stack #775/#776/#777/#785 and #819 (the queued lane-advance
+  trigger) still open and now **DIRTY** against `main`; #607 DIRTY; #436 DIRTY
+  + `CHANGES_REQUESTED`; #816 open; #782 LFM3-Omni head `822b00a` → `4dac296`;
+  issues #771/#629 open.
+- Releases unchanged: mlx-swift `0.33.1`, mlx-swift-lm `3.33.0`, swift-jinja
+  `3.4.0`, swift-transformers `1.4.0`.
+- **No lane-advance trigger fired.** Queued for the next advance: #873 (clean
+  merge).
 
 ### 2026-12-09 — lane advance: mlx-swift 0.33.1 + upstream `ca540ca` + swift-jinja 3.4.0
 

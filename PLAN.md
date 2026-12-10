@@ -70,13 +70,28 @@ Current runtime pair (`Package.swift` / `Package.resolved`, advanced
 
 Production vs HEAD:
 
-- **Release build pending deployment on 2026-12-09:** `main` carries the
-  mlx-swift `0.33.1` / vMLX `76c2449` / swift-jinja `3.4.0` advance from
-  `5e026b8`. Gates: fork XCTest 1283 + Swift Testing 2206, package 383/48,
-  live 383/48 + 13 live-inference, lint/format 0, periphery clean; release
-  matrix 8/8 models, 24/24 turns, 0 failures
-  (`results/2026-12-09-mlx0331-matrix-c1-c1`). The exact deployed bundle
-  identity and rollback path are recorded after deployment below.
+- **Deployed 2026-12-10:** bundle identity **`2026-12-10` (build `1ad1b40`)**
+  at `/Applications/LLMServerPlusUI.app`, deployed from the signed archive via
+  `ditto`, Apple Development signed (TeamIdentifier `KM3W5N4WXF`, hardened
+  runtime), not notarized. Carries the 2026-12-09 lane advance (mlx-swift
+  `0.33.1` / vMLX `76c2449` / swift-jinja `3.4.0`, `5e026b8`) plus the
+  release-signing fix (`1ad1b40`). DMG artifact:
+  `.build-release/LLMServerPlusUI-2026-12-10.dmg` (signed).
+  Validation: `verify_release_bundle.sh` all OK (outer + CLI + nested Mach-O
+  signatures, hardened-runtime entitlements, metallib, no secret files);
+  `check_version.sh` all OK at build commit; post-deploy smoke test on
+  `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` returned `OK` (17/1 tokens, finish
+  `stop`) and was unloaded via `POST /models/unload`; 14 models listed;
+  listener `*:5801` (`--expose`); server relaunched detached with the
+  original flags (`--port 5801 --models-dir /Volumes/EnvoyUltra/models
+  --max-concurrent-slots 1 --max-queue-depth 10 --wired-limit 32768
+  --expose`).
+  **Rollback:** `/Applications/LLMServerPlusUI.app.bak-v0.9.10` is the
+  previous production bundle **`2026-12-05` (build `1db8fa1`, v0.9.10)**.
+  To roll back: `POST /v1/shutdown`, swap the bundles (the `.bak` becomes the
+  app), relaunch with the flags above. (The `.bak-v0.9.9` path cited in
+  `docs/releases/v0.9.10.md` no longer exists on this host; that release's
+  rollback is the package-level pin `17b001f`.)
 - Isolated work: use **5802** with a separate config dir. Shut test instances
   with `POST /v1/shutdown`. Stop production on 5801 before the live MLX gate.
   The Qwen4 on-disk bundle remains excluded until upstream #870 merges and its
@@ -126,13 +141,14 @@ Recent validation:
   median on M4 Pro). Do **not** vendor Metal kernels or train MTP heads here.
 
 **Active workstream:** the 2026-12-09 advance to mlx-swift **0.33.1**,
-upstream **`ca540ca`**, and swift-jinja **3.4.0** is validated and queued for
-release deployment; see the Phase 56 section's dated entry. The JACCL opt-out
-is complete and verified in the built binary. Phase **53** (reasoning-span
-tool-call leak) remains the open feature track: re-diff its prepared upstream
-PR against #707 before submission. Next pin/shim watch: upstream `mlx-swift-lm`
-beyond `ca540ca`, #819/#870 merge triggers, and the Muse-Glimmer empty-turn
-template item. Phases 48–52 and 55–56 are complete.
+upstream **`ca540ca`**, and swift-jinja **3.4.0** is **deployed as bundle
+`2026-12-10` (build `1ad1b40`) on 2026-12-10** (see Production vs HEAD);
+the JACCL opt-out is complete and verified in the built binary. Phase **53**
+(reasoning-span tool-call leak) remains the open feature track: re-diff its
+prepared upstream PR against #707 before submission. Next pin/shim watch:
+upstream `mlx-swift-lm` beyond `2c84bb2`, #819/#870 merge triggers, #873/#906
+at the next lane advance, and the Muse-Glimmer empty-turn template item.
+Phases 48–52 and 55–56 are complete.
 Remaining mlx-serve items are Watch only: Phase 34 (NAX metallib). Phase 32
 closed 2026-10-30 (upstream #728). Client-side tokenizer
 compaction is another app's work (Phase 45 follow-up). Previous tracks:
@@ -5713,9 +5729,11 @@ cancellation (#883) fires on `unloadModel`/`unloadAllModels(except:)`
 cancelling `loadingTasks`, not on disconnect. Recorded for a future fix, not
 addressed here.
 
-**Deployment note.** These pins are on `main` but not yet in the deployed
-v0.9.10 app bundle; they ship with the next release build. Qwen4 (#870) remains
-a separate, future lane advance when it merges.
+**Deployment note.** These pins were on `main` but not yet in the deployed
+v0.9.10 app bundle at the time of this entry; **they shipped on 2026-12-10 as
+bundle `2026-12-10` (build `1ad1b40`)** (see the status section's Production
+vs HEAD). Qwen4 (#870) remains a separate, future lane advance when it
+merges.
 
 ### 2026-12-09 — upstream watch (manual; automation skipped Dec 08 18:00 and Dec 09 06:00)
 

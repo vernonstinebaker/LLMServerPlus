@@ -21,10 +21,10 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-10 (upstream watch: lm `main` `2c84bb2`, +1 since the
-pins, no change; see the dated log entry). Pins last advanced 2026-12-09
-(mlx-swift 0.33.1 / upstream `ca540ca`; see the Phase 56 section's 2026-12-09
-entry).
+Last audited: 2026-12-11 (upstream watch: no change — lm `main` still
+`2c84bb2`, Qwen4 #870 still awaiting review at `7a4409c`; see the dated log
+entry). Pins last advanced 2026-12-09 (mlx-swift 0.33.1 / upstream
+`ca540ca`; see the Phase 56 section's 2026-12-09 entry).
 
 Current branch: `main`, tracking `orangepi/main`. Last dependency commit:
 `5e026b8`; the working tree is clean before the release-documentation commit.
@@ -5583,6 +5583,23 @@ next pin/shim track. The long-term goal is full upstream convergence (see the
 Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
+
+### 2026-12-11 — upstream watch (manual; automation state unchanged)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+
+- **`ml-explore/mlx-swift-lm` `main` unchanged at `2c84bb2`** — the
+  2026-12-10 baseline holds; no lane-advance trigger.
+- **#870 Qwen4 MoE: still OPEN, not merged** — `REVIEW_REQUIRED`/`BLOCKED`;
+  head unchanged at `7a4409c` since 2026-12-10 ("Match the zero-interval
+  guard to #906 and pin the config refusals"). No new reviews or comments
+  since then; still awaiting an approval.
+- **`ml-explore/mlx-swift` unchanged** (`main` `923705e`, newest tag
+  `0.33.1`); releases unchanged (lm `3.33.0`, swift-jinja `3.4.0`,
+  swift-transformers `1.4.0`).
+- Watched PRs unchanged: batching stack #775/#776/#777/#785 and #819/#607
+  DIRTY; #906 BLOCKED (`95da7a8`); #816/#782 BLOCKED; #436 DIRTY +
+  `CHANGES_REQUESTED`; issues #771/#629 open.
 
 ### 2026-12-10 — upstream watch (manual; automation skipped Dec 09 18:00 and Dec 10 06:00)
 

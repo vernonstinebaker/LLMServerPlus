@@ -262,7 +262,11 @@ The current local inference dependencies are:
     `Qwen3.8-27B-MTP-4bit`). The DFlash/DDTree live probe still skips — no
     drafter on disk. Package `swift test` 1341, `swift build` 0 errors and
     the same 15 pre-existing warnings, swiftlint 0, swiftformat 0, periphery
-    89 unchanged. Results in `docs/benchmark-matrix.md` (2026-12-12).
+    89 unchanged. Results in `docs/benchmark-matrix.md` (2026-12-12): no
+    attributable decode regression, and the same binary with byte-identical
+    output ranged 29.6–41.9 tok/s between passes. On this host, interleave
+    old/new runs and confirm a suspected decode delta with a greedy
+    fixed-prompt probe before blaming a pin.
 - **Adopted 2026-12-09 (lane advance to upstream `ca540ca`; vMLX pin superseded 2026-12-12):**
   - MLX-Swift `ml-explore/mlx-swift` pinned at exact revision
     `4838dd67987ffb10bfa75005cdf5f8766171d3e8` — the **`0.33.1` tag**

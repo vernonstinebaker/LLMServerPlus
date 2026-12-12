@@ -25,8 +25,9 @@ Last audited: 2026-12-12 (lane advance to upstream `191bdfa`, executed and
 validated; see the dated log entry). mlx-swift last advanced 2026-12-09
 (0.33.1); swift-jinja last advanced 2026-12-09 (3.4.0).
 
-Current branch: `main`, tracking `orangepi/main`. Last dependency commit: the
-2026-12-12 lane advance (vMLX `76c2449` → `7e0732e`), which follows `5e026b8`.
+Current branch: `main`, tracking `orangepi/main`. Last dependency commit:
+`8fa4a9d`, the 2026-12-12 lane advance (vMLX `76c2449` → `7e0732e`), which
+follows `5e026b8`.
 
 **2026-12-06:** `.github/workflows/ci.yml` has been removed and Actions is
 disabled on both the Gitea source repo and the GitHub mirror. All validation
@@ -73,8 +74,9 @@ Production vs HEAD:
 
 - **HEAD is one release ahead of production.** `main` pins vMLX `7e0732e`
   (upstream `191bdfa`) since the 2026-12-12 lane advance; production still
-  runs the `2026-12-10` bundle below (vMLX `76c2449`). The release build and
-  deployment wait for the user's go-ahead — deploying restarts the server.
+  runs the `2026-12-10` bundle below (vMLX `76c2449`). The `2026-12-12`
+  release archive (build `8fa4a9d`) is built and verified; deploying it
+  restarts the server and waits for the user's go-ahead.
 - **Deployed 2026-12-10 (current production):** bundle identity **`2026-12-10`
   (build `1ad1b40`)**
   at `/Applications/LLMServerPlusUI.app`, deployed from the signed archive via
@@ -5664,13 +5666,26 @@ default still names the removed Phi-4-mini; pointed at Bonsai-2-9B, a second
 cache family). Production came back on the original flags with 14 models and
 `*:5801`.
 
-**Benchmark.** Release-binary matrix on isolated 5802 versus the
-`results/2026-12-09-mlx0331-matrix-c1-c1` baseline — results appended below
-after the run.
+**Benchmark.** Release binaries on isolated 5802, old (`1ad1b40`) against new
+(`8fa4a9d`); table and artifacts in `docs/benchmark-matrix.md` (2026-12-12).
+**No attributable decode regression.** The first new-binary run read
+0.7–13.0% low on all eight models, but the old binary run right after matched
+the Dec 9 baseline and a second run of the same new binary recovered — the
+dip was the run, not the binary. Session-cache counters are identical for
+both binaries (16 hits / 8 misses / 31 prefix misses per 24-request run). An
+interleaved A/B on the two models that looked soft flipped sign by round
+(GLM pooled −2.6%, Inkling −5.0%, the latter one slow turn). A greedy
+fixed-prompt probe decided it: 36/36 requests byte-identical across both
+binaries, pooled decode −1.5% mean / +2.0% median, and +0.8% in the steady
+pass. The same binary ranged 29.6–41.9 tok/s between passes, so host variance
+on this machine exceeds any pin effect at this size.
 
-**Deployment note.** These pins are on `main`; production still runs bundle
-`2026-12-10` (`1ad1b40`, vMLX `76c2449`). Release and deploy wait for the
-user's go-ahead.
+**Deployment note.** Release archive `2026-12-12` (build `8fa4a9d`) is built
+and verified — `verify_release_bundle.sh`, `check_version.sh` at the build
+commit, `codesign --verify --deep --strict`, signed DMG
+`.build-release/LLMServerPlusUI-2026-12-12.dmg`. Production still runs bundle
+`2026-12-10` (`1ad1b40`, vMLX `76c2449`); deploying means another server
+restart and waits for the user's go-ahead.
 
 **Follow-ups noted (not done here).** (1) `SessionCacheLiveTests`' default
 model path names a model removed on 2026-12-04, so one test silently skips

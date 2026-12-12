@@ -4,6 +4,77 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-12 — vMLX lane `7e0732e` / upstream `191bdfa`
+
+Old = the installed `2026-12-10` release CLI (`1ad1b40`, vMLX `76c2449`,
+upstream `ca540ca`); new = the `2026-12-12` archive CLI (`8fa4a9d`, vMLX
+`7e0732e`, upstream `191bdfa`). Both release binaries on isolated 5802 with the
+2026-12-09 configuration (1 slot, queue 10, wired 32768, loopback), c1, 3
+turns × 300 tokens per model; decode is TTFT-excluded. The harness stamps
+`git_commit` from the checkout, so the old-binary artifacts record `8fa4a9d`;
+the binary that served them is `1ad1b40`. **No attributable decode
+regression.**
+
+Artifacts (gitignored `results/`): `2026-12-12-191bdfa-matrix-c1-c1` (new,
+1st), `2026-12-12-ca540ca-76c2449-same-window-c1-c1` (old),
+`2026-12-12-191bdfa-same-window-c1-c1` (new, 2nd),
+`2026-12-12-ab-{old,new}-r{1,2,3}` (interleaved A/B). Matrix order was new
+(1st) → old → new (2nd); the unified log confirms which binary served every
+run. Every run: 8/8 models, 24/24 turns, 0 failures (96/96 turns; A/B 36/36).
+
+| Model | Dec 9 base | new (1st) | old | new (2nd) | new 1st vs base | old vs base | new 2nd vs old |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Nemotron-3.5-Lightning-30B-A3B | 86.0 | 77.1 | 89.1 | 88.7 | −10.5% | +3.5% | −0.4% |
+| Qwen3.6-35B-A3B | 68.7 | 66.7 | 65.6 | 72.9 | −2.8% | −4.4% | +11.1% |
+| Bonsai-9B | 65.5 | 64.0 | 66.9 | 69.9 | −2.3% | +2.1% | +4.6% |
+| Inkling-2-Mini | 45.4 | 40.6 | 46.6 | 42.9 | −10.6% | +2.7% | −8.0% |
+| GLM-4.7-Flash | 42.4 | 40.9 | 41.9 | 39.8 | −3.5% | −1.3% | −4.9% |
+| Bonsai-2.5-27B | 21.1 | 21.0 | 23.1 | 22.8 | −0.7% | +9.0% | −1.3% |
+| Qwen3.6-27B | 13.8 | 12.0 | 12.9 | 13.6 | −13.0% | −6.3% | +5.7% |
+| Qwen3.8-27B | 13.3 | 11.7 | 13.2 | 13.5 | −12.6% | −1.0% | +2.5% |
+
+Decode p50 tok/s. Readings:
+
+- **The first new-binary run was a transient.** It was 0.7–13.0% below the
+  Dec 9 baseline on all eight models; the old binary run immediately after
+  matched that baseline within −6.3…+9.0%; and a second run of the *same*
+  new binary came back to the old binary's level (−8.0…+11.1%). A difference
+  between two runs of one binary is not code.
+- **Session-cache reuse is unchanged.** `GET /v1/diagnostics/runtime` ended
+  every 24-request matrix run at 16 session hits / 8 misses / 31 prefix
+  misses on both binaries, and every A/B run at 4 / 2 / 7. #873 and #904 did
+  not change reuse behavior.
+- **TTFT is not comparable run to run**: each turn's prompt carries the
+  previous answer, and answer length varies between runs for reasons that
+  have nothing to do with the binary. Inkling's turn-2 prompt was 109–113
+  tokens in the Dec 9 baseline and the first new run, and 403 tokens in both
+  later runs, although the baseline and the old run share inference code.
+  Qwen3.8-27B's p50 is not comparable either — turn 3 emitted 9 tokens in the
+  Dec 9 baseline and in the new second run (300 elsewhere); its turns 1–2
+  read new 14.8 / 13.5 vs old 13.3 / 13.2.
+- **Interleaved A/B** on the two models that looked soft (GLM-4.7-Flash and
+  Inkling-2-Mini; three rounds, old and new alternating, 6 requests per
+  round). Follow-up turns 2–3, decode tok/s:
+  - GLM: old 49.5/49.0, 43.5/45.2, 46.1/45.3; new 44.0/44.2, 44.4/43.8,
+    46.0/48.9. Pooled 46.4 → 45.2 (−2.6%); paired by round −10.5%,
+    −0.6%, +3.8%.
+  - Inkling: old 46.1/42.3, 43.3/43.8, 41.8/41.7; new 40.3/29.9, 43.5/42.5,
+    47.1/42.8. Pooled 43.2 → 41.0 (−5.0%); paired −20.6%, −1.3%, +7.7%;
+    without the single 29.9 turn, +0.2%.
+- **Greedy fixed-prompt probe** (the control that decides it): single turn,
+  `temperature: 0`, 200 tokens, Inkling-2-Mini, six samples per pass, three
+  old/new passes alternating. All 36 requests returned **byte-identical
+  output**, so content is not a variable. Mean decode per pass: old 41.9,
+  29.6, 30.3; new 33.8, 29.8, 36.7. Pooled 33.9 vs 33.4 (−1.5% mean, +2.0%
+  median; 173 of 324 old/new pairs favour old — chance). In the pass where
+  both were steady (sd ≤ 0.9): 29.6 vs 29.8, **+0.8%**.
+
+**Lesson for this host.** The same binary with byte-identical output ranged
+29.6–41.9 tok/s across its three passes, minutes apart, while other host
+processes were busy. That spread is larger than any old/new difference
+measured here. Interleave old and new, and confirm a suspected decode delta
+with the greedy probe, before attributing it to a pin.
+
 ## 2026-12-09 — mlx-swift 0.33.1 / upstream `ca540ca`
 
 Release binary on isolated 5802; pins mlx-swift `4838dd6` (**0.33.1**,

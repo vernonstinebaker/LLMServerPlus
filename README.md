@@ -49,7 +49,7 @@ The server also auto-detects vision models from `processor_config.json` (in addi
 **Supported local model types** (from the bundled `vmlx-swift-lm` registries; `flint` is registered by the app at load time):
 
 - LLM: acereason, afmoe, apertus, baichuan_m1, bailing_moe, bitnet, cohere, deepseek_v2, deepseek_v3, ernie4_5, exaone4, falcon_h1, flint, gemma, gemma2, gemma3, gemma3_text, gemma3n, gemma4, gemma4_text, gemma4_unified, glm4, glm4_moe, glm4_moe_lite, gpt_oss, granite, granitemoehybrid, helium, hunyuan_v1_dense, internlm2, jamba, lfm2, lfm2_moe, lfm3, lille-130m, llama, mamba2, mellum, mimo, mimo_v2_flash, minicpm, minimax, mistral, mistral3, mixtral, nanochat, nanbeige, nemotron_h, nemotron_h_puzzle, nemotron_labs_diffusion, olmo2, olmo3, olmoe, openelm, phi, phi3, phimoe, prism_hadamard_qwen35, qwen2, qwen3, qwen3_5, qwen3_5_moe, qwen3_5_text, qwen3_8, qwen3_8_moe, qwen3_8_text, qwen3_moe, qwen3_next, qwen4_exp, ricursive, smollm3, starcoder2
-- VLM: diffusion_gemma, fastvlm, gemma3, gemma4, gemma4_unified, glm_ocr, idefics3, inkling2, inkling2_loop, lfm2_vl, lfm3_vl, llava_qwen2, mistral3, muse_glimmer, paligemma, pixtral, prism_hadamard_qwen35, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_8, qwen3_8_moe, qwen3_vl, qwen3_vl_moe, smolvlm
+- VLM: diffusion_gemma, fastvlm, gemma3, gemma4, gemma4_unified, glm_ocr, granite_docling, idefics3, inkling2, inkling2_loop, lfm2_vl, lfm3_vl, llava_qwen2, mistral3, muse_glimmer, paligemma, pixtral, prism_hadamard_qwen35, qwen2_5_vl, qwen2_vl, qwen3_5, qwen3_5_moe, qwen3_8, qwen3_8_moe, qwen3_vl, qwen3_vl_moe, smolvlm
 
 These lists reflect what the bundled `vmlx-swift-lm` can load and may lag the registry. Support is decided at load time by that registry, not by a pre-flight check: model discovery lists all local bundles, and a model whose `model_type` is not registered fails when first loaded for a request, returning a descriptive error such as `Unsupported model type: <model_type>` (or a configuration-decoding error when a registered `model_type`'s schema has evolved).
 
@@ -105,14 +105,16 @@ sudo xcodebuild -runFirstLaunch
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
 **0.33.1**, pinned at revision `4838dd67987ffb10bfa75005cdf5f8766171d3e8`,
 with `vernonstinebaker/vmlx-swift-lm` revision
-`76c244980c9c37dcc3bfb18f16609d1b2b07f074` on
-**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `ca540ca`,
+`7e0732ee6fcc0326d04adc24e81407e709f424b3` on
+**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `191bdfa`,
 plus the app's batching, cache-coordination, speculative-decoding, and Flint
 support). The direct mlx-swift dependency uses `traits: []` to omit the unused
 JACCL/Thunderbolt-5 RDMA backend. `swift-jinja` is **3.4.0**.
 
-Rollback pair: `archive/llmserverplus-mlx-swift-0.33.0` (`ca5ea68`) with
-mlx-swift **0.33.0** (`7ede4fd`). Do not pin fork `main`. See `AGENTS.md` for
+Rollback pair: vMLX `76c2449` (the previous tip of the same lane, upstream
+through `ca540ca`) with mlx-swift **0.33.1**; one step further back,
+`archive/llmserverplus-mlx-swift-0.33.0` (`ca5ea68`) with mlx-swift **0.33.0**
+(`7ede4fd`). Do not pin fork `main`. See `AGENTS.md` for
 kept divergences and their exit conditions, and
 `docs/mlx-upstream-migration-plan.md` for the migration history.
 

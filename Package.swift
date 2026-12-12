@@ -24,7 +24,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
-            revision: "76c244980c9c37dcc3bfb18f16609d1b2b07f074"
+            revision: "7e0732ee6fcc0326d04adc24e81407e709f424b3"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),

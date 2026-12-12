@@ -221,7 +221,49 @@ exits and quarry policy are at the end of this section.
 
 The current local inference dependencies are:
 
-- **Adopted 2026-12-09 (lane advance to upstream `ca540ca`):**
+- **Adopted 2026-12-12 (lane advance to upstream `191bdfa`, in place):**
+  - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`7e0732e`**
+    (`7e0732ee6fcc0326d04adc24e81407e709f424b3`) — upstream `191bdfa`
+    (+10 past `ca540ca`: #873, #826, #898, #900, #904, #917, #912, #905,
+    #895, #899) merged onto `76c2449` with no conflicts. mlx-swift stays
+    `0.33.1` and swift-jinja `3.4.0`, so no lane was cut: **while the
+    mlx-swift pin holds, the lane advances in place by merge commits**
+    (never rebased or force-pushed); cut and name a new lane only when the
+    mlx-swift pin moves. Rollback pair: `76c2449` + mlx-swift `0.33.1`.
+  - **Why:** #895 fixes Inkling 2 input and prefill memory (a production
+    model — text prompts are now embedded one chunk at a time, and
+    `Qwen2VLMessageGenerator` passes `reasoning_content` so Inkling 2 keeps
+    its reasoning after a tool call) and #904 fixes KV cache rewind (a
+    restore after decoding past a rotating window could attend evicted
+    rows). #904 also counts cache memory in full — Qwen4Exp indexer keys,
+    convolution and checkpoint-copy rollback windows — so reported cache
+    memory rises and `maxTokens(fittingIn:)` turns more conservative. #899
+    adds opt-in adaptive MTP block sizing (`MTPBlockSizing.adaptive`;
+    `.fixed` remains the default; at nonzero temperature a seed no longer
+    reproduces output under `.adaptive`). #912 adds the `granite_docling`
+    VLM — the only registry change.
+  - **Divergence audit 2026-12-12:** the fork's patch against upstream is
+    identical before and after (69 files, +6777/−56). Upstream still does
+    not register `flint`, still has no batch engine / `CacheCoordinator` /
+    SpecDec tier. Nothing absorbed, nothing deleted. In `KVCache.swift` the
+    fork's `RotatingKVCache` changes are visibility-only plus the read-only
+    `temporallyOrderedKV()`, outside the code #904 touched.
+  - Fork gate green on `7e0732e`: XCTest 1282 (10 skips, 0 failures) + 9
+    macros tests; Swift Testing 2288, 0 issues; the 2 MiniCPM5 CDATA items
+    remain `withKnownIssue` (upstream's documented baseline).
+  - Live gates green: `Scripts/xcode-mlx.sh test` 1341 tests, 0 failures;
+    all 7 `SessionCacheLiveTests` ran on real models and the MTP probe ran
+    with the real drafter. **Set these or tests silently skip:**
+    `LLM_MODELS_DIR`, `LLMSERVERPLUS_TEST_SESSION_QWEN_MODEL_PATH`
+    (`Qwen3.8-27B-4bit`), `LLMSERVERPLUS_TEST_SESSION_MODEL_PATH` (default
+    names the removed Phi-4-mini; Bonsai-2-9B works),
+    `LLMSERVERPLUS_TEST_MTP_TARGET_MODEL_PATH` +
+    `LLMSERVERPLUS_TEST_MTP_DRAFTER_PATH` (`Qwen3.8-27B-4bit` +
+    `Qwen3.8-27B-MTP-4bit`). The DFlash/DDTree live probe still skips — no
+    drafter on disk. Package `swift test` 1341, `swift build` 0 errors and
+    the same 15 pre-existing warnings, swiftlint 0, swiftformat 0, periphery
+    89 unchanged. Results in `docs/benchmark-matrix.md` (2026-12-12).
+- **Adopted 2026-12-09 (lane advance to upstream `ca540ca`; vMLX pin superseded 2026-12-12):**
   - MLX-Swift `ml-explore/mlx-swift` pinned at exact revision
     `4838dd67987ffb10bfa75005cdf5f8766171d3e8` — the **`0.33.1` tag**
     (2026-12-07). Required by upstream lm #887 (file-backed tables matched

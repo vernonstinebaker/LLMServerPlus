@@ -21,10 +21,11 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-11 (upstream watch: no change — lm `main` still
-`2c84bb2`, Qwen4 #870 still awaiting review at `7a4409c`; see the dated log
-entry). Pins last advanced 2026-12-09 (mlx-swift 0.33.1 / upstream
-`ca540ca`; see the Phase 56 section's 2026-12-09 entry).
+Last audited: 2026-12-12 (upstream watch: lm `main` `2c84bb2` → `191bdfa`,
++9, clean trial merge into the lane; Qwen4 #870 one lock fix from merge,
+awaiting re-review at `e8f14d6`; see the dated log entry). Pins last
+advanced 2026-12-09 (mlx-swift 0.33.1 / upstream `ca540ca`; see the Phase 56
+section's 2026-12-09 entry).
 
 Current branch: `main`, tracking `orangepi/main`. Last dependency commit:
 `5e026b8`; the working tree is clean before the release-documentation commit.
@@ -109,10 +110,16 @@ treat this resolved candidate note as the current production status.
 complete; on the next trigger, bundle everything outstanding into one lane
 advance instead of piecemeal merges:
 
-- Any upstream `main` commits since `ca540ca` — as of 2026-12-10 that is
-  #873 (`2c84bb2`, clean trial merge into the lane; VLM KV reuse + the Gemma
-  3 embedding-scale fix) — plus the batching stack #775/#776/#777/#785 and
-  #906 if they merge, and new tags on `mlx-swift` beyond `0.33.1`.
+- Any upstream `main` commits since `ca540ca` — as of 2026-12-12 that is
+  10 commits through `191bdfa` (clean trial merge into the lane): #873
+  (VLM KV reuse + the Gemma 3 embedding-scale fix), **#895 (Inkling 2
+  input and prefill-memory fixes — production model)**, **#904 (KV cache
+  rewind correctness + memory accounting)**, #899 (adaptive MTP block
+  sizing, opt-in), #917, #912, #905, #900, #898, #826 — plus the batching
+  stack #775/#776/#777/#785 and #906 if they merge, and new tags on
+  `mlx-swift` beyond `0.33.1`. At the advance: fork gate + live session
+  tests for #904 in the fork's rotating-cache territory, and the standard
+  speculation probes for #899.
 - **#819 drafter**: after the merge, gate + release; a live Flash-Next
   speculation probe needs the `qwen4_exp` checkpoint + drafter on disk —
   download only on request, otherwise record the probe as deferred.
@@ -146,9 +153,9 @@ upstream **`ca540ca`**, and swift-jinja **3.4.0** is **deployed as bundle
 the JACCL opt-out is complete and verified in the built binary. Phase **53**
 (reasoning-span tool-call leak) remains the open feature track: re-diff its
 prepared upstream PR against #707 before submission. Next pin/shim watch:
-upstream `mlx-swift-lm` beyond `2c84bb2`, #819/#870 merge triggers, #873/#906
-at the next lane advance, and the Muse-Glimmer empty-turn template item.
-Phases 48–52 and 55–56 are complete.
+upstream `mlx-swift-lm` beyond `191bdfa`, #819/#870 merge triggers, the
+`CompiledTrace` thread-safety filing, and the Muse-Glimmer empty-turn
+template item. Phases 48–52 and 55–56 are complete.
 Remaining mlx-serve items are Watch only: Phase 34 (NAX metallib). Phase 32
 closed 2026-10-30 (upstream #728). Client-side tokenizer
 compaction is another app's work (Phase 45 follow-up). Previous tracks:
@@ -5583,6 +5590,93 @@ next pin/shim track. The long-term goal is full upstream convergence (see the
 Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
+
+### 2026-12-12 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+
+- **`ml-explore/mlx-swift-lm` `main` moved `2c84bb2` → `191bdfa` (+9). New
+  baseline: `191bdfa`.** In-memory trial merge of lane `76c2449` +
+  `191bdfa` is **clean** (10 commits queued including #873). Relevance:
+  - **#895 `512d29c` — Inkling 2 input and prefill-memory fixes** (a
+    production model, `mlx-community/Inkling-2-Mini-4bit`). `Qwen2VLMessageGenerator`
+    now passes `reasoning_content` like the other generators, so Inkling 2
+    keeps its reasoning after a tool call in a `ChatSession`; the processor
+    refuses audio and image parts without an image instead of silently
+    dropping them; `maxPixels` is honored by shrinking the long side;
+    non-zero-origin images are moved to the origin before resampling;
+    **text prompts are embedded one chunk at a time**, so prefill memory no
+    longer grows with `[1, L, hidden]` (prompts with an image still embed
+    everything); long audio is decoded a second at a time. The strongest
+    reason to advance the lane.
+  - **#904 `5457522` — KV cache rewind correctness + memory accounting**
+    (engine-relevant). The eviction guard only ran in
+    `update(keys:values:)` while `updateAndAttend` wrote through
+    `updateInPlace`, so **a restore after decoding past the window attended
+    to evicted rows**; both paths guard now. This is rotating/convolution
+    cache territory where the fork diverges (#727 rewind reserve,
+    `BatchCacheList`), so a textually clean merge is not a semantic pass —
+    the fork gate and the live session tests decide it at the advance.
+    `KVCacheStatus.memoryBytes` now counts Qwen4Exp indexer keys,
+    convolution rollback windows, and checkpoint-copy windows
+    (`retainedBytes`), so reported cache memory rises and
+    `maxTokens(fittingIn:)` turns more conservative. #904 does **not**
+    carry the #906 zero-interval guard: lm `main`
+    `Libraries/MLXLLM/Models/Qwen4Exp.swift:162` still does
+    `($0 + 1) % interval` unguarded.
+  - **#899 `191bdfa` — adaptive MTP block sizing** (speculation path —
+    verify with the standard speculation probes after the advance). New
+    `MTPBlockSizing.adaptive` + `MTPBlockSizer` picks each round's block
+    from the median of its last three round times and an estimated keep
+    probability; `.fixed` stays the default, so nothing changes until opted
+    in. Caveat from the author: at a nonzero temperature adaptive sizing
+    keeps the target distribution but a seed no longer reproduces the
+    output. Opportunity: A/B it on the native Qwen 3.8 MTP path.
+  - Awareness only: #917 `772d9e4` (skip unused vocabulary rows in prefill —
+    Llama, Qwen2, Phi3, Granite; none in production), #912 `fe06089`
+    (Granite Docling V2 — new VLM family, no checkpoint on disk), #905
+    `76abe57` (Qwen3-VL embedding vision-encoder eviction, Jina prefill
+    cancel), #900 `b1d8e6e` (Qwen3-VL processor config), #898 `5ed91b4`
+    (Pillow bicubic resize moved to MLXVLM; touches `Package.swift`, clean
+    merge), #826 `6bd0616` (compiled-grammar reuse in
+    `MLXFoundationModels`, a target this app never builds).
+- **#870 Qwen4 MoE: still OPEN, but the closest it has been.** First
+  maintainer review on 2026-12-11 — davidkoski `CHANGES_REQUESTED` with
+  "Aside from the thread safety issue on the two properties in Qwen4Exp,
+  this looks good to me", plus two inline comments (properties read/written
+  from `callAsFunction()` without a lock, in the moved
+  `Libraries/MLXLMCommon/Models/Qwen4Exp.swift`). The author rebased on
+  `main` (carrying #904's indexer-cache change) and pushed **`e8f14d6`
+  "Guard the Qwen4 traced fusion state under a lock"** — the one blocking
+  item. Head `7a4409c` → `e8f14d6` (22 commits). `reviewDecision` still
+  reads `CHANGES_REQUESTED` only because that review has not been dismissed;
+  it awaits the maintainer's re-review.
+  - **New awareness item from the author's testing:** `CompiledTrace` is not
+    thread-safe when several threads use the same module — while mlx-swift
+    traces a compiled function it swaps the weights for tracers, so a
+    concurrent thread building a graph can pick up a tracer and crash with
+    "Attempting to eval an array without a primitive"; reproduced with a
+    single `Linear`, so it affects every model that compiles a body reading
+    weights. Not yet filed upstream (no matching issue or PR in either
+    repo on 2026-12-12). Relevant here because the fork's compiled-decode
+    promotion and DFlash compile bodies that read weights; production runs
+    `--max-concurrent-slots 1`, which serializes generation. Watch for the
+    filing.
+- **`ml-explore/mlx-swift`:** `main` `923705e` → `5062160` (+1: #537
+  "Define NDEBUG in release builds of Cmlx", `Package.swift` +
+  `Cmlx.xcconfig`). No new tag — `0.33.1` remains the pin; nothing to do
+  until a tag carries it.
+- Watched PRs: #819 (the queued lane-advance trigger) still OPEN/DIRTY at
+  `4c9241a`; #906 OPEN/BLOCKED, head `95da7a8` → `c643b38`; batching stack
+  #775/#776/#777/#785 and #607 read `UNKNOWN` (not recomputed since `main`
+  moved; previously DIRTY); #436 `CHANGES_REQUESTED`; #816/#782 BLOCKED;
+  issues #771/#629 open. Releases unchanged: lm `3.33.0`, swift-jinja
+  `3.4.0`, swift-transformers `1.4.0`.
+- **No lane-advance trigger fired** (#819/#870 unmerged, no mlx-swift tag).
+  Recommendation put to the user, not executed (the watch is
+  report-and-record): pull the advance forward, because 10 clean-merge
+  commits are queued and two of them matter to production — the Inkling 2
+  fix bundle (#895) and the cache rewind correctness fix (#904).
 
 ### 2026-12-11 — upstream watch (manual; automation state unchanged)
 

@@ -72,18 +72,42 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 
 Production vs HEAD:
 
-- **HEAD is one release ahead of production.** `main` pins vMLX `7e0732e`
-  (upstream `191bdfa`) since the 2026-12-12 lane advance; production still
-  runs the `2026-12-10` bundle below (vMLX `76c2449`). The `2026-12-12`
-  release archive (build `8fa4a9d`) is built and verified; deploying it
-  restarts the server and waits for the user's go-ahead.
-- **Deployed 2026-12-10 (current production):** bundle identity **`2026-12-10`
-  (build `1ad1b40`)**
-  at `/Applications/LLMServerPlusUI.app`, deployed from the signed archive via
-  `ditto`, Apple Development signed (TeamIdentifier `KM3W5N4WXF`, hardened
-  runtime), not notarized. Carries the 2026-12-09 lane advance (mlx-swift
-  `0.33.1` / vMLX `76c2449` / swift-jinja `3.4.0`, `5e026b8`) plus the
-  release-signing fix (`1ad1b40`). DMG artifact:
+- **HEAD and production are in step.** `main` pins vMLX `7e0732e` (upstream
+  `191bdfa`) since the 2026-12-12 lane advance; production runs the
+  `2026-12-12` bundle below (same pins). The two commits after the build
+  (`11d9d89`, `74f4a25`) are docs-only, so the bundle's build hash is
+  `8fa4a9d` rather than `HEAD`.
+- **Deployed 2026-12-12 (current production):** bundle identity **`2026-12-12`
+  (build `8fa4a9d`)** at `/Applications/LLMServerPlusUI.app`, deployed from
+  the signed archive (old bundle moved aside, new bundle copied in with
+  `ditto`), Apple Development signed (TeamIdentifier `KM3W5N4WXF`, hardened
+  runtime), not notarized. Carries the 2026-12-12 lane advance (mlx-swift
+  `0.33.1` / vMLX `7e0732e` / swift-jinja `3.4.0`). DMG artifact:
+  `.build-release/LLMServerPlusUI-2026-12-12.dmg` (signed).
+  Validation: `verify_release_bundle.sh` all OK on the archive and again on
+  the installed bundle; `check_version.sh` all OK at build commit; the
+  installed CLI's SHA-256 equals the archive CLI that served every "new" run
+  of the benchmark matrix, the A/B and the greedy probe; post-deploy smoke
+  test on production — Bonsai-2-9B `OK` (20/1 tokens, finish `stop`),
+  Inkling-2-Mini two-turn session answered both turns with finish `stop` and
+  turn 2 reusing the carried session (session hits +1), Qwen3.8-27B `OK` with
+  MTP speculation active (`speculativeActive: true`, no fallback), then
+  `POST /models/unload` 200; 14 models listed; listener `*:5801`
+  (`--expose`), LAN reachable; wired limit 32768, 1 slot, queue 10. The
+  menu bar app started the server from its own bundle on the original flags
+  (`--port 5801 --models-dir /Volumes/EnvoyUltra/models
+  --max-concurrent-slots 1 --max-queue-depth 10 --wired-limit 32768
+  --expose`); production was down about 3 s (16:13:33–16:13:36).
+  **Rollback:** `/Applications/LLMServerPlusUI.app.bak-2026-12-10` is the
+  previous production bundle **`2026-12-10` (build `1ad1b40`)**. To roll
+  back: quit the menu bar app first (it restarts a stopped server after
+  about 1 s), `POST /v1/shutdown`, swap the bundles (the `.bak` becomes the
+  app), `open -a` the app.
+- **Deployed 2026-12-10 (previous; now the rollback bundle above):** bundle
+  identity **`2026-12-10` (build `1ad1b40`)**, Apple Development signed
+  (TeamIdentifier `KM3W5N4WXF`, hardened runtime), not notarized. Carries the
+  2026-12-09 lane advance (mlx-swift `0.33.1` / vMLX `76c2449` / swift-jinja
+  `3.4.0`, `5e026b8`) plus the release-signing fix (`1ad1b40`). DMG artifact:
   `.build-release/LLMServerPlusUI-2026-12-10.dmg` (signed).
   Validation: `verify_release_bundle.sh` all OK (outer + CLI + nested Mach-O
   signatures, hardened-runtime entitlements, metallib, no secret files);
@@ -91,19 +115,17 @@ Production vs HEAD:
   `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` returned `OK` (17/1 tokens, finish
   `stop`) and was unloaded via `POST /models/unload`; 14 models listed;
   listener `*:5801` (`--expose`); server relaunched detached with the
-  original flags (`--port 5801 --models-dir /Volumes/EnvoyUltra/models
-  --max-concurrent-slots 1 --max-queue-depth 10 --wired-limit 32768
-  --expose`).
-  **Rollback:** `/Applications/LLMServerPlusUI.app.bak-v0.9.10` is the
-  previous production bundle **`2026-12-05` (build `1db8fa1`, v0.9.10)**.
-  To roll back: `POST /v1/shutdown`, swap the bundles (the `.bak` becomes the
-  app), relaunch with the flags above. (The `.bak-v0.9.9` path cited in
+  original flags.
+  **Rollback at the time:** `/Applications/LLMServerPlusUI.app.bak-v0.9.10`
+  is the `2026-12-05` (build `1db8fa1`, v0.9.10) bundle — still on this
+  host, now two versions back. (The `.bak-v0.9.9` path cited in
   `docs/releases/v0.9.10.md` no longer exists on this host; that release's
   rollback is the package-level pin `17b001f`.)
 - Isolated work: use **5802** with a separate config dir. Shut test instances
-  with `POST /v1/shutdown`. Stop production on 5801 before the live MLX gate.
-  The Qwen4 on-disk bundle remains excluded until upstream #870 merges and its
-  adoption fixes are carried.
+  with `POST /v1/shutdown`. Stopping production for the live MLX gate means
+  quitting the menu bar app first — see "Multiple Server Instances" in
+  `AGENTS.md`. The Qwen4 on-disk bundle remains excluded until upstream #870
+  merges and its adoption fixes are carried.
 
 **Historical: v0.9.10 candidate blockage (resolved 2026-12-05).** The release
 candidate initially failed its live gate because of environmental contention,
@@ -5651,8 +5673,8 @@ tests, 0 issues** (142/24, 364/25, 89/8, 224/26, 127/14, 382/47 suites).
 `swiftlint --strict` 0; `swiftformat --lint` 0; periphery 89 findings,
 identical to the previous run.
 
-**Live gate** (`Scripts/xcode-mlx.sh test`, production stopped and relaunched
-by one scripted wrapper; it was idle — 0 active slots, empty queue): **1341
+**Live gate** (`Scripts/xcode-mlx.sh test`; production was idle before it —
+0 active slots, empty queue): **1341
 tests, 0 failures** — 142/24, 364/25, 89/8, 224/26, 127/14, 382/47 (128 s),
 plus 13 `LiveInferenceIntegrationTests` (52 s). Coverage was better than on
 2026-12-09: all **7 `SessionCacheLiveTests` ran on real models** (8–26 s
@@ -5663,8 +5685,15 @@ to matter: `LLMSERVERPLUS_TEST_MTP_TARGET_MODEL_PATH` /
 `LLMSERVERPLUS_TEST_MTP_DRAFTER_PATH` (on-disk `Qwen3.8-27B-4bit` +
 `Qwen3.8-27B-MTP-4bit`) and `LLMSERVERPLUS_TEST_SESSION_MODEL_PATH` (its
 default still names the removed Phi-4-mini; pointed at Bonsai-2-9B, a second
-cache family). Production came back on the original flags with 14 models and
-`*:5801`.
+cache family).
+**Correction, recorded at deploy time:** production was *not* down for the
+gate. The wrapper's `POST /v1/shutdown` was answered at 13:30:36 and the
+menu bar app restarted its server 2 s later (PID 39540, a child of the app),
+so the gate ran with that fresh instance up — it held no model and served no
+request (its cache and latency counters were still at zero two hours later).
+The wrapper's own relaunch failed with `Address already in use`, and its
+"healthy after 1s" line was satisfied by the app's instance. The gate result
+stands; the procedure did not do what it claimed.
 
 **Benchmark.** Release binaries on isolated 5802, old (`1ad1b40`) against new
 (`8fa4a9d`); table and artifacts in `docs/benchmark-matrix.md` (2026-12-12).
@@ -5680,12 +5709,20 @@ binaries, pooled decode −1.5% mean / +2.0% median, and +0.8% in the steady
 pass. The same binary ranged 29.6–41.9 tok/s between passes, so host variance
 on this machine exceeds any pin effect at this size.
 
-**Deployment note.** Release archive `2026-12-12` (build `8fa4a9d`) is built
-and verified — `verify_release_bundle.sh`, `check_version.sh` at the build
-commit, `codesign --verify --deep --strict`, signed DMG
-`.build-release/LLMServerPlusUI-2026-12-12.dmg`. Production still runs bundle
-`2026-12-10` (`1ad1b40`, vMLX `76c2449`); deploying means another server
-restart and waits for the user's go-ahead.
+**Deployment.** Archive `2026-12-12` (build `8fa4a9d`) was verified before
+and after install — `verify_release_bundle.sh`, `check_version.sh` at the
+build commit, `codesign --verify --deep --strict`, signed DMG
+`.build-release/LLMServerPlusUI-2026-12-12.dmg` — and deployed at 16:13 on
+the user's go-ahead; production detail is in the status section. The
+sequence that works on this host, learned here: stop the menu bar app
+(`kill -TERM`; an AppleScript quit raises a modal while the server is
+reachable), `POST /v1/shutdown`, `mv` the old bundle to `.bak-<version>`,
+`ditto` the archive in, `verify_release_bundle.sh` on the installed bundle,
+then `open -a` the new app, which starts the server from its own bundle about
+1 s later. Production was down about 3 s. Smoke test on production: Bonsai
+2-9B `OK`; Inkling-2-Mini two-turn session answered both turns, the second
+reusing the carried session; Qwen3.8-27B `OK` with MTP speculation active;
+`POST /models/unload` 200.
 
 **Follow-ups noted (not done here).** (1) `SessionCacheLiveTests`' default
 model path names a model removed on 2026-12-04, so one test silently skips

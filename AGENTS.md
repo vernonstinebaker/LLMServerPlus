@@ -181,7 +181,9 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 
 **Important: Always shut down test instances when testing is finished.** Test instances consume wired memory, GPU, and disk cache resources. Use `curl -X POST http://127.0.0.1:<PORT>/v1/shutdown` to stop a test instance cleanly. Never `pkill` the production process — use `llmserverplus stop` or `curl -X POST http://127.0.0.1:5801/v1/shutdown`.
 
-**Before `Scripts/xcode-mlx.sh test`:** Stop production on port **5801** (or any server with models loaded). Live `InferenceTests` contend for GPU/Metal with a running instance and can appear hung at 0% CPU. Benchmarks and isolated test servers should use **5802** with a separate config dir. Stopping production is half the step: **relaunch it on its original flags when the gate finishes**, from the same wrapper that stopped it and on a path that always runs, so a failed or interrupted gate cannot leave production down.
+**Before `Scripts/xcode-mlx.sh test`:** Stop production on port **5801** (or any server with models loaded). Live `InferenceTests` contend for GPU/Metal with a running instance and can appear hung at 0% CPU. Benchmarks and isolated test servers should use **5802** with a separate config dir.
+
+**Production is managed by the menu bar app.** The app runs the server as its child process, restarts it about 1 s after any exit it did not request (`MenuBarController.handleUnexpectedTermination`), and starts one from its own bundle about 1 s after launch. So `POST /v1/shutdown` alone does not keep production down: on 2026-12-12 the live gate ran with a fresh production instance up (no model loaded), and the wrapper's own relaunch failed with `Address already in use`. To hold production down, quit the app first (`kill -TERM`; an AppleScript quit raises a modal while the server is reachable), then stop the server, and relaunch the app afterwards (`open -a /Applications/LLMServerPlusUI.app`). To deploy: quit the app, stop the server, swap the bundle, launch the new app. Either way, finish by confirming one healthy server on 5801 with the original flags — a health check proves someone is listening, not that your launch succeeded.
 
 ## Key findings
 - `.xcodeproj` uses the Xcode 27.2 JSON format (`project.xcproj`) — edit it directly, then run `xcprojformatter --update LLMServerPlus.xcodeproj` (full reference: workspace root `AGENTS.md`)
@@ -253,7 +255,9 @@ The current local inference dependencies are:
     remain `withKnownIssue` (upstream's documented baseline).
   - Live gates green: `Scripts/xcode-mlx.sh test` 1341 tests, 0 failures;
     all 7 `SessionCacheLiveTests` ran on real models and the MTP probe ran
-    with the real drafter. **Set these or tests silently skip:**
+    with the real drafter (production was up but held no model during the
+    gate — see "Multiple Server Instances"). **Set these or tests silently
+    skip:**
     `LLM_MODELS_DIR`, `LLMSERVERPLUS_TEST_SESSION_QWEN_MODEL_PATH`
     (`Qwen3.8-27B-4bit`), `LLMSERVERPLUS_TEST_SESSION_MODEL_PATH` (default
     names the removed Phi-4-mini; Bonsai-2-9B works),

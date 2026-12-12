@@ -103,10 +103,22 @@ Scripts/release/check_version.sh /path/to/LLMServerPlusUI.app
 2. Replace `/Applications/LLMServerPlusUI.app` with the new version.
 3. Launch the new app. Configuration in `~/.llmserverplus/` is preserved.
 
+**When the menu bar app is running**, step 1 by `curl` does not hold: the
+app owns the server as a child process and restarts it about 1 s after an
+exit it did not request. Quit the app first (menu bar → Quit keeps the server
+running, → Quit & Stop Server stops both; from a script use `kill -TERM`,
+because an AppleScript quit raises a dialog while the server is reachable),
+then stop the server if it is still up. Move the old bundle aside rather
+than copying over it, copy the new one in with `ditto`, run
+`verify_release_bundle.sh` against the installed bundle, and `open -a` the
+new app — it starts the server from its own bundle about 1 s after launch.
+Finish by confirming one healthy server on 5801 with the original flags.
+
 ## Rollback
 
 1. Keep the previous DMG (or the previous `.app` backup).
-2. Stop the running server.
+2. Stop the running server. With the menu bar app running, quit it first —
+   same reason as in Upgrade.
 3. Replace `/Applications/LLMServerPlusUI.app` with the prior version.
 4. Launch the old app.
 

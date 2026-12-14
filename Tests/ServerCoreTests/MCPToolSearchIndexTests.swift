@@ -1,5 +1,5 @@
-import Inference
 import LLMServerModels
+import ServerCore
 import Testing
 
 struct MCPToolSearchIndexTests {

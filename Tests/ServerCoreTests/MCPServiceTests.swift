@@ -1,7 +1,7 @@
 import Foundation
-@testable import Inference
 import LLMServerModels
 import MCP
+@testable import ServerCore
 import Testing
 
 @Suite(.serialized)

@@ -46,7 +46,6 @@ let package = Package(
             name: "Inference",
             dependencies: [
                 "LLMServerModels",
-                .product(name: "MCP", package: "swift-sdk"),
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "MLXLLM", package: "vmlx-swift-lm"),
                 .product(name: "MLXVLM", package: "vmlx-swift-lm"),

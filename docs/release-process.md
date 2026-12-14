@@ -12,31 +12,31 @@ The release pipeline produces a signed, notarized DMG containing
    appleid.apple.com → Sign-In and Security → App-Specific Passwords).
 3. **Signing values**: the committed project carries placeholder signing
    values (`TEAMID`), so `Scripts/release/build_release.sh` applies the real
-   identity itself. Put it in the gitignored
-   `Xcode/ReleaseSigning.local.xcconfig` (copy `Xcode/ReleaseSigning.xcconfig`
-   and replace the placeholders), or export the two variables; the
-   environment wins over the file.
+   identity itself via `Scripts/release/signing_env.sh` (environment first,
+   then gitignored `Xcode/ReleaseSigning.local.xcconfig`, then the
+   machine-wide `~/Config/Local.xcconfig` using `RELEASE_CODE_SIGN_IDENTITY`).
 
    ```
-   CODE_SIGN_IDENTITY = Developer ID Application: Your Name (TEAMID)
+   CODE_SIGN_IDENTITY = Developer ID Application: Vernon STINEBAKER (TEAMID)
    DEVELOPMENT_TEAM = TEAMID
+   NOTARIZATION_KEYCHAIN_PROFILE = xcode-notarize
    ```
 
-   `Scripts/release/signing_env.sh` reads the two keys as text. Never
+   `Scripts/release/signing_env.sh` reads the keys as text. Never
    `source` the xcconfig: the unquoted parentheses in an identity name leave
    the variable empty, and `xcodebuild` then fails with "An empty code signing
    identity is not valid".
 
-4. **Environment variables** for notarization:
+4. **Notarization credentials** via keychain profile (`xcode-notarize`
+   shared across apps, or `NOTARIZATION_APPLE_ID` + `NOTARIZATION_TEAM_ID` +
+   `NOTARIZATION_PASSWORD` in the environment):
 
    ```bash
-   export NOTARIZATION_APPLE_ID="your@email.com"
-   export NOTARIZATION_TEAM_ID="TEAMID"
-   export NOTARIZATION_PASSWORD="xxxx-xxxx-xxxx-xxxx"
+   xcrun notarytool store-credentials "xcode-notarize" \
+     --apple-id "your@email.com" \
+     --team-id "TEAMID" \
+     --password "xxxx-xxxx-xxxx-xxxx"
    ```
-
-   Alternatively, store credentials in keychain and set
-   `NOTARIZATION_KEYCHAIN_PROFILE` instead of the password.
 
 ## Building a Release
 
@@ -61,8 +61,8 @@ The script:
 4. Creates a DMG with the app and a symlink to /Applications.
 5. Signs the DMG.
 6. Submits to notarization via `notarytool` and waits.
-7. Staples the notarization ticket.
-8. Runs `spctl assess` on the final DMG.
+7. Staples the notarization ticket to both the DMG and app bundle.
+8. Runs `spctl --assess` on the final DMG and app bundle.
 
 ## Verifying a Release Bundle
 

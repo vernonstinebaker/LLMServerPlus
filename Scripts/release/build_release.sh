@@ -57,11 +57,13 @@ require_env CODE_SIGN_IDENTITY
 require_env DEVELOPMENT_TEAM
 
 if [[ "$SKIP_NOTARIZE" == "false" ]]; then
-    require_env NOTARIZATION_APPLE_ID
-    require_env NOTARIZATION_TEAM_ID
-    if [[ -z "${NOTARIZATION_PASSWORD:-}" && -z "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
-        printf 'Missing notarization credentials: set NOTARIZATION_PASSWORD or NOTARIZATION_KEYCHAIN_PROFILE\n' >&2
-        exit 1
+    if [[ -z "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
+        require_env NOTARIZATION_APPLE_ID
+        require_env NOTARIZATION_TEAM_ID
+        if [[ -z "${NOTARIZATION_PASSWORD:-}" ]]; then
+            printf 'Missing notarization credentials: set NOTARIZATION_KEYCHAIN_PROFILE or NOTARIZATION_APPLE_ID/NOTARIZATION_TEAM_ID/NOTARIZATION_PASSWORD\n' >&2
+            exit 1
+        fi
     fi
 fi
 
@@ -97,6 +99,7 @@ xcodebuild \
     "CODE_SIGN_STYLE=Manual" \
     "CODE_SIGN_IDENTITY=${CODE_SIGN_IDENTITY}" \
     "DEVELOPMENT_TEAM=${DEVELOPMENT_TEAM}" \
+    "OTHER_CODE_SIGN_FLAGS=--timestamp" \
     archive
 
 APP_PATH="$ARCHIVE_PATH/Products/Applications/LLMServerPlusUI.app"
@@ -104,6 +107,15 @@ if [[ ! -d "$APP_PATH" ]]; then
     printf 'Archive did not produce LLMServerPlusUI.app at %s\n' "$ARCHIVE_PATH" >&2
     exit 1
 fi
+
+printf '\n=== Re-signing bundle for notarization ===\n'
+codesign --force --options runtime --timestamp \
+    --sign "$CODE_SIGN_IDENTITY" \
+    "$APP_PATH/Contents/MacOS/llmserverplus"
+codesign --force --options runtime --timestamp \
+    --entitlements "$ROOT/Xcode/LLMServerPlus.entitlements" \
+    --sign "$CODE_SIGN_IDENTITY" \
+    "$APP_PATH"
 
 # Verify the built bundle
 printf '\n=== Verifying bundle ===\n'
@@ -116,7 +128,7 @@ DMG_PATH="$OUTPUT_DIR/$DMG_NAME"
 STAGING_DIR=$(mktemp -d)
 trap 'rm -rf "$STAGING_DIR"' EXIT
 
-cp -R "$APP_PATH" "$STAGING_DIR/"
+ditto "$APP_PATH" "$STAGING_DIR/LLMServerPlusUI.app"
 ln -s /Applications "$STAGING_DIR/Applications"
 
 hdiutil create \
@@ -153,12 +165,15 @@ else
     printf '\n=== Stapling ticket ===\n'
     xcrun stapler staple "$DMG_PATH"
     xcrun stapler validate "$DMG_PATH"
-    ok "Notarization ticket stapled and validated"
+    xcrun stapler staple "$APP_PATH"
+    xcrun stapler validate "$APP_PATH"
+    printf 'Notarization tickets stapled and validated\n'
 fi
 
 # Final verification
 printf '\n=== Final verification ===\n'
-spctl assess -v "$DMG_PATH" 2>&1 || true
+spctl --assess --type open --context context:primary-signature -v "$DMG_PATH" 2>&1 || true
+spctl --assess --type exec -vv "$APP_PATH" 2>&1 || true
 
 printf '\nRelease artifacts:\n'
 printf '  DMG:  %s\n' "$DMG_PATH"

@@ -21,13 +21,12 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-12 (lane advance to upstream `191bdfa`, executed and
-validated; see the dated log entry). mlx-swift last advanced 2026-12-09
-(0.33.1); swift-jinja last advanced 2026-12-09 (3.4.0).
+Last audited: 2026-12-14 (architectural simplification Waves 1–5 merged, benchmarked, and deployed). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-12 (`7e0732e`); swift-jinja last advanced 2026-12-09 (3.4.0).
 
-Current branch: `main`, tracking `orangepi/main`. Last dependency commit:
-`8fa4a9d`, the 2026-12-12 lane advance (vMLX `76c2449` → `7e0732e`), which
-follows `5e026b8`.
+Current branch: `main`, tracking `orangepi/main`. Last release build commit:
+`a824f3c` (Waves 1–5 simplification merged at `c57493a`, followed by
+2026-12-14 benchmark & lint doc commit `a824f3c`). Rollback tag prior to the
+simplification overhaul: `pre-simplification-v0.9.10-2026-12-11`.
 
 **2026-12-06:** `.github/workflows/ci.yml` has been removed and Actions is
 disabled on both the Gitea source repo and the GitHub mirror. All validation
@@ -72,55 +71,44 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 
 Production vs HEAD:
 
-- **HEAD and production are in step.** `main` pins vMLX `7e0732e` (upstream
-  `191bdfa`) since the 2026-12-12 lane advance; production runs the
-  `2026-12-12` bundle below (same pins). The two commits after the build
-  (`11d9d89`, `74f4a25`) are docs-only, so the bundle's build hash is
-  `8fa4a9d` rather than `HEAD`.
-- **Deployed 2026-12-12 (current production):** bundle identity **`2026-12-12`
-  (build `8fa4a9d`)** at `/Applications/LLMServerPlusUI.app`, deployed from
-  the signed archive (old bundle moved aside, new bundle copied in with
-  `ditto`), Apple Development signed (TeamIdentifier `KM3W5N4WXF`, hardened
-  runtime), not notarized. Carries the 2026-12-12 lane advance (mlx-swift
-  `0.33.1` / vMLX `7e0732e` / swift-jinja `3.4.0`). DMG artifact:
-  `.build-release/LLMServerPlusUI-2026-12-12.dmg` (signed).
-  Validation: `verify_release_bundle.sh` all OK on the archive and again on
-  the installed bundle; `check_version.sh` all OK at build commit; the
-  installed CLI's SHA-256 equals the archive CLI that served every "new" run
-  of the benchmark matrix, the A/B and the greedy probe; post-deploy smoke
-  test on production — Bonsai-2-9B `OK` (20/1 tokens, finish `stop`),
-  Inkling-2-Mini two-turn session answered both turns with finish `stop` and
-  turn 2 reusing the carried session (session hits +1), Qwen3.8-27B `OK` with
-  MTP speculation active (`speculativeActive: true`, no fallback), then
-  `POST /models/unload` 200; 14 models listed; listener `*:5801`
-  (`--expose`), LAN reachable; wired limit 32768, 1 slot, queue 10. The
-  menu bar app started the server from its own bundle on the original flags
-  (`--port 5801 --models-dir /Volumes/EnvoyUltra/models
-  --max-concurrent-slots 1 --max-queue-depth 10 --wired-limit 32768
-  --expose`); production was down about 3 s (16:13:33–16:13:36).
-  **Rollback:** `/Applications/LLMServerPlusUI.app.bak-2026-12-10` is the
-  previous production bundle **`2026-12-10` (build `1ad1b40`)**. To roll
+- **HEAD and production are in step.** `main` carries Waves 1–5
+  architectural simplification (`c57493a`) + 2026-12-14 benchmark & gate docs
+  (`a824f3c`); production runs bundle **`2026-12-14` (build `a824f3c`)** below.
+- **Deployed 2026-12-14 (current production):** bundle identity **`2026-12-14`
+  (build `a824f3c`)** at `/Applications/LLMServerPlusUI.app`, deployed via
+  `ditto` from the signed archive (old `2026-12-12` bundle moved aside), Apple
+  Development signed (TeamIdentifier `KM3W5N4WXF`, hardened runtime), not
+  notarized (no `Developer ID Application` cert or notarization profile on
+  this host). Carries Waves 1–5 simplification + strict SwiftLint/Periphery
+  gates (same MLX stack: mlx-swift `0.33.1` / vMLX `7e0732e` / swift-jinja
+  `3.4.0`). DMG artifact: `.build-release/LLMServerPlusUI-2026-12-14.dmg`
+  (signed, 15 MB).
+  Validation: `verify_release_bundle.sh`, `check_version.sh`, and
+  `codesign --verify --deep --strict` all passed on both the archive and the
+  installed bundle; installed CLI SHA-256 equals archive CLI
+  (`0a9257bd6a53763e76b6f759d6097d5fcb082ab16748d851eb1b9a79b81d1174`);
+  benchmarks in `docs/benchmark-matrix.md` confirmed equal-or-improved speed
+  and byte-identical greedy outputs (Inkling-2-Mini pooled `+3.1%` mean /
+  `+8.0%` median, 42/42 identical hashes; Qwen3.8-27B MTP 16/16 identical
+  hashes and identical `69/79` draft acceptance); post-deploy smoke test on
+  production (`127.0.0.1:5801`) — `Bonsai-2-9B` 200 OK, `Inkling-2-Mini`
+  two-turn session 200 with turn 2 incrementing `sessionCacheHits`,
+  `Qwen3.8-27B` MTP 200 with `speculativeActive: true`, `POST /models/unload`
+  200 (`activeModelID: null`). Server relaunched from bundle on original flags
+  (`--port 5801 --models-dir /Volumes/EnvoyUltra/models --max-concurrent-slots 1
+  --max-queue-depth 10 --wired-limit 32768 --expose`).
+  **Rollback:** `/Applications/LLMServerPlusUI.app.bak-2026-12-12` is the
+  previous production bundle **`2026-12-12` (build `8fa4a9d`)**. To roll
   back: quit the menu bar app first (it restarts a stopped server after
-  about 1 s), `POST /v1/shutdown`, swap the bundles (the `.bak` becomes the
-  app), `open -a` the app.
-- **Deployed 2026-12-10 (previous; now the rollback bundle above):** bundle
-  identity **`2026-12-10` (build `1ad1b40`)**, Apple Development signed
+  about 1 s), `POST /v1/shutdown`, swap the bundles (`.bak-2026-12-12` back to
+  `/Applications/LLMServerPlusUI.app`), `open -a` the app.
+- **Deployed 2026-12-12 (previous; now the rollback bundle above):** bundle
+  identity **`2026-12-12` (build `8fa4a9d`)**, Apple Development signed
   (TeamIdentifier `KM3W5N4WXF`, hardened runtime), not notarized. Carries the
-  2026-12-09 lane advance (mlx-swift `0.33.1` / vMLX `76c2449` / swift-jinja
-  `3.4.0`, `5e026b8`) plus the release-signing fix (`1ad1b40`). DMG artifact:
-  `.build-release/LLMServerPlusUI-2026-12-10.dmg` (signed).
-  Validation: `verify_release_bundle.sh` all OK (outer + CLI + nested Mach-O
-  signatures, hardened-runtime entitlements, metallib, no secret files);
-  `check_version.sh` all OK at build commit; post-deploy smoke test on
-  `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` returned `OK` (17/1 tokens, finish
-  `stop`) and was unloaded via `POST /models/unload`; 14 models listed;
-  listener `*:5801` (`--expose`); server relaunched detached with the
-  original flags.
-  **Rollback at the time:** `/Applications/LLMServerPlusUI.app.bak-v0.9.10`
-  is the `2026-12-05` (build `1db8fa1`, v0.9.10) bundle — still on this
-  host, now two versions back. (The `.bak-v0.9.9` path cited in
-  `docs/releases/v0.9.10.md` no longer exists on this host; that release's
-  rollback is the package-level pin `17b001f`.)
+  2026-12-12 lane advance (mlx-swift `0.33.1` / vMLX `7e0732e` / swift-jinja
+  `3.4.0`). DMG artifact: `.build-release/LLMServerPlusUI-2026-12-12.dmg`
+  (signed). Previous rollback backups on host: `.bak-2026-12-10` (`1ad1b40`)
+  and `.bak-v0.9.10` (`1db8fa1`).
 - Isolated work: use **5802** with a separate config dir. Shut test instances
   with `POST /v1/shutdown`. Stopping production for the live MLX gate means
   quitting the menu bar app first — see "Multiple Server Instances" in

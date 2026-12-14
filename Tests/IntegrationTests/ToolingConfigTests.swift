@@ -62,7 +62,7 @@ struct ToolingConfigTests {
     @Test("RequestHandler still dispatches settings PUT and PATCH")
     func requestHandlerRetainsSettingsMutations() throws {
         let source = try String(
-            contentsOf: repositoryRoot().appendingPathComponent("Sources/ServerCore/RequestHandler.swift"),
+            contentsOf: repositoryRoot().appendingPathComponent("Sources/ServerCore/RequestHandler+Dispatch.swift"),
             encoding: .utf8
         )
         #expect(source.contains("handlePut(body:"))

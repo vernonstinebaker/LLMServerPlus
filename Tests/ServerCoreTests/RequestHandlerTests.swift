@@ -379,7 +379,7 @@ struct RequestHandlerTests {
             headers: [("Content-Type", "application/json")],
             body: body
         )
-        try await modelService.waitUntilStarted()
+        await modelService.waitUntilStarted()
         try await channel.close().get()
 
         let entry = try await waitForLoggedEntry(logStore)
@@ -407,7 +407,7 @@ struct RequestHandlerTests {
             headers: [("Content-Type", "application/json")],
             body: body
         )
-        try await modelService.waitUntilStarted()
+        await modelService.waitUntilStarted()
         try await channel.close().get()
 
         let entry = try await waitForLoggedEntry(logStore)
@@ -462,7 +462,7 @@ struct RequestHandlerTests {
             headers: [("Content-Type", "application/json")],
             body: body
         )
-        try await modelService.waitUntilStarted()
+        await modelService.waitUntilStarted()
         try await channel.close().get()
 
         let entry = try await waitForLoggedEntry(logStore)
@@ -600,13 +600,14 @@ private func makeChannel(
     let effectiveConfig = config ?? ServerConfig(port: 8080, listenHost: "127.0.0.1")
     let channel = try await NIOAsyncTestingChannel(loop: loop) { channel in
         let handler = RequestHandler(
-            modelService: resolved,
-            config: effectiveConfig,
-            eventLoop: loop,
-            mcpService: nil,
-            logStore: logStore,
-            localModelLister: localModelLister,
-            diagnosticModelLister: diagnosticModelLister
+            dependencies: RequestHandlerDependencies(
+                modelService: resolved,
+                config: effectiveConfig,
+                logStore: logStore,
+                localModelLister: localModelLister,
+                diagnosticModelLister: diagnosticModelLister
+            ),
+            eventLoop: loop
         )
         try channel.pipeline.syncOperations.addHandler(handler)
     }

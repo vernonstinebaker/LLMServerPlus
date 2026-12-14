@@ -1,0 +1,275 @@
+import Foundation
+import LLMServerModels
+import NIOCore
+import NIOHTTP1
+
+extension RequestHandler {
+    func handleChat(
+        _ route: Router.ChatRoute,
+        request: RouteRequestContext,
+        log: inout RequestLogContext
+    ) async -> HTTPResponseOutcome {
+        let priority = RequestPriority(headerValue: request.head.headers.first(name: "X-Request-Priority") ?? "normal")
+        let sessionID = ConversationSessionHeader.resolve(request.head.headers)
+        switch route {
+        case .embeddings:
+            return await handleEmbeddings(bodyData: request.bodyData, priority: priority, log: &log)
+        case .openAIChat:
+            return await handleOpenAIChat(request: request, priority: priority, sessionID: sessionID, log: &log)
+        case .anthropicMessages:
+            return await handleAnthropicChat(request: request, priority: priority, sessionID: sessionID, log: &log)
+        case let .geminiGenerateContent(model):
+            return await handleGeminiGenerate(
+                model: model,
+                request: request,
+                priority: priority,
+                sessionID: sessionID,
+                log: &log
+            )
+        case let .geminiStreamGenerateContent(model):
+            return await handleGeminiStream(
+                model: model,
+                request: request,
+                priority: priority,
+                sessionID: sessionID,
+                log: &log
+            )
+        }
+    }
+
+    private func handleEmbeddings(
+        bodyData: Data?,
+        priority: RequestPriority,
+        log: inout RequestLogContext
+    ) async -> HTTPResponseOutcome {
+        let decoded = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.EmbeddingRequest.self, from: $0) }
+        log.model = decoded?.model
+        let (status, json, extraHeaders) = await openAIHandler.handleEmbeddings(body: bodyData, priority: priority)
+        log.status = status
+        if
+            let data = json.data(using: .utf8),
+            let response = try? JSONCoding.decode(OpenAIModels.EmbeddingResponse.self, from: data)
+        {
+            log.promptTokens = response.usage.promptTokens
+            log.completionTokens = response.usage.completionTokens
+        }
+        return .json(status: status, body: json, extraHeaders: extraHeaders)
+    }
+
+    private func handleOpenAIChat(
+        request: RouteRequestContext,
+        priority: RequestPriority,
+        sessionID: String?,
+        log: inout RequestLogContext
+    ) async -> HTTPResponseOutcome {
+        let decoded = request.bodyData.flatMap {
+            try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: $0)
+        }
+        log.model = decoded?.model
+        log.stream = (decoded?.stream == true) ? .streaming : .nonStreaming
+        if decoded?.stream == true {
+            let streamUsage = await openAIHandler.handleChatCompletionStream(
+                body: request.bodyData,
+                priority: priority,
+                context: request.ctxBound,
+                eventLoop: request.loop,
+                corsHeaders: request.corsHeaders,
+                forwardedSessionID: sessionID
+            )
+            log.promptTokens = streamUsage.promptTokens
+            log.completionTokens = streamUsage.completionTokens
+            log.queueWaitMs = streamUsage.queueWaitMs
+            log.rejectedToolCalls = streamUsage.rejectedToolCalls.flatMap { $0 > 0 ? $0 : nil }
+            applyCancellation(
+                cancelled: streamUsage.cancelled,
+                closedStatus: OpenAIHandler.clientClosedStatus,
+                log: &log
+            )
+            recordTPS(completionTokens: streamUsage.completionTokens, startedAt: request.requestStart, log: &log)
+            request.loop.execute { request.ctxBound.value.close(promise: nil) }
+            return .handled
+        }
+        let (status, json, extraHeaders) = await openAIHandler.handleChatCompletionWithHeaders(
+            body: request.bodyData,
+            priority: priority,
+            context: request.ctxBound,
+            eventLoop: request.loop,
+            forwardedSessionID: sessionID
+        )
+        recordOpenAIResponseLog(
+            status: status,
+            json: json,
+            startedAt: request.requestStart,
+            log: &log
+        )
+        return .json(status: status, body: json, extraHeaders: extraHeaders)
+    }
+
+    private func handleAnthropicChat(
+        request: RouteRequestContext,
+        priority: RequestPriority,
+        sessionID: String?,
+        log: inout RequestLogContext
+    ) async -> HTTPResponseOutcome {
+        let decoded = request.bodyData.flatMap {
+            try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0)
+        }
+        log.model = decoded?.model
+        log.stream = (decoded?.stream == true) ? .streaming : .nonStreaming
+        if decoded?.stream == true {
+            let usage = await anthropicHandler.handleMessagesStream(
+                body: request.bodyData,
+                priority: priority,
+                context: request.ctxBound,
+                eventLoop: request.loop,
+                corsHeaders: request.corsHeaders,
+                forwardedSessionID: sessionID
+            )
+            log.promptTokens = usage.promptTokens
+            log.completionTokens = usage.completionTokens
+            applyCancellation(cancelled: usage.cancelled, closedStatus: AnthropicHandler.clientClosedStatus, log: &log)
+            recordTPS(completionTokens: usage.completionTokens, startedAt: request.requestStart, log: &log)
+            request.loop.execute { request.ctxBound.value.close(promise: nil) }
+            return .handled
+        }
+        let (status, json, extraHeaders) = await anthropicHandler.handleMessages(
+            body: request.bodyData,
+            priority: priority,
+            context: request.ctxBound,
+            eventLoop: request.loop,
+            forwardedSessionID: sessionID
+        )
+        recordAnthropicResponseLog(
+            status: status,
+            json: json,
+            startedAt: request.requestStart,
+            log: &log
+        )
+        return .json(status: status, body: json, extraHeaders: extraHeaders)
+    }
+
+    private func handleGeminiGenerate(
+        model: String,
+        request: RouteRequestContext,
+        priority: RequestPriority,
+        sessionID: String?,
+        log: inout RequestLogContext
+    ) async -> HTTPResponseOutcome {
+        log.model = model
+        log.stream = .nonStreaming
+        let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(
+            model: model,
+            body: request.bodyData,
+            priority: priority,
+            context: request.ctxBound,
+            eventLoop: request.loop,
+            forwardedSessionID: sessionID
+        )
+        log.status = status
+        if status.code == GeminiHandler.clientClosedStatus.code {
+            log.finishReason = "cancelled"
+            return .json(status: status, body: json, extraHeaders: extraHeaders)
+        }
+        if
+            let data = json.data(using: .utf8),
+            let resp = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: data)
+        {
+            log.promptTokens = resp.usageMetadata?.promptTokenCount
+            log.completionTokens = resp.usageMetadata?.candidatesTokenCount
+            log.finishReason = resp.candidates?.first?.finishReason
+            recordTPS(
+                completionTokens: resp.usageMetadata?.candidatesTokenCount,
+                startedAt: request.requestStart,
+                log: &log
+            )
+        }
+        return .json(status: status, body: json, extraHeaders: extraHeaders)
+    }
+
+    private func handleGeminiStream(
+        model: String,
+        request: RouteRequestContext,
+        priority: RequestPriority,
+        sessionID: String?,
+        log: inout RequestLogContext
+    ) async -> HTTPResponseOutcome {
+        log.model = model
+        log.stream = .streaming
+        let usage = await geminiHandler.handleStreamGenerateContent(
+            model: model,
+            body: request.bodyData,
+            priority: priority,
+            context: request.ctxBound,
+            eventLoop: request.loop,
+            corsHeaders: request.corsHeaders,
+            forwardedSessionID: sessionID
+        )
+        log.promptTokens = usage.promptTokens
+        log.completionTokens = usage.completionTokens
+        applyCancellation(cancelled: usage.cancelled, closedStatus: GeminiHandler.clientClosedStatus, log: &log)
+        recordTPS(completionTokens: usage.completionTokens, startedAt: request.requestStart, log: &log)
+        request.loop.execute { request.ctxBound.value.close(promise: nil) }
+        return .handled
+    }
+
+    private func recordOpenAIResponseLog(
+        status: HTTPResponseStatus,
+        json: String,
+        startedAt: Date,
+        log: inout RequestLogContext
+    ) {
+        log.status = status
+        if status.code == OpenAIHandler.clientClosedStatus.code {
+            log.finishReason = "cancelled"
+            return
+        }
+        guard
+            let data = json.data(using: .utf8),
+            let resp = try? JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data) else { return }
+        log.model = resp.model
+        log.promptTokens = resp.usage?.promptTokens
+        log.completionTokens = resp.usage?.completionTokens
+        log.finishReason = resp.choices.first?.finishReason
+        log.queueWaitMs = resp.usage?.xQueueWaitMs
+        log.rejectedToolCalls = resp.usage?.xRejectedToolCalls.flatMap { $0 > 0 ? $0 : nil }
+        recordTPS(completionTokens: resp.usage?.completionTokens, startedAt: startedAt, log: &log)
+    }
+
+    private func recordAnthropicResponseLog(
+        status: HTTPResponseStatus,
+        json: String,
+        startedAt: Date,
+        log: inout RequestLogContext
+    ) {
+        log.status = status
+        if status.code == AnthropicHandler.clientClosedStatus.code {
+            log.finishReason = "cancelled"
+            return
+        }
+        guard
+            let data = json.data(using: .utf8),
+            let resp = try? JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: data) else { return }
+        log.promptTokens = resp.usage.inputTokens
+        log.completionTokens = resp.usage.outputTokens
+        log.finishReason = resp.stopReason
+        recordTPS(completionTokens: resp.usage.outputTokens, startedAt: startedAt, log: &log)
+    }
+
+    private func applyCancellation(
+        cancelled: Bool,
+        closedStatus: HTTPResponseStatus,
+        log: inout RequestLogContext
+    ) {
+        guard cancelled else { return }
+        log.status = closedStatus
+        log.finishReason = "cancelled"
+    }
+
+    private func recordTPS(completionTokens: Int?, startedAt: Date, log: inout RequestLogContext) {
+        guard let count = completionTokens, count > 0 else { return }
+        let elapsed = Date().timeIntervalSince(startedAt)
+        if elapsed > 0 {
+            log.tokensPerSecond = Double(count) / elapsed
+        }
+    }
+}

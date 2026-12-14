@@ -139,10 +139,8 @@ private func makeDiagnosticsChannel(modelService: any ModelService) async throws
     let config = ServerConfig(port: 8080, listenHost: "127.0.0.1")
     let channel = try await NIOAsyncTestingChannel(loop: loop) { channel in
         let handler = RequestHandler(
-            modelService: modelService,
-            config: config,
-            eventLoop: loop,
-            mcpService: nil
+            dependencies: RequestHandlerDependencies(modelService: modelService, config: config),
+            eventLoop: loop
         )
         try channel.pipeline.syncOperations.addHandler(handler)
     }

@@ -212,11 +212,13 @@ private func makeReuseChannel(
     let effectiveConfig = config ?? ServerConfig(port: 8080, listenHost: "127.0.0.1")
     let channel = try await NIOAsyncTestingChannel(loop: loop) { channel in
         let handler = RequestHandler(
-            modelService: modelService ?? StubReuseModelService(),
-            config: effectiveConfig,
-            eventLoop: loop,
-            mcpService: mcpService,
-            mcpServiceProvider: mcpServiceProvider
+            dependencies: RequestHandlerDependencies(
+                modelService: modelService ?? StubReuseModelService(),
+                config: effectiveConfig,
+                mcpService: mcpService,
+                mcpServiceProvider: mcpServiceProvider
+            ),
+            eventLoop: loop
         )
         try channel.pipeline.syncOperations.addHandler(handler)
     }

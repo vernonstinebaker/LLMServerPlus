@@ -152,7 +152,7 @@ struct RequestLogStoreTests {
     @Test("logClear route is recognized")
     func logClearRoute() {
         let route = Router.route(method: .DELETE, path: "/log")
-        #expect(route == .logClear)
+        #expect(route == .system(.logClear))
     }
 
     @Test("no file operations when logFileURL is nil")

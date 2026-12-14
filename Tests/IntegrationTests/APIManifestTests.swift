@@ -29,22 +29,22 @@ struct APIManifestTests {
     @Test("router maps the documented HTTP surface")
     func routerMapsDocumentedHTTPSurface() {
         let samples: [(HTTPMethod, String, Router.Route)] = [
-            (.GET, "/health", .health),
-            (.HEAD, "/health", .head),
-            (.GET, "/models", .models),
-            (.POST, "/embeddings", .embeddings),
-            (.POST, "/chat/completions", .chatCompletions),
-            (.POST, "/messages", .anthropicMessages),
-            (.GET, "/queue/status", .v1QueueStatus),
-            (.GET, "/diagnostics/distributed", .v1DiagnosticsDistributed),
-            (.POST, "/shutdown", .v1Shutdown),
-            (.POST, "/reload", .v1Reload),
-            (.GET, "/log", .log),
-            (.GET, "/log/inference", .inferenceLog),
-            (.POST, "/mcp", .v1MCPMessage),
-            (.GET, "/settings", .v1SettingsGet),
-            (.PUT, "/settings", .v1SettingsPut),
-            (.PATCH, "/settings", .v1SettingsPatch)
+            (.GET, "/health", .system(.health)),
+            (.HEAD, "/health", .system(.head)),
+            (.GET, "/models", .models(.list)),
+            (.POST, "/embeddings", .chat(.embeddings)),
+            (.POST, "/chat/completions", .chat(.openAIChat)),
+            (.POST, "/messages", .chat(.anthropicMessages)),
+            (.GET, "/queue/status", .system(.queueStatus)),
+            (.GET, "/diagnostics/distributed", .diagnostics(.distributed)),
+            (.POST, "/shutdown", .system(.shutdown)),
+            (.POST, "/reload", .system(.reload)),
+            (.GET, "/log", .system(.log)),
+            (.GET, "/log/inference", .system(.inferenceLog)),
+            (.POST, "/mcp", .mcp(.message)),
+            (.GET, "/settings", .settings(.get)),
+            (.PUT, "/settings", .settings(.put)),
+            (.PATCH, "/settings", .settings(.patch))
         ]
         for sample in samples {
             #expect(

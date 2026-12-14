@@ -5,145 +5,93 @@ import NIOCore
 import NIOHTTP1
 
 public enum MCPTransportAdapter {
-    public static func handleRequest(
-        method: HTTPMethod,
-        path: String,
-        headers: HTTPHeaders,
-        bodyData: Data?,
-        mcpService: any MCPService,
-        ctxBound: NIOLoopBound<ChannelHandlerContext>,
-        loop: EventLoop,
-        corsHeaders: [(String, String)],
-        closeAfter: Bool
+    static func handleRequest(
+        request: RouteRequestContext,
+        mcpService: any MCPService
     ) async {
         var stringHeaders: [String: String] = [:]
-        for (key, value) in headers {
+        for (key, value) in request.head.headers {
             stringHeaders[key] = value
         }
 
         let response = await mcpService.handleProxyRequest(
-            method: method.rawValue,
-            path: path,
+            method: request.head.method.rawValue,
+            path: request.head.uri,
             headers: stringHeaders,
-            body: bodyData
+            body: request.bodyData
         )
         guard let response else {
-            writeSimpleError(
-                ctxBound: ctxBound,
-                loop: loop,
-                cors: corsHeaders,
-                code: .serviceUnavailable,
-                closeAfter: closeAfter
+            writeJSONResponse(
+                status: .serviceUnavailable,
+                headers: [:],
+                body: #"{"error":"Internal Error"}"#,
+                includeCORS: true,
+                request: request
             )
             return
         }
 
-        // Apply CORS headers down to the response headers
         var finalHeaders = response.headers
-        for (key, value) in corsHeaders {
+        for (key, value) in request.corsHeaders {
             finalHeaders[key] = value
         }
+        writeProxyResponse(response, headers: finalHeaders, request: request)
+    }
 
+    private static func writeProxyResponse(
+        _ response: MCP.HTTPResponse,
+        headers: [String: String],
+        request: RouteRequestContext
+    ) {
         switch response {
         case .accepted:
-            writeSimpleJSON(
-                status: .accepted,
-                headers: finalHeaders,
-                body: "",
-                cors: [],
-                ctxBound: ctxBound,
-                loop: loop,
-                closeAfter: closeAfter
-            )
+            writeJSONResponse(status: .accepted, headers: headers, body: "", includeCORS: false, request: request)
         case .ok:
-            writeSimpleJSON(
-                status: .ok,
-                headers: finalHeaders,
-                body: "",
-                cors: [],
-                ctxBound: ctxBound,
-                loop: loop,
-                closeAfter: closeAfter
-            )
+            writeJSONResponse(status: .ok, headers: headers, body: "", includeCORS: false, request: request)
         case let .data(data, _):
-            let bodyStr = String(data: data, encoding: .utf8) ?? ""
-            writeSimpleJSON(
-                status: .ok,
-                headers: finalHeaders,
-                body: bodyStr,
-                cors: [],
-                ctxBound: ctxBound,
-                loop: loop,
-                closeAfter: closeAfter
-            )
+            let body = String(data: data, encoding: .utf8) ?? ""
+            writeJSONResponse(status: .ok, headers: headers, body: body, includeCORS: false, request: request)
         case let .error(statusCode, _, _, _):
             let code = HTTPResponseStatus(statusCode: statusCode)
-            let bytes = response.bodyData ?? Data()
-            let bodyStr = String(data: bytes, encoding: .utf8) ?? ""
-            writeSimpleJSON(
-                status: code,
-                headers: finalHeaders,
-                body: bodyStr,
-                cors: [],
-                ctxBound: ctxBound,
-                loop: loop,
-                closeAfter: closeAfter
-            )
+            let body = String(data: response.bodyData ?? Data(), encoding: .utf8) ?? ""
+            writeJSONResponse(status: code, headers: headers, body: body, includeCORS: false, request: request)
         case let .stream(asyncStream, _):
-            writeStream(asyncStream: asyncStream, headers: finalHeaders, ctxBound: ctxBound, loop: loop)
+            writeStream(asyncStream: asyncStream, headers: headers, ctxBound: request.ctxBound, loop: request.loop)
         }
     }
 
-    private static func writeSimpleError(
-        ctxBound: NIOLoopBound<ChannelHandlerContext>,
-        loop: EventLoop,
-        cors: [(String, String)],
-        code: HTTPResponseStatus,
-        closeAfter: Bool
-    ) {
-        writeSimpleJSON(
-            status: code,
-            headers: [:],
-            body: #"{"error":"Internal Error"}"#,
-            cors: cors,
-            ctxBound: ctxBound,
-            loop: loop,
-            closeAfter: closeAfter
-        )
-    }
-
-    private static func writeSimpleJSON(
+    private static func writeJSONResponse(
         status: HTTPResponseStatus,
         headers: [String: String],
         body: String,
-        cors: [(String, String)],
-        ctxBound: NIOLoopBound<ChannelHandlerContext>,
-        loop: EventLoop,
-        closeAfter: Bool
+        includeCORS: Bool,
+        request: RouteRequestContext
     ) {
-        loop.execute {
-            let ctx = ctxBound.value
+        request.loop.execute {
+            let ctx = request.ctxBound.value
             guard ctx.channel.isActive else { return }
 
             var head = HTTPResponseHead(version: .http1_1, status: status)
             var nioHeaders = HTTPHeaders()
-            for (k, v) in headers {
-                nioHeaders.add(name: k, value: v)
+            for (key, value) in headers {
+                nioHeaders.add(name: key, value: value)
             }
-            for (k, v) in cors {
-                nioHeaders.add(name: k, value: v)
+            if includeCORS {
+                for (key, value) in request.corsHeaders {
+                    nioHeaders.add(name: key, value: value)
+                }
             }
 
             var buffer = ctx.channel.allocator.buffer(capacity: body.utf8.count)
             buffer.writeString(body)
             nioHeaders.add(name: "Content-Length", value: String(buffer.readableBytes))
-            nioHeaders.replaceOrAdd(name: "Connection", value: closeAfter ? "close" : "keep-alive")
+            nioHeaders.replaceOrAdd(name: "Connection", value: request.closeAfter ? "close" : "keep-alive")
             head.headers = nioHeaders
 
             ctx.write(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
             ctx.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
             let writeFuture = ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)))
-            if closeAfter {
+            if request.closeAfter {
                 let loopBoundContext = ctx.loopBound
                 writeFuture.whenComplete { _ in loopBoundContext.value.close(promise: nil) }
             }
@@ -156,8 +104,6 @@ public enum MCPTransportAdapter {
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop
     ) {
-        // The forwarding task is owned by the connection: closing the channel
-        // cancels it, which terminates the source stream and stops writes.
         let forwardingTask = Task {
             do {
                 for try await eventData in asyncStream {
@@ -171,10 +117,9 @@ public enum MCPTransportAdapter {
                     }
                 }
             } catch is CancellationError {
-                // Channel closed or client disconnected; nothing to finish.
                 return
             } catch {
-                // Ignore disconnect errors
+                // Stream failed after headers were written; close cleanly.
             }
 
             loop.execute {
@@ -194,10 +139,9 @@ public enum MCPTransportAdapter {
 
             var head = HTTPResponseHead(version: .http1_1, status: .ok)
             var nioHeaders = HTTPHeaders()
-            for (k, v) in headers {
-                nioHeaders.add(name: k, value: v)
+            for (key, value) in headers {
+                nioHeaders.add(name: key, value: value)
             }
-            // For SSE streams, make sure we have the correct tracking
             nioHeaders.add(name: "Transfer-Encoding", value: "chunked")
             head.headers = nioHeaders
 

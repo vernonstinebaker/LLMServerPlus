@@ -2,213 +2,178 @@ import NIOCore
 import NIOHTTP1
 
 public enum Router {
-    public enum Route: Equatable {
-        case health
-        case head
-        case models
+    public enum SystemRoute: Equatable, Sendable {
+        case head, health, log, logClear, inferenceLog, inferenceLogClear, shutdown, reload, queueStatus
+    }
+
+    public enum DiagnosticsRoute: Equatable, Sendable {
+        case cache, runtime, distributed, models, memory, benchmarks
+    }
+
+    public enum ChatRoute: Equatable, Sendable {
         case embeddings
-        case chatCompletions
+        case openAIChat
         case anthropicMessages
         case geminiGenerateContent(model: String)
         case geminiStreamGenerateContent(model: String)
-        case v1MCPMessage
-        case mcpHealth
-        case mcpStatus
-        case mcpTools
-        case v1MCPToolsSearch
-        case mcpCall
-        case log
-        case logClear
-        case inferenceLog
-        case inferenceLogClear
-        case v1Shutdown
-        case v1Reload
-        case v1SettingsGet
-        case v1SettingsPut
-        case v1SettingsPatch
-        case v1ProvidersGet
-        case v1ProvidersUpsert
-        case v1ProvidersDelete(name: String)
-        case v1ProvidersHealth
-        case v1ProviderHealth(name: String)
-        case v1ProviderModelsGet(name: String)
-        case v1ModelsHealth
-        case v1ModelsLocalGet
-        case v1ModelsLocalHealth
-        case v1ModelsRemoteGet
-        case v1ModelsRemoteHealth
-        case v1ModelsUnload
-        case v1MCPServersGet
-        case v1MCPServersUpsert
-        case v1MCPServersDelete(name: String)
-        case v1MCPServerHealth(name: String)
-        case v1QueueStatus
-        case v1DiagnosticsCache
-        case v1DiagnosticsRuntime
-        case v1DiagnosticsDistributed
-        case v1DiagnosticsModels
-        case v1DiagnosticsMemory
-        case v1DiagnosticsBenchmarks
+    }
+
+    public enum SettingsRoute: Equatable, Sendable {
+        case get, put, patch
+    }
+
+    public enum ProvidersRoute: Equatable, Sendable {
+        case list
+        case upsert
+        case delete(name: String)
+        case allHealth
+        case health(name: String)
+        case models(name: String)
+    }
+
+    public enum ModelsRoute: Equatable, Sendable {
+        case list, health, local, localHealth, remote, remoteHealth, unload
+    }
+
+    public enum MCPRoute: Equatable, Sendable {
+        case message, health, status, tools, toolsSearch, call
+    }
+
+    public enum MCPServersRoute: Equatable, Sendable {
+        case get
+        case upsert
+        case delete(name: String)
+        case health(name: String)
+    }
+
+    public enum Route: Equatable, Sendable {
+        case system(SystemRoute)
+        case diagnostics(DiagnosticsRoute)
+        case chat(ChatRoute)
+        case settings(SettingsRoute)
+        case providers(ProvidersRoute)
+        case models(ModelsRoute)
+        case mcp(MCPRoute)
+        case mcpServers(MCPServersRoute)
         case notFound
     }
 
-    public static func normalize(_ uri: String) -> String {
-        let pathOnly: String = if let queryIdx = uri.firstIndex(of: "?") {
-            String(uri[uri.startIndex ..< queryIdx])
-        } else {
-            uri
-        }
+    private static let staticRoutes: [String: Route] = [
+        "HEAD /": .system(.head),
+        "HEAD /health": .system(.head),
+        "GET /": .system(.health),
+        "GET /health": .system(.health),
+        "GET /log": .system(.log),
+        "DELETE /log": .system(.logClear),
+        "GET /log/inference": .system(.inferenceLog),
+        "DELETE /log/inference": .system(.inferenceLogClear),
+        "POST /shutdown": .system(.shutdown),
+        "POST /reload": .system(.reload),
+        "GET /queue/status": .system(.queueStatus),
+        "GET /diagnostics/cache": .diagnostics(.cache),
+        "GET /diagnostics/runtime": .diagnostics(.runtime),
+        "GET /diagnostics/distributed": .diagnostics(.distributed),
+        "GET /diagnostics/models": .diagnostics(.models),
+        "GET /diagnostics/memory": .diagnostics(.memory),
+        "GET /diagnostics/benchmarks": .diagnostics(.benchmarks),
+        "GET /models": .models(.list),
+        "GET /models/health": .models(.health),
+        "GET /models/local": .models(.local),
+        "GET /models/local/health": .models(.localHealth),
+        "GET /models/remote": .models(.remote),
+        "GET /models/remote/health": .models(.remoteHealth),
+        "POST /models/unload": .models(.unload),
+        "POST /embeddings": .chat(.embeddings),
+        "POST /chat/completions": .chat(.openAIChat),
+        "POST /messages": .chat(.anthropicMessages),
+        "GET /mcp/health": .mcp(.health),
+        "POST /mcp": .mcp(.message),
+        "GET /mcp": .mcp(.message),
+        "DELETE /mcp": .mcp(.message),
+        "GET /mcp/status": .mcp(.status),
+        "GET /mcp/tools": .mcp(.tools),
+        "GET /mcp/tools/search": .mcp(.toolsSearch),
+        "POST /mcp/call": .mcp(.call),
+        "GET /mcp/servers": .mcpServers(.get),
+        "POST /mcp/servers": .mcpServers(.upsert),
+        "GET /settings": .settings(.get),
+        "PUT /settings": .settings(.put),
+        "PATCH /settings": .settings(.patch),
+        "GET /providers": .providers(.list),
+        "POST /providers": .providers(.upsert),
+        "GET /providers/health": .providers(.allHealth)
+    ]
 
-        if let stripped = stripPrefix("/v1beta", from: pathOnly) {
-            return stripped
-        }
-        if let stripped = stripPrefix("/v1/api", from: pathOnly) {
-            return stripped
-        }
-        if let stripped = stripPrefix("/api", from: pathOnly) {
-            return stripped
-        }
-        if let stripped = stripPrefix("/v1", from: pathOnly) {
-            return stripped
+    public static func normalize(_ uri: String) -> String {
+        let pathOnly = uri.firstIndex(of: "?").map { String(uri[..<$0]) } ?? uri
+        for prefix in ["/v1beta", "/v1/api", "/api", "/v1"] {
+            if let stripped = stripPrefix(prefix, from: pathOnly) {
+                return stripped
+            }
         }
         return pathOnly
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     public static func route(method: HTTPMethod, path: String) -> Route {
-        if method == .HEAD, path == "/" || path == "/health" {
-            return .head
+        if let matched = staticRoutes["\(method.rawValue) \(path)"] {
+            return matched
         }
+        return dynamicRoute(method: method, path: path)
+    }
 
-        switch (method, path) {
-        case (.GET, "/health"), (.GET, "/"):
-            return .health
-        case (.GET, "/models"):
-            return .models
-        case (.POST, "/embeddings"):
-            return .embeddings
-        case (.GET, "/models/health"):
-            return .v1ModelsHealth
-        case (.GET, "/models/local"):
-            return .v1ModelsLocalGet
-        case (.GET, "/models/local/health"):
-            return .v1ModelsLocalHealth
-        case (.GET, "/models/remote"):
-            return .v1ModelsRemoteGet
-        case (.GET, "/models/remote/health"):
-            return .v1ModelsRemoteHealth
-        case (.POST, "/models/unload"):
-            return .v1ModelsUnload
-        case (.POST, "/chat/completions"):
-            return .chatCompletions
-        case (.POST, "/messages"):
-            return .anthropicMessages
-        case (.GET, "/mcp/health"):
-            return .mcpHealth
-        case (.POST, "/mcp"), (.GET, "/mcp"), (.DELETE, "/mcp"):
-            return .v1MCPMessage
-        case (.GET, "/mcp/status"):
-            return .mcpStatus
-        case (.GET, "/mcp/tools"):
-            return .mcpTools
-        case (.GET, "/mcp/tools/search"):
-            return .v1MCPToolsSearch
-        case (.POST, "/mcp/call"):
-            return .mcpCall
-        case (.GET, "/mcp/servers"):
-            return .v1MCPServersGet
-        case (.POST, "/mcp/servers"):
-            return .v1MCPServersUpsert
-        case (.GET, "/log"):
-            return .log
-        case (.DELETE, "/log"):
-            return .logClear
-        case (.GET, "/log/inference"):
-            return .inferenceLog
-        case (.DELETE, "/log/inference"):
-            return .inferenceLogClear
-        case (.POST, "/shutdown"):
-            return .v1Shutdown
-        case (.POST, "/reload"):
-            return .v1Reload
-        case (.GET, "/settings"):
-            return .v1SettingsGet
-        case (.PUT, "/settings"):
-            return .v1SettingsPut
-        case (.PATCH, "/settings"):
-            return .v1SettingsPatch
-        case (.GET, "/providers"):
-            return .v1ProvidersGet
-        case (.POST, "/providers"):
-            return .v1ProvidersUpsert
-        case (.GET, "/providers/health"):
-            return .v1ProvidersHealth
-        case (.GET, "/queue/status"):
-            return .v1QueueStatus
-        case (.GET, "/diagnostics/cache"):
-            return .v1DiagnosticsCache
-        case (.GET, "/diagnostics/runtime"):
-            return .v1DiagnosticsRuntime
-        case (.GET, "/diagnostics/distributed"):
-            return .v1DiagnosticsDistributed
-        case (.GET, "/diagnostics/models"):
-            return .v1DiagnosticsModels
-        case (.GET, "/diagnostics/memory"):
-            return .v1DiagnosticsMemory
-        case (.GET, "/diagnostics/benchmarks"):
-            return .v1DiagnosticsBenchmarks
+    private static func dynamicRoute(method: HTTPMethod, path: String) -> Route {
+        switch method {
+        case .POST:
+            if let model = extractGeminiModel(path, suffix: ":generateContent") {
+                return .chat(.geminiGenerateContent(model: model))
+            }
+            if let model = extractGeminiModel(path, suffix: ":streamGenerateContent") {
+                return .chat(.geminiStreamGenerateContent(model: model))
+            }
+            return .notFound
+        case .DELETE:
+            if let name = extractSegment(path, under: "/providers/") {
+                return .providers(.delete(name: name))
+            }
+            if let name = extractSegment(path, under: "/mcp/servers/") {
+                return .mcpServers(.delete(name: name))
+            }
+            return .notFound
+        case .GET:
+            return dynamicGetRoute(path: path)
         default:
-            if method == .POST {
-                if let model = extractGeminiModel(path, suffix: ":generateContent") {
-                    return .geminiGenerateContent(model: model)
-                }
-                if let model = extractGeminiModel(path, suffix: ":streamGenerateContent") {
-                    return .geminiStreamGenerateContent(model: model)
-                }
-            }
-            if method == .DELETE {
-                if let name = extractSegment(path, under: "/providers/") {
-                    return .v1ProvidersDelete(name: name)
-                }
-                if let name = extractSegment(path, under: "/mcp/servers/") {
-                    return .v1MCPServersDelete(name: name)
-                }
-            }
-            if method == .GET {
-                if let name = extractSegment(path, under: "/providers/", suffix: "/models") {
-                    return .v1ProviderModelsGet(name: name)
-                }
-                if let name = extractSegment(path, under: "/providers/", suffix: "/health") {
-                    return .v1ProviderHealth(name: name)
-                }
-                if let name = extractSegment(path, under: "/providers/") {
-                    return .v1ProviderHealth(name: name)
-                }
-                if let name = extractSegment(path, under: "/mcp/servers/", suffix: "/health") {
-                    return .v1MCPServerHealth(name: name)
-                }
-            }
             return .notFound
         }
     }
 
+    private static func dynamicGetRoute(path: String) -> Route {
+        if let name = extractSegment(path, under: "/providers/", suffix: "/models") {
+            return .providers(.models(name: name))
+        }
+        if let name = extractSegment(path, under: "/providers/", suffix: "/health") {
+            return .providers(.health(name: name))
+        }
+        if let name = extractSegment(path, under: "/providers/") {
+            return .providers(.health(name: name))
+        }
+        if let name = extractSegment(path, under: "/mcp/servers/", suffix: "/health") {
+            return .mcpServers(.health(name: name))
+        }
+        return .notFound
+    }
+
     static func extractSegment(_ path: String, under prefix: String, suffix: String? = nil) -> String? {
         guard path.hasPrefix(prefix) else { return nil }
-        let afterPrefix = String(path[path.index(path.startIndex, offsetBy: prefix.count)...])
-        let segment: String
-        if let suf = suffix {
-            guard afterPrefix.hasSuffix(suf) else { return nil }
-            let name = String(afterPrefix[afterPrefix.startIndex ..< afterPrefix.index(
-                afterPrefix.endIndex,
-                offsetBy: -suf.count
-            )])
-            guard !name.isEmpty, !name.contains("/") else { return nil }
-            segment = name
+        let afterPrefix = String(path.dropFirst(prefix.count))
+        let rawSegment: String
+        if let suffix {
+            guard afterPrefix.hasSuffix(suffix) else { return nil }
+            rawSegment = String(afterPrefix.dropLast(suffix.count))
         } else {
-            guard !afterPrefix.isEmpty, !afterPrefix.contains("/") else { return nil }
-            segment = afterPrefix
+            rawSegment = afterPrefix
         }
-        return segment.removingPercentEncoding
+        guard !rawSegment.isEmpty, !rawSegment.contains("/") else { return nil }
+        return rawSegment.removingPercentEncoding
     }
 
     static func extractGeminiModel(_ path: String, suffix: String) -> String? {
@@ -220,12 +185,12 @@ public enum Router {
         return model.isEmpty ? nil : model
     }
 
-    private static func stripPrefix(_ prefix: String, from s: String) -> String? {
-        if s == prefix {
+    private static func stripPrefix(_ prefix: String, from value: String) -> String? {
+        if value == prefix {
             return "/"
         }
-        if s.hasPrefix(prefix + "/") {
-            let rest = String(s[s.index(s.startIndex, offsetBy: prefix.count)...])
+        if value.hasPrefix(prefix + "/") {
+            let rest = String(value.dropFirst(prefix.count))
             return rest.isEmpty ? "/" : rest
         }
         return nil

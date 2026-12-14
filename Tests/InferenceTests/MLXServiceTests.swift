@@ -1537,8 +1537,6 @@ private actor StubRuntime: GenerationSessionManaging {
     private let eventStreamFactory: (() -> AsyncThrowingStream<ModelRuntimeEvent, Error>)?
     private let pendingDepthValue: Int
     private let activeSlotsValue: Int
-    private let queueCapacityValue: Int
-    private let slotCapacityValue: Int
     private let queueStatusSnapshotValue: QueueStatusSnapshot
     private let prefixCacheStatsValue: PrefixCacheStats
     private let unloadResult: [String]
@@ -1567,8 +1565,6 @@ private actor StubRuntime: GenerationSessionManaging {
         self.eventStreamFactory = eventStreamFactory
         pendingDepthValue = pendingDepth
         activeSlotsValue = activeSlots
-        queueCapacityValue = queueCapacity
-        slotCapacityValue = slotCapacity
         queueStatusSnapshotValue = queueStatusSnapshot
             ?? QueueStatusSnapshot(
                 queueDepth: pendingDepth,
@@ -1586,14 +1582,6 @@ private actor StubRuntime: GenerationSessionManaging {
 
     func activeSlotCount() async -> Int {
         activeSlotsValue
-    }
-
-    func queueCapacity() async -> Int {
-        queueCapacityValue
-    }
-
-    func slotCapacity() async -> Int {
-        slotCapacityValue
     }
 
     func queueStatusSnapshot() async -> QueueStatusSnapshot {

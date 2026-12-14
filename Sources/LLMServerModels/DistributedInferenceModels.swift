@@ -83,21 +83,18 @@ public struct DistributedInferenceDiagnostics: Codable, Sendable, Equatable {
     }
 
     public static func evaluationOnly(
-        configuredMode: DistributedInferenceMode,
-        discoveryEnabled: Bool,
-        staticPeerCount: Int,
-        trustMode: DistributedTrustMode,
+        config: DistributedInferenceConfig = .init(),
         jacclAvailable: Bool,
         anyDistributedBackendAvailable: Bool,
         recommendedAction: String,
-        notes: [String]
+        notes: [String] = []
     ) -> DistributedInferenceDiagnostics {
         DistributedInferenceDiagnostics(
-            configuredMode: configuredMode,
-            effectiveMode: configuredMode == .off ? "local-only" : "evaluation-only",
-            discoveryEnabled: discoveryEnabled,
-            staticPeerCount: staticPeerCount,
-            trustMode: trustMode,
+            configuredMode: config.mode,
+            effectiveMode: config.mode == .off ? "local-only" : "evaluation-only",
+            discoveryEnabled: config.discoveryEnabled,
+            staticPeerCount: config.staticPeers.count,
+            trustMode: config.trustMode,
             jacclAvailable: jacclAvailable,
             anyDistributedBackendAvailable: anyDistributedBackendAvailable,
             executionReady: false,

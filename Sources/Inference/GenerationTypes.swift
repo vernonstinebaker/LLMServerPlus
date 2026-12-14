@@ -375,8 +375,6 @@ public protocol GenerationSessionManaging: Sendable {
 
     func pendingQueueDepth() async -> Int
     func activeSlotCount() async -> Int
-    func queueCapacity() async -> Int
-    func slotCapacity() async -> Int
     func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
     func unloadAllCachedModels() async -> [String]
@@ -392,14 +390,6 @@ public extension GenerationSessionManaging {
     }
 
     func activeSlotCount() async -> Int {
-        0
-    }
-
-    func queueCapacity() async -> Int {
-        0
-    }
-
-    func slotCapacity() async -> Int {
         0
     }
 

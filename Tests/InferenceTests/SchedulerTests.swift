@@ -276,10 +276,11 @@ struct SchedulerQueueDepthTests {
         }
 
         try await Task.sleep(nanoseconds: 20_000_000)
-        #expect(await runtime.activeSlotCount() == 1)
-        #expect(await runtime.pendingQueueDepth() == 1)
-        #expect(await runtime.slotCapacity() == 1)
-        #expect(await runtime.queueCapacity() == 2)
+        let snapshot = await runtime.queueStatusSnapshot()
+        #expect(snapshot.activeSlots == 1)
+        #expect(snapshot.queueDepth == 1)
+        #expect(snapshot.slotCapacity == 1)
+        #expect(snapshot.queueCapacity == 2)
 
         await backend.release(id: firstId)
         let secondId = await backend.waitForCall()

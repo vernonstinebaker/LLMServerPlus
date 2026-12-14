@@ -695,14 +695,6 @@ private actor StubModelService: ModelService {
         )
     }
 
-    func queueDepth() async -> Int {
-        0
-    }
-
-    func activeSlotCount() async -> Int {
-        0
-    }
-
     func completeChat(
         request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
@@ -799,12 +791,8 @@ private actor SlowStreamingModelService: ModelService {
         )
     }
 
-    func queueDepth() async -> Int {
-        0
-    }
-
-    func activeSlotCount() async -> Int {
-        activeRequestCount
+    func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        QueueStatusSnapshot(queueDepth: 0, activeSlots: activeRequestCount, queueCapacity: 0, slotCapacity: 0)
     }
 
     func completeChat(
@@ -912,12 +900,8 @@ private actor BlockingChatModelService: ModelService {
         )
     }
 
-    func queueDepth() async -> Int {
-        0
-    }
-
-    func activeSlotCount() async -> Int {
-        activeCount
+    func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        QueueStatusSnapshot(queueDepth: 0, activeSlots: activeCount, queueCapacity: 0, slotCapacity: 0)
     }
 
     func completeChat(

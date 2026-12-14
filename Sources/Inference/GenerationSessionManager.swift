@@ -459,14 +459,6 @@ extension GenerationSessionManager: GenerationSessionManaging {
         return max(localActive, backendActive)
     }
 
-    public func queueCapacity() async -> Int {
-        maxQueueDepth
-    }
-
-    public func slotCapacity() async -> Int {
-        maxConcurrentSlots
-    }
-
     public func queueStatusSnapshot() async -> QueueStatusSnapshot {
         let localPending = pendingRequests.count
         let localActive = activeTasks.count

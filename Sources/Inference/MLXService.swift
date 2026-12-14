@@ -439,24 +439,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         return makeNormalizedEventStream(eventStream: eventStream)
     }
 
-    public func queueDepth() async -> Int {
-        await runtime.pendingQueueDepth()
-    }
-
     public func pendingQueueDepth() async -> Int {
         await runtime.pendingQueueDepth()
-    }
-
-    public func activeSlotCount() async -> Int {
-        await runtime.activeSlotCount()
-    }
-
-    public func queueCapacity() async -> Int {
-        await runtime.queueCapacity()
-    }
-
-    public func slotCapacity() async -> Int {
-        await runtime.slotCapacity()
     }
 
     public func queueStatusSnapshot() async -> QueueStatusSnapshot {
@@ -518,10 +502,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         let jacclAvailable = DistributedRuntimeProbe.backendAvailable(named: "jaccl")
         let mode = distributedInference.mode
         return DistributedInferenceDiagnostics.evaluationOnly(
-            configuredMode: mode,
-            discoveryEnabled: distributedInference.discoveryEnabled,
-            staticPeerCount: distributedInference.staticPeers.count,
-            trustMode: distributedInference.trustMode,
+            config: distributedInference,
             jacclAvailable: jacclAvailable,
             anyDistributedBackendAvailable: anyBackend,
             recommendedAction: distributedRecommendation(for: mode, anyBackendAvailable: anyBackend),

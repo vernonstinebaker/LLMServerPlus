@@ -1,6 +1,5 @@
 import Foundation
 import LLMServerModels
-import ModelListing
 
 public enum ServerAPIClient {
     public enum ModelUnloadResult: Sendable {

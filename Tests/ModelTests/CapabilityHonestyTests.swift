@@ -19,14 +19,15 @@ struct CapabilityHonestyTests {
     func evaluationOnlyDiagnosticsNeverReportReady() {
         for mode in DistributedInferenceMode.allCases {
             let diagnostics = DistributedInferenceDiagnostics.evaluationOnly(
-                configuredMode: mode,
-                discoveryEnabled: mode != .off,
-                staticPeerCount: mode == .off ? 0 : 1,
-                trustMode: .tofu,
+                config: DistributedInferenceConfig(
+                    mode: mode,
+                    discoveryEnabled: mode != .off,
+                    trustMode: .tofu,
+                    staticPeers: mode == .off ? [] : [DistributedStaticPeer(host: "127.0.0.1", port: 5801)]
+                ),
                 jacclAvailable: false,
                 anyDistributedBackendAvailable: false,
-                recommendedAction: "unused",
-                notes: []
+                recommendedAction: "unused"
             )
             #expect(diagnostics.executionReady == false)
             if mode == .off {
@@ -58,14 +59,15 @@ struct CapabilityHonestyTests {
         #expect(decoded.executionReady == true)
         #expect(
             DistributedInferenceDiagnostics.evaluationOnly(
-                configuredMode: .auto,
-                discoveryEnabled: true,
-                staticPeerCount: 1,
-                trustMode: .tofu,
+                config: DistributedInferenceConfig(
+                    mode: .auto,
+                    discoveryEnabled: true,
+                    trustMode: .tofu,
+                    staticPeers: [DistributedStaticPeer(host: "127.0.0.1", port: 5801)]
+                ),
                 jacclAvailable: false,
                 anyDistributedBackendAvailable: false,
-                recommendedAction: "keep local",
-                notes: []
+                recommendedAction: "keep local"
             ).executionReady == false
         )
     }

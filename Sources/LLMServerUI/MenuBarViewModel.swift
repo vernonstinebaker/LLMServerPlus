@@ -2,7 +2,6 @@ import AppKit
 import Combine
 import Foundation
 import LLMServerModels
-import ModelListing
 import os.log
 
 @MainActor

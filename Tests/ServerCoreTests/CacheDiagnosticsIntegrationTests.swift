@@ -59,14 +59,6 @@ private actor InstrumentedModelService: ModelService {
         )
     }
 
-    func queueDepth() async -> Int {
-        0
-    }
-
-    func activeSlotCount() async -> Int {
-        0
-    }
-
     func completeChat(
         request: OpenAIModels.ChatCompletionRequest,
         priority _: RequestPriority

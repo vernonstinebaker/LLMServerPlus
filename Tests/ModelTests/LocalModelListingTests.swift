@@ -1,5 +1,5 @@
 import Foundation
-import ModelListing
+import LLMServerModels
 import Testing
 
 struct LocalModelListingTests {

@@ -367,10 +367,6 @@ private actor TestModelService: ModelService {
     var lastCompletedRequest: OpenAIModels.ChatCompletionRequest?
     var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
     var lastEmbeddingPriority: RequestPriority?
-    private let queueDepthValue: Int
-    private let activeSlotCountValue: Int
-    private let queueCapacityValue: Int
-    private let slotCapacityValue: Int
     private let queueStatusSnapshotValue: QueueStatusSnapshot
     private let prefixCacheStatsValue: PrefixCacheStats
     private let distributedDiagnosticsValue: DistributedInferenceDiagnostics
@@ -386,10 +382,6 @@ private actor TestModelService: ModelService {
         distributedDiagnostics: DistributedInferenceDiagnostics? = nil
     ) {
         self.models = models
-        queueDepthValue = queueDepth
-        activeSlotCountValue = activeSlotCount
-        queueCapacityValue = queueCapacity
-        slotCapacityValue = slotCapacity
         queueStatusSnapshotValue = queueStatusSnapshot
             ?? QueueStatusSnapshot(
                 queueDepth: queueDepth,
@@ -415,22 +407,6 @@ private actor TestModelService: ModelService {
 
     func listModels() async -> [ModelInfo] {
         models
-    }
-
-    func queueDepth() async -> Int {
-        queueDepthValue
-    }
-
-    func activeSlotCount() async -> Int {
-        activeSlotCountValue
-    }
-
-    func queueCapacity() async -> Int {
-        queueCapacityValue
-    }
-
-    func slotCapacity() async -> Int {
-        slotCapacityValue
     }
 
     func queueStatusSnapshot() async -> QueueStatusSnapshot {

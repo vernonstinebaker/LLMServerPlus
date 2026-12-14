@@ -29,10 +29,6 @@ public protocol ModelService: Sendable {
         -> AsyncThrowingStream<NormalizedStreamEvent, Error>
     func streamNormalizedEvents(request: OpenAIModels.ChatCompletionRequest, priority: RequestPriority) async throws
         -> AsyncThrowingStream<NormalizedStreamEvent, Error>
-    func queueDepth() async -> Int
-    func activeSlotCount() async -> Int
-    func queueCapacity() async -> Int
-    func slotCapacity() async -> Int
     func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
     func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics
@@ -96,28 +92,23 @@ public extension ModelService {
     }
 
     func queueDepth() async -> Int {
-        0
+        await queueStatusSnapshot().queueDepth
     }
 
     func activeSlotCount() async -> Int {
-        0
+        await queueStatusSnapshot().activeSlots
     }
 
     func queueCapacity() async -> Int {
-        0
+        await queueStatusSnapshot().queueCapacity
     }
 
     func slotCapacity() async -> Int {
-        0
+        await queueStatusSnapshot().slotCapacity
     }
 
     func queueStatusSnapshot() async -> QueueStatusSnapshot {
-        await QueueStatusSnapshot(
-            queueDepth: queueDepth(),
-            activeSlots: activeSlotCount(),
-            queueCapacity: queueCapacity(),
-            slotCapacity: slotCapacity()
-        )
+        QueueStatusSnapshot(queueDepth: 0, activeSlots: 0, queueCapacity: 0, slotCapacity: 0)
     }
 
     func prefixCacheStats() async -> PrefixCacheStats {
@@ -146,14 +137,9 @@ public extension ModelService {
 
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
         .evaluationOnly(
-            configuredMode: .off,
-            discoveryEnabled: false,
-            staticPeerCount: 0,
-            trustMode: .tofu,
             jacclAvailable: false,
             anyDistributedBackendAvailable: false,
-            recommendedAction: "Distributed inference is disabled.",
-            notes: []
+            recommendedAction: "Distributed inference is disabled."
         )
     }
 

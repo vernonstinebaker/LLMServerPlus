@@ -586,20 +586,13 @@ private actor MockOpenAIModelService: ModelService {
         )
     }
 
-    func queueDepth() async -> Int {
-        _queueDepth
-    }
-
-    func activeSlotCount() async -> Int {
-        _activeSlots
-    }
-
-    func queueCapacity() async -> Int {
-        _queueCapacity
-    }
-
-    func slotCapacity() async -> Int {
-        _slotCapacity
+    func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        QueueStatusSnapshot(
+            queueDepth: _queueDepth,
+            activeSlots: _activeSlots,
+            queueCapacity: _queueCapacity,
+            slotCapacity: _slotCapacity
+        )
     }
 
     func completeChat(

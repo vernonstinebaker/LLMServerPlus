@@ -1,7 +1,6 @@
 import Foundation
 import LLMServerModels
 @preconcurrency import MLXLMCommon
-import ModelListing
 
 public enum ModelScanDetail: Sendable {
     case listing

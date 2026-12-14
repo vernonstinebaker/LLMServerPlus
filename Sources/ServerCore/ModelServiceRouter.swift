@@ -57,22 +57,6 @@ public struct ModelServiceRouter: ModelService {
         return try await service.streamNormalizedEvents(request: request)
     }
 
-    public func queueDepth() async -> Int {
-        await localService.queueDepth()
-    }
-
-    public func activeSlotCount() async -> Int {
-        await localService.activeSlotCount()
-    }
-
-    public func queueCapacity() async -> Int {
-        await localService.queueCapacity()
-    }
-
-    public func slotCapacity() async -> Int {
-        await localService.slotCapacity()
-    }
-
     public func queueStatusSnapshot() async -> QueueStatusSnapshot {
         await localService.queueStatusSnapshot()
     }

@@ -79,41 +79,6 @@ public enum AnthropicFormatMapper {
         }
     }
 
-    public static func anthropicResponseToOpenAI(
-        _ response: AnthropicModels.MessagesResponse,
-        model: String
-    ) -> OpenAIModels.ChatCompletionResponse {
-        let text = response.content.compactMap { block -> String? in
-            if case let .text(tb) = block {
-                return tb.text
-            }
-            return nil
-        }.joined(separator: "\n")
-
-        let finishReason: String = switch response.stopReason {
-        case "end_turn": "stop"
-        case "max_tokens": "length"
-        case let .some(r): r
-        case .none: "stop"
-        }
-
-        return OpenAIModels.ChatCompletionResponse(
-            id: "chatcmpl-\(UUID().uuidString.prefix(8))",
-            created: Int64(Date().timeIntervalSince1970),
-            model: model,
-            choices: [OpenAIModels.Choice(
-                index: 0,
-                message: OpenAIModels.ChatMessage(role: "assistant", content: .text(text)),
-                finishReason: finishReason
-            )],
-            usage: OpenAIModels.Usage(
-                promptTokens: response.usage.inputTokens,
-                completionTokens: response.usage.outputTokens,
-                totalTokens: response.usage.inputTokens + response.usage.outputTokens
-            )
-        )
-    }
-
     public static func anthropicRequestToOpenAI(_ req: AnthropicModels.MessagesRequest) -> OpenAIModels
         .ChatCompletionRequest
     {
@@ -164,66 +129,6 @@ public enum AnthropicFormatMapper {
             stop: req.stopSequences,
             tools: openAITools,
             toolChoice: openAIToolChoice
-        )
-    }
-
-    public static func openAIResponseToAnthropic(
-        _ resp: OpenAIModels.ChatCompletionResponse,
-        request _: AnthropicModels.MessagesRequest
-    ) -> AnthropicModels.MessagesResponse {
-        let content: [AnthropicModels.ContentBlock] = resp.choices.flatMap { choice -> [AnthropicModels.ContentBlock] in
-            var blocks: [AnthropicModels.ContentBlock] = []
-
-            switch choice.message.content {
-            case let .text(t) where !t.isEmpty:
-                blocks.append(.text(AnthropicModels.ContentBlock.TextBlock(text: t)))
-            case let .parts(parts):
-                let text = parts.compactMap(\.text).joined(separator: "\n")
-                if !text.isEmpty {
-                    blocks.append(.text(AnthropicModels.ContentBlock.TextBlock(text: text)))
-                }
-            default:
-                break
-            }
-
-            if let toolCalls = choice.message.toolCalls {
-                for tc in toolCalls {
-                    let inputJSON: JSONValue = if
-                        let data = tc.function.arguments.data(using: .utf8),
-                        let parsed = try? JSONCoding.decode(JSONValue.self, from: data)
-                    {
-                        parsed
-                    } else {
-                        .object([:])
-                    }
-                    blocks.append(.toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
-                        id: tc.id,
-                        name: tc.function.name,
-                        input: inputJSON
-                    )))
-                }
-            }
-
-            return blocks
-        }
-
-        let anthropicStop: String? = switch resp.choices.first?.finishReason {
-        case "stop": "end_turn"
-        case "length": "max_tokens"
-        case "tool_calls": "tool_use"
-        case nil: .none
-        case let .some(other): other
-        }
-
-        return AnthropicModels.MessagesResponse(
-            id: "msg_\(UUID().uuidString.prefix(8))",
-            content: content,
-            model: resp.model,
-            stopReason: anthropicStop,
-            usage: AnthropicModels.Usage(
-                inputTokens: resp.usage?.promptTokens ?? 0,
-                outputTokens: resp.usage?.completionTokens ?? 0
-            )
         )
     }
 }

@@ -3,11 +3,11 @@ import LLMServerModels
 
 public struct OpenAIProvider: ProviderService {
     public let providerName: String
-    private let baseURL: String
+    let baseURL: String
     private let apiKey: String
     private let customHeaders: [String: String]
     private let toolResultFields: [String: ToolResultField]
-    private let chatTransport: any HTTPTransport
+    let chatTransport: any HTTPTransport
     private let modelListTransport: any HTTPTransport
 
     public init(
@@ -57,7 +57,7 @@ public struct OpenAIProvider: ProviderService {
         }
     }
 
-    private func encodedBody(
+    func encodedBody(
         for request: OpenAIModels.ChatCompletionRequest, stream: Bool
     ) throws -> Data {
         let data = try JSONCoding.encode(request.with(stream: stream))
@@ -95,7 +95,7 @@ public struct OpenAIProvider: ProviderService {
         return try JSONSerialization.data(withJSONObject: root)
     }
 
-    private func makeChatRequest(for chatRequest: OpenAIModels.ChatCompletionRequest) throws -> URLRequest {
+    func makeChatRequest(for chatRequest: OpenAIModels.ChatCompletionRequest) throws -> URLRequest {
         guard let url = URL(string: "\(baseURL)/chat/completions") else {
             throw ProviderError.requestFailed("invalid chat URL: \(baseURL)/chat/completions")
         }
@@ -125,160 +125,5 @@ public struct OpenAIProvider: ProviderService {
         }
 
         return try JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data)
-    }
-
-    private func rawChunkStream(
-        request: OpenAIModels
-            .ChatCompletionRequest
-    ) async throws -> AsyncThrowingStream<OpenAIModels.StreamChunk, Error> {
-        var httpRequest = try makeChatRequest(for: request)
-        httpRequest.httpBody = try encodedBody(for: request, stream: true)
-
-        let (lineStream, response) = try await chatTransport.byteStream(for: httpRequest)
-        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
-            let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-            var body = ""
-            do {
-                for try await chunk in lineStream {
-                    body += String(data: chunk, encoding: .utf8) ?? ""
-                    if body.utf8.count >= 200 { break }
-                }
-            } catch {
-                body = ""
-            }
-            let detail = body.isEmpty ? "" : ": \(body.prefix(200))"
-            throw ProviderError.requestFailed("OpenAI stream failed (HTTP \(code))\(detail)")
-        }
-
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    for try await line in lineStream {
-                        guard let payload = SSELineParser.payload(from: line) else { continue }
-                        if payload == SSELineParser.donePayload {
-                            continuation.finish()
-                            return
-                        }
-                        if let errorPayload = Self.upstreamError(from: payload) {
-                            continuation.finish(throwing: ProviderError.requestFailed(
-                                "OpenAI stream error: \(errorPayload)"
-                            ))
-                            return
-                        }
-                        if let chunk = try? JSONCoding.decode(OpenAIModels.StreamChunk.self, from: payload) {
-                            continuation.yield(chunk)
-                        }
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    private static func upstreamError(from payload: Data) -> String? {
-        guard
-            let obj = try? JSONCoding.decode(JSONValue.self, from: payload),
-            case let .object(dict) = obj,
-            let errorValue = dict["error"] else
-        {
-            return nil
-        }
-        return "\(errorValue)"
-    }
-
-    public func streamChat(
-        request: OpenAIModels
-            .ChatCompletionRequest
-    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        let chunks = try await rawChunkStream(request: request)
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    for try await chunk in chunks {
-                        let sanitizedChoices = (chunk.choices ?? []).map { choice in
-                            OpenAIModels.ChunkChoice(
-                                index: choice.index ?? 0,
-                                delta: OpenAIModels.Delta(
-                                    role: choice.delta.role,
-                                    content: choice.delta.content,
-                                    reasoningContent: choice.delta.reasoningContent,
-                                    toolCalls: choice.delta.toolCalls?.map { fragment in
-                                        OpenAIModels.ToolCall(
-                                            index: fragment.index,
-                                            id: fragment.id ?? "",
-                                            type: fragment.type ?? "function",
-                                            function: OpenAIModels.FunctionCall(
-                                                name: fragment.function?.name ?? "",
-                                                arguments: fragment.function?.arguments ?? ""
-                                            )
-                                        )
-                                    }
-                                ),
-                                finishReason: choice.finishReason
-                            )
-                        }
-                        continuation.yield(OpenAIModels.ChatCompletionChunk(
-                            id: chunk.id ?? "chatcmpl-unknown",
-                            created: chunk.created ?? 0,
-                            model: chunk.model ?? request.model,
-                            choices: sanitizedChoices,
-                            usage: chunk.usage
-                        ))
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
-    }
-
-    public func streamNormalizedEvents(
-        request: OpenAIModels
-            .ChatCompletionRequest
-    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
-        let chunks = try await rawChunkStream(request: request)
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    var toolCallsByName: [Int: String] = [:]
-                    var toolArgumentsByIndex: [Int: String] = [:]
-                    for try await chunk in chunks {
-                        guard let choice = chunk.choices?.first else { continue }
-                        if let reasoning = choice.delta.reasoningContent, !reasoning.isEmpty {
-                            continuation.yield(.reasoning(reasoning))
-                        }
-                        if let text = choice.delta.content, !text.isEmpty {
-                            continuation.yield(.content(text))
-                        }
-                        for fragment in choice.delta.toolCalls ?? [] {
-                            let index = fragment.index ?? 0
-                            if let name = fragment.function?.name, !name.isEmpty {
-                                toolCallsByName[index] = name
-                            }
-                            if let arguments = fragment.function?.arguments {
-                                toolArgumentsByIndex[index, default: ""] += arguments
-                            }
-                        }
-                        if let reason = choice.finishReason {
-                            for index in toolCallsByName.keys.sorted() {
-                                let name = toolCallsByName[index] ?? "unknown"
-                                let args = toolArgumentsByIndex[index] ?? "{}"
-                                continuation.yield(.toolInvocation(name: name, argsJSON: args))
-                            }
-                            continuation.yield(.finish(reason: reason))
-                        }
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { _ in task.cancel() }
-        }
     }
 }

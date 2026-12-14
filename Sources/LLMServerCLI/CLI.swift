@@ -1,6 +1,21 @@
 import Foundation
 
 public enum CLI {
+    public enum ProviderCommand: Equatable, Sendable {
+        case list
+        case add(name: String, url: String, key: String)
+        case remove(name: String)
+        case test(name: String)
+    }
+
+    public enum MCPCommand: Equatable, Sendable {
+        case list
+        case addStdio(name: String, command: String, args: [String], env: [String: String])
+        case addHTTP(name: String, url: String, headers: [String: String])
+        case remove(name: String)
+        case bridge
+    }
+
     public enum Command: Equatable, Sendable {
         // swiftlint:disable:next enum_case_associated_values_count
         case serve(
@@ -13,32 +28,25 @@ public enum CLI {
         )
         case list(modelsDir: String?, validate: Bool)
         case stress(modelsDir: String?, models: [String], cooldownSeconds: Double)
-        case providers
-        case providerAdd(name: String, url: String, key: String)
-        case providerRemove(name: String)
-        case providerTest(name: String)
-        case mcpServers
-        case mcpAddStdio(name: String, command: String, args: [String], env: [String: String])
-        case mcpAddHTTP(name: String, url: String, headers: [String: String])
-        case mcpRemove(name: String)
+        case provider(ProviderCommand)
+        case mcp(MCPCommand)
         case status
         case stop
         case reload
         case help
-        case mcpBridge
     }
 
     private static let commandParsers: [String: @Sendable ([String]) -> Command] = [
         "serve": parseServe,
         "list": parseList,
         "stress": parseStress,
-        "providers": { _ in .providers },
+        "providers": { _ in .provider(.list) },
         "provider": parseProvider,
         "status": { _ in .status },
         "mcp": parseMCP,
         "stop": { _ in .stop },
         "reload": { _ in .reload },
-        "mcp-bridge": { _ in .mcpBridge },
+        "mcp-bridge": { _ in .mcp(.bridge) },
         "help": { _ in .help },
         "--help": { _ in .help },
         "-h": { _ in .help }
@@ -144,16 +152,16 @@ private extension CLI {
             if arguments.count >= 7, arguments[4] == "--url" {
                 let url = arguments[5]
                 let key = arguments.count >= 8 && arguments[6] == "--key" ? arguments[7] : ""
-                return .providerAdd(name: name, url: url, key: key)
+                return .provider(.add(name: name, url: url, key: key))
             }
             let positionalKey = arguments.count > 5 && !arguments[5].hasPrefix("--") ? arguments[5] : ""
-            return .providerAdd(name: name, url: arguments[4], key: positionalKey)
+            return .provider(.add(name: name, url: arguments[4], key: positionalKey))
         case "remove":
             guard arguments.count >= 4 else { return .help }
-            return .providerRemove(name: arguments[3])
+            return .provider(.remove(name: arguments[3]))
         case "test":
             guard arguments.count >= 4 else { return .help }
-            return .providerTest(name: arguments[3])
+            return .provider(.test(name: arguments[3]))
         default:
             return .help
         }
@@ -163,10 +171,10 @@ private extension CLI {
         guard arguments.count > 2 else { return .help }
         switch arguments[2] {
         case "servers":
-            return .mcpServers
+            return .mcp(.list)
         case "remove":
             guard arguments.count >= 4 else { return .help }
-            return .mcpRemove(name: arguments[3])
+            return .mcp(.remove(name: arguments[3]))
         case "add-stdio":
             return parseMCPAddStdio(arguments)
         case "add-http":
@@ -198,7 +206,7 @@ private extension CLI {
                 index += 1
             }
         }
-        return .mcpAddStdio(name: name, command: command, args: args, env: env)
+        return .mcp(.addStdio(name: name, command: command, args: args, env: env))
     }
 
     static func parseMCPAddHTTP(_ arguments: [String]) -> Command {
@@ -218,7 +226,7 @@ private extension CLI {
                 index += 1
             }
         }
-        return .mcpAddHTTP(name: name, url: url, headers: headers)
+        return .mcp(.addHTTP(name: name, url: url, headers: headers))
     }
 }
 

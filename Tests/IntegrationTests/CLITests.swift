@@ -68,43 +68,43 @@ struct CLITests {
             "--key",
             "sk-test"
         ])
-        #expect(command == .providerAdd(name: "openai", url: "https://api.openai.com/v1", key: "sk-test"))
+        #expect(command == .provider(.add(name: "openai", url: "https://api.openai.com/v1", key: "sk-test")))
     }
 
     @Test("parse provider commands")
     func parseProviderCommands() {
-        #expect(CLI.parse(["llmserverplus", "providers"]) == .providers)
-        #expect(CLI.parse(["llmserverplus", "provider", "remove", "openai"]) == .providerRemove(name: "openai"))
-        #expect(CLI.parse(["llmserverplus", "provider", "test", "gemini"]) == .providerTest(name: "gemini"))
+        #expect(CLI.parse(["llmserverplus", "providers"]) == .provider(.list))
+        #expect(CLI.parse(["llmserverplus", "provider", "remove", "openai"]) == .provider(.remove(name: "openai")))
+        #expect(CLI.parse(["llmserverplus", "provider", "test", "gemini"]) == .provider(.test(name: "gemini")))
     }
 
     @Test("parse MCP commands")
     func parseMCPCommands() {
-        #expect(CLI.parse(["llmserverplus", "mcp", "servers"]) == .mcpServers)
+        #expect(CLI.parse(["llmserverplus", "mcp", "servers"]) == .mcp(.list))
         #expect(
             CLI.parse([
                 "llmserverplus", "mcp", "add-stdio", "webdav", "~/bin/webdav-mcp",
                 "--arg", "--verbose",
                 "--env", "WEBDAV_URL=https://dav.example.test/dav",
                 "--env", "WEBDAV_USERNAME=bot"
-            ]) == .mcpAddStdio(
+            ]) == .mcp(.addStdio(
                 name: "webdav",
                 command: "~/bin/webdav-mcp",
                 args: ["--verbose"],
                 env: ["WEBDAV_URL": "https://dav.example.test/dav", "WEBDAV_USERNAME": "bot"]
-            )
+            ))
         )
         #expect(
             CLI.parse([
                 "llmserverplus", "mcp", "add-http", "playwright", "http://localhost:8931/mcp",
                 "--header", "Authorization: Bearer token"
-            ]) == .mcpAddHTTP(
+            ]) == .mcp(.addHTTP(
                 name: "playwright",
                 url: "http://localhost:8931/mcp",
                 headers: ["Authorization": "Bearer token"]
-            )
+            ))
         )
-        #expect(CLI.parse(["llmserverplus", "mcp", "remove", "webdav"]) == .mcpRemove(name: "webdav"))
+        #expect(CLI.parse(["llmserverplus", "mcp", "remove", "webdav"]) == .mcp(.remove(name: "webdav")))
     }
 
     @Test("parse list --validate")

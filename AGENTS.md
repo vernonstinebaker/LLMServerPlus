@@ -91,9 +91,9 @@ For API surface changes, request/response mapping changes, or routing changes, a
 - Settings: value changes persist across reopens
 
 ### 4. Lint / Typecheck
-- Run `swiftlint --strict` — zero errors required
-- Run `swiftformat --lint .` — zero formatting issues required
-- Run `periphery scan` — review warnings, fix any new unused code
+- Run `make lint` (`swiftlint --strict`, enforcing strict structural & anti-slop rules across all targets) — zero errors required
+- Run `make check` (`swiftformat --lint .`) — zero formatting issues required
+- Run `make dead-code` (`Scripts/periphery-isolated.sh`) — zero unused findings required
 - Run `swift build` to verify no warnings (treat warnings as errors where possible)
 - No unused imports, no dead code
 

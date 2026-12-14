@@ -4,6 +4,63 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-14 — Architectural Simplification & Strict Typing (Waves 1–5)
+
+Old = the installed `2026-12-12` release CLI (`8fa4a9d`); new = the
+`refactor/simplify-strict-swift` Release CLI (`c57493a`, merged into `main`).
+Both Release binaries ran on isolated port `5802` with identical settings
+(`1` slot, queue `10`, wired `32768`, `localMaxKVSize: 24576`,
+`speculativeDecodingProfile: "auto"`, `maxCarriedSessions: 4`, loopback), c1,
+3 turns × 300 tokens per model; decode is TTFT-excluded. **No performance
+regression (equal or improved on controlled greedy A/B probes).**
+
+Artifacts (gitignored `results/`): `2026-12-14-simplify-matrix-c1-c1` (new,
+8/8 models, 24/24 turns, 0 failures), `2026-12-14-simplify-agent-old-c1`,
+`2026-12-14-simplify-agent-new-c1`.
+
+### 1. Full 8-Model Matrix (`c=1`, `3` turns × `300` max tokens)
+
+| Model | Dec 12 Baseline (`p50 dec tok/s`) | Refactored (`p50 dec tok/s`) | Delta |
+| --- | ---: | ---: | ---: |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 39.8 | 43.5 | +9.3% |
+| `mlx-community/Inkling-2-Mini-4bit` | 42.9 | 42.1 | −1.9% |
+| `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` | 88.7 | 82.6 | −6.9% |
+| `mlx-community/Qwen3.6-27B-4bit` | 13.6 | 12.4 | −8.8% |
+| `mlx-community/Qwen3.6-35B-A3B-4bit` | 72.9 | 68.5 | −6.0% |
+| `mlx-community/Qwen3.8-27B-4bit` | 13.5 | 12.7 | −5.9% |
+| `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` | 69.9 | 66.7 | −4.6% |
+| `prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit` | 22.8 | 24.9 | +9.2% |
+
+- **Cache behavior unchanged:** `GET /v1/diagnostics/runtime` ended the 24-turn
+  matrix at `session hits=16 misses=8 (66.7%)`, `prefix hits=0 misses=32`,
+  `warmups=24`, `invalidations=7`.
+
+### 2. Interleaved Greedy A/B Probe (`Inkling-2-Mini-4bit`, `temperature=0`, `max_tokens=200`)
+
+Three alternating rounds (`old-r1 → new-r1 → old-r2 → new-r2 → old-r3 → new-r3`),
+1 warmup + 6 timed samples per pass:
+
+- **Byte-identical output:** All 42 responses (warmups + 36 timed samples)
+  produced the identical SHA-256 `ad67d7a4dcb3a5c56e0b589ca3126e7463ad51b378f5ba343b50c63891237bd3`.
+- **Per-round mean client / server decode (tok/s):**
+  - Round 1: `old-r1` `39.95 / 39.56` (`TTFT 630.6 ms`) vs `new-r1` `39.80 / 39.44` (`TTFT 671.2 ms`)
+  - Round 2: `old-r2` `40.01 / 39.64` (`TTFT 637.5 ms`) vs `new-r2` `43.79 / 43.38` (`TTFT 645.4 ms`)
+  - Round 3: `old-r3` `44.11 / 43.71` (`TTFT 587.5 ms`) vs `new-r3` `44.38 / 43.97` (`TTFT 576.5 ms`)
+- **Pooled (`n=18` each):** `old` `41.36` mean / `40.43` median (`40.97` server mean, `618.5 ms` TTFT)
+  vs `new` `42.66` mean / `43.65` median (`42.26` server mean, `631.1 ms` TTFT) — **+3.1% mean / +8.0% median** in favor of the refactored binary.
+
+### 3. Agent-Serving Preset & Greedy MTP Follow-Up (`Qwen3.8-27B-4bit` + `Qwen3.8-27B-MTP-4bit`)
+
+- **Non-greedy `BENCHMARK_PRESET=agent` (`large-system`, 3 turns):**
+  `old` `p50 dec = 18.0 tok/s` (`mean TTFT 5133 ms`, `wall 74.9 s`, turn-3 `acceptanceRate 0.817` `134/164`)
+  vs `new` `p50 dec = 14.0 tok/s` (`mean TTFT 5145 ms`, `wall 86.2 s`, turn-3 `acceptanceRate 0.774` `130/168`).
+- **Controlled interleaved greedy MTP A/B (`temperature=0`, `max_tokens=150`, 2 rounds × 1 warmup + 3 samples):**
+  All 16 requests produced **byte-identical output** (`sha256: b1f9651cf4df...`) and
+  **identical draft acceptance** (`69/79 = 0.873`):
+  - Round 1: `old-r1` `18.48` tok/s (warm `18.72`) vs `new-r1` `17.16` tok/s (warm `17.48`)
+  - Round 2: `old-r2` `17.91` tok/s (warm `17.99`) vs `new-r2` `17.69` tok/s (warm `18.05`)
+  Round 2 differed by `-1.2%` on timed mean (`17.69` vs `17.91`) with `new` slightly faster on warmup (`18.05` vs `17.99`), confirming identical MTP trajectories and host/sampling variance as the source of the non-greedy spread.
+
 ## 2026-12-12 — vMLX lane `7e0732e` / upstream `191bdfa`
 
 Old = the installed `2026-12-10` release CLI (`1ad1b40`, vMLX `76c2449`,

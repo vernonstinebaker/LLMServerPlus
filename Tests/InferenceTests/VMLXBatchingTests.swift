@@ -62,39 +62,33 @@ struct VMLXBatchingTests {
         let modelName = "test-model"
         let msg = OpenAIModels.ChatMessage(role: "user", content: .text("hi"))
         let first = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
             _ = try? await collectBatchingStream(stream)
         }
         let second = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
             _ = try? await collectBatchingStream(stream)
         }
         let third = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
             _ = try? await collectBatchingStream(stream)
         }
         try await Task.sleep(for: .milliseconds(50))
@@ -102,15 +96,13 @@ struct VMLXBatchingTests {
         #expect(await runtime.activeSlotCount() == 1)
 
         do {
-            _ = try await runtime.streamWithTools(
+            _ = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
             Issue.record("Expected SchedulerError.queueFull")
         } catch SchedulerError.queueFull {
             _ = await first.result
@@ -142,27 +134,23 @@ struct VMLXBatchingTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
             return try await collectBatchingStream(stream)
         }
         let second = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
             return try await collectBatchingStream(stream)
         }
 
@@ -221,27 +209,23 @@ struct VMLXBatchingTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
             _ = try? await collectBatchingStream(stream)
         }
         let second = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
             _ = try? await collectBatchingStream(stream)
         }
 
@@ -252,15 +236,13 @@ struct VMLXBatchingTests {
             #expect(await runtime.pendingQueueDepth() == 1)
 
             do {
-                _ = try await runtime.streamWithTools(
+                _ = try await runtime.streamWithTools(GenerationRequest(
                     modelPath: "/tmp/test-model",
                     modelName: "test-model",
                     messages: [.init(role: "user", content: .text("hi"))],
                     generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                    stopSequences: [],
-                    tools: [],
                     toolChoice: .auto
-                )
+                ))
                 Issue.record("Expected SchedulerError.queueFull")
             } catch SchedulerError.queueFull {
                 await backend.release(id: firstId)
@@ -297,15 +279,13 @@ struct VMLXBatchingTests {
         )
 
         let consumer = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
                 generation: GenerationParameters(temperature: 0.7, maxTokens: 10),
-                stopSequences: [],
-                tools: [],
                 toolChoice: .auto
-            )
+            ))
 
             for try await chunk in stream {
                 #expect(chunk == "first")
@@ -325,14 +305,8 @@ struct VMLXBatchingTests {
 
 private actor RecordingBackend: GenerationBackend {
     nonisolated func generate(
-        requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        requestId _: String,
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         continuation.finish()
@@ -348,14 +322,8 @@ private actor SlowBackend: GenerationBackend {
     }
 
     nonisolated func generate(
-        requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        requestId _: String,
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let d = delay
@@ -375,14 +343,8 @@ private actor SnapshotBackend: GenerationBackend {
     }
 
     nonisolated func generate(
-        requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        requestId _: String,
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         continuation.finish()
@@ -432,13 +394,7 @@ private actor BatchAwareBlockingBackend: GenerationBackend {
 
     nonisolated func generate(
         requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         Task {
@@ -487,14 +443,8 @@ private actor TerminationAwareBackend: GenerationBackend {
     }
 
     nonisolated func generate(
-        requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        requestId _: String,
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         continuation.onTermination = { @Sendable _ in

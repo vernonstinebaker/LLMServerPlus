@@ -27,13 +27,12 @@ struct MLXGenerationBackendTests {
         // generate is nonisolated and non-async — call without await and confirm it compiles
         let stream: AsyncThrowingStream<ModelRuntimeEvent, Error> = backend.generate(
             requestId: "r1",
-            modelPath: "/nonexistent",
-            modelName: "test-model",
-            messages: [],
-            parameters: GenerationParameters(temperature: nil, maxTokens: 10),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: "/nonexistent",
+                modelName: "test-model",
+                messages: [],
+                generation: GenerationParameters(temperature: nil, maxTokens: 10)
+            )
         )
         // If we got here the call returned synchronously (no await)
         _ = stream
@@ -44,13 +43,12 @@ struct MLXGenerationBackendTests {
         let backend = MLXGenerationBackend()
         let stream = backend.generate(
             requestId: "r2",
-            modelPath: "/nonexistent/model",
-            modelName: "no-model",
-            messages: [],
-            parameters: GenerationParameters(temperature: nil, maxTokens: 10),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: "/nonexistent/model",
+                modelName: "no-model",
+                messages: [],
+                generation: GenerationParameters(temperature: nil, maxTokens: 10)
+            )
         )
         var threw = false
         do {
@@ -67,23 +65,21 @@ struct MLXGenerationBackendTests {
 
         let stream1 = backend.generate(
             requestId: "r-concurrent-1",
-            modelPath: "/nonexistent/model",
-            modelName: "no-model",
-            messages: [],
-            parameters: GenerationParameters(temperature: nil, maxTokens: 10),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: "/nonexistent/model",
+                modelName: "no-model",
+                messages: [],
+                generation: GenerationParameters(temperature: nil, maxTokens: 10)
+            )
         )
         let stream2 = backend.generate(
             requestId: "r-concurrent-2",
-            modelPath: "/nonexistent/model",
-            modelName: "no-model",
-            messages: [],
-            parameters: GenerationParameters(temperature: nil, maxTokens: 10),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: "/nonexistent/model",
+                modelName: "no-model",
+                messages: [],
+                generation: GenerationParameters(temperature: nil, maxTokens: 10)
+            )
         )
 
         async let result1: Bool = {
@@ -291,15 +287,14 @@ struct MLXGenerationBackendTests {
             let modelName = "dflash2-smoke-target"
             try await backend.preloadModel(at: modelPath, name: modelName)
             defer { Task { await backend.unloadModel(name: modelName) } }
-            let stream = try await backend.generate(
+            let stream = backend.generate(
                 requestId: "dflash2-smoke",
-                modelPath: modelPath,
-                modelName: modelName,
-                messages: messages,
-                parameters: parameters,
-                stopSequences: [],
-                tools: [],
-                toolChoice: nil
+                request: GenerationRequest(
+                    modelPath: modelPath,
+                    modelName: modelName,
+                    messages: messages,
+                    generation: parameters
+                )
             )
             var text = ""
             for try await event in stream {
@@ -362,13 +357,12 @@ struct MLXGenerationBackendTests {
         let backend = MLXGenerationBackend()
         let stream = backend.generate(
             requestId: "miss-test",
-            modelPath: "/nonexistent/model",
-            modelName: "no-model",
-            messages: [.init(role: "user", content: .text("hi"))],
-            parameters: GenerationParameters(temperature: nil, maxTokens: 1),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: "/nonexistent/model",
+                modelName: "no-model",
+                messages: [.init(role: "user", content: .text("hi"))],
+                generation: GenerationParameters(temperature: nil, maxTokens: 1)
+            )
         )
         do {
             for try await _ in stream {}

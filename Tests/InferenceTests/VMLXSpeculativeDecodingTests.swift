@@ -70,15 +70,12 @@ struct VMLXSpeculativeDecodingTests {
             draftStrategy: strategy
         )
 
-        _ = try? await runtime.respondWithToolsAndUsage(
+        _ = try? await runtime.respondWithToolsAndUsage(GenerationRequest(
             modelPath: "/tmp/model",
             modelName: "test-model",
             messages: [],
-            generation: params,
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: params
+        ))
 
         let captured = backend.lastParameters
         #expect(captured?.draftStrategy == strategy)
@@ -90,15 +87,9 @@ private final class MockGenerationBackend: GenerationBackend, @unchecked Sendabl
 
     func generate(
         requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        request: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        lastParameters = parameters
+        lastParameters = request.generation
         return AsyncThrowingStream { $0.finish() }
     }
 

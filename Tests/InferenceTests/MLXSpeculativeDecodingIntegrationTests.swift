@@ -100,20 +100,19 @@ struct MLXSpeculativeDecodingIntegrationTests {
             presencePenalty: nil,
             frequencyPenalty: nil,
             draftModelPath: mtpDrafterModelPath,
-            enableThinking: false,
+            thinking: .disabled,
             draftStrategy: strategy
         )
 
         do {
             let stream = backend.generate(
                 requestId: "speculative-mtp",
-                modelPath: mtpTargetModelPath,
-                modelName: modelName,
-                messages: [.init(role: "user", content: .text("Reply with OK."))],
-                parameters: parameters,
-                stopSequences: [],
-                tools: [],
-                toolChoice: nil
+                request: GenerationRequest(
+                    modelPath: mtpTargetModelPath,
+                    modelName: modelName,
+                    messages: [.init(role: "user", content: .text("Reply with OK."))],
+                    generation: parameters
+                )
             )
             var events: [ModelRuntimeEvent] = []
             for try await event in stream {
@@ -149,18 +148,17 @@ struct MLXSpeculativeDecodingIntegrationTests {
             presencePenalty: nil,
             frequencyPenalty: nil,
             draftModelPath: drafterModelPath,
-            enableThinking: false,
+            thinking: .disabled,
             draftStrategy: strategy
         )
         let stream = backend.generate(
             requestId: "speculative-\(strategy.kindName)",
-            modelPath: targetModelPath,
-            modelName: modelName,
-            messages: [.init(role: "user", content: .text("Reply with OK."))],
-            parameters: parameters,
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: targetModelPath,
+                modelName: modelName,
+                messages: [.init(role: "user", content: .text("Reply with OK."))],
+                generation: parameters
+            )
         )
 
         var events: [ModelRuntimeEvent] = []

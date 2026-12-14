@@ -12,13 +12,7 @@ private actor IdentifiedStubBackend: GenerationBackend {
 
     nonisolated func generate(
         requestId _: String,
-        modelPath _: String,
-        modelName _: String,
-        messages _: [OpenAIModels.ChatMessage],
-        parameters _: GenerationParameters,
-        stopSequences _: [String],
-        tools _: [OpenAIModels.ToolDefinition],
-        toolChoice _: ToolChoiceOption?
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         AsyncThrowingStream { $0.finish() }
     }

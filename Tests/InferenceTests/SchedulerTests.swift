@@ -49,18 +49,12 @@ private actor ControllableBackend: GenerationBackend {
 
     nonisolated func generate(
         requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        request: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
 
         Task {
-            await registerAndBlock(id: requestId, priority: parameters.priority)
+            await registerAndBlock(id: requestId, priority: request.generation.priority)
             continuation.yield(.tokens("ok"))
             continuation.finish()
         }
@@ -99,24 +93,18 @@ struct SchedulerConcurrencyTests {
         let backend = ControllableBackend()
         let runtime = makeRuntime(backend: backend)
 
-        async let stream1 = runtime.streamWithTools(
+        async let stream1 = runtime.streamWithTools(GenerationRequest(
             modelPath: "/fake/model",
             modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
-        async let stream2 = runtime.streamWithTools(
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
+        async let stream2 = runtime.streamWithTools(GenerationRequest(
             modelPath: "/fake/model",
             modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
 
         let s1 = try await stream1
         let s2 = try await stream2
@@ -136,18 +124,18 @@ struct SchedulerConcurrencyTests {
         let backend = ControllableBackend()
         let runtime = makeRuntime(backend: backend)
 
-        async let s1 = runtime.streamWithTools(
-            modelPath: "/m", modelName: "m",
+        async let s1 = runtime.streamWithTools(GenerationRequest(
+            modelPath: "/m",
+            modelName: "m",
             messages: emptyMessages(),
-            generation: .init(temperature: nil, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
-        async let s2 = runtime.streamWithTools(
-            modelPath: "/m", modelName: "m",
+            generation: .init(temperature: nil, maxTokens: 10)
+        ))
+        async let s2 = runtime.streamWithTools(GenerationRequest(
+            modelPath: "/m",
+            modelName: "m",
             messages: emptyMessages(),
-            generation: .init(temperature: nil, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: nil, maxTokens: 10)
+        ))
 
         let id1 = await backend.waitForCall()
         let id2 = await backend.waitForCall()
@@ -169,24 +157,24 @@ struct SchedulerCancellationTests {
         let runtime = makeRuntime(backend: backend)
 
         let t1 = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try? await collectAll(stream)
         }
 
         _ = await backend.waitForCall()
 
         let t2 = Task<Bool, Error> {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try await collectAll(stream)
             return true
         }
@@ -207,23 +195,23 @@ struct SchedulerCancellationTests {
         let runtime = makeRuntime(backend: backend)
 
         let t1 = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try? await collectAll(stream)
         }
         _ = await backend.waitForCall()
 
         let t2 = Task<String?, Error> {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try await collectAll(stream)
             return nil
         }
@@ -254,24 +242,24 @@ struct SchedulerQueueDepthTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try? await collectAll(stream)
         }
 
         let firstId = await backend.waitForCall()
 
         let second = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try? await collectAll(stream)
         }
 
@@ -299,36 +287,36 @@ struct SchedulerQueueDepthTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try? await collectAll(stream)
         }
 
         let firstId = await backend.waitForCall()
 
         let second = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try? await collectAll(stream)
         }
 
         try await Task.sleep(nanoseconds: 20_000_000)
 
         do {
-            _ = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            _ = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             Issue.record("Expected SchedulerError.queueFull")
         } catch SchedulerError.queueFull {
             #expect(await runtime.pendingQueueDepth() == 1)
@@ -352,34 +340,34 @@ struct SchedulerQueueDepthTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal)
+            ))
             _ = try? await collectAll(stream)
         }
 
         let firstId = await backend.waitForCall()
 
         let low = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .low),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .low)
+            ))
             _ = try? await collectAll(stream)
         }
 
         let high = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .high),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .high)
+            ))
             _ = try? await collectAll(stream)
         }
 
@@ -411,34 +399,34 @@ struct SchedulerQueueDepthTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal)
+            ))
             _ = try? await collectAll(stream)
         }
 
         let firstId = await backend.waitForCall()
 
         let second = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal)
+            ))
             _ = try? await collectAll(stream)
         }
 
         let third = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .normal)
+            ))
             _ = try? await collectAll(stream)
         }
 
@@ -468,24 +456,24 @@ struct SchedulerQueueDepthTests {
         )
 
         let active = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .high),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .high)
+            ))
             _ = try? await collectAll(stream)
         }
 
         let activeId = await backend.waitForCall()
 
         let low = Task {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10, priority: .low),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10, priority: .low)
+            ))
             _ = try? await collectAll(stream)
         }
 
@@ -512,12 +500,12 @@ struct SchedulerQueueDepthTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamEventsWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             for try await _ in stream {}
         }
 
@@ -525,12 +513,12 @@ struct SchedulerQueueDepthTests {
         try await Task.sleep(nanoseconds: 30_000_000)
 
         let second = Task {
-            let stream = try await runtime.streamEventsWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             var queueWait: Double?
             for try await event in stream {
                 if case let .scheduling(waitMs) = event {
@@ -560,12 +548,12 @@ struct SchedulerQueueDepthTests {
             maxQueueDepth: 2
         )
 
-        let stream = try await runtime.streamEventsWithTools(
-            modelPath: "/fake/model", modelName: "test/model",
+        let stream = try await runtime.streamEventsWithTools(GenerationRequest(
+            modelPath: "/fake/model",
+            modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
 
         let consume = Task { () -> Double? in
             for try await event in stream {
@@ -592,14 +580,8 @@ private actor MetricsBackend: GenerationBackend {
     }
 
     nonisolated func generate(
-        requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        requestId _: String,
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         AsyncThrowingStream { $0.finish() }
     }
@@ -701,17 +683,11 @@ private actor SessionSpyBackend: GenerationBackend {
 
     nonisolated func generate(
         requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        request: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         Task {
-            await register(requestId: requestId, sessionId: parameters.sessionId)
+            await register(requestId: requestId, sessionId: request.generation.sessionId)
             continuation.yield(.tokens("ok"))
             continuation.finish()
         }
@@ -725,13 +701,12 @@ struct SchedulerEphemeralSessionTests {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)
 
-        let stream = try await runtime.streamWithTools(
+        let stream = try await runtime.streamWithTools(GenerationRequest(
             modelPath: "/fake/model",
             modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
 
         let id = await spy.waitForCall()
         await spy.releaseAll()
@@ -749,18 +724,18 @@ struct SchedulerEphemeralSessionTests {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)
 
-        async let s1 = runtime.streamWithTools(
-            modelPath: "/fake/model", modelName: "test/model",
+        async let s1 = runtime.streamWithTools(GenerationRequest(
+            modelPath: "/fake/model",
+            modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
-        async let s2 = runtime.streamWithTools(
-            modelPath: "/fake/model", modelName: "test/model",
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
+        async let s2 = runtime.streamWithTools(GenerationRequest(
+            modelPath: "/fake/model",
+            modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
 
         let id1 = await spy.waitForCall()
         let id2 = await spy.waitForCall()
@@ -782,13 +757,12 @@ struct SchedulerEphemeralSessionTests {
         let runtime = makeRuntime(backend: spy)
         let callerSession = "my-persistent-session-xyz"
 
-        let stream = try await runtime.streamWithTools(
+        let stream = try await runtime.streamWithTools(GenerationRequest(
             modelPath: "/fake/model",
             modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10, sessionId: callerSession),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10, sessionId: callerSession)
+        ))
 
         let id = await spy.waitForCall()
         await spy.releaseAll()
@@ -804,13 +778,12 @@ struct SchedulerEphemeralSessionTests {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)
 
-        let stream = try await runtime.streamWithTools(
+        let stream = try await runtime.streamWithTools(GenerationRequest(
             modelPath: "/fake/model",
             modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
 
         let id = await spy.waitForCall()
         await spy.releaseAll()
@@ -827,23 +800,23 @@ struct SchedulerEphemeralSessionTests {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)
 
-        async let s1 = runtime.streamWithTools(
-            modelPath: "/fake/model", modelName: "test/model",
+        async let s1 = runtime.streamWithTools(GenerationRequest(
+            modelPath: "/fake/model",
+            modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
 
         let id1 = await spy.waitForCall()
         let session1 = await spy.recordedSessions[id1]
 
         let t2 = Task<String?, Error> {
-            let stream = try await runtime.streamWithTools(
-                modelPath: "/fake/model", modelName: "test/model",
+            let stream = try await runtime.streamWithTools(GenerationRequest(
+                modelPath: "/fake/model",
+                modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try await collectAll(stream)
             return nil
         }
@@ -868,13 +841,12 @@ struct SchedulerEphemeralSessionTests {
         let spy = SessionSpyBackend()
         let runtime = makeRuntime(backend: spy)
 
-        let stream = try await runtime.streamWithTools(
+        let stream = try await runtime.streamWithTools(GenerationRequest(
             modelPath: "/fake/model",
             modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
 
         let id = await spy.waitForCall()
         let rawEntry = await spy.recordedSessions[id]
@@ -893,13 +865,12 @@ struct SchedulerEphemeralSessionTests {
         let runtime = makeRuntime(backend: spy)
 
         let t = Task {
-            let stream = try await runtime.streamWithTools(
+            let stream = try await runtime.streamWithTools(GenerationRequest(
                 modelPath: "/fake/model",
                 modelName: "test/model",
                 messages: emptyMessages(),
-                generation: .init(temperature: 0.7, maxTokens: 10),
-                stopSequences: [], tools: [], toolChoice: nil
-            )
+                generation: .init(temperature: 0.7, maxTokens: 10)
+            ))
             _ = try? await collectAll(stream)
         }
 
@@ -922,24 +893,24 @@ func queueWaitExceededFailsWithoutStarting() async throws {
     )
 
     let first = Task {
-        let stream = try await runtime.streamWithTools(
-            modelPath: "/fake/model", modelName: "test/model",
+        let stream = try await runtime.streamWithTools(GenerationRequest(
+            modelPath: "/fake/model",
+            modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
         _ = try? await collectAll(stream)
     }
     let firstId = await backend.waitForCall()
 
     let captured = ErrorBox()
     let second = Task {
-        let stream = try await runtime.streamWithTools(
-            modelPath: "/fake/model", modelName: "test/model",
+        let stream = try await runtime.streamWithTools(GenerationRequest(
+            modelPath: "/fake/model",
+            modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
         do {
             _ = try await collectAll(stream)
         } catch {
@@ -987,14 +958,8 @@ func rejectedToolCallsSurfaceInUsage() async throws {
         }
 
         nonisolated func generate(
-            requestId: String,
-            modelPath: String,
-            modelName: String,
-            messages: [OpenAIModels.ChatMessage],
-            parameters: GenerationParameters,
-            stopSequences: [String],
-            tools: [OpenAIModels.ToolDefinition],
-            toolChoice: ToolChoiceOption?
+            requestId _: String,
+            request _: GenerationRequest
         ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
             let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
             let scripted = events
@@ -1027,12 +992,12 @@ func rejectedToolCallsSurfaceInUsage() async throws {
     ])
     let runtime = makeRuntime(backend: backend)
 
-    let result = try await runtime.respondWithToolsAndUsage(
-        modelPath: "/fake/model", modelName: "test/model",
+    let result = try await runtime.respondWithToolsAndUsage(GenerationRequest(
+        modelPath: "/fake/model",
+        modelName: "test/model",
         messages: emptyMessages(),
-        generation: .init(temperature: 0.7, maxTokens: 10),
-        stopSequences: [], tools: [], toolChoice: nil
-    )
+        generation: .init(temperature: 0.7, maxTokens: 10)
+    ))
 
     #expect(result.rejectedToolCalls == 1, "the rejection must be counted, not dropped")
     #expect(result.text == "working on it", "the rejection must never appear as prose")
@@ -1056,14 +1021,8 @@ func toolInvocationCarriesUsage() async throws {
         }
 
         nonisolated func generate(
-            requestId: String,
-            modelPath: String,
-            modelName: String,
-            messages: [OpenAIModels.ChatMessage],
-            parameters: GenerationParameters,
-            stopSequences: [String],
-            tools: [OpenAIModels.ToolDefinition],
-            toolChoice: ToolChoiceOption?
+            requestId _: String,
+            request _: GenerationRequest
         ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
             let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
             let scripted = events
@@ -1096,12 +1055,12 @@ func toolInvocationCarriesUsage() async throws {
     let runtime = makeRuntime(backend: backend)
 
     do {
-        _ = try await runtime.respondWithToolsAndUsage(
-            modelPath: "/fake/model", modelName: "test/model",
+        _ = try await runtime.respondWithToolsAndUsage(GenerationRequest(
+            modelPath: "/fake/model",
+            modelName: "test/model",
             messages: emptyMessages(),
-            generation: .init(temperature: 0.7, maxTokens: 10),
-            stopSequences: [], tools: [], toolChoice: nil
-        )
+            generation: .init(temperature: 0.7, maxTokens: 10)
+        ))
         Issue.record("expected the tool invocation to throw")
     } catch let invocation as ServiceToolInvocation {
         #expect(invocation.promptTokens == 340, "usage must survive the tool turn")

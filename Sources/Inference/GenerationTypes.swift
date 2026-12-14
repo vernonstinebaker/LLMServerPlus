@@ -1,59 +1,10 @@
 import Foundation
-import Jinja
 import LLMServerModels
-import OrderedCollections
 
 public enum GenerationBackendIdentifier: String, Codable, Sendable, Equatable {
     case mlx
     case foundationModels = "foundation_models"
     case coreAI = "core_ai"
-}
-
-public protocol GenerationBackend: Sendable {
-    var identifier: GenerationBackendIdentifier { get }
-
-    func generate(
-        requestId _: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error>
-
-    func unloadAllModels(except name: String?) async -> [String]
-    func prefixCacheStats() async -> PrefixCacheStats
-    func concurrencySnapshot() async -> BackendConcurrencySnapshot?
-}
-
-public struct BackendConcurrencySnapshot: Sendable, Equatable {
-    public let pendingCount: Int
-    public let activeCount: Int
-
-    public init(pendingCount: Int, activeCount: Int) {
-        self.pendingCount = pendingCount
-        self.activeCount = activeCount
-    }
-}
-
-public extension GenerationBackend {
-    var identifier: GenerationBackendIdentifier {
-        .mlx
-    }
-
-    func unloadAllModels(except _: String?) async -> [String] {
-        []
-    }
-
-    func prefixCacheStats() async -> PrefixCacheStats {
-        PrefixCacheStats()
-    }
-
-    func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
-        nil
-    }
 }
 
 public enum SchedulerError: Error, Sendable {
@@ -96,15 +47,24 @@ public enum DraftStrategy: Sendable, Equatable {
 
     public var blockSize: Int? {
         switch self {
-        case let .dflash(blockSize), let .mtp(blockSize):
-            blockSize
-        case let .ddtree(_, blockSize):
-            blockSize
-        case let .dflash2(_, blockSize):
-            blockSize
-        case .autoregressive:
-            nil
+        case let .dflash(blockSize), let .mtp(blockSize): blockSize
+        case let .ddtree(_, blockSize): blockSize
+        case let .dflash2(_, blockSize): blockSize
+        case .autoregressive: nil
         }
+    }
+}
+
+public enum ThinkingPreference: Sendable, Equatable {
+    case enabled
+    case disabled
+
+    public var isEnabled: Bool {
+        self == .enabled
+    }
+
+    public init(_ enabled: Bool) {
+        self = enabled ? .enabled : .disabled
     }
 }
 
@@ -126,15 +86,9 @@ public struct GenerationParameters: Sendable {
     public let draftModelPath: String?
     public let numDraftTokens: Int
     public let topLogprobs: Int?
-    /// When non-nil, passed to the chat template via `additionalContext["enable_thinking"]`.
-    /// `true` → model thinks before responding; `false` → model skips thinking block.
-    public let enableThinking: Bool?
+    public let thinking: ThinkingPreference?
     public let thinkingBudgetTokens: Int?
     public let draftStrategy: DraftStrategy?
-    /// True when `draftStrategy` was resolved by the configured speculative
-    /// profile (e.g. `auto`) rather than requested by the client. Carried
-    /// sessions may drop profile-resolved speculation in favor of KV reuse;
-    /// client-requested speculation always keeps its explicit path.
     public let draftStrategyFromProfile: Bool
 
     public init(
@@ -155,7 +109,7 @@ public struct GenerationParameters: Sendable {
         draftModelPath: String? = nil,
         numDraftTokens: Int = 2,
         topLogprobs: Int? = nil,
-        enableThinking: Bool? = nil,
+        thinking: ThinkingPreference? = nil,
         thinkingBudgetTokens: Int? = nil,
         draftStrategy: DraftStrategy? = nil,
         draftStrategyFromProfile: Bool = false
@@ -177,10 +131,39 @@ public struct GenerationParameters: Sendable {
         self.draftModelPath = draftModelPath
         self.numDraftTokens = numDraftTokens
         self.topLogprobs = topLogprobs
-        self.enableThinking = enableThinking
+        self.thinking = thinking
         self.thinkingBudgetTokens = thinkingBudgetTokens
         self.draftStrategy = draftStrategy
         self.draftStrategyFromProfile = draftStrategyFromProfile
+    }
+
+    public func with(
+        sessionId: String?? = nil,
+        cacheHint: String?? = nil
+    ) -> GenerationParameters {
+        GenerationParameters(
+            temperature: temperature,
+            maxTokens: maxTokens,
+            topPOverride: topPOverride,
+            topKOverride: topKOverride,
+            minPOverride: minPOverride,
+            repetitionPenalty: repetitionPenalty,
+            presencePenalty: presencePenalty,
+            frequencyPenalty: frequencyPenalty,
+            sessionId: sessionId ?? self.sessionId,
+            cacheHint: cacheHint ?? self.cacheHint,
+            clientSessionId: clientSessionId,
+            user: user,
+            priority: priority,
+            draftModelId: draftModelId,
+            draftModelPath: draftModelPath,
+            numDraftTokens: numDraftTokens,
+            topLogprobs: topLogprobs,
+            thinking: thinking,
+            thinkingBudgetTokens: thinkingBudgetTokens,
+            draftStrategy: draftStrategy,
+            draftStrategyFromProfile: draftStrategyFromProfile
+        )
     }
 }
 
@@ -218,8 +201,6 @@ public struct ServiceToolInvocation: Error, Sendable {
     public let jsonArguments: String
     public let toolCallId: String?
     public let toolInvocations: [ServiceToolInvocation]?
-    /// Usage accumulated before the tool-call turn, so the structured
-    /// tool_calls response can report real token counts.
     public let promptTokens: Int?
     public let completionTokens: Int?
     public let cachedTokens: Int?
@@ -301,7 +282,6 @@ public struct UsageResult: Sendable {
     public let logprobs: [TokenLogprobData]
     public let queueWaitMs: Double?
     public let generationStats: GenerationRuntimeStats?
-    /// Tool-call-shaped emissions the runtime refused to execute.
     public let rejectedToolCalls: Int?
 
     public init(
@@ -326,189 +306,5 @@ public struct UsageResult: Sendable {
         self.queueWaitMs = queueWaitMs
         self.generationStats = generationStats
         self.rejectedToolCalls = rejectedToolCalls
-    }
-}
-
-public protocol GenerationSessionManaging: Sendable {
-    func backendIdentifier() async -> GenerationBackendIdentifier
-
-    func respondWithTools(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> String
-
-    func respondWithToolsAndUsage(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> UsageResult
-
-    func streamEventsWithTools(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>
-
-    // periphery:ignore
-    func streamWithTools(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> AsyncThrowingStream<String, Error>
-
-    func pendingQueueDepth() async -> Int
-    func activeSlotCount() async -> Int
-    func queueStatusSnapshot() async -> QueueStatusSnapshot
-    func prefixCacheStats() async -> PrefixCacheStats
-    func unloadAllCachedModels() async -> [String]
-}
-
-public extension GenerationSessionManaging {
-    func backendIdentifier() async -> GenerationBackendIdentifier {
-        .mlx
-    }
-
-    func pendingQueueDepth() async -> Int {
-        0
-    }
-
-    func activeSlotCount() async -> Int {
-        0
-    }
-
-    func queueStatusSnapshot() async -> QueueStatusSnapshot {
-        QueueStatusSnapshot(queueDepth: 0, activeSlots: 0, queueCapacity: 0, slotCapacity: 0)
-    }
-
-    func prefixCacheStats() async -> PrefixCacheStats {
-        PrefixCacheStats()
-    }
-
-    func unloadAllCachedModels() async -> [String] {
-        []
-    }
-
-    func respondWithToolsAndUsage(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> UsageResult {
-        let text = try await respondWithTools(
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: messages,
-            generation: generation,
-            stopSequences: stopSequences,
-            tools: tools,
-            toolChoice: toolChoice
-        )
-        return UsageResult(text: text, promptTokens: 0, completionTokens: 0)
-    }
-}
-
-extension OpenAIModels.ToolChoice {
-    var runtimeChoice: ToolChoiceOption {
-        switch self {
-        case .auto, .required:
-            .auto
-        case .none:
-            .none
-        case let .specific(specific):
-            .function(specific.function.name)
-        }
-    }
-}
-
-extension OpenAIModels.ToolDefinition {
-    func tokenizerToolSpec() -> [String: any Sendable] {
-        var functionSpec: [String: any Sendable] = [
-            "name": function.name
-        ]
-
-        if let description = function.description {
-            functionSpec["description"] = description
-        }
-
-        if let parameters = function.parameters {
-            functionSpec["parameters"] = parameters.toJinjaValue()
-        }
-
-        return [
-            "type": type,
-            "function": functionSpec
-        ]
-    }
-}
-
-extension OpenAIModels.ChatMessage {
-    var textContent: String {
-        switch content {
-        case let .text(text):
-            text
-        case let .parts(parts):
-            parts.compactMap(\.text).joined(separator: "\n")
-        case .none:
-            ""
-        }
-    }
-
-    var imageURLs: [String] {
-        guard case let .parts(parts) = content else { return [] }
-        return parts.compactMap { part in
-            guard part.type == "image_url" else { return nil }
-            return part.imageUrl?.url
-        }
-    }
-
-    var videoURLs: [String] {
-        guard case let .parts(parts) = content else { return [] }
-        return parts.compactMap { part in
-            guard part.type == "video_url" else { return nil }
-            return part.videoUrl?.url
-        }
-    }
-}
-
-extension JSONValue {
-    func toJinjaValue() -> Jinja.Value {
-        switch self {
-        case .null:
-            return .null
-        case let .bool(b):
-            return .boolean(b)
-        case let .number(n):
-            return .double(n)
-        case let .string(s):
-            return .string(s)
-        case let .array(a):
-            return .array(a.map { $0.toJinjaValue() })
-        case let .object(o):
-            var dict = OrderedDictionary<String, Jinja.Value>()
-            for (k, v) in o {
-                dict[k] = v.toJinjaValue()
-            }
-            return .object(dict)
-        }
     }
 }

@@ -35,13 +35,12 @@ struct FlintLiveTests {
         do {
             let stream = backend.generate(
                 requestId: "flint-live",
-                modelPath: modelPath,
-                modelName: modelName,
-                messages: [.init(role: "user", content: .text("Reply with OK."))],
-                parameters: parameters,
-                stopSequences: [],
-                tools: [],
-                toolChoice: nil
+                request: GenerationRequest(
+                    modelPath: modelPath,
+                    modelName: modelName,
+                    messages: [.init(role: "user", content: .text("Reply with OK."))],
+                    generation: parameters
+                )
             )
             for try await event in stream {
                 if case let .tokens(chunk) = event {

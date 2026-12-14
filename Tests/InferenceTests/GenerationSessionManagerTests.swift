@@ -19,12 +19,10 @@ private actor CapturingBackend: GenerationBackend {
     }
 
     nonisolated func generate(
-        requestId: String, modelPath: String, modelName: String,
-        messages: [OpenAIModels.ChatMessage], parameters: GenerationParameters,
-        stopSequences: [String], tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        requestId _: String,
+        request: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        Task { await self.store(parameters) }
+        Task { await self.store(request.generation) }
         return AsyncThrowingStream { $0.finish() }
     }
 
@@ -43,10 +41,8 @@ private actor EventStubBackend: GenerationBackend {
     }
 
     nonisolated func generate(
-        requestId: String, modelPath: String, modelName: String,
-        messages: [OpenAIModels.ChatMessage], parameters: GenerationParameters,
-        stopSequences: [String], tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        requestId _: String,
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let events = eventsToEmit
         return AsyncThrowingStream { continuation in
@@ -288,15 +284,12 @@ struct GenerationSessionManagerTests {
             .tokens("answer")
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        let stream = try await runtime.streamEventsWithTools(
+        let stream = try await runtime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 100),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: GenerationParameters(temperature: nil, maxTokens: 100)
+        ))
         var events: [ModelRuntimeEvent] = []
         for try await event in stream {
             events.append(event)
@@ -311,15 +304,12 @@ struct GenerationSessionManagerTests {
             .tokens("answer")
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        let stream = try await runtime.streamWithTools(
+        let stream = try await runtime.streamWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 100),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: GenerationParameters(temperature: nil, maxTokens: 100)
+        ))
         var text = ""
         for try await chunk in stream {
             text += chunk
@@ -333,15 +323,12 @@ struct GenerationSessionManagerTests {
             .toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        let stream = try await runtime.streamEventsWithTools(
+        let stream = try await runtime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 100),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: GenerationParameters(temperature: nil, maxTokens: 100)
+        ))
         var events: [ModelRuntimeEvent] = []
         for try await event in stream {
             events.append(event)
@@ -356,15 +343,12 @@ struct GenerationSessionManagerTests {
             .tokens("the answer")
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        let result = try await runtime.respondWithTools(
+        let result = try await runtime.respondWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 100),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: GenerationParameters(temperature: nil, maxTokens: 100)
+        ))
         #expect(result == "the answer")
     }
 
@@ -374,15 +358,12 @@ struct GenerationSessionManagerTests {
             .reasoning("only reasoning here")
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        let result = try await runtime.respondWithTools(
+        let result = try await runtime.respondWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 100),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: GenerationParameters(temperature: nil, maxTokens: 100)
+        ))
         #expect(result.isEmpty)
     }
 
@@ -393,15 +374,12 @@ struct GenerationSessionManagerTests {
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
         do {
-            _ = try await runtime.respondWithTools(
+            _ = try await runtime.respondWithTools(GenerationRequest(
                 modelPath: "/fake",
                 modelName: "m",
                 messages: [],
-                generation: GenerationParameters(temperature: nil, maxTokens: 100),
-                stopSequences: [],
-                tools: [],
-                toolChoice: nil
-            )
+                generation: GenerationParameters(temperature: nil, maxTokens: 100)
+            ))
             Issue.record("Expected ServiceToolInvocation to be thrown")
         } catch let invocation as ServiceToolInvocation {
             #expect(invocation.toolName == "search")
@@ -416,15 +394,12 @@ struct GenerationSessionManagerTests {
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
         do {
-            _ = try await runtime.respondWithTools(
+            _ = try await runtime.respondWithTools(GenerationRequest(
                 modelPath: "/fake",
                 modelName: "m",
                 messages: [],
-                generation: GenerationParameters(temperature: nil, maxTokens: 100),
-                stopSequences: [],
-                tools: [],
-                toolChoice: nil
-            )
+                generation: GenerationParameters(temperature: nil, maxTokens: 100)
+            ))
             Issue.record("Expected ServiceToolInvocation to be thrown")
         } catch let invocation as ServiceToolInvocation {
             #expect(invocation.toolName == "search")
@@ -441,20 +416,17 @@ struct GenerationSessionManagerTests {
         let runtime = GenerationSessionManager(generationBackend: backend)
 
         // No sessionId → dispatchSlot creates ephemeral GenerationParameters copy
-        let stream = try await runtime.streamEventsWithTools(
+        let stream = try await runtime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 10, enableThinking: false),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: GenerationParameters(temperature: nil, maxTokens: 10, thinking: .disabled)
+        ))
         // Drain stream so generate() is actually called
         for try await _ in stream {}
 
         let captured = await backend.capturedParameters()
-        #expect(captured.enableThinking == false)
+        #expect(captured.thinking == .disabled)
         // Ephemeral path must also have assigned a non-nil sessionId
         #expect(captured.sessionId != nil)
     }
@@ -464,7 +436,7 @@ struct GenerationSessionManagerTests {
         let backend = CapturingBackend()
         let runtime = GenerationSessionManager(generationBackend: backend)
 
-        let stream = try await runtime.streamEventsWithTools(
+        let stream = try await runtime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
@@ -473,11 +445,8 @@ struct GenerationSessionManagerTests {
                 maxTokens: 10,
                 clientSessionId: nil,
                 user: "miner1"
-            ),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            )
+        ))
         for try await _ in stream {}
 
         let captured = await backend.capturedParameters()
@@ -487,7 +456,7 @@ struct GenerationSessionManagerTests {
 
         let flagBackend = CapturingBackend()
         let flagRuntime = GenerationSessionManager(generationBackend: flagBackend)
-        let flagged = try await flagRuntime.streamEventsWithTools(
+        let flagged = try await flagRuntime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
@@ -496,11 +465,8 @@ struct GenerationSessionManagerTests {
                 maxTokens: 10,
                 draftStrategy: .mtp(blockSize: 4),
                 draftStrategyFromProfile: true
-            ),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            )
+        ))
         for try await _ in flagged {}
 
         let flagCaptured = await flagBackend.capturedParameters()
@@ -512,7 +478,7 @@ struct GenerationSessionManagerTests {
 
         let explicitBackend = CapturingBackend()
         let explicitRuntime = GenerationSessionManager(generationBackend: explicitBackend)
-        let explicit = try await explicitRuntime.streamEventsWithTools(
+        let explicit = try await explicitRuntime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
@@ -522,11 +488,8 @@ struct GenerationSessionManagerTests {
                 sessionId: "agent-miner1",
                 clientSessionId: "agent-miner1",
                 user: "miner1"
-            ),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            )
+        ))
         for try await _ in explicit {}
 
         let explicitCaptured = await explicitBackend.capturedParameters()
@@ -540,19 +503,16 @@ struct GenerationSessionManagerTests {
         let backend = CapturingBackend()
         let runtime = GenerationSessionManager(generationBackend: backend)
 
-        let stream = try await runtime.streamEventsWithTools(
+        let stream = try await runtime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 10, enableThinking: true),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: GenerationParameters(temperature: nil, maxTokens: 10, thinking: .enabled)
+        ))
         for try await _ in stream {}
 
         let captured = await backend.capturedParameters()
-        #expect(captured.enableThinking == true)
+        #expect(captured.thinking == .enabled)
         #expect(captured.sessionId != nil)
     }
 
@@ -561,19 +521,16 @@ struct GenerationSessionManagerTests {
         let backend = CapturingBackend()
         let runtime = GenerationSessionManager(generationBackend: backend)
 
-        let stream = try await runtime.streamEventsWithTools(
+        let stream = try await runtime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 10, enableThinking: nil),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            generation: GenerationParameters(temperature: nil, maxTokens: 10, thinking: nil)
+        ))
         for try await _ in stream {}
 
         let captured = await backend.capturedParameters()
-        #expect(captured.enableThinking == nil)
+        #expect(captured.thinking == nil)
         #expect(captured.sessionId != nil)
     }
 
@@ -582,7 +539,7 @@ struct GenerationSessionManagerTests {
         let backend = CapturingBackend()
         let runtime = GenerationSessionManager(generationBackend: backend)
 
-        let stream = try await runtime.streamEventsWithTools(
+        let stream = try await runtime.streamEventsWithTools(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
@@ -590,11 +547,8 @@ struct GenerationSessionManagerTests {
                 temperature: nil,
                 maxTokens: 10,
                 thinkingBudgetTokens: 32
-            ),
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
-        )
+            )
+        ))
         for try await _ in stream {}
 
         let captured = await backend.capturedParameters()

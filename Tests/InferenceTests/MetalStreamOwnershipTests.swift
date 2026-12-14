@@ -27,23 +27,21 @@ struct MetalStreamOwnershipTests {
 
         async let first = consume(backend.generate(
             requestId: "metal-stream-ownership-1",
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: messages,
-            parameters: parameters,
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                generation: parameters
+            )
         ))
         async let second = consume(backend.generate(
             requestId: "metal-stream-ownership-2",
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: messages,
-            parameters: parameters,
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                generation: parameters
+            )
         ))
 
         let firstResult = try await first
@@ -83,23 +81,21 @@ struct MetalStreamOwnershipTests {
 
         async let first = consume(backend.generate(
             requestId: "metal-stream-ownership-compiled-1",
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: messages,
-            parameters: parameters,
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                generation: parameters
+            )
         ))
         async let second = consume(backend.generate(
             requestId: "metal-stream-ownership-compiled-2",
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: messages,
-            parameters: parameters,
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: messages,
+                generation: parameters
+            )
         ))
 
         let firstResult = try await first

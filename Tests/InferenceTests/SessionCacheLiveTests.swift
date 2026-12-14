@@ -104,17 +104,16 @@ struct SessionCacheLiveTests {
             maxTokens: 32,
             sessionId: sessionId,
             clientSessionId: sessionId,
-            enableThinking: false
+            thinking: .disabled
         )
         let firstStream = backend.generate(
             requestId: "cancelled-session-turn-1",
-            modelPath: qwenModelPath,
-            modelName: modelName,
-            messages: firstMessages,
-            parameters: parameters,
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: qwenModelPath,
+                modelName: modelName,
+                messages: firstMessages,
+                generation: parameters
+            )
         )
         let firstTask = Task {
             var answer = ""
@@ -150,13 +149,12 @@ struct SessionCacheLiveTests {
         ]
         let second = try await collect(backend.generate(
             requestId: "cancelled-session-turn-2",
-            modelPath: qwenModelPath,
-            modelName: modelName,
-            messages: secondMessages,
-            parameters: parameters,
-            stopSequences: [],
-            tools: [],
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: qwenModelPath,
+                modelName: modelName,
+                messages: secondMessages,
+                generation: parameters
+            )
         ))
         let answer = second.compactMap { event -> String? in
             if case let .tokens(text) = event { return text }
@@ -271,7 +269,7 @@ struct SessionCacheLiveTests {
             maxTokens: 32,
             sessionId: sessionId,
             clientSessionId: sessionId,
-            enableThinking: false
+            thinking: .disabled
         )
         let firstMessages: [OpenAIModels.ChatMessage] = [
             .init(role: "system", content: .text("You must call tools when asked to.")),
@@ -283,13 +281,13 @@ struct SessionCacheLiveTests {
 
         let first = try await collect(backend.generate(
             requestId: "tool-session-turn-1",
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: firstMessages,
-            parameters: parameters,
-            stopSequences: [],
-            tools: tools,
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: firstMessages,
+                generation: parameters,
+                tools: tools
+            )
         ))
         let invocation = first.compactMap { event -> (name: String, argsJSON: String)? in
             if case let .toolInvocation(name, argsJSON) = event {
@@ -327,13 +325,13 @@ struct SessionCacheLiveTests {
 
         let second = try await collect(backend.generate(
             requestId: "tool-session-turn-2",
-            modelPath: modelPath,
-            modelName: modelName,
-            messages: secondMessages,
-            parameters: parameters,
-            stopSequences: [],
-            tools: tools,
-            toolChoice: nil
+            request: GenerationRequest(
+                modelPath: modelPath,
+                modelName: modelName,
+                messages: secondMessages,
+                generation: parameters,
+                tools: tools
+            )
         ))
         func cachedTokens(in events: [ModelRuntimeEvent]) -> Int {
             events.compactMap { event -> Int? in
@@ -357,7 +355,7 @@ struct SessionCacheLiveTests {
             maxTokens: 1,
             sessionId: sessionId,
             clientSessionId: sessionId,
-            enableThinking: false
+            thinking: .disabled
         )
         let prompt = Array(repeating: "The quick brown fox jumps over the lazy dog. ", count: 48)
             .joined()
@@ -369,13 +367,12 @@ struct SessionCacheLiveTests {
         let first = try await collect(
             backend.generate(
                 requestId: "session-turn-1",
-                modelPath: modelPath,
-                modelName: modelName,
-                messages: firstMessages,
-                parameters: parameters,
-                stopSequences: [],
-                tools: [],
-                toolChoice: nil
+                request: GenerationRequest(
+                    modelPath: modelPath,
+                    modelName: modelName,
+                    messages: firstMessages,
+                    generation: parameters
+                )
             )
         )
         let answer = first.compactMap { event -> String? in
@@ -393,13 +390,12 @@ struct SessionCacheLiveTests {
         let second = try await collect(
             backend.generate(
                 requestId: "session-turn-2",
-                modelPath: modelPath,
-                modelName: modelName,
-                messages: secondMessages,
-                parameters: parameters,
-                stopSequences: [],
-                tools: [],
-                toolChoice: nil
+                request: GenerationRequest(
+                    modelPath: modelPath,
+                    modelName: modelName,
+                    messages: secondMessages,
+                    generation: parameters
+                )
             )
         )
         return second.compactMap { event -> Int? in

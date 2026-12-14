@@ -222,7 +222,7 @@ struct MLXServiceTests {
         ))
 
         let generation = await runtime.lastGeneration
-        #expect(generation?.enableThinking == false)
+        #expect(generation?.thinking == .disabled)
     }
 
     @Test("completeChat enables thinking when include_reasoning is true")
@@ -240,7 +240,7 @@ struct MLXServiceTests {
         ))
 
         let generation = await runtime.lastGeneration
-        #expect(generation?.enableThinking == true)
+        #expect(generation?.thinking == .enabled)
     }
 
     @Test("completeChat propagates thinking_budget into runtime generation parameters")
@@ -1597,16 +1597,8 @@ private actor StubRuntime: GenerationSessionManaging {
         return unloadResult
     }
 
-    func respondWithToolsAndUsage(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> UsageResult {
-        lastGeneration = generation
+    func respondWithToolsAndUsage(_ request: GenerationRequest) async throws -> UsageResult {
+        lastGeneration = request.generation
         if let factory = eventStreamFactory {
             var text = ""
             var promptTokens = 0
@@ -1655,16 +1647,8 @@ private actor StubRuntime: GenerationSessionManaging {
         }
     }
 
-    func respondWithTools(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> String {
-        lastGeneration = generation
+    func respondWithTools(_ request: GenerationRequest) async throws -> String {
+        lastGeneration = request.generation
         switch response {
         case let .success(text):
             return text
@@ -1673,16 +1657,10 @@ private actor StubRuntime: GenerationSessionManaging {
         }
     }
 
-    func streamEventsWithTools(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        lastGeneration = generation
+    func streamEventsWithTools(_ request: GenerationRequest) async throws
+        -> AsyncThrowingStream<ModelRuntimeEvent, Error>
+    {
+        lastGeneration = request.generation
         if let factory = eventStreamFactory {
             return factory()
         }
@@ -1701,16 +1679,8 @@ private actor StubRuntime: GenerationSessionManaging {
         }
     }
 
-    func streamWithTools(
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        generation: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) async throws -> AsyncThrowingStream<String, Error> {
-        lastGeneration = generation
+    func streamWithTools(_ request: GenerationRequest) async throws -> AsyncThrowingStream<String, Error> {
+        lastGeneration = request.generation
         return streamFactory()
     }
 }
@@ -1782,13 +1752,7 @@ private actor BlockingBackend: GenerationBackend {
 
     nonisolated func generate(
         requestId: String,
-        modelPath: String,
-        modelName: String,
-        messages: [OpenAIModels.ChatMessage],
-        parameters: GenerationParameters,
-        stopSequences: [String],
-        tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         Task {
@@ -1803,13 +1767,7 @@ private actor BlockingBackend: GenerationBackend {
 private final class SlowStreamingBackend: GenerationBackend, @unchecked Sendable {
     nonisolated func generate(
         requestId _: String,
-        modelPath _: String,
-        modelName _: String,
-        messages _: [OpenAIModels.ChatMessage],
-        parameters _: GenerationParameters,
-        stopSequences _: [String],
-        tools _: [OpenAIModels.ToolDefinition],
-        toolChoice _: ToolChoiceOption?
+        request _: GenerationRequest
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (stream, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let task = Task {

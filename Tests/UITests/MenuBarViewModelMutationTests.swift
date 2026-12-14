@@ -185,16 +185,12 @@ struct MenuBarViewModelMutationTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
         do {
-            try await viewModel.upsertMCPServer(
+            try await viewModel.upsertMCPServer(MCPServerDraft(
                 name: "",
                 transport: .stdio,
                 command: "~/bin/tool",
-                arguments: [],
-                url: "",
-                toolPrefix: "",
-                environment: [:],
                 enabled: true
-            )
+            ))
             Issue.record("Expected an error")
         } catch let error as MenuBarViewModelError {
             #expect(error == .invalidMCPServer)

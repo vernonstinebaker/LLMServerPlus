@@ -84,16 +84,12 @@ struct MenuBarViewModelTests {
         #expect(viewModel.lastError == nil)
 
         viewModel.lastError = "stale"
-        try await viewModel.upsertMCPServer(
+        try await viewModel.upsertMCPServer(MCPServerDraft(
             name: "webdav",
             transport: .stdio,
             command: "~/bin/webdav-mcp",
-            arguments: [],
-            url: "",
-            toolPrefix: "",
-            environment: [:],
             enabled: true
-        )
+        ))
         await Task.yield()
         #expect(viewModel.lastError == nil)
     }
@@ -197,16 +193,12 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        try await viewModel.upsertMCPServer(
+        try await viewModel.upsertMCPServer(MCPServerDraft(
             name: "webdav",
             transport: .stdio,
             command: "~/bin/webdav-mcp",
-            arguments: [],
-            url: "",
-            toolPrefix: "",
-            environment: [:],
             enabled: true
-        )
+        ))
         let config = try store.loadConfig()
         #expect(config.mcpEnabled)
         #expect(config.mcpServers.contains { $0.name == "webdav" && $0.command?.hasSuffix("/bin/webdav-mcp") == true })
@@ -224,16 +216,13 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        try await viewModel.upsertMCPServer(
+        try await viewModel.upsertMCPServer(MCPServerDraft(
             name: "lightpanda-mcp",
             transport: .stdio,
             command: "~/bin/lightpanda-mcp",
             arguments: ["mcp", "--log-level", "debug"],
-            url: "",
-            toolPrefix: "",
-            environment: [:],
             enabled: true
-        )
+        ))
 
         let saved = try #require(store.loadConfig().mcpServers.first { $0.name == "lightpanda-mcp" })
         #expect(saved.command?.hasSuffix("/bin/lightpanda-mcp") == true)
@@ -249,17 +238,13 @@ struct MenuBarViewModelTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        try await viewModel.upsertMCPServer(
+        try await viewModel.upsertMCPServer(MCPServerDraft(
             name: "remote",
             transport: .streamableHTTP,
-            command: "",
-            arguments: [],
             url: "http://host:9000/mcp",
-            toolPrefix: "",
-            environment: [:],
             headers: ["Authorization": "Bearer tok", "X-Custom": "val"],
             enabled: true
-        )
+        ))
         let saved = try store.loadConfig().mcpServers.first { $0.name == "remote" }
         #expect(saved?.headers["Authorization"] == "Bearer tok")
         #expect(saved?.headers["X-Custom"] == "val")

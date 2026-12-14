@@ -91,16 +91,13 @@ struct MenuBarViewModelMutationConsistencyTests {
             diagnosticsProvider: { _ in RuntimeDiagnostics() }
         )
 
-        try await viewModel.upsertMCPServer(
+        try await viewModel.upsertMCPServer(MCPServerDraft(
             name: "filesystem",
             transport: .stdio,
             command: "/usr/local/bin/mcp-fs",
-            arguments: [],
-            url: "",
-            toolPrefix: "",
             environment: ["FS_TOKEN": "stored"],
             enabled: true
-        )
+        ))
         try await viewModel.saveSettings()
 
         #expect(viewModel.config.mcpServers.map(\.name) == ["filesystem"])

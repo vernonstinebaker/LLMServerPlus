@@ -1,5 +1,5 @@
 import LLMServerModels
-import LLMServerUI
+@testable import LLMServerUI
 import Testing
 
 @MainActor
@@ -376,5 +376,26 @@ private actor LockedGate {
 
     func open() {
         isOpen = true
+    }
+}
+
+@MainActor
+struct MCPWarmupStateTests {
+    @Test("MCPWarmupState drives connect and skip flags per case")
+    func stateFlags() {
+        let unwarmed = MCPWarmupState.unwarmed(generation: 0)
+        #expect(!unwarmed.shouldSkipNonForcedRefresh)
+        #expect(unwarmed.shouldConnectOnNonForcedRefresh)
+        #expect(unwarmed.nextGeneration() == 1)
+
+        let warming = MCPWarmupState.warming(generation: 1)
+        #expect(warming.shouldSkipNonForcedRefresh)
+        #expect(warming.shouldConnectOnNonForcedRefresh)
+        #expect(warming.nextGeneration() == 2)
+
+        let warmed = MCPWarmupState.warmed(generation: 2)
+        #expect(!warmed.shouldSkipNonForcedRefresh)
+        #expect(!warmed.shouldConnectOnNonForcedRefresh)
+        #expect(warmed.nextGeneration() == 3)
     }
 }

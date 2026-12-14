@@ -924,14 +924,14 @@ struct MLXServiceTests {
             messages: [.init(role: "user", content: .text("hi"))]
         ))
 
-        var loopDetected: Bool?
+        var loopDetected = false
         for try await event in stream {
             if case let .usage(_, _, _, flag) = event {
                 loopDetected = flag
             }
         }
 
-        #expect(loopDetected == true)
+        #expect(loopDetected)
     }
 
     @Test("xLoopDetected is omitted from JSON when nil")

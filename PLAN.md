@@ -21,11 +21,11 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-14 (architectural simplification Waves 1–5 merged, benchmarked, and deployed). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-12 (`7e0732e`); swift-jinja last advanced 2026-12-09 (3.4.0).
+Last audited: 2026-12-14 (architectural simplification Waves 1–5 merged, benchmarked, notarized, and deployed). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-12 (`7e0732e`); swift-jinja last advanced 2026-12-09 (3.4.0).
 
 Current branch: `main`, tracking `orangepi/main`. Last release build commit:
-`a824f3c` (Waves 1–5 simplification merged at `c57493a`, followed by
-2026-12-14 benchmark & lint doc commit `a824f3c`). Rollback tag prior to the
+`136c259` (Waves 1–5 simplification merged at `c57493a`, benchmarks `a824f3c`,
+Developer ID notarization pipeline `136c259`). Rollback tag prior to the
 simplification overhaul: `pre-simplification-v0.9.10-2026-12-11`.
 
 **2026-12-06:** `.github/workflows/ci.yml` has been removed and Actions is
@@ -72,31 +72,35 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 Production vs HEAD:
 
 - **HEAD and production are in step.** `main` carries Waves 1–5
-  architectural simplification (`c57493a`) + 2026-12-14 benchmark & gate docs
-  (`a824f3c`); production runs bundle **`2026-12-14` (build `a824f3c`)** below.
+  architectural simplification (`c57493a`), 2026-12-14 benchmark docs
+  (`a824f3c`), and the Developer ID notarization release fix (`136c259`);
+  production runs bundle **`2026-12-14` (build `136c259`)** below.
 - **Deployed 2026-12-14 (current production):** bundle identity **`2026-12-14`
-  (build `a824f3c`)** at `/Applications/LLMServerPlusUI.app`, deployed via
-  `ditto` from the signed archive (old `2026-12-12` bundle moved aside), Apple
-  Development signed (TeamIdentifier `KM3W5N4WXF`, hardened runtime), not
-  notarized (no `Developer ID Application` cert or notarization profile on
-  this host). Carries Waves 1–5 simplification + strict SwiftLint/Periphery
-  gates (same MLX stack: mlx-swift `0.33.1` / vMLX `7e0732e` / swift-jinja
-  `3.4.0`). DMG artifact: `.build-release/LLMServerPlusUI-2026-12-14.dmg`
-  (signed, 15 MB).
-  Validation: `verify_release_bundle.sh`, `check_version.sh`, and
-  `codesign --verify --deep --strict` all passed on both the archive and the
-  installed bundle; installed CLI SHA-256 equals archive CLI
-  (`0a9257bd6a53763e76b6f759d6097d5fcb082ab16748d851eb1b9a79b81d1174`);
+  (build `136c259`)** at `/Applications/LLMServerPlusUI.app`, deployed via
+  `ditto` from the signed archive (old `2026-12-12` bundle preserved at
+  `.bak-2026-12-12`), **Developer ID Application** signed
+  (`Developer ID Application: Vernon STINEBAKER (KM3W5N4WXF)`, hardened runtime
+  + secure timestamp) and **Apple notarized & stapled** (submission
+  `efa46348-52d3-4a70-9f51-3850b3c584b1` via `xcode-notarize` keychain
+  profile; both DMG and app bundle stapled & validated). Carries Waves 1–5
+  simplification + strict SwiftLint/Periphery gates (same MLX stack: mlx-swift
+  `0.33.1` / vMLX `7e0732e` / swift-jinja `3.4.0`). DMG artifact:
+  `.build-release/LLMServerPlusUI-2026-12-14.dmg` (signed, notarized,
+  stapled).
+  Validation: `verify_release_bundle.sh`, `check_version.sh`,
+  `codesign --verify --deep --strict`, `xcrun stapler validate`, and
+  `spctl --assess --type exec -vv` (`accepted`, `source=Notarized Developer ID`)
+  all passed on both the archive and installed bundle; installed CLI SHA-256
+  equals archive CLI
+  (`d73a88023b6b4d7495aa070cc2eb45599477df1cfe8847ad6f1158dfea79d89b`);
   benchmarks in `docs/benchmark-matrix.md` confirmed equal-or-improved speed
   and byte-identical greedy outputs (Inkling-2-Mini pooled `+3.1%` mean /
   `+8.0%` median, 42/42 identical hashes; Qwen3.8-27B MTP 16/16 identical
-  hashes and identical `69/79` draft acceptance); post-deploy smoke test on
-  production (`127.0.0.1:5801`) — `Bonsai-2-9B` 200 OK, `Inkling-2-Mini`
-  two-turn session 200 with turn 2 incrementing `sessionCacheHits`,
-  `Qwen3.8-27B` MTP 200 with `speculativeActive: true`, `POST /models/unload`
-  200 (`activeModelID: null`). Server relaunched from bundle on original flags
-  (`--port 5801 --models-dir /Volumes/EnvoyUltra/models --max-concurrent-slots 1
-  --max-queue-depth 10 --wired-limit 32768 --expose`).
+  hashes and identical `69/79` draft acceptance); post-deploy smoke tests on
+  production (`127.0.0.1:5801`) — `Bonsai-2-9B` 200 OK and
+  `POST /models/unload` 200 (`activeModelID: null`). Server relaunched from
+  bundle on original flags (`--port 5801 --models-dir /Volumes/EnvoyUltra/models
+  --max-concurrent-slots 1 --max-queue-depth 10 --wired-limit 32768 --expose`).
   **Rollback:** `/Applications/LLMServerPlusUI.app.bak-2026-12-12` is the
   previous production bundle **`2026-12-12` (build `8fa4a9d`)**. To roll
   back: quit the menu bar app first (it restarts a stopped server after

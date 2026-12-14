@@ -665,7 +665,6 @@ private actor EndpointModelService: ModelService {
     let unknownModelFails: Bool
     private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
-    private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
     private(set) var lastEmbeddingPriority: RequestPriority?
 
     init(
@@ -694,7 +693,6 @@ private actor EndpointModelService: ModelService {
         request: OpenAIModels.EmbeddingRequest,
         priority: RequestPriority
     ) async throws -> OpenAIModels.EmbeddingResponse {
-        lastEmbeddingRequest = request
         lastEmbeddingPriority = priority
         return OpenAIModels.EmbeddingResponse(
             data: request.input.values.indices.map { index in

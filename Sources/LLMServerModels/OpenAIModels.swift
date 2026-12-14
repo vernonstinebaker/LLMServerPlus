@@ -343,7 +343,6 @@ public enum OpenAIModels {
 
     public struct ImageURL: Codable, Sendable {
         public let url: String
-        // periphery:ignore
         public init(url: String) {
             self.url = url
         }
@@ -351,7 +350,6 @@ public enum OpenAIModels {
 
     public struct VideoURL: Codable, Sendable {
         public let url: String
-        // periphery:ignore
         public init(url: String) {
             self.url = url
         }
@@ -755,18 +753,6 @@ public enum OpenAIModels {
         private enum CodingKeys: String, CodingKey {
             case index, id, type, function
         }
-
-        public init(
-            index: Int? = nil,
-            id: String? = nil,
-            type: String? = nil,
-            function: StreamFunction? = nil
-        ) {
-            self.index = index
-            self.id = id
-            self.type = type
-            self.function = function
-        }
     }
 
     public struct StreamFunction: Codable, Sendable {
@@ -775,11 +761,6 @@ public enum OpenAIModels {
 
         private enum CodingKeys: String, CodingKey {
             case name, arguments
-        }
-
-        public init(name: String? = nil, arguments: String? = nil) {
-            self.name = name
-            self.arguments = arguments
         }
     }
 
@@ -794,18 +775,6 @@ public enum OpenAIModels {
             case reasoningContent = "reasoning_content"
             case toolCalls = "tool_calls"
         }
-
-        public init(
-            role: String? = nil,
-            content: String? = nil,
-            reasoningContent: String? = nil,
-            toolCalls: [StreamToolCall]? = nil
-        ) {
-            self.role = role
-            self.content = content
-            self.reasoningContent = reasoningContent
-            self.toolCalls = toolCalls
-        }
     }
 
     public struct StreamChunkChoice: Codable, Sendable {
@@ -816,12 +785,6 @@ public enum OpenAIModels {
         private enum CodingKeys: String, CodingKey {
             case index, delta
             case finishReason = "finish_reason"
-        }
-
-        public init(index: Int? = nil, delta: StreamDelta, finishReason: String? = nil) {
-            self.index = index
-            self.delta = delta
-            self.finishReason = finishReason
         }
     }
 
@@ -834,20 +797,6 @@ public enum OpenAIModels {
 
         private enum CodingKeys: String, CodingKey {
             case id, created, model, choices, usage
-        }
-
-        public init(
-            id: String? = nil,
-            created: Int64? = nil,
-            model: String? = nil,
-            choices: [StreamChunkChoice]? = nil,
-            usage: Usage? = nil
-        ) {
-            self.id = id
-            self.created = created
-            self.model = model
-            self.choices = choices
-            self.usage = usage
         }
     }
 

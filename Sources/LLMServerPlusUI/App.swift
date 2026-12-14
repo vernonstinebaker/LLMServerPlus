@@ -41,7 +41,7 @@ struct LLMServerPlusApp: App {
                     let wm = WindowManager(activatesApp: !Self.isUITesting)
                     let vm = MenuBarViewModel(
                         quitAction: { NSApplication.shared.terminate(nil) },
-                        diagnosticsProvider: { _ in RuntimeDiagnostics(mcpDetails: mcpDetails) },
+                        diagnosticsProvider: { _ in RuntimeDiagnostics() },
                         configMutator: { config in config },
                         mcpDiagnosticsFetcher: { _, _ in mcpDetails }
                     )

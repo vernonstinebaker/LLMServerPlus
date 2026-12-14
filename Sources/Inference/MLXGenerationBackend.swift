@@ -3,7 +3,6 @@ import HuggingFace
 import LLMServerModels
 import MLX
 import MLXHuggingFace
-import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
 import Tokenizers
@@ -46,8 +45,6 @@ public actor MLXGenerationBackend: GenerationBackend {
     private var modelCache: [String: ModelEntry] = [:]
     private var batchEngines: [String: BatchEngine] = [:]
     private var mtpDrafters: [String: MTPDrafterContainer] = [:]
-    private var didRegisterMTPTypes = false
-    private var didRegisterVLMMTPTypes = false
     private var loadingTasks: [String: Task<ModelEntry, Error>] = [:]
     private var cachedConfig: RuntimeConfig?
     private var lastUsedAt: [String: Date] = [:]
@@ -213,7 +210,6 @@ public actor MLXGenerationBackend: GenerationBackend {
     /// back to ordinary decoding): nil routes the request down the plain
     /// path, which handles both losslessly.
     private static func dflash2StrategyOrPlain(
-        _ strategy: DraftStrategy,
         drafterPath: String,
         blockSize: Int,
         parameters: GenerationParameters
@@ -227,8 +223,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     /// DFlash 2 refuses thinking/budgets (nil = plain path); DFlash/DDTree
     /// require a drafter path to be useful.
     private static func mappedDraftStrategy(
-        parameters: GenerationParameters,
-        genParams: GenerateParameters
+        parameters: GenerationParameters
     ) -> (MLXLMCommon.DraftStrategy?, Int?) {
         var mtpBlockSize: Int?
         var mapped: MLXLMCommon.DraftStrategy?
@@ -249,7 +244,7 @@ public actor MLXGenerationBackend: GenerationBackend {
                 }
             case let .dflash2(drafterPath, blockSize):
                 mapped = Self.dflash2StrategyOrPlain(
-                    strategy, drafterPath: drafterPath, blockSize: blockSize,
+                    drafterPath: drafterPath, blockSize: blockSize,
                     parameters: parameters
                 )
             case let .mtp(blockSize):
@@ -314,7 +309,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
 
         let (mappedStrategy, mtpBlockSize) = Self.mappedDraftStrategy(
-            parameters: parameters, genParams: genParams
+            parameters: parameters
         )
         genParams.draftStrategy = mappedStrategy
         #if DEBUG || ENABLE_TESTING
@@ -369,12 +364,9 @@ public actor MLXGenerationBackend: GenerationBackend {
                 // speculation does, and those requests were routed above.
                 let decision = SessionReusePolicy.decide(
                     sessionKey: resolvedSessionKey,
-                    hasTools: !tools.isEmpty,
                     hasMedia: false,
                     draftStrategy: nil,
-                    mtpBlockSize: nil,
                     thinkingBudgetTokens: nil,
-                    slots: maxConcurrentInferenceSlots,
                     laneAvailable: laneAvailable
                 )
                 if case .reuse = decision {
@@ -422,21 +414,22 @@ public actor MLXGenerationBackend: GenerationBackend {
             )
         }
 
-        nonisolated(unsafe) let fullInput = MLXLMCommon.UserInput(
+        let fullInput = MLXLMCommon.UserInput(
             chat: messages,
             processing: .init(),
             tools: toolsSpec,
             additionalContext: thinkingContext
         )
         let input = try await container.prepare(input: fullInput)
+        let promptTokens = input.text.tokens.size
         try Self.validatePromptTokenCount(
-            input.text.tokens.size, maxKVSize: genParams.maxKVSize, maxPromptTokens: maxPromptTokens
+            promptTokens, maxKVSize: genParams.maxKVSize, maxPromptTokens: maxPromptTokens
         )
         let engine = await getOrCreateBatchEngine(for: modelName, container: container)
         let stream = await engine.generate(input: input, parameters: genParams)
         return Self.attributingPromptTokens(
             streamRuntimeEvents(from: stream),
-            promptTokens: input.text.tokens.size
+            promptTokens: promptTokens
         )
     }
 
@@ -452,7 +445,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         thinkingBudgetTokens: Int?,
         draftModelPath: String?
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        nonisolated(unsafe) let capturedMessages = messages
+        let capturedMessages = messages
         let capturedToolsSpec = toolsSpec
         let capturedThinkingContext = thinkingContext
         let capturedGenParams = genParams
@@ -730,22 +723,13 @@ public actor MLXGenerationBackend: GenerationBackend {
         }
         let drafterURL = URL(fileURLWithPath: modelPath)
         let targetIsVision = isVisionModel(at: URL(fileURLWithPath: targetPath))
-        let container: MTPDrafterContainer
-        if targetIsVision {
-            if !didRegisterVLMMTPTypes {
-                await Qwen35VLMMTPRegistration.register()
-                didRegisterVLMMTPTypes = true
-            }
-            container = try await MTPDrafterModelFactory.visionLanguage.loadContainer(
+        let container: MTPDrafterContainer = if targetIsVision {
+            try await MTPDrafterModelFactory.visionLanguage.loadContainer(
                 from: drafterURL,
                 using: #huggingFaceTokenizerLoader()
             )
         } else {
-            if !didRegisterMTPTypes {
-                await Qwen35TextMTPRegistration.register()
-                didRegisterMTPTypes = true
-            }
-            container = try await MTPDrafterModelFactory.shared.loadContainer(
+            try await MTPDrafterModelFactory.shared.loadContainer(
                 from: drafterURL,
                 using: #huggingFaceTokenizerLoader()
             )
@@ -818,8 +802,7 @@ public actor MLXGenerationBackend: GenerationBackend {
             parameters,
             messages: messages,
             tools: tools,
-            container: entry.container,
-            modelPath: modelPath
+            container: entry.container
         )
         prefixCacheTracker.recordLookup(
             modelName: modelName,
@@ -1138,8 +1121,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         _ parameters: GenerationParameters,
         messages: [OpenAIModels.ChatMessage],
         tools: [OpenAIModels.ToolDefinition],
-        container: ModelContainer,
-        modelPath: String
+        container: ModelContainer
     ) async -> GenerationParameters {
         guard parameters.cacheHint == nil else { return parameters }
 
@@ -1201,7 +1183,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         messages: [MLXLMCommon.Chat.Message],
         toolsSpec: [[String: any Sendable]]?
     ) async throws -> [Int] {
-        nonisolated(unsafe) let capturedMessages = messages
+        let capturedMessages = messages
         let capturedToolsSpec = toolsSpec
         return try await container.perform { context in
             let fullInput = MLXLMCommon.UserInput(
@@ -1277,20 +1259,8 @@ public actor MLXGenerationBackend: GenerationBackend {
             await sessionCache.debugLastReuse()
         }
 
-        func _testLastSessionHistoryCount() async -> Int {
-            await sessionCache.debugLastHistoryCount()
-        }
-
         func _testLastSessionOutcome() async -> String {
             await sessionCache.debugLastOutcome()
-        }
-
-        func _testSessionHistory(modelName: String, sessionId: String) async
-            -> [SessionMessageSignature]
-        {
-            await sessionCache.debugHistory(
-                key: SessionCache.key(modelName: modelName, sessionId: sessionId)
-            )
         }
 
         func _testSimulateCompletedGeneration(

@@ -479,7 +479,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         return log
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private func handleSystemRoutes(
         _ route: Router.Route,
         head: HTTPRequestHead,
@@ -694,7 +693,6 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private func handleChatRoutes(
         _ route: Router.Route,
         head: HTTPRequestHead,

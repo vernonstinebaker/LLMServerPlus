@@ -117,6 +117,7 @@ struct CLITests {
         #expect(CLI.parse(["llmserverplus", "list"]) == .list(modelsDir: nil, validate: false))
     }
 
+    @Test("parse reload command")
     func parseReloadCommand() {
         #expect(CLI.parse(["llmserverplus", "reload"]) == .reload)
     }

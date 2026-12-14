@@ -11,7 +11,6 @@ enum CLICommandRunner {
         let server: LLMServer
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     static func run() async {
         let command = CLI.parse(CommandLine.arguments)
 

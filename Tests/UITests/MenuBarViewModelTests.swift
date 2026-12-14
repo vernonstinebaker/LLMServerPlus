@@ -1,8 +1,6 @@
 import Foundation
-import LLMServerCLI
 import LLMServerModels
 import LLMServerUI
-import Providers
 import Testing
 
 @MainActor
@@ -64,7 +62,7 @@ struct MenuBarViewModelTests {
             store: store,
             quitAction: {},
             diagnosticsProvider: { _ in
-                RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy)
+                RuntimeDiagnostics(endpointReachable: true, providerState: .healthy)
             }
         )
 
@@ -111,9 +109,9 @@ struct MenuBarViewModelTests {
                 let index = await callCount.increment()
                 if index == 1 {
                     try? await Task.sleep(for: .milliseconds(20))
-                    return RuntimeDiagnostics(endpointReachable: false, providerState: .unhealthy, mcpState: .unhealthy)
+                    return RuntimeDiagnostics(endpointReachable: false, providerState: .unhealthy)
                 }
-                return RuntimeDiagnostics(endpointReachable: true, providerState: .healthy, mcpState: .healthy)
+                return RuntimeDiagnostics(endpointReachable: true, providerState: .healthy)
             }
         )
 
@@ -392,11 +390,8 @@ struct MenuBarViewModelTests {
         let viewModel = MenuBarViewModel(
             store: store,
             quitAction: {},
-            diagnosticsProvider: { config in
-                RuntimeDiagnostics(
-                    endpointReachable: true,
-                    mcpState: config.mcpServers.isEmpty ? .unavailable : .healthy
-                )
+            diagnosticsProvider: { _ in
+                RuntimeDiagnostics(endpointReachable: true)
             }
         )
 
@@ -646,11 +641,9 @@ private actor LockedCounter {
         _value += 1
         return _value
     }
+}
 
-    var count: Int {
-        _value
-    }
-
+struct AppLaunchStateTests {
     @Test("AppLaunchState decodes missing launchAtLogin as false (backward compat)")
     func launchStateBackwardCompat() throws {
         let json = Data(#"{"hasCompletedOnboarding":true}"#.utf8)

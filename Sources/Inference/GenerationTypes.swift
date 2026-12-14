@@ -23,9 +23,7 @@ public protocol GenerationBackend: Sendable {
         toolChoice: ToolChoiceOption?
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error>
 
-    func unloadModel(name: String) async
     func unloadAllModels(except name: String?) async -> [String]
-    func preloadModel(at path: String, name: String) async throws
     func prefixCacheStats() async -> PrefixCacheStats
     func concurrencySnapshot() async -> BackendConcurrencySnapshot?
 }
@@ -45,12 +43,10 @@ public extension GenerationBackend {
         .mlx
     }
 
-    func unloadModel(name _: String) async {}
     func unloadAllModels(except _: String?) async -> [String] {
         []
     }
 
-    func preloadModel(at _: String, name _: String) async throws {}
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
     }

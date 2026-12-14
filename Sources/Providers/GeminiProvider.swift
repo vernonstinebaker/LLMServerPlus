@@ -213,7 +213,6 @@ public struct GeminiProvider: ProviderService {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private func processGeminiStreamForEvents(
         _ lineStream: AsyncThrowingStream<Data, Error>,
         continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation

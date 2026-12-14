@@ -119,9 +119,7 @@ public enum MCPDiagnosticsAggregation {
 public struct RuntimeDiagnostics: Equatable, Sendable {
     public let endpointReachable: Bool
     public let providerState: ServiceIndicatorState
-    public let mcpState: ServiceIndicatorState
     public let providerDetails: [ProviderDiagnostic]
-    public let mcpDetails: [MCPServerDiagnostic]
     public let cacheStats: PrefixCacheStats
     public let localRuntime: LocalRuntimeDiagnostics?
     public let memory: MemoryDiagnostics?
@@ -131,9 +129,7 @@ public struct RuntimeDiagnostics: Equatable, Sendable {
     public init(
         endpointReachable: Bool = false,
         providerState: ServiceIndicatorState = .unavailable,
-        mcpState: ServiceIndicatorState = .unavailable,
         providerDetails: [ProviderDiagnostic] = [],
-        mcpDetails: [MCPServerDiagnostic] = [],
         cacheStats: PrefixCacheStats = PrefixCacheStats(),
         localRuntime: LocalRuntimeDiagnostics? = nil,
         memory: MemoryDiagnostics? = nil,
@@ -142,9 +138,7 @@ public struct RuntimeDiagnostics: Equatable, Sendable {
     ) {
         self.endpointReachable = endpointReachable
         self.providerState = providerState
-        self.mcpState = mcpState
         self.providerDetails = providerDetails
-        self.mcpDetails = mcpDetails
         self.cacheStats = cacheStats
         self.localRuntime = localRuntime
         self.memory = memory

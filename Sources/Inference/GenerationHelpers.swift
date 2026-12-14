@@ -2,7 +2,6 @@ import CoreImage
 import Foundation
 import LLMServerModels
 import MLX
-import MLXLLM
 @preconcurrency import MLXLMCommon
 import MLXVLM
 
@@ -47,7 +46,7 @@ public func computeWeightsSizeBytes(at url: URL) -> Int64 {
 
     var total: Int64 = 0
     for fileURL in contents where fileURL.pathExtension.lowercased() == "safetensors" {
-        let resolved = (try? fileURL.resolvingSymlinksInPath()) ?? fileURL
+        let resolved = fileURL.resolvingSymlinksInPath()
         if
             let attributes = try? fileManager.attributesOfItem(atPath: resolved.path),
             let size = attributes[.size] as? NSNumber

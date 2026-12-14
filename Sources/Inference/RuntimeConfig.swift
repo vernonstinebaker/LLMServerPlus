@@ -1,7 +1,6 @@
 import Foundation
 import LLMServerModels
 import MLX
-import MLXLLM
 @preconcurrency import MLXLMCommon
 
 public struct RuntimeConfig: Sendable {

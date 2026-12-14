@@ -167,7 +167,6 @@ public enum AnthropicFormatMapper {
         )
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     public static func openAIResponseToAnthropic(
         _ resp: OpenAIModels.ChatCompletionResponse,
         request _: AnthropicModels.MessagesRequest

@@ -114,10 +114,6 @@ private actor StubMCPService: MCPService {
         )
     }
 
-    func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
-        MCPServerSummary(id: UUID(), name: name, connected: true, toolCount: 1)
-    }
-
     func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
         let allTools = try await listTools()
         let filtered = allTools.tools.filter { tool in

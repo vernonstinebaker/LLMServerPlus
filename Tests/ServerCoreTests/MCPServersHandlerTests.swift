@@ -272,22 +272,6 @@ private actor StubMCPService: MCPService {
         )
     }
 
-    func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
-        MCPServerSummary(
-            id: UUID(),
-            name: name,
-            connected: true,
-            toolCount: 1,
-            tools: [MCPToolDescriptor(
-                name: "webdav_list_files",
-                title: "List Files",
-                description: "List files",
-                inputSchema: .object([:]),
-                annotations: .init(readOnlyHint: true)
-            )]
-        )
-    }
-
     func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
         MCPToolSearchResponse(query: query, results: [])
     }

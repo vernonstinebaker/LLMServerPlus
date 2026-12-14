@@ -51,13 +51,10 @@ public enum DetachedServerController {
 
         try process.run()
 
-        let host = config.localHost
         do {
             return try await waitForHealthyHandle(
                 process: process,
-                host: host,
-                port: config.port,
-                authToken: config.authToken,
+                config: config,
                 terminationStream: terminationStream,
                 statusBox: statusBox
             )
@@ -69,13 +66,14 @@ public enum DetachedServerController {
 
     private static func waitForHealthyHandle(
         process: Process,
-        host: String,
-        port: Int,
-        authToken: String?,
+        config: ServerConfig,
         terminationStream: AsyncStream<Void>,
         statusBox: OSAllocatedUnfairLock<Int32?>
     ) async throws -> DetachedServerHandle {
-        try await withTaskCancellationHandler {
+        let host = config.localHost
+        let port = config.port
+        let authToken = config.authToken
+        return try await withTaskCancellationHandler {
             let deadline = Date().addingTimeInterval(15)
             while Date() < deadline {
                 try Task.checkCancellation()

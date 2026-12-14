@@ -1760,12 +1760,7 @@ private func applyStubRuntimeEvent(
 }
 
 private actor BlockingBackend: GenerationBackend {
-    struct Call {
-        let id: String
-        let continuation: CheckedContinuation<Void, Never>
-    }
-
-    private(set) var activeCalls: [String: Call] = [:]
+    private(set) var activeCalls: [String: CheckedContinuation<Void, Never>] = [:]
     private var arrivals: [String] = []
     private var waiters: [CheckedContinuation<String, Never>] = []
 
@@ -1779,15 +1774,15 @@ private actor BlockingBackend: GenerationBackend {
     }
 
     func releaseAll() {
-        for call in activeCalls.values {
-            call.continuation.resume()
+        for continuation in activeCalls.values {
+            continuation.resume()
         }
         activeCalls.removeAll()
     }
 
     private func registerAndBlock(id: String) async {
         await withCheckedContinuation { (blocker: CheckedContinuation<Void, Never>) in
-            activeCalls[id] = Call(id: id, continuation: blocker)
+            activeCalls[id] = blocker
             if let waiter = waiters.first {
                 waiters.removeFirst()
                 waiter.resume(returning: id)

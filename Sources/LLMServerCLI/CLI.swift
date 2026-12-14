@@ -1,7 +1,7 @@
 import Foundation
 
 public enum CLI {
-    public enum Command: Equatable {
+    public enum Command: Equatable, Sendable {
         // swiftlint:disable:next enum_case_associated_values_count
         case serve(
             port: Int?,
@@ -28,193 +28,202 @@ public enum CLI {
         case mcpBridge
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
+    private static let commandParsers: [String: @Sendable ([String]) -> Command] = [
+        "serve": parseServe,
+        "list": parseList,
+        "stress": parseStress,
+        "providers": { _ in .providers },
+        "provider": parseProvider,
+        "status": { _ in .status },
+        "mcp": parseMCP,
+        "stop": { _ in .stop },
+        "reload": { _ in .reload },
+        "mcp-bridge": { _ in .mcpBridge },
+        "help": { _ in .help },
+        "--help": { _ in .help },
+        "-h": { _ in .help }
+    ]
+
     public static func parse(_ arguments: [String]) -> Command {
-        guard arguments.count > 1 else { return .help }
-
-        switch arguments[1] {
-        case "serve":
-            var port: Int?
-            var modelsDir: String?
-            var expose = false
-            var maxConcurrentSlots: Int?
-            var maxQueueDepth: Int?
-            var wiredLimitMB: Int?
-            var i = 2
-            while i < arguments.count {
-                switch arguments[i] {
-                case "--port" where i + 1 < arguments.count:
-                    port = Int(arguments[i + 1])
-                    i += 2
-                case "--models-dir" where i + 1 < arguments.count:
-                    modelsDir = arguments[i + 1]
-                    i += 2
-                case "--expose":
-                    expose = true
-                    i += 1
-                case "--max-concurrent-slots" where i + 1 < arguments.count:
-                    maxConcurrentSlots = Int(arguments[i + 1])
-                    i += 2
-                case "--max-queue-depth" where i + 1 < arguments.count:
-                    maxQueueDepth = Int(arguments[i + 1])
-                    i += 2
-                case "--wired-limit" where i + 1 < arguments.count:
-                    wiredLimitMB = Int(arguments[i + 1])
-                    i += 2
-                default:
-                    i += 1
-                }
-            }
-            return .serve(
-                port: port,
-                modelsDir: modelsDir,
-                expose: expose,
-                maxConcurrentSlots: maxConcurrentSlots,
-                maxQueueDepth: maxQueueDepth,
-                wiredLimitMB: wiredLimitMB
-            )
-
-        case "list":
-            var modelsDir: String?
-            var validate = false
-            var index = 2
-            while index < arguments.count {
-                switch arguments[index] {
-                case "--models-dir" where index + 1 < arguments.count:
-                    modelsDir = arguments[index + 1]
-                    index += 2
-                case "--validate":
-                    validate = true
-                    index += 1
-                default:
-                    index += 1
-                }
-            }
-            return .list(modelsDir: modelsDir, validate: validate)
-
-        case "stress":
-            var modelsDir: String?
-            var cooldownSeconds = 2.0
-            var models: [String] = []
-            var index = 2
-            while index < arguments.count {
-                switch arguments[index] {
-                case "--models-dir" where index + 1 < arguments.count:
-                    modelsDir = arguments[index + 1]
-                    index += 2
-                case "--cooldown" where index + 1 < arguments.count:
-                    cooldownSeconds = Double(arguments[index + 1]) ?? cooldownSeconds
-                    index += 2
-                default:
-                    models.append(arguments[index])
-                    index += 1
-                }
-            }
-            return .stress(modelsDir: modelsDir, models: models, cooldownSeconds: cooldownSeconds)
-
-        case "providers":
-            return .providers
-
-        case "provider":
-            guard arguments.count > 2 else { return .help }
-            switch arguments[2] {
-            case "add":
-                guard arguments.count >= 5 else { return .help }
-                let name = arguments[3]
-                if arguments.count >= 7, arguments[4] == "--url" {
-                    let url = arguments[5]
-                    let key = arguments.count >= 8 && arguments[6] == "--key" ? arguments[7] : ""
-                    return .providerAdd(name: name, url: url, key: key)
-                }
-                let positionalKey = arguments.count > 5 && !arguments[5].hasPrefix("--") ? arguments[5] : ""
-                return .providerAdd(name: name, url: arguments[4], key: positionalKey)
-
-            case "remove":
-                guard arguments.count >= 4 else { return .help }
-                return .providerRemove(name: arguments[3])
-
-            case "test":
-                guard arguments.count >= 4 else { return .help }
-                return .providerTest(name: arguments[3])
-
-            default:
-                return .help
-            }
-
-        case "status":
-            return .status
-
-        case "mcp":
-            guard arguments.count > 2 else { return .help }
-            switch arguments[2] {
-            case "servers":
-                return .mcpServers
-            case "remove":
-                guard arguments.count >= 4 else { return .help }
-                return .mcpRemove(name: arguments[3])
-            case "add-stdio":
-                guard arguments.count >= 5 else { return .help }
-                let name = arguments[3]
-                let command = arguments[4]
-                var args: [String] = []
-                var env: [String: String] = [:]
-                var index = 5
-                while index < arguments.count {
-                    switch arguments[index] {
-                    case "--arg" where index + 1 < arguments.count:
-                        args.append(arguments[index + 1])
-                        index += 2
-                    case "--env" where index + 1 < arguments.count:
-                        let pair = arguments[index + 1].split(separator: "=", maxSplits: 1).map(String.init)
-                        if pair.count == 2 {
-                            env[pair[0]] = pair[1]
-                        }
-                        index += 2
-                    default:
-                        index += 1
-                    }
-                }
-                return .mcpAddStdio(name: name, command: command, args: args, env: env)
-            case "add-http":
-                guard arguments.count >= 5 else { return .help }
-                let name = arguments[3]
-                let url = arguments[4]
-                var headers: [String: String] = [:]
-                var index = 5
-                while index < arguments.count {
-                    if arguments[index] == "--header", index + 1 < arguments.count {
-                        let pair = arguments[index + 1].split(separator: ":", maxSplits: 1).map(String.init)
-                        if pair.count == 2 {
-                            headers[pair[0]] = pair[1].trimmingCharacters(in: .whitespaces)
-                        }
-                        index += 2
-                    } else {
-                        index += 1
-                    }
-                }
-                return .mcpAddHTTP(name: name, url: url, headers: headers)
-            default:
-                return .help
-            }
-
-        case "stop":
-            return .stop
-
-        case "reload":
-            return .reload
-
-        case "mcp-bridge":
-            return .mcpBridge
-
-        case "help", "--help", "-h":
+        guard arguments.count > 1, let parser = commandParsers[arguments[1]] else {
             return .help
+        }
+        return parser(arguments)
+    }
+}
 
+private extension CLI {
+    static func parseServe(_ arguments: [String]) -> Command {
+        var port: Int?
+        var modelsDir: String?
+        var expose = false
+        var maxConcurrentSlots: Int?
+        var maxQueueDepth: Int?
+        var wiredLimitMB: Int?
+        var i = 2
+        while i < arguments.count {
+            switch arguments[i] {
+            case "--port" where i + 1 < arguments.count:
+                port = Int(arguments[i + 1])
+                i += 2
+            case "--models-dir" where i + 1 < arguments.count:
+                modelsDir = arguments[i + 1]
+                i += 2
+            case "--expose":
+                expose = true
+                i += 1
+            case "--max-concurrent-slots" where i + 1 < arguments.count:
+                maxConcurrentSlots = Int(arguments[i + 1])
+                i += 2
+            case "--max-queue-depth" where i + 1 < arguments.count:
+                maxQueueDepth = Int(arguments[i + 1])
+                i += 2
+            case "--wired-limit" where i + 1 < arguments.count:
+                wiredLimitMB = Int(arguments[i + 1])
+                i += 2
+            default:
+                i += 1
+            }
+        }
+        return .serve(
+            port: port,
+            modelsDir: modelsDir,
+            expose: expose,
+            maxConcurrentSlots: maxConcurrentSlots,
+            maxQueueDepth: maxQueueDepth,
+            wiredLimitMB: wiredLimitMB
+        )
+    }
+
+    static func parseList(_ arguments: [String]) -> Command {
+        var modelsDir: String?
+        var validate = false
+        var index = 2
+        while index < arguments.count {
+            switch arguments[index] {
+            case "--models-dir" where index + 1 < arguments.count:
+                modelsDir = arguments[index + 1]
+                index += 2
+            case "--validate":
+                validate = true
+                index += 1
+            default:
+                index += 1
+            }
+        }
+        return .list(modelsDir: modelsDir, validate: validate)
+    }
+
+    static func parseStress(_ arguments: [String]) -> Command {
+        var modelsDir: String?
+        var cooldownSeconds = 2.0
+        var models: [String] = []
+        var index = 2
+        while index < arguments.count {
+            switch arguments[index] {
+            case "--models-dir" where index + 1 < arguments.count:
+                modelsDir = arguments[index + 1]
+                index += 2
+            case "--cooldown" where index + 1 < arguments.count:
+                cooldownSeconds = Double(arguments[index + 1]) ?? cooldownSeconds
+                index += 2
+            default:
+                models.append(arguments[index])
+                index += 1
+            }
+        }
+        return .stress(modelsDir: modelsDir, models: models, cooldownSeconds: cooldownSeconds)
+    }
+
+    static func parseProvider(_ arguments: [String]) -> Command {
+        guard arguments.count > 2 else { return .help }
+        switch arguments[2] {
+        case "add":
+            guard arguments.count >= 5 else { return .help }
+            let name = arguments[3]
+            if arguments.count >= 7, arguments[4] == "--url" {
+                let url = arguments[5]
+                let key = arguments.count >= 8 && arguments[6] == "--key" ? arguments[7] : ""
+                return .providerAdd(name: name, url: url, key: key)
+            }
+            let positionalKey = arguments.count > 5 && !arguments[5].hasPrefix("--") ? arguments[5] : ""
+            return .providerAdd(name: name, url: arguments[4], key: positionalKey)
+        case "remove":
+            guard arguments.count >= 4 else { return .help }
+            return .providerRemove(name: arguments[3])
+        case "test":
+            guard arguments.count >= 4 else { return .help }
+            return .providerTest(name: arguments[3])
         default:
             return .help
         }
     }
 
-    public static let helpText = """
+    static func parseMCP(_ arguments: [String]) -> Command {
+        guard arguments.count > 2 else { return .help }
+        switch arguments[2] {
+        case "servers":
+            return .mcpServers
+        case "remove":
+            guard arguments.count >= 4 else { return .help }
+            return .mcpRemove(name: arguments[3])
+        case "add-stdio":
+            return parseMCPAddStdio(arguments)
+        case "add-http":
+            return parseMCPAddHTTP(arguments)
+        default:
+            return .help
+        }
+    }
+
+    static func parseMCPAddStdio(_ arguments: [String]) -> Command {
+        guard arguments.count >= 5 else { return .help }
+        let name = arguments[3]
+        let command = arguments[4]
+        var args: [String] = []
+        var env: [String: String] = [:]
+        var index = 5
+        while index < arguments.count {
+            switch arguments[index] {
+            case "--arg" where index + 1 < arguments.count:
+                args.append(arguments[index + 1])
+                index += 2
+            case "--env" where index + 1 < arguments.count:
+                let pair = arguments[index + 1].split(separator: "=", maxSplits: 1).map(String.init)
+                if pair.count == 2 {
+                    env[pair[0]] = pair[1]
+                }
+                index += 2
+            default:
+                index += 1
+            }
+        }
+        return .mcpAddStdio(name: name, command: command, args: args, env: env)
+    }
+
+    static func parseMCPAddHTTP(_ arguments: [String]) -> Command {
+        guard arguments.count >= 5 else { return .help }
+        let name = arguments[3]
+        let url = arguments[4]
+        var headers: [String: String] = [:]
+        var index = 5
+        while index < arguments.count {
+            if arguments[index] == "--header", index + 1 < arguments.count {
+                let pair = arguments[index + 1].split(separator: ":", maxSplits: 1).map(String.init)
+                if pair.count == 2 {
+                    headers[pair[0]] = pair[1].trimmingCharacters(in: .whitespaces)
+                }
+                index += 2
+            } else {
+                index += 1
+            }
+        }
+        return .mcpAddHTTP(name: name, url: url, headers: headers)
+    }
+}
+
+public extension CLI {
+    static let helpText = """
     LLMServerPlus — Local LLM server and remote provider proxy
 
     Usage:

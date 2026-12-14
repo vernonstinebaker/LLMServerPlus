@@ -73,22 +73,17 @@ public enum ServerAPIClient {
 
     public static func loadRuntimeDiagnostics(
         config: ServerConfig,
-        includeModels: Bool = false,
-        includeMCP: Bool = false
+        includeModels: Bool = false
     ) async -> RuntimeDiagnostics {
         let endpointReachable = await isEndpointReachable(config: config)
         guard endpointReachable else {
             return RuntimeDiagnostics(
                 endpointReachable: false,
-                providerState: config.providers.isEmpty ? .unavailable : .unhealthy,
-                mcpState: config.mcpServers.contains(where: \.enabled) ? .unknown : .unavailable
+                providerState: config.providers.isEmpty ? .unavailable : .unhealthy
             )
         }
 
         async let providerResult = loadProviderDiagnostics(config: config)
-        async let mcpResult: [MCPServerDiagnostic] = includeMCP
-            ? loadMCPDiagnostics(config: config, connect: false)
-            : []
         async let cacheResult = loadCacheStats(config: config)
         async let localRuntimeResult = loadLocalRuntimeDiagnostics(config: config)
         async let memoryResult = loadMemoryDiagnostics(config: config)
@@ -96,9 +91,8 @@ public enum ServerAPIClient {
             ? loadModelsDiagnostics(config: config)
             : nil
         async let benchmarksResult = loadBenchmarkDiagnostics(config: config)
-        let (providers, mcp, cache, runtime, memory, models, benchmarks) = await (
+        let (providers, cache, runtime, memory, models, benchmarks) = await (
             providerResult,
-            mcpResult,
             cacheResult,
             localRuntimeResult,
             memoryResult,
@@ -109,9 +103,7 @@ public enum ServerAPIClient {
         return RuntimeDiagnostics(
             endpointReachable: endpointReachable,
             providerState: aggregateProviderState(providers),
-            mcpState: MCPDiagnosticsAggregation.aggregateState(mcp),
             providerDetails: providers,
-            mcpDetails: mcp,
             cacheStats: cache,
             localRuntime: runtime,
             memory: memory,
@@ -190,14 +182,6 @@ public enum ServerAPIClient {
             return .degraded
         }
         return .unhealthy
-    }
-
-    private static func unavailableDiagnostics(for config: ServerConfig) -> RuntimeDiagnostics {
-        RuntimeDiagnostics(
-            endpointReachable: false,
-            providerState: config.providers.isEmpty ? .unavailable : .unknown,
-            mcpState: config.mcpServers.contains(where: \.enabled) ? .unknown : .unavailable
-        )
     }
 
     private static func unavailableProviders(in config: ServerConfig) -> [ProviderDiagnostic] {

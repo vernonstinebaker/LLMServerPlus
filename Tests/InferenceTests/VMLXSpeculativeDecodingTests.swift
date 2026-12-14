@@ -102,7 +102,6 @@ private final class MockGenerationBackend: GenerationBackend, @unchecked Sendabl
         return AsyncThrowingStream { $0.finish() }
     }
 
-    func preloadModel(at path: String, name: String) async throws {}
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
     }

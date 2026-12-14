@@ -330,10 +330,6 @@ private actor LockedBools {
     func values() -> [Bool] {
         items
     }
-
-    func count() -> Int {
-        items.count
-    }
 }
 
 private actor LockedInt {

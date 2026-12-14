@@ -47,9 +47,13 @@ public struct SettingsView: View {
     @State private var selectedTab: SettingsTab = .dashboard
     @State private var sidebarCollapsed = false
     @State private var modelSearchText = ""
+    // periphery:ignore
     @State private var collapsedLocalProviders: Set<String> = []
+    // periphery:ignore
     @State private var collapsedRemoteProviders: Set<String> = []
+    // periphery:ignore
     @State private var localModelsCollapsed = false
+    // periphery:ignore
     @State private var remoteModelsCollapsed = false
     @State private var insightsSubTab: InsightsSubTab = .summary
     @State private var insightsSummarySearchText: String = ""

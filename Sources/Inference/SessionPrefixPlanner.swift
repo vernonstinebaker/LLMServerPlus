@@ -3,7 +3,9 @@ import Foundation
 /// Identity of one chat message for carried-session reconciliation.
 public struct SessionMessageSignature: Equatable, Sendable {
     public struct ToolCallIdentity: Equatable, Sendable {
+        // periphery:ignore
         public let name: String
+        // periphery:ignore
         public let argumentsJSON: String
 
         public init(name: String, argumentsJSON: String) {
@@ -12,13 +14,21 @@ public struct SessionMessageSignature: Equatable, Sendable {
         }
     }
 
+    // periphery:ignore
     public let role: String
+    // periphery:ignore
     public let content: String
+    // periphery:ignore
     public let imageCount: Int
+    // periphery:ignore
     public let videoCount: Int
+    // periphery:ignore
     public let audioCount: Int
+    // periphery:ignore
     public let hasTool: Bool
+    // periphery:ignore
     public let toolCalls: [ToolCallIdentity]?
+    // periphery:ignore
     public let toolResultName: String?
 
     public init(

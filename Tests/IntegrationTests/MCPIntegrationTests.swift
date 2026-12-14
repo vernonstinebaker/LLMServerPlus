@@ -280,7 +280,6 @@ private actor StubHTTPMCPService: MCPService {
         nil
     }
 
-    func refreshServers(_ servers: [MCPServerConfig]) async {}
     func status() async throws -> MCPStatusResponse {
         MCPStatusResponse(servers: [.init(id: UUID(), name: "demo", connected: true, toolCount: 1)])
     }
@@ -313,23 +312,6 @@ private actor StubHTTPMCPService: MCPService {
                     meta: .object(["vendor.example/source": .string("stub")])
                 )
             ]
-        )
-    }
-
-    func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
-        MCPServerSummary(
-            id: UUID(),
-            name: name,
-            connected: true,
-            toolCount: 1,
-            tools: [.init(
-                name: "demo_echo",
-                title: "Echo Tool",
-                description: "Echo",
-                inputSchema: .object(["type": .string("object")]),
-                annotations: .init(readOnlyHint: true),
-                meta: .object(["vendor.example/source": .string("stub")])
-            )]
         )
     }
 

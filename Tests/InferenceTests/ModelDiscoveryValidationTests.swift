@@ -176,6 +176,7 @@ struct ModelDiscoveryValidationTests {
         #expect(computeWeightsSizeBytes(at: URL(fileURLWithPath: modelDir)) == 2048)
     }
 
+    @Test("listing detail skips tokenizer hints")
     func listingSkipsTokenizerHints() throws {
         let tempDir = try createTempDir()
         defer { try? FileManager.default.removeItem(atPath: tempDir) }
@@ -185,7 +186,7 @@ struct ModelDiscoveryValidationTests {
             name: "template-only-tools",
             config: #"{"model_type":"llama"}"#,
             extraFiles: [
-                "tokenizer_config.json": #"{"chat_template":"{% if tools %}<tool_call></tool_call>{% endif %}"}"#
+                "tokenizer_config.json": #"{"chat_template":"{% if tools %}<tool_call><arg_key></arg_key></tool_call>{% endif %}"}"#
             ]
         )
 

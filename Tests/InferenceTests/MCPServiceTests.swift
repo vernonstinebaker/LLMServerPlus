@@ -1019,25 +1019,3 @@ private func makeNamedToolFixtureScript(serverName: String, toolName: String, re
     try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scriptURL.path)
     return scriptURL
 }
-
-private struct StubModelService: ModelService {
-    func listModels() async -> [ModelInfo] {
-        []
-    }
-
-    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
-        OpenAIModels.ChatCompletionResponse(
-            id: "stub",
-            created: 0,
-            model: request.model,
-            choices: [.init(index: 0, message: .init(role: "assistant", content: .text("ok")), finishReason: "stop")]
-        )
-    }
-
-    func streamChat(
-        request: OpenAIModels
-            .ChatCompletionRequest
-    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        AsyncThrowingStream { continuation in continuation.finish() }
-    }
-}

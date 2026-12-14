@@ -1,4 +1,9 @@
-# Test sources may use force unwraps in fixtures. Production Sources remain
-# gated by the root `force_unwrapping` opt-in rule.
+# Test sources may use force unwraps in fixtures and larger suite files.
+# Production Sources remain gated by root and per-module SwiftLint configs.
 disabled_rules:
   - force_unwrapping
+  - file_length
+  - type_body_length
+  - function_body_length
+  - function_parameter_count
+  - nesting

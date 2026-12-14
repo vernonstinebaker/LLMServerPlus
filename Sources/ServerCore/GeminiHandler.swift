@@ -139,7 +139,6 @@ public struct GeminiHandler {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private static func drainGeminiStream(
         _ stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>,
         bp: BackpressureHeaders,

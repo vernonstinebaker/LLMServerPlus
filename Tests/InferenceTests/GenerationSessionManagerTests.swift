@@ -3,19 +3,6 @@ import Foundation
 import LLMServerModels
 import Testing
 
-private actor StubBackend: GenerationBackend {
-    var events: [ModelRuntimeEvent] = []
-
-    nonisolated func generate(
-        requestId: String, modelPath: String, modelName: String,
-        messages: [OpenAIModels.ChatMessage], parameters: GenerationParameters,
-        stopSequences: [String], tools: [OpenAIModels.ToolDefinition],
-        toolChoice: ToolChoiceOption?
-    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        AsyncThrowingStream { $0.finish() }
-    }
-}
-
 /// Captures the `GenerationParameters` passed to `generate` and immediately finishes the stream.
 /// Use `capturedParameters()` to await the value in tests.
 private actor CapturingBackend: GenerationBackend {

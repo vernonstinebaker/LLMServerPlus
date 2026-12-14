@@ -4,12 +4,7 @@ import LLMServerModels
 import Testing
 
 private actor ControllableBackend: GenerationBackend {
-    struct Call {
-        let id: String
-        let continuation: CheckedContinuation<Void, Never>
-    }
-
-    private(set) var activeCalls: [String: Call] = [:]
+    private(set) var activeCalls: [String: CheckedContinuation<Void, Never>] = [:]
     private(set) var priorities: [String: RequestPriority] = [:]
     private var arrivals: [String] = []
     private var waiters: [CheckedContinuation<String, Never>] = []
@@ -28,20 +23,20 @@ private actor ControllableBackend: GenerationBackend {
     }
 
     func release(id: String) {
-        activeCalls[id]?.continuation.resume()
+        activeCalls[id]?.resume()
         activeCalls.removeValue(forKey: id)
     }
 
     func releaseAll() {
-        for call in activeCalls.values {
-            call.continuation.resume()
+        for continuation in activeCalls.values {
+            continuation.resume()
         }
         activeCalls.removeAll()
     }
 
     private func registerAndBlock(id: String, priority: RequestPriority) async {
         await withCheckedContinuation { (blocker: CheckedContinuation<Void, Never>) in
-            activeCalls[id] = Call(id: id, continuation: blocker)
+            activeCalls[id] = blocker
             priorities[id] = priority
             if let waiter = waiters.first {
                 waiters.removeFirst()
@@ -1011,12 +1006,10 @@ func rejectedToolCallsSurfaceInUsage() async throws {
             return stream
         }
 
-        func unloadModel(name: String) async {}
         func unloadAllModels(except: String?) async -> [String] {
             []
         }
 
-        func preloadModel(at path: String, name: String) async throws {}
         func cacheDiagnostics() async -> PrefixCacheStats? {
             nil
         }
@@ -1082,12 +1075,10 @@ func toolInvocationCarriesUsage() async throws {
             return stream
         }
 
-        func unloadModel(name: String) async {}
         func unloadAllModels(except: String?) async -> [String] {
             []
         }
 
-        func preloadModel(at path: String, name: String) async throws {}
         func cacheDiagnostics() async -> PrefixCacheStats? {
             nil
         }

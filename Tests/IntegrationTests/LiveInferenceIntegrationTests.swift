@@ -753,7 +753,9 @@ struct LiveInferenceIntegrationTests {
                 if let http = response as? HTTPURLResponse, http.statusCode == 200 {
                     return
                 }
-            } catch {}
+            } catch {
+                // Retry until deadline while server boots.
+            }
             try await Task.sleep(for: .milliseconds(250))
         }
         Issue.record("Timed out waiting for server readiness on port \(port)")

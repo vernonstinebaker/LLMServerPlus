@@ -16,12 +16,9 @@ public enum SessionReusePolicy {
 
     public static func decide(
         sessionKey: String?,
-        hasTools: Bool,
         hasMedia: Bool,
         draftStrategy: DraftStrategy?,
-        mtpBlockSize: Int?,
         thinkingBudgetTokens: Int?,
-        slots: Int,
         laneAvailable: Bool
     ) -> Decision {
         if draftStrategy != nil {

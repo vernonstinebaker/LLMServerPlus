@@ -19,7 +19,6 @@ actor SessionCache {
     private var entries: [String: Entry] = [:]
     private let maxEntries: Int
     private(set) var lastReuse = false
-    private(set) var lastHistoryCount = 0
     private(set) var lastOutcome = "none"
 
     init(maxEntries: Int) {
@@ -34,7 +33,7 @@ actor SessionCache {
         let mapped = mapOpenAIChatToMLX([message])[0]
         return SessionMessageSignature(
             role: message.role,
-            content: message.textContent ?? "",
+            content: message.textContent,
             imageCount: mapped.images.count,
             videoCount: mapped.videos.count,
             audioCount: mapped.audios.count,
@@ -82,7 +81,6 @@ actor SessionCache {
             {
                 #if DEBUG || ENABLE_TESTING
                     lastReuse = true
-                    lastHistoryCount = entry.history.count
                     lastOutcome = "reuse"
                 #endif
                 entry.session.generateParameters = parameters
@@ -104,7 +102,6 @@ actor SessionCache {
         #if DEBUG || ENABLE_TESTING
             let didDiverge = lastOutcome == "diverged"
             lastReuse = false
-            lastHistoryCount = 0
             lastOutcome = didDiverge ? "diverged" : "new"
         #endif
         let historyCount = incoming.count - 1
@@ -136,16 +133,8 @@ actor SessionCache {
             lastReuse
         }
 
-        func debugLastHistoryCount() -> Int {
-            lastHistoryCount
-        }
-
         func debugLastOutcome() -> String {
             lastOutcome
-        }
-
-        func debugHistory(key: String) -> [SessionMessageSignature] {
-            entries[key]?.history ?? []
         }
     #endif
 

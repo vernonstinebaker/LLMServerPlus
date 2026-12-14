@@ -370,7 +370,11 @@ struct MLXGenerationBackendTests {
             tools: [],
             toolChoice: nil
         )
-        do { for try await _ in stream {} } catch {}
+        do {
+            for try await _ in stream {}
+        } catch {
+            // Expected load failure for nonexistent path; verify cache stats below.
+        }
         let stats = await backend.prefixCacheStats()
         #expect(stats.misses == 0)
         #expect(stats.hits == 0)

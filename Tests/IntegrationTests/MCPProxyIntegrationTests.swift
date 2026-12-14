@@ -867,10 +867,6 @@ private final actor StubProxyMCPService: MCPService {
         MCPToolsResponse(servers: [], tools: [])
     }
 
-    func listToolsForServer(_: String) async throws -> MCPServerSummary {
-        throw MCPServiceError.invalidConfiguration("stub")
-    }
-
     func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
         MCPToolSearchResponse(query: query, results: [])
     }
@@ -1015,7 +1011,7 @@ private func makeSlowSTDIOProxyScript(sleepSeconds: Double) throws -> URL {
         "      }],",
         "    })",
         "  when 'tools/call'",
-        "    sleep #{sleepSeconds}",
+        "    sleep \(sleepSeconds)",
         "    send_result(message['id'], {",
         "      'content' => [{ 'type' => 'text', 'text' => 'finished' }],",
         "      'isError' => false,",

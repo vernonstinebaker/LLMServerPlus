@@ -6,11 +6,6 @@
 # Disable rules that conflict with our style
 disabled_rules:
   - todo
-  - file_length
-  - type_body_length
-  # - cyclomatic_complexity
-  - function_parameter_count
-  - nesting
   - trailing_whitespace
   - vertical_whitespace
   - opening_brace
@@ -36,6 +31,7 @@ opt_in_rules:
   - discouraged_assert
   - discouraged_none_name
   - discouraged_object_literal
+  - duplicate_conditions
   - empty_collection_literal
   - empty_count
   - empty_string
@@ -46,6 +42,8 @@ opt_in_rules:
   - fatal_error_message
   - first_where
   - flatmap_over_map_reduce
+  - force_cast
+  - force_try
   - force_unwrapping
   - implicitly_unwrapped_optional
   - last_where
@@ -53,6 +51,7 @@ opt_in_rules:
   - lower_acl_than_parent
   - modifier_order
   - nimble_operator
+  - no_fallthrough_only
   - nslocalizedstring_key
   - number_separator
   - operator_usage_whitespace
@@ -73,6 +72,7 @@ opt_in_rules:
   - static_operator
   - strong_iboutlet
   - toggle_bool
+  - unavailable_condition
   - unavailable_function
   - unneeded_parentheses_in_closure_argument
   - unowned_variable_capture
@@ -80,11 +80,25 @@ opt_in_rules:
   - vertical_parameter_alignment_on_call
   - yoda_condition
 
-# Production Sources must not force-unwrap. Tests/.swiftlint.yml disables this
-# rule for fixtures; ToolingConfigTests still scans Sources for URL(string:)!.
+# Production Sources must not force-unwrap, force-cast, or force-try.
+# Tests/.swiftlint.yml disables force_unwrapping for fixtures;
+# ToolingConfigTests still scans Sources for URL(string:)!.
 
 force_unwrapping:
   severity: error
+
+force_cast:
+  severity: error
+
+force_try:
+  severity: error
+
+custom_rules:
+  ai_no_empty_catch:
+    name: "No Empty Catch Block"
+    regex: 'catch\s*\{\s*\}'
+    message: "Empty catch blocks swallow errors silently; handle, log, or document why ignored."
+    severity: error
 
 
 # ─── Paths ────────────────────────────────────────────────────────────────────
@@ -105,10 +119,32 @@ allow_zero_lintable_files: false
 reporter: "xcode"
 
 # ─── Rule Configurations ─────────────────────────────────────────────────────
+# Root thresholds cap untouched modules at their pre-simplification ceiling;
+# refactored targets override these down to the strict Phase 1 bar.
+
+cyclomatic_complexity:
+  warning: 25
+  error: 35
+
+nesting:
+  type_level: 4
+  function_level: 4
+
+file_length:
+  warning: 1600
+  error: 1700
+
+type_body_length:
+  warning: 1500
+  error: 1600
 
 function_body_length:
   warning: 400
   error: 600
+
+function_parameter_count:
+  warning: 12
+  error: 15
 
 type_name:
   min_length: 3

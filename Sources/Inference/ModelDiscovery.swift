@@ -1,9 +1,6 @@
 import Foundation
 import LLMServerModels
-import MLXEmbedders
-import MLXLLM
 @preconcurrency import MLXLMCommon
-import MLXVLM
 import ModelListing
 
 public enum ModelScanDetail: Sendable {
@@ -104,10 +101,6 @@ public struct ModelDiscovery {
         }
         let architectures = (parsed["architectures"] as? [String] ?? []).map { $0.lowercased() }
         return architectures.contains { $0.contains("draft") }
-    }
-
-    public func capabilities(at path: String, modelID: String? = nil) -> ModelCapabilities {
-        capabilities(at: URL(filePath: path), modelID: modelID)
     }
 
     public func capabilities(
@@ -213,10 +206,6 @@ public struct ModelDiscovery {
 
     public func countModels(at rootPath: String) -> Int {
         LocalModelListing(fileManager: fm).countModels(at: rootPath)
-    }
-
-    public func countModels(at rootURL: URL) -> Int {
-        LocalModelListing(fileManager: fm).countModels(at: rootURL)
     }
 
     // MARK: - Validation
@@ -387,10 +376,6 @@ public struct ModelDiscovery {
         return nil
     }
 
-    private func contextLength(at url: URL) -> Int64? {
-        contextLength(from: jsonObject(at: url.appendingPathComponent("config.json")))
-    }
-
     private func isEmbeddingModel(modelType: String, architectures: [String], id: String) -> Bool {
         modelType.contains("bert")
             || modelType.contains("embed")
@@ -482,27 +467,6 @@ public struct ModelDiscovery {
             return [:]
         }
         return object
-    }
-
-    private func directorySize(at url: URL) -> Int64 {
-        guard
-            let contents = try? fm.contentsOfDirectory(
-                at: url,
-                includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey],
-                options: [.skipsHiddenFiles]
-            ) else { return 0 }
-
-        var size: Int64 = 0
-        for fileURL in contents where fileURL.pathExtension == "safetensors" {
-            let resolvedURL = fileURL.resolvingSymlinksInPath()
-            if
-                let values = try? resolvedURL.resourceValues(forKeys: [.fileSizeKey]),
-                let fileSize = values.fileSize
-            {
-                size += Int64(fileSize)
-            }
-        }
-        return size
     }
 }
 

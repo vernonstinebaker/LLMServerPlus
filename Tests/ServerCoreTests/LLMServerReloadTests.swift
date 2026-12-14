@@ -265,7 +265,9 @@ struct LLMServerReloadTests {
         do {
             _ = try await server.applyConfig(updatedConfig)
             Issue.record("applyConfig should propagate the persist failure")
-        } catch {}
+        } catch {
+            // Expected persist failure leaves prior config active.
+        }
 
         let configAfter = await server.currentConfig
         #expect(configAfter.authToken == nil)
@@ -563,10 +565,6 @@ private actor StubReloadMCPService: MCPService {
 
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(servers: [], tools: [])
-    }
-
-    func listToolsForServer(_: String) async throws -> MCPServerSummary {
-        MCPServerSummary(id: UUID(), name: "stub", connected: false, toolCount: 0, lastError: nil, tools: [])
     }
 
     func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {

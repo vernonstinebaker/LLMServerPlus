@@ -27,10 +27,6 @@ struct NullMCPService: MCPService {
         MCPToolsResponse(servers: [], tools: [])
     }
 
-    func listToolsForServer(_ name: String) async throws -> MCPServerSummary {
-        throw MCPServiceError.invalidConfiguration("MCP disabled")
-    }
-
     func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse {
         MCPToolSearchResponse(query: query, results: [])
     }

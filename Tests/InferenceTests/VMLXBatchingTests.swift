@@ -3,8 +3,6 @@ import Foundation
 import LLMServerModels
 import Testing
 
-private let mlxRuntimeTestsEnabled = ProcessInfo.processInfo.environment["LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS"] == "1"
-
 private enum BatchingTestTimeoutError: Error {
     case timedOut(String)
 }
@@ -397,12 +395,7 @@ private actor SnapshotBackend: GenerationBackend {
 }
 
 private actor BatchAwareBlockingBackend: GenerationBackend {
-    struct Call {
-        let id: String
-        let continuation: CheckedContinuation<Void, Never>
-    }
-
-    private var activeCalls: [String: Call] = [:]
+    private var activeCalls: [String: CheckedContinuation<Void, Never>] = [:]
     private var arrivals: [String] = []
     private var waiters: [CheckedContinuation<String, Never>] = []
 
@@ -414,20 +407,20 @@ private actor BatchAwareBlockingBackend: GenerationBackend {
     }
 
     func releaseAll() {
-        for call in activeCalls.values {
-            call.continuation.resume()
+        for continuation in activeCalls.values {
+            continuation.resume()
         }
         activeCalls.removeAll()
     }
 
     func release(id: String) {
-        activeCalls[id]?.continuation.resume()
+        activeCalls[id]?.resume()
         activeCalls.removeValue(forKey: id)
     }
 
     private func registerAndBlock(id: String) async {
         await withCheckedContinuation { (blocker: CheckedContinuation<Void, Never>) in
-            activeCalls[id] = Call(id: id, continuation: blocker)
+            activeCalls[id] = blocker
             if let waiter = waiters.first {
                 waiters.removeFirst()
                 waiter.resume(returning: id)

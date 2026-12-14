@@ -528,9 +528,7 @@ private enum LegacyDecodeError: Error { case noChunk }
 private actor MockOpenAIModelService: ModelService {
     enum ThrowBehavior { case generic, queueFull, unsupported }
 
-    private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastPriority: RequestPriority?
-    private(set) var lastStreamNormalizedRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
     private(set) var lastEmbeddingPriority: RequestPriority?
     let shouldThrow: ThrowBehavior?
@@ -608,7 +606,6 @@ private actor MockOpenAIModelService: ModelService {
         request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
     ) async throws -> OpenAIModels.ChatCompletionResponse {
-        lastRequest = request
         lastPriority = priority
         switch shouldThrow {
         case .generic: throw MockServiceError.intentional
@@ -637,7 +634,6 @@ private actor MockOpenAIModelService: ModelService {
         request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
     ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        lastRequest = request
         lastPriority = priority
         switch shouldThrow {
         case .generic: throw MockServiceError.intentional
@@ -673,10 +669,9 @@ private actor MockOpenAIModelService: ModelService {
     }
 
     func streamNormalizedEvents(
-        request: OpenAIModels.ChatCompletionRequest,
-        priority: RequestPriority
+        request _: OpenAIModels.ChatCompletionRequest,
+        priority _: RequestPriority
     ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
-        lastStreamNormalizedRequest = request
         let events = _normalizedEvents
             .isEmpty ? [NormalizedStreamEvent.content("normalized"), .finish(reason: "stop")] : _normalizedEvents
         return AsyncThrowingStream { continuation in

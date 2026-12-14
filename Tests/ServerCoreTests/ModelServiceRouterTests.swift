@@ -365,7 +365,6 @@ struct ModelServiceRouterTests {
 private actor TestModelService: ModelService {
     let models: [ModelInfo]
     var lastCompletedRequest: OpenAIModels.ChatCompletionRequest?
-    var lastStreamChatRequest: OpenAIModels.ChatCompletionRequest?
     var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
     var lastEmbeddingPriority: RequestPriority?
     private let queueDepthValue: Int
@@ -480,18 +479,16 @@ private actor TestModelService: ModelService {
     }
 
     func streamChat(
-        request: OpenAIModels
+        request _: OpenAIModels
             .ChatCompletionRequest
     ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        lastStreamChatRequest = request
-        return AsyncThrowingStream { continuation in
+        AsyncThrowingStream { continuation in
             continuation.finish()
         }
     }
 }
 
 private actor TestProviderService: ProviderService {
-    let providerName = "openai"
     let models: [ModelInfo]
     var lastCompletedRequest: OpenAIModels.ChatCompletionRequest?
     var lastStreamChatRequest: OpenAIModels.ChatCompletionRequest?
@@ -541,7 +538,6 @@ private actor TestProviderService: ProviderService {
 }
 
 private actor CountingProviderService: ProviderService {
-    let providerName = "openai"
     private let models: [ModelInfo]
     private(set) var listCallCount = 0
     private var shouldFail = false

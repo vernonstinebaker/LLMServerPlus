@@ -11,7 +11,6 @@ public protocol MCPService: Sendable {
     func status() async throws -> MCPStatusResponse
     func serverStatus(name: String) async -> MCPServerSummary?
     func listTools() async throws -> MCPToolsResponse
-    func listToolsForServer(_ name: String) async throws -> MCPServerSummary
     func searchTools(query: String, limit: Int, server: String?) async throws -> MCPToolSearchResponse
     func callTool(name: String, arguments: JSONValue?) async throws -> MCPCallResponse
 

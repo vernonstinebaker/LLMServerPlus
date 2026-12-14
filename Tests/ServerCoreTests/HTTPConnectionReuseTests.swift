@@ -467,10 +467,6 @@ private actor HealthStubMCPService: MCPService {
         MCPToolsResponse(servers: [], tools: [])
     }
 
-    func listToolsForServer(_: String) async throws -> MCPServerSummary {
-        throw MCPServiceError.invalidConfiguration("stub")
-    }
-
     func searchTools(query: String, limit _: Int, server _: String?) async throws -> MCPToolSearchResponse {
         MCPToolSearchResponse(query: query, results: [])
     }
@@ -507,10 +503,6 @@ private actor StreamingStubMCPService: MCPService {
 
     func listTools() async throws -> MCPToolsResponse {
         MCPToolsResponse(servers: [], tools: [])
-    }
-
-    func listToolsForServer(_: String) async throws -> MCPServerSummary {
-        throw MCPServiceError.invalidConfiguration("stub")
     }
 
     func searchTools(query: String, limit _: Int, server _: String?) async throws -> MCPToolSearchResponse {

@@ -225,7 +225,6 @@ public struct AnthropicHandler {
         }
     }
 
-    // swiftlint:disable:next cyclomatic_complexity
     private static func drainAnthropicStream(
         _ stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>,
         bp: BackpressureHeaders,

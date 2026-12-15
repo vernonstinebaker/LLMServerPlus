@@ -435,7 +435,7 @@ The previous local inference dependencies were:
   capture (closed locally 2026-11-07 — scanner fix verified live on both
   routes; upstream PR branches prepared 2026-11-20 on the fork —
   `upstream-pr/closing-stop-strings` (`ab6dca8`) and the stacked
-  `upstream-pr/reasoning-span-doctrine` (`9849dab`) — awaiting the user's
+  `upstream-pr/reasoning-span-doctrine` (`1736d62`) — awaiting the user's
   submission: upstream AGENTS.md forbids agents from opening PRs on the
   user's behalf; **Inkling engine accomodation** — `BatchArraysCache` is now sized by
   `stateSlotCount` and `MambaCache.init(size:)` is variadic (the inherited

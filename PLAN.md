@@ -23,6 +23,8 @@ The product remains a focused macOS local-model server and management app:
 
 Last audited: 2026-12-14 (architectural simplification Waves 1–5 merged, benchmarked, notarized, and deployed). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-12 (`7e0732e`); swift-jinja last advanced 2026-12-09 (3.4.0).
 
+Upstream re-checked 2026-12-15: lm `main` is at `dd8fa1f`, 2 commits past the vMLX lane (#749, #916 — neither reaches code this app runs; trial merge clean; see the dated log entry).
+
 Current branch: `main`, tracking `orangepi/main`. Last release build commit:
 `136c259` (Waves 1–5 simplification merged at `c57493a`, benchmarks `a824f3c`,
 Developer ID notarization pipeline `136c259`). Rollback tag prior to the
@@ -5608,6 +5610,71 @@ next pin/shim track. The long-term goal is full upstream convergence (see the
 Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
+
+### 2026-12-15 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+
+- **`ml-explore/mlx-swift-lm` `main` moved `191bdfa` → `dd8fa1f` (+2). New
+  baseline: `dd8fa1f`.** In-memory trial merge of lane `7e0732e` + `dd8fa1f`
+  is **clean**. Neither commit reaches code this app runs, so nothing was
+  pulled forward:
+  - **#749 `ecf77ce` — JSON-schema grammars can turn off `any_whitespace`**
+    (`MLXCXGrammar` shim + `MLXGuidedGeneration/XGrammarBridge.swift`). The
+    app decodes `response_format` but does not wire guided generation.
+  - **#916 `dd8fa1f` — pass `GenerationOptions` sampling to guided
+    generation** — `MLXFoundationModels` only, a target this app never
+    builds.
+  - **No lane-advance trigger fired** (#819/#870 unmerged, no mlx-swift
+    tag). The lane is two commits behind; the next advance bundles them.
+- **#870 Qwen4 MoE: still OPEN, still awaiting re-review.** Head unchanged
+  at `e8f14d6`; David Koski's 2026-12-11 `CHANGES_REQUESTED` remains the
+  governing review. The only movement is a label — `thechriswebb` applied
+  `needs-changes` on 2026-12-14 08:13 UTC, in a triage pass that touched
+  about twenty PRs that morning — with no new review or comment.
+- **#934 — report a tool call frame that never closes instead of dropping
+  it** (new 2026-12-15, `ToolCallProcessor.swift`, +83/-0). At end of output
+  a broken `<tool_call>` frame was dropped silently while its siblings
+  became calls; now each held frame is handled on its own and one that does
+  not parse becomes a rejection (whole-turn reject per `tool-dispatch.md`).
+  **Overlaps our unsubmitted `upstream-pr/reasoning-span-doctrine` branch**
+  (same file; `upstream-pr/closing-stop-strings` does not overlap) — re-diff
+  before submitting that PR, and expect a behavior change on the Phase 57
+  rejection channel when it merges.
+- **#855 — Inkling 2: support the mlx-community `oQ` checkpoint layout**
+  (open since 2026-12-01, active again 2026-12-14). Upstream `Inkling2`
+  fails `keyNotFound` on checkpoints such as
+  `mlx-community/Inkling-2-Mini-oQ4e-mtp`; the PR also strips a leading
+  `model.` from `perLayerQuantization` keys. Production
+  `Inkling-2-Mini-4bit` is unaffected either way; if it merges, an `oQ4e`
+  Inkling 2 with an MTP head becomes a matrix candidate (size it against
+  the 32 GB wired budget).
+- **Issue #932 (new 2026-12-15): `AsyncMutex` waiters are not cancellable.**
+  `SerialAccessContainer` parks waiters with no cancellation handler, so
+  cancelled work queued on `ModelContainer.perform` or the ChatSession
+  cache container stays queued and its body runs when it reaches the lock.
+  The lane carries the same `AsyncMutex`
+  (`Libraries/MLXLMCommon/Utilities/SerialAccessContainer.swift`). Our
+  entry points check cancellation before queueing
+  (`MLXGenerationBackend.runGeneration`, `GenerationSessionManager`) and on
+  every event, but work already waiting inside the library's lock should
+  behave as described — consistent with the known limitation that a client
+  disconnect does not cancel a shared model load. Not reproduced here; no
+  action for the watch.
+- Watched PRs otherwise unchanged: #819 (the queued lane-advance trigger)
+  still OPEN/DIRTY at `4c9241a`, no update since 2026-12-11; #906 OPEN at
+  `8694ca9`; batching stack #775/#776/#777/#785 and #607 still open with no
+  activity since November or early December (merge state reads
+  `UNKNOWN`/DIRTY — not recomputed since `main` moved); #436
+  `CHANGES_REQUESTED`; #816/#782 BLOCKED (#782 head `b4332b4`,
+  2026-12-15). The cache and speculation PRs flagged on 2026-12-13 (#882,
+  #880, #893, #923, #922) are still unreviewed; #882's new head `a904f2b`
+  is only a merge of `main`. New, awareness only: #888 tool calling for
+  `MLXScripted` (approved, unmerged), #930/#931 guided tool-call argument
+  typing, #933 LFM3 tool-calling tests. Issues #771/#629 open. Releases
+  unchanged: mlx-swift `0.33.1`, lm `3.33.0`.
+- **`ml-explore/mlx-swift`:** `main` still `5062160`, no tag past `0.33.1`,
+  no PR or issue activity since 2026-12-14.
 
 ### 2026-12-12 — lane advance: upstream `191bdfa` (in place on lane `0.33.1`)
 

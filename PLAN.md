@@ -21,7 +21,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-18 (vMLX lane advanced to `55ccfe2`, all gates and the live gate green, notarized archive `2026-12-18` built, benchmarked with no attributable regression — **deploy pending the user's decision**; the Command Code session header landed in `4514fc2` and is in the archive). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-18 (`55ccfe2`); swift-jinja last advanced 2026-12-09 (3.4.0).
+Last audited: 2026-12-18 (vMLX lane advanced to `55ccfe2`, all gates and the live gate green, benchmarked with no attributable regression, and the notarized **`2026-12-18` (`6ad3989`)** bundle **deployed to production** — carries the Command Code session header from `4514fc2`, ahead of the 2026-12-23 enforcement). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-18 (`55ccfe2`); swift-jinja last advanced 2026-12-09 (3.4.0).
 
 Upstream re-checked 2026-12-18: lm `main` is contained in the lane (`0828ab0` merged as `55ccfe2`). **mlx core `v0.33.0` released 2026-12-18** — includes #5126 (do not cache input-dependent SDPA padding / gated-delta chunking defaults; the fix Qwen4 decode speed was waiting on) plus Metal small-M GEMV/GEMM and split-SDPA work — but no mlx-swift tag vendors it yet (`0.33.1` still latest; `main` 3 commits past the tag, none a vendor bump). The next mlx-swift tag is the pin-move trigger: two-step resolve for the `traits: []` line, then re-run the concurrent-request benchmark. See the dated log entries.
 
@@ -74,11 +74,31 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 
 Production vs HEAD:
 
-- **HEAD is ahead of production.** `main` carries the vMLX lane advance
-  (`55ccfe2`), the Command Code session header (`4514fc2`), and the
-  release-tooling test fix (`092fc43`); production still runs bundle
-  **`2026-12-14` (build `136c259`)**. A notarized **`2026-12-18` (`6ad3989`)**
-  archive is built and validated; deploy is pending the user's decision.
+- **Deployed 2026-12-18 (current production):** bundle identity
+  **`2026-12-18` (build `6ad3989`)** at `/Applications/LLMServerPlusUI.app`,
+  deployed via the documented sequence (quit menu bar app → `POST
+  /v1/shutdown` → `ditto` from the notarized archive → verify → relaunch);
+  previous `2026-12-14` bundle preserved at `.bak-2026-12-14`. Carries the
+  vMLX lane advance (`55ccfe2`), the Command Code session header, and the
+  release-tooling test fix. Verified: `verify_release_bundle.sh`,
+  `codesign --verify --deep --strict`, plist identity, installed-vs-archive
+  CLI SHA-256 equality; one healthy server on 5801 (relaunched by the app)
+  with the original flags. Post-deploy smoke: health, wired 32768, 1 slot /
+  queue 10, 15 models, Bonsai greedy completion, Inkling carried session
+  (`cacheStats.sessionCacheHits` 3→4, turn-2 `cached_tokens: 141`),
+  Qwen3.8 + MTP sidecar (`speculativeActive`), `OpenCode Go` proxied chat,
+  models unloaded — all pass.
+- **Operational finding, not from this deploy:** Command Code rejects every
+  model with upstream `401 Invalid 'Authorization' header or token`. The
+  request log shows the last Command Code success on 2026-12-07
+  (`subq-savant-1.4`) and upstream rejections beginning 2026-12-15 14:25 UTC
+  — three days before this deploy, while the old bundle was running — so the
+  stored Command Code credential has been invalid since then and needs
+  renewal. Remote proxying itself is healthy (OpenCode Go smoke passes);
+  the session header is covered by tests and will be exercised against
+  Command Code once the key is renewed.
+- **HEAD and production differ only by docs** (`459e79a` lane-advance and
+  release records; `0a780a9`/`ab3f66c` upstream-watch records).
 - **Deployed 2026-12-14 (current production):** bundle identity **`2026-12-14`
   (build `136c259`)** at `/Applications/LLMServerPlusUI.app`, deployed via
   `ditto` from the signed archive (old `2026-12-12` bundle preserved at
@@ -5612,6 +5632,48 @@ next pin/shim track. The long-term goal is full upstream convergence (see the
 Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
+
+### 2026-12-18 — deployment: bundle `2026-12-18` (`6ad3989`)
+
+Status: **deployed and smoke-verified** on the user's go-ahead, following
+`docs/release-process.md`. Scripted and rollback-safe: quit the menu bar app
+(`kill -TERM`, no dialog), `POST /v1/shutdown` (5801 free in the same
+second), `mv` the installed bundle to **`.bak-2026-12-14`**, `ditto` the
+notarized archive over, verify
+(`verify_release_bundle.sh` all-OK, `codesign --verify --deep --strict`,
+plists `2026-12-18`/`6ad3989`, installed CLI SHA-256 equal to the archive
+CLI — any failure would restore the `.bak`), `open -a`, health within 3 s.
+Exactly one listener on 5801: server pid relaunched by the app, original
+flags (`serve --port 5801 --models-dir /Volumes/EnvoyUltra/models
+--max-concurrent-slots 1 --max-queue-depth 10 --wired-limit 32768
+--expose`).
+
+Post-deploy smoke (all system checks pass): health; `appliedWiredLimitMB`
+32768; 1 slot / queue 10; 15 models listed including the three exercised;
+Bonsai-2-9B greedy completion returns `OK`; Inkling-2-Mini two-turn carried
+session — `cacheStats.sessionCacheHits` 3→4 and turn-2
+`prompt_tokens_details.cached_tokens: 141`; Qwen3.8-27B + MTP sidecar
+completes with `speculativeActive: true`; `OpenCode Go/qwen3.8-max` proxied
+chat returns `OK`; models unloaded afterwards.
+
+Two smoke items investigated and classified external:
+
+- **Inkling "recall" assertion** — the model spent turn 2's whole 200-token
+  budget in `reasoning_content` (it reasoning-triaged "secret code word" as
+  a possible prompt injection) and emitted no final answer, but the code
+  word is present in the response and `cached_tokens: 141` proves the
+  carried prefix. Cache correctness is already covered by today's live
+  `SessionCacheLiveTests`; this was model verbosity, not a deploy issue.
+- **Command Code proxied chat** — upstream `401 Invalid 'Authorization'
+  header or token` on every model, including `subq-savant-1.4` (the last
+  model to succeed, 2026-12-07). The request log shows the rejections began
+  **2026-12-15 14:25 UTC**, three days before this deploy, on the old
+  bundle: the stored Command Code credential has been invalid since Dec 15
+  and needs renewal by the user. Remote proxying itself is healthy
+  (OpenCode Go passes); the new `CommandCode-Session-Id` header is covered
+  by 13 provider/header tests plus the end-to-end route test and will be
+  exercised live once the key is renewed — Command Code's missing-header
+  error (`400 session_id_required`) is distinct from this auth failure.
 
 ### 2026-12-18 — lane advance: upstream `0828ab0` (in place on lane `0.33.1`)
 

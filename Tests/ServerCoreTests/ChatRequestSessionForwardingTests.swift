@@ -62,6 +62,35 @@ struct ChatRequestSessionForwardingTests {
         #expect(await service.lastRequest?.forwardedSessionID == "ses_alias_probe")
     }
 
+    @Test("the session headers Command Code reads from coding agents resolve inbound")
+    func commandCodeAgentHeadersResolve() async {
+        let service = SessionCapturingService()
+        let handler = OpenAIHandler(modelService: service)
+        let names = [
+            "CommandCode-Session-Id",
+            "X-Claude-Code-Session-Id",
+            "Session-Id",
+            "session_id",
+            "Agent-Session-Id",
+            "X-DeepSeek-Harness-Session-Id"
+        ]
+
+        for name in names {
+            let (status, _, _) = await handler.handleChatCompletionWithHeaders(
+                body: Self.chatBody,
+                forwardedSessionID: ConversationSessionHeader.resolve(
+                    HTTPHeaders([
+                        ("content-type", "application/json"),
+                        (name, "ses_agent")
+                    ])
+                )
+            )
+
+            #expect(status == .ok)
+            #expect(await service.lastRequest?.forwardedSessionID == "ses_agent", "\(name)")
+        }
+    }
+
     @Test("OpenAI chat handler attaches the inbound session header")
     func openAIForwardsSession() async {
         let service = SessionCapturingService()

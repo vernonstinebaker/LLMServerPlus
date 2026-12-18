@@ -1,5 +1,6 @@
 import Foundation
 import LLMServerModels
+import NIOHTTP1
 import Providers
 @testable import ServerCore
 import Testing
@@ -113,6 +114,46 @@ struct ModelServiceRouterTests {
 
         let received = await remote.lastCompletedRequest
         #expect(received?.model == "gpt-4o")
+    }
+
+    @Test("Provider-bound chat carries the conversation id Command Code requires")
+    func providerChatCarriesCommandCodeSession() async {
+        let capture = UpstreamRequestCapture()
+        let provider = OpenAIProvider(
+            baseURL: "https://api.commandcode.ai/provider/v1",
+            apiKey: "k",
+            name: "Command Code",
+            transport: UpstreamCaptureTransport(capture: capture)
+        )
+        let router = ModelServiceRouter(
+            localService: TestModelService(models: []),
+            providers: ["Command Code": provider]
+        )
+        let inbound = ConversationSessionHeader.resolve(
+            HTTPHeaders([
+                ("content-type", "application/json"),
+                ("x-claude-code-session-id", "ses_agent")
+            ])
+        )
+
+        _ = await OpenAIHandler(modelService: router).handleChatCompletionWithHeaders(
+            body: Data(#"{"model":"Command Code/deepseek-v4-flash","messages":[{"role":"user","content":"hi"}]}"#.utf8),
+            forwardedSessionID: inbound
+        )
+        _ = await AnthropicHandler(modelService: router).handleMessages(
+            body: Data(
+                #"{"model":"Command Code/deepseek-v4-flash","max_tokens":16,"messages":[{"role":"user","content":"hi"}]}"#
+                    .utf8
+            ),
+            forwardedSessionID: inbound
+        )
+
+        let requests = await capture.requests
+        #expect(requests.count == 2)
+        for request in requests {
+            #expect(request.url?.path.hasSuffix("/chat/completions") == true)
+            #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == "ses_agent")
+        }
     }
 
     @Test("completeChat keeps local model IDs unchanged")
@@ -555,5 +596,27 @@ private actor CountingProviderService: ProviderService {
         AsyncThrowingStream { continuation in
             continuation.finish()
         }
+    }
+}
+
+private actor UpstreamRequestCapture {
+    private(set) var requests: [URLRequest] = []
+
+    func record(_ request: URLRequest) {
+        requests.append(request)
+    }
+}
+
+private struct UpstreamCaptureTransport: HTTPTransport {
+    let capture: UpstreamRequestCapture
+
+    func data(for request: URLRequest) async throws -> (Data, URLResponse) {
+        await capture.record(request)
+        throw URLError(.badServerResponse)
+    }
+
+    func byteStream(for request: URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse) {
+        await capture.record(request)
+        throw URLError(.badServerResponse)
     }
 }

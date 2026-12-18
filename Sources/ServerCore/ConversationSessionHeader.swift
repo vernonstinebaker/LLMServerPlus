@@ -5,12 +5,20 @@ import NIOHTTP1
 ///
 /// OpenCode sends the same stable id under several aliases
 /// (`x-opencode-session`, `x-opencode-session-id`, `x-session-id`,
-/// `x-session-affinity`); any of them identifies the conversation.
+/// `x-session-affinity`); any of them identifies the conversation. The
+/// remaining names are the session headers Command Code's Provider API
+/// reads from other coding agents.
 public enum ConversationSessionHeader {
     public static let aliasNames = [
         "x-opencode-session-id",
         "x-session-id",
-        "x-session-affinity"
+        "x-session-affinity",
+        ConversationSessionKey.commandCodeHeaderName,
+        "x-claude-code-session-id",
+        "session-id",
+        "session_id",
+        "agent-session-id",
+        "x-deepseek-harness-session-id"
     ]
 
     public static func resolve(_ headers: HTTPHeaders) -> String? {

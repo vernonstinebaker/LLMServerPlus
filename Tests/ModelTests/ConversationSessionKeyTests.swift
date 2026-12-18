@@ -86,6 +86,31 @@ struct ConversationSessionKeyTests {
         #expect(suffix.allSatisfy { $0.isHexDigit })
     }
 
+    @Test("providerSessionID keeps trimmed printable ASCII up to the Command Code limit")
+    func providerSessionIDAcceptsUsableValues() {
+        #expect(ConversationSessionKey.providerSessionID(" conv-7 ", fallback: "fallback") == "conv-7")
+        let longest = String(repeating: "a", count: ConversationSessionKey.commandCodeMaxSessionIDLength)
+        #expect(ConversationSessionKey.providerSessionID(longest, fallback: "fallback") == longest)
+    }
+
+    @Test("providerSessionID replaces unusable values with the fallback")
+    func providerSessionIDRejectsUnusableValues() {
+        let limit = ConversationSessionKey.commandCodeMaxSessionIDLength
+        let unusable = ["", "   ", "\t\n", "conv-é", "conv\u{7F}", "conv\t7", String(repeating: "a", count: limit + 1)]
+        for value in unusable {
+            #expect(
+                ConversationSessionKey.providerSessionID(value, fallback: "fallback") == "fallback",
+                "\(value.debugDescription)"
+            )
+        }
+    }
+
+    @Test("The derived key is always usable as a provider session id")
+    func derivedKeyIsProviderSessionID() {
+        let key = ConversationSessionKey.derived(for: request(messages: []))
+        #expect(ConversationSessionKey.providerSessionID(key, fallback: "fallback") == key)
+    }
+
     @Test("Forwarded session is transport metadata and never hits the wire")
     func transportMetadataOnly() throws {
         let req = request(

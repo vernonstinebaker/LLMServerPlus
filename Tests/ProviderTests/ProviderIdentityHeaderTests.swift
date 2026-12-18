@@ -61,6 +61,7 @@ struct ProviderIdentityHeaderTests {
         let request = try #require(await capture.last())
         #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("llmserverplus/") == true)
         #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "conv-7")
+        #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == "conv-7")
     }
 
     @Test("OpenAI-compatible chat falls back to body session_id")
@@ -76,6 +77,7 @@ struct ProviderIdentityHeaderTests {
 
         let request = try #require(await capture.last())
         #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "body-9")
+        #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == "body-9")
     }
 
     @Test("OpenAI-compatible chat derives a stable key when no session is supplied")
@@ -96,6 +98,8 @@ struct ProviderIdentityHeaderTests {
         let second = requests[1].value(forHTTPHeaderField: "x-opencode-session")
         #expect(first?.hasPrefix("llmserverplus-") == true)
         #expect(first == second)
+        #expect(requests[0].value(forHTTPHeaderField: "CommandCode-Session-Id") == first)
+        #expect(requests[1].value(forHTTPHeaderField: "CommandCode-Session-Id") == first)
     }
 
     @Test("Configured headers override the default UA and pin the session")
@@ -118,6 +122,107 @@ struct ProviderIdentityHeaderTests {
         #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "pinned")
     }
 
+    @Test("A configured CommandCode-Session-Id is pinned; the session header still resolves")
+    func configuredCommandCodeHeaderIsPinned() async throws {
+        let capture = RequestCapture()
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "k",
+            headers: ["commandcode-session-id": "pinned-cc"],
+            transport: Self.failingTransport(capture)
+        )
+
+        _ = try? await provider.completeChat(request: Self.chatRequest(forwarded: "conv-7"))
+
+        let request = try #require(await capture.last())
+        let pinned = (request.allHTTPHeaderFields ?? [:]).filter {
+            $0.key.caseInsensitiveCompare("CommandCode-Session-Id") == .orderedSame
+        }
+        #expect(Array(pinned.values) == ["pinned-cc"])
+        #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "conv-7")
+    }
+
+    @Test("A pinned x-opencode-session leaves CommandCode-Session-Id resolved per conversation")
+    func pinnedSessionHeaderLeavesCommandCodeResolved() async throws {
+        let capture = RequestCapture()
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "k",
+            headers: ["x-opencode-session": "pinned"],
+            transport: Self.failingTransport(capture)
+        )
+
+        _ = try? await provider.completeChat(request: Self.chatRequest(forwarded: "conv-7"))
+
+        let request = try #require(await capture.last())
+        #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "pinned")
+        #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == "conv-7")
+    }
+
+    @Test("Unusable session ids reach Command Code as the stable derived key")
+    func unusableSessionIDsAreReplaced() async {
+        let capture = RequestCapture()
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "k",
+            transport: Self.failingTransport(capture)
+        )
+        let overlong = String(repeating: "x", count: ConversationSessionKey.commandCodeMaxSessionIDLength + 1)
+
+        _ = try? await provider.completeChat(request: Self.chatRequest(forwarded: "conv-é"))
+        _ = try? await provider.completeChat(request: Self.chatRequest(forwarded: overlong))
+        _ = try? await provider.completeChat(request: Self.chatRequest())
+
+        let requests = await capture.requests
+        #expect(requests.count == 3)
+        let derived = ConversationSessionKey.derived(for: Self.chatRequest())
+        for request in requests {
+            #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == derived)
+        }
+        #expect(requests[0].value(forHTTPHeaderField: "x-opencode-session") == "conv-é")
+    }
+
+    @Test("A maximal session id reaches Command Code unchanged")
+    func maximalSessionIDPassesThrough() async throws {
+        let capture = RequestCapture()
+        let provider = OpenAIProvider(
+            baseURL: "https://example.com/v1",
+            apiKey: "k",
+            transport: Self.failingTransport(capture)
+        )
+        let longest = String(repeating: "s", count: ConversationSessionKey.commandCodeMaxSessionIDLength)
+
+        _ = try? await provider.completeChat(request: Self.chatRequest(forwarded: longest))
+
+        let request = try #require(await capture.last())
+        #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == longest)
+    }
+
+    @Test("OpenAI-compatible streaming chat carries the same Command Code session id")
+    func openAIStreamingCarriesCommandCodeSession() async throws {
+        let capture = RequestCapture()
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw URLError(.badURL) },
+            streamHandler: { request in
+                await capture.record(request)
+                throw URLError(.badServerResponse)
+            }
+        )
+        let provider = OpenAIProvider(
+            baseURL: "https://api.commandcode.ai/provider/v1",
+            apiKey: "k",
+            name: "Command Code",
+            transport: transport
+        )
+
+        _ = try? await provider.streamChat(request: Self.chatRequest(forwarded: "conv-7"))
+
+        let request = try #require(await capture.last())
+        #expect(request.url?.path.hasSuffix("/chat/completions") == true)
+        #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "conv-7")
+        #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == "conv-7")
+    }
+
     @Test("Model listing sends the default UA but no session header")
     func modelListHasIdentityOnly() async throws {
         let capture = RequestCapture()
@@ -133,6 +238,7 @@ struct ProviderIdentityHeaderTests {
         let request = try #require(await capture.last())
         #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("llmserverplus/") == true)
         #expect(request.value(forHTTPHeaderField: "x-opencode-session") == nil)
+        #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == nil)
     }
 
     @Test("Model listing maps vendor capabilities and limit.context")
@@ -190,6 +296,7 @@ struct ProviderIdentityHeaderTests {
         let request = try #require(await capture.last())
         #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("llmserverplus/") == true)
         #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "conv-7")
+        #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == "conv-7")
     }
 
     @Test("Gemini-compatible chat sends own user agent and forwarded session")
@@ -206,5 +313,6 @@ struct ProviderIdentityHeaderTests {
         let request = try #require(await capture.last())
         #expect(request.value(forHTTPHeaderField: "User-Agent")?.hasPrefix("llmserverplus/") == true)
         #expect(request.value(forHTTPHeaderField: "x-opencode-session") == "conv-7")
+        #expect(request.value(forHTTPHeaderField: "CommandCode-Session-Id") == "conv-7")
     }
 }

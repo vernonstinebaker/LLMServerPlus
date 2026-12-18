@@ -3,6 +3,8 @@ import Foundation
 
 public enum ConversationSessionKey {
     public static let headerName = "x-opencode-session"
+    public static let commandCodeHeaderName = "CommandCode-Session-Id"
+    public static let commandCodeMaxSessionIDLength = 256
 
     public static func resolve(
         inbound: String?,
@@ -46,6 +48,15 @@ public enum ConversationSessionKey {
         let digest = SHA256.hash(data: Data(material.utf8))
         let hex = digest.prefix(8).map { String(format: "%02x", $0) }.joined()
         return "llmserverplus-\(hex)"
+    }
+
+    public static func providerSessionID(_ value: String, fallback: String) -> String {
+        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard
+            !trimmed.isEmpty,
+            trimmed.utf8.count <= commandCodeMaxSessionIDLength,
+            trimmed.utf8.allSatisfy({ (0x20 ... 0x7E).contains($0) }) else { return fallback }
+        return trimmed
     }
 
     private static func text(of content: OpenAIModels.MessageContent?) -> String {

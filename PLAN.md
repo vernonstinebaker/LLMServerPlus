@@ -23,7 +23,7 @@ The product remains a focused macOS local-model server and management app:
 
 Last audited: 2026-12-14 (architectural simplification Waves 1–5 merged, benchmarked, notarized, and deployed). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-12 (`7e0732e`); swift-jinja last advanced 2026-12-09 (3.4.0).
 
-Upstream re-checked 2026-12-15: lm `main` is at `dd8fa1f`, 2 commits past the vMLX lane (#749, #916 — neither reaches code this app runs; trial merge clean; see the dated log entry).
+Upstream re-checked 2026-12-18: lm `main` is at `0828ab0`, 18 commits past the vMLX lane (#937 and #856 reach code this app runs; trial merge has one conflict, `Qwen3.swift`; no advance trigger has fired; see the dated log entry).
 
 Current branch: `main`, tracking `orangepi/main`. Last release build commit:
 `136c259` (Waves 1–5 simplification merged at `c57493a`, benchmarks `a824f3c`,
@@ -5610,6 +5610,86 @@ next pin/shim track. The long-term goal is full upstream convergence (see the
 Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
+
+### 2026-12-18 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7);
+the 2026-12-18 06:00 slot was missed as well (next slot 18:00).
+
+- **`ml-explore/mlx-swift-lm` `main` moved `dd8fa1f` → `0828ab0` (+16, all
+  merged 2026-12-17). New baseline: `0828ab0`.** In-memory trial merge of lane
+  `7e0732e` + `0828ab0` has **one conflict,
+  `Libraries/MLXLLM/Models/Qwen3.swift`** — #856 renamed the forward entry
+  point to `forward(_:cache:gather:communicate:)` where the lane keeps
+  `callAsFunctionCapturing`. Six other fork-patched files auto-merge
+  (`MLXLanguageModel`, `NemotronH`, `Evaluate`, `KVCache`, `LanguageModel`,
+  `MTPSpeculativeTokenIteratorTests`). The lane is now 18 commits behind.
+  **No lane-advance trigger fired** (#819 open, no mlx-swift tag), so nothing
+  was pulled forward; the next advance bundles all 18 and resolves that union.
+  What landed, against the models this app serves (`qwen3_5`, `qwen3_5_moe`,
+  `qwen3_5_mtp`, `nemotron_h`, `inkling2_loop`, `glm4_moe_lite`,
+  `ministral3`, `muse_glimmer`, `prism_hadamard_qwen35`):
+  - **#937 `b5862307` — keep greedy MTP verification batched with logit
+    penalties.** On our path: the app forwards `repetition_penalty`,
+    `presence_penalty` and `frequency_penalty`
+    (`MLXGenerationBackend+Generation.swift:167`). A greedy request carrying
+    any of them used to leave `batchedGreedyMTPVerification` for the per-row
+    verify; processors that opt in (`supportsDraftReplay`: the penalty
+    contexts, `SuppressTokensProcessor`) now replay the drafts on a copy and
+    stay batched. All four files auto-merge — re-run the speculation probes
+    after the advance.
+  - **#856 `0828ab09` — pipeline parallelism** (Llama, Qwen2, Qwen3, Qwen3
+    MoE; opt-in, multi-process). We will not run it, but it reworks shared
+    plumbing we do run: `Load`, `ModelFactory`, `LLMModelFactory`,
+    `KVCachePlan`, `ChatSession`, `LanguageModel`, `Evaluate`,
+    `MTPSpeculativeTokenIterator`, `LoadProgress`, `LoRAContainer`,
+    `ModelTypeRegistry`. It is the source of the conflict and the main gate
+    cost of the next advance.
+  - **#923 `c246232c` — count plain decoding steps as target-model calls.**
+    Telemetry only (`SpeculativeDecodingTelemetry`); the app reads none of
+    those counters.
+  - **#921 `9689b54f` — `invalidConfiguration` for unusable config values.**
+    Re-types failures that already failed (`DecodingError.dataCorrupted` →
+    `ModelFactoryError.invalidConfiguration`). Checked in `NemotronH.swift`,
+    the one served family it touches: two existing throws, no new check — so
+    no served model can be newly rejected. The file auto-merges.
+  - **#930 `20946cc9` — follow local `$defs` when typing tool-call arguments.**
+    Reaches Inkling 2 through `InklingStreamAdapter`, only when a tool schema
+    points at a local `$defs` type through `$ref`.
+  - **#920 `c769383b`** — `Inkling2Vision` resamples images from the origin;
+    image input only.
+  - **Not run here:** #918/#926/#924/#925 (Gemma 3n/3/4, PaliGemma,
+    Qwen3-VL(-MoE), LFM2 MoE), #805/#806/#938 (`MLXDecisions`), #888
+    (`MLXScriptedLM`), #936 (`MLXFoundationModels`). **#908 `74cd4212`** fixes
+    the `ChunkedKVCache` trim/state accounting (closes #897); only a loaded
+    prompt-cache snapshot can produce that cache, this app saves none, and
+    #940 reports it still broken — not our path.
+- **Watched PRs merged: #923 and #888** (both 2026-12-17; dropped from watch).
+- **#870 Qwen4 MoE: moved, not merged.** CI was re-run on 2026-12-17 and
+  `mac_build_and_test` is **green**; the label went `needs-changes` →
+  **`needs-review`**. Still `CHANGES_REQUESTED` — no comment or review since
+  the nudge — and now **DIRTY**: one conflict with `main`, the creators
+  dictionary in `LLMModelFactory.swift` (#856), a union of the `qwen4`
+  registration lines. `aleroot` remains active (#937 merged, #928 updated
+  2026-12-18), so the update should come; an approving review is still the
+  gate.
+- **Otherwise unchanged:** #819 OPEN at `4c9241a` (still the lane-advance
+  trigger); batching #775/#776/#777/#785 and #607 untouched, and #788 "Next
+  Release (3.34.0?)" still lists #775/#776/#777 as open; #906, #436, #816,
+  #882, #880, #893, #934, #855 as on 2026-12-15; #782 head `c21bd41` (moved
+  from `b4332b4` later that day); #922 head unchanged (`5f38a6d`, activity
+  2026-12-17). New, awareness only: #928 checkpoint a long
+  user turn so a fork can resume (session-cache adjacent), #931 constrain
+  required tool calls in the model's own XML format (Phase 57 rejection
+  channel), #903 report model log probabilities before a processor edits its
+  input. Issue #932: the maintainers agree with the analysis and are scoping a
+  throwing `SerialAccessContainer` read/update — still not reproduced here.
+- **Nightly integration tests:** the 2026-12-17 run passed on `dd8fa1f`, so
+  the 2026-12-16 failure (#935) was the one flaky assertion, not a broken
+  `main`.
+- **`ml-explore/mlx-swift`:** `main` moved `5062160` → `7dae910` (+1: #538,
+  expose the accelerator a device runs on); no tag past `0.33.1`. Releases
+  unchanged: mlx-swift `0.33.1`, lm `3.33.0`, mlx core `v0.32.5`.
 
 ### 2026-12-15 — upstream watch (manual; automation dormant)
 

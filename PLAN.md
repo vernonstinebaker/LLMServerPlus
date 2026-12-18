@@ -21,9 +21,9 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-14 (architectural simplification Waves 1–5 merged, benchmarked, notarized, and deployed). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-12 (`7e0732e`); swift-jinja last advanced 2026-12-09 (3.4.0).
+Last audited: 2026-12-18 (vMLX lane advanced to `55ccfe2`, all gates and the live gate green, notarized archive `2026-12-18` built, benchmarked with no attributable regression — **deploy pending the user's decision**; the Command Code session header landed in `4514fc2` and is in the archive). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-18 (`55ccfe2`); swift-jinja last advanced 2026-12-09 (3.4.0).
 
-Upstream re-checked 2026-12-18: lm `main` is at `0828ab0`, 18 commits past the vMLX lane (#937 and #856 reach code this app runs; trial merge has one conflict, `Qwen3.swift`; no advance trigger has fired; see the dated log entry).
+Upstream re-checked 2026-12-18: lm `main` is contained in the lane (`0828ab0` merged as `55ccfe2`). **mlx core `v0.33.0` released 2026-12-18** — includes #5126 (do not cache input-dependent SDPA padding / gated-delta chunking defaults; the fix Qwen4 decode speed was waiting on) plus Metal small-M GEMV/GEMM and split-SDPA work — but no mlx-swift tag vendors it yet (`0.33.1` still latest; `main` 3 commits past the tag, none a vendor bump). The next mlx-swift tag is the pin-move trigger: two-step resolve for the `traits: []` line, then re-run the concurrent-request benchmark. See the dated log entries.
 
 Current branch: `main`, tracking `orangepi/main`. Last release build commit:
 `136c259` (Waves 1–5 simplification merged at `c57493a`, benchmarks `a824f3c`,
@@ -49,7 +49,7 @@ in `AGENTS.md` under "Convergence policy"; recorded divergences and their
 exits live in `docs/dflash2-design-notes.md`.
 
 Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
-2026-12-12, mlx-swift and swift-jinja 2026-12-09; see the dated log entries):
+2026-12-18, mlx-swift and swift-jinja 2026-12-09; see the dated log entries):
 
 - MLX-Swift: official `ml-explore/mlx-swift` pinned at exact revision
   `4838dd67987ffb10bfa75005cdf5f8766171d3e8` — the **`0.33.1` tag**
@@ -57,12 +57,13 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
   unused JACCL/Thunderbolt-5 RDMA backend now that the tag declares the trait
   and upstream lm #891 makes it opt-in.
 - vMLX: `vernonstinebaker/vmlx-swift-lm`
-  `7e0732ee6fcc0326d04adc24e81407e709f424b3` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.1`** — upstream `191bdfa` (through #899)
-  merged in place onto `76c2449` (which carried upstream `ca540ca` onto
-  `ca5ea68`). Swift-jinja is **3.4.0**. Fork gate: XCTest 1282 + 9, Swift
-  Testing 2288, 0 failures. Rollback pair: `76c2449` + mlx-swift `0.33.1`;
-  one step further back `archive/llmserverplus-mlx-swift-0.33.0` (`ca5ea68`)
+  `55ccfe2d9db63a396a89fceffc5627f979d26957` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.1`** — upstream `0828ab0` (through #856)
+  merged in place onto `7e0732e` (which carried upstream `191bdfa` onto
+  `76c2449`, and `ca540ca` onto `ca5ea68`). Swift-jinja is **3.4.0**. Fork
+  gate: XCTest 1292 (11 skips), Swift Testing 2121, 0 failures. Rollback
+  pair: `7e0732e` + mlx-swift `0.33.1`; one step further back
+  `archive/llmserverplus-mlx-swift-0.33.0` (`ca5ea68`)
   + mlx-swift `0.33.0` (`7ede4fd`). Full lane history and kept divergences in
   `AGENTS.md`. **Do not pin fork `main` / vMLX HEAD.** The lane advances in
   place by merge commits while the mlx-swift pin holds (never rebased or
@@ -73,10 +74,11 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 
 Production vs HEAD:
 
-- **HEAD and production are in step.** `main` carries Waves 1–5
-  architectural simplification (`c57493a`), 2026-12-14 benchmark docs
-  (`a824f3c`), and the Developer ID notarization release fix (`136c259`);
-  production runs bundle **`2026-12-14` (build `136c259`)** below.
+- **HEAD is ahead of production.** `main` carries the vMLX lane advance
+  (`55ccfe2`), the Command Code session header (`4514fc2`), and the
+  release-tooling test fix (`092fc43`); production still runs bundle
+  **`2026-12-14` (build `136c259`)**. A notarized **`2026-12-18` (`6ad3989`)**
+  archive is built and validated; deploy is pending the user's decision.
 - **Deployed 2026-12-14 (current production):** bundle identity **`2026-12-14`
   (build `136c259`)** at `/Applications/LLMServerPlusUI.app`, deployed via
   `ditto` from the signed archive (old `2026-12-12` bundle preserved at
@@ -5610,6 +5612,80 @@ next pin/shim track. The long-term goal is full upstream convergence (see the
 Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
+
+### 2026-12-18 — lane advance: upstream `0828ab0` (in place on lane `0.33.1`)
+
+Status: **executed and validated**, on the user's go-ahead to roll the lane
+advance in with the Command Code session-header change. #870 (Qwen4) remains
+unmerged and was not pulled in.
+
+**Fork lane.** No lane cut: mlx-swift stays `0.33.1` and swift-jinja
+`3.4.0`, so `llmserverplus/mlx-swift-0.33.1` advanced in place by a merge
+commit. Upstream `0828ab0` (+18 past `191bdfa`: #749, #916, #920, #937,
+#936, #805, #930, #925, #924, #888, #923, #921, #926, #918, #938, #806,
+#908, #856) merged onto `7e0732e` → **`55ccfe2`**
+(`55ccfe2d9db63a396a89fceffc5627f979d26957`); pushed `7e0732e..55ccfe2`.
+Rollback pair: `7e0732e` + mlx-swift `0.33.1`.
+
+**Conflict.** The trial merge predicted one conflict and there was exactly
+one: `Libraries/MLXLLM/Models/Qwen3.swift`, where the fork's hidden-state
+capture meets #856's pipeline-aware forward. Resolved as a union —
+`forward(_:cache:gather:communicate:)` keeps upstream's signature and
+delegates to the fork's `callAsFunctionCapturing`, which gained
+`gather`/`communicate` parameters; the capture loop and the pipeline
+`receive`/`send` calls share one body. A pipeline stage combined with
+capture is not a case the lane needs; the combination behaves as
+gather/communicate without capture.
+
+**Divergence audit.** The fork's patch against upstream is the same 69 files
+(+6781/−56; the four added lines are the conflict resolution) — nothing
+absorbed, nothing deleted. Upstream still does not register `flint` and
+still has no batch engine / `CacheCoordinator` / SpecDec tier.
+
+**Fork gate** on `55ccfe2`: XCTest **1292** (11 skips, **0 failures**);
+Swift Testing **2121** in 203 suites, 0 issues; the 2 MiniCPM5 CDATA items
+remain `withKnownIssue` (upstream's documented baseline).
+
+**App pins.** `Package.swift`: vmlx `7e0732e` → `55ccfe2`; mlx-swift and
+swift-jinja untouched. Single-step `swift package resolve` sufficed. Gates:
+`swift build` 0 errors; package `swift test` **1354** passing; swiftlint 0;
+swiftformat 0; periphery **0 findings** (the only warnings are 7 pre-existing
+test-file warnings that surfaced because the dependency change forced those
+files to recompile).
+
+**Live gate.** First attempt failed before compiling anything: the Xcode 27.3
+upgrade installed that morning had left the Metal Toolchain component
+**uninstalled** — every `Scripts/xcode-mlx.sh` build and release archive
+failed at `CompileMetalFile` for `mlx-swift_Cmlx` while package
+`swift build`/`swift test` kept working on cached products.
+`xcodebuild -downloadComponent MetalToolchain` fixed it (838.9 MB); recorded
+in `AGENTS.md`. Gate then green: **1354 tests, 0 failures**, including
+`SessionCacheLiveTests`, the cache-coordinator suites and the MTP-sidecar
+generation test on real models; the 4 release-bundle tests skipped (no
+archive existed at that point). Production was held down for the whole gate
+by the wrapper (quit menu bar app → `POST /v1/shutdown` → gate → relaunch)
+and came back on the original flags.
+
+**Release.** `Scripts/release/build_release.sh` with **no flag** (notarized,
+per the user's instruction — an earlier `--skip-notarize` archive was
+discarded): bundle **`2026-12-18` (build `6ad3989`)**, Developer ID signed,
+notary submission `dbe3b531-7258-461e-82bc-29fa6a67cbbc` **Accepted**, DMG
+(`LLMServerPlusUI-2026-12-18.dmg`) and app stapled and validated,
+`codesign --verify --deep --strict` green, `spctl` reports
+`source=Notarized Developer ID`, `check_version.sh` green against the
+archive at `6ad3989`. **Deploy is pending the user's decision.**
+
+**Benchmark** — no attributable decode regression; details in
+`docs/benchmark-matrix.md` (2026-12-18 section). Three interleaved 8-model
+matrices (new → old → new) plus interleaved greedy fixed-prompt probes:
+byte-identical output everywhere (36/36 Inkling, 16/16 on each of
+Qwen3.8-27B, Qwen3.6-35B-A3B, Bonsai-2-9B), pooled deltas within ±3.4%, and
+the matrix's >10% swings (Qwen3.6-35B-A3B +36%, Qwen3.8-27B −17%, Bonsai-9B
+−19%) refuted as host variance by the probes. The #937 path (greedy MTP
+under `repetition_penalty=1.1`) is lossless — 12/12 byte-identical — and
+slightly faster (pooled 15.46 → 15.89 tok/s, 6/6 pairs). Session-cache
+counters identical across all three matrices (16 hits / 8 misses / 32 prefix
+misses).
 
 ### 2026-12-18 — upstream watch (manual; automation dormant)
 

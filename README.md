@@ -105,14 +105,14 @@ sudo xcodebuild -runFirstLaunch
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
 **0.33.1**, pinned at revision `4838dd67987ffb10bfa75005cdf5f8766171d3e8`,
 with `vernonstinebaker/vmlx-swift-lm` revision
-`7e0732ee6fcc0326d04adc24e81407e709f424b3` on
-**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `191bdfa`,
+`55ccfe2d9db63a396a89fceffc5627f979d26957` on
+**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `0828ab0`,
 plus the app's batching, cache-coordination, speculative-decoding, and Flint
 support). The direct mlx-swift dependency uses `traits: []` to omit the unused
 JACCL/Thunderbolt-5 RDMA backend. `swift-jinja` is **3.4.0**.
 
-Rollback pair: vMLX `76c2449` (the previous tip of the same lane, upstream
-through `ca540ca`) with mlx-swift **0.33.1**; one step further back,
+Rollback pair: vMLX `7e0732e` (the previous tip of the same lane, upstream
+through `191bdfa`) with mlx-swift **0.33.1**; one step further back,
 `archive/llmserverplus-mlx-swift-0.33.0` (`ca5ea68`) with mlx-swift **0.33.0**
 (`7ede4fd`). Do not pin fork `main`. See `AGENTS.md` for
 kept divergences and their exit conditions, and

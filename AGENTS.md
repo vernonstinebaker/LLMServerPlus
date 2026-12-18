@@ -134,7 +134,7 @@ Sources/
 
 ## Common Commands
 
-> Build prerequisite: `swift build`/`swift test` require the Xcode Metal Toolchain component. If a build fails with "cannot execute tool 'metal' due to missing Metal Toolchain", run `xcodebuild -downloadComponent MetalToolchain` once (the Xcode-beta install does not always include it).
+> Build prerequisite: the Xcode Metal Toolchain component. If a build fails with "cannot execute tool 'metal' due to missing Metal Toolchain", run `xcodebuild -downloadComponent MetalToolchain` once and confirm with `xcodebuild -showComponent MetalToolchain` (`Status: installed`). On 2026-12-18 the Xcode 27.3 upgrade left it `uninstalled`: every `Scripts/xcode-mlx.sh` build and release archive failed at `CompileMetalFile` for `mlx-swift_Cmlx` (package `swift build`/`swift test` kept working on cached products); the download was 838.9 MB. A new Xcode install does not carry it over.
 
 ```bash
 swift build                                # Build all targets
@@ -226,7 +226,61 @@ exits and quarry policy are at the end of this section.
 
 The current local inference dependencies are:
 
-- **Adopted 2026-12-12 (lane advance to upstream `191bdfa`, in place):**
+- **Adopted 2026-12-18 (lane advance to upstream `0828ab0`, in place):**
+  - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`55ccfe2`**
+    (`55ccfe2d9db63a396a89fceffc5627f979d26957`) — upstream `0828ab0`
+    (+18 past `191bdfa`: #749, #916, #920, #937, #936, #805, #930, #925,
+    #924, #888, #923, #921, #926, #918, #938, #806, #908, #856) merged onto
+    `7e0732e`. mlx-swift stays `0.33.1` and swift-jinja `3.4.0`, so the lane
+    advanced in place by a merge commit (never rebased or force-pushed).
+    Rollback pair: `7e0732e` + mlx-swift `0.33.1`.
+  - **Why:** #937 keeps greedy MTP verification batched when a request
+    carries repetition, presence, or frequency penalties — the app forwards
+    all three (`MLXGenerationBackend+Generation.swift`), so a temperature-0
+    request with a penalty on Qwen3.8 + MTP sidecar no longer falls back to
+    the per-row verify. #856 adds opt-in multi-process pipeline parallelism
+    (not used here) but reworks shared load and generation plumbing.
+    #921 re-types config decode failures as
+    `ModelFactoryError.invalidConfiguration` (checked in `NemotronH.swift`,
+    the one served family it touches: two existing throws, no new check).
+    #930 follows local `$defs` when typing tool-call arguments (Inkling 2
+    path). #920 resamples Inkling 2 images from the origin. #923 is
+    telemetry only; #908 fixes `ChunkedKVCache`, which only a loaded
+    prompt-cache snapshot produces and this app saves none.
+  - **Conflict:** `Libraries/MLXLLM/Models/Qwen3.swift` (fork hidden-state
+    capture vs #856's pipeline-aware forward). Resolved as a union:
+    `forward(_:cache:gather:communicate:)` keeps upstream's signature and
+    delegates to the fork's `callAsFunctionCapturing`, which gained
+    `gather`/`communicate` parameters. A pipeline stage combined with
+    capture is not a case the lane needs.
+  - **Divergence audit 2026-12-18:** the fork's patch against upstream is
+    the same 69 files (+6781/−56, was +6777/−56; the four lines are the
+    conflict resolution). Upstream still does not register `flint`, still
+    has no batch engine / `CacheCoordinator` / SpecDec tier. Nothing
+    absorbed, nothing deleted.
+  - Fork gate green on `55ccfe2`: XCTest 1292 (11 skips, 0 failures);
+    Swift Testing 2121 in 203 suites, 0 issues; the 2 MiniCPM5 CDATA items
+    remain `withKnownIssue` (upstream's documented baseline).
+  - Live gates green: `Scripts/xcode-mlx.sh test` 1354 tests, 0 failures
+    (the 4 release-bundle tests skip without an archive); all
+    `SessionCacheLiveTests` ran on real models and the MTP sidecar
+    integration test passed. Production was held down for the gate by
+    quitting the menu bar app first — 5801 was free for the whole run.
+    **Set these or tests silently skip:**
+    `LLM_MODELS_DIR`, `LLMSERVERPLUS_TEST_SESSION_QWEN_MODEL_PATH`
+    (`Qwen3.8-27B-4bit`), `LLMSERVERPLUS_TEST_SESSION_MODEL_PATH` (default
+    names Bonsai-2-9B), `LLMSERVERPLUS_TEST_MTP_TARGET_MODEL_PATH` +
+    `LLMSERVERPLUS_TEST_MTP_DRAFTER_PATH` (`Qwen3.8-27B-4bit` +
+    `Qwen3.8-27B-MTP-4bit`). The DFlash/DDTree live probe still skips — no
+    drafter on disk. Package `swift test` 1354, `swift build` 0 errors,
+    swiftlint 0, swiftformat 0, periphery 0 findings.
+  - **Release:** notarized archive `2026-12-18` (`6ad3989`) —
+    `Scripts/release/build_release.sh` with no flag, notary submission
+    `dbe3b531-7258-461e-82bc-29fa6a67cbbc` Accepted, DMG and app stapled,
+    `check_version.sh` green against the archive before any later commit.
+    Results in `docs/benchmark-matrix.md` (2026-12-18).
+
+- **Adopted 2026-12-12 (lane advance to upstream `191bdfa`, in place; vMLX pin superseded 2026-12-18):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`7e0732e`**
     (`7e0732ee6fcc0326d04adc24e81407e709f424b3`) — upstream `191bdfa`
     (+10 past `ca540ca`: #873, #826, #898, #900, #904, #917, #912, #905,

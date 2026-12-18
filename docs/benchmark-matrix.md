@@ -4,6 +4,79 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-18 — vMLX lane `55ccfe2` / upstream `0828ab0`
+
+Old = the installed `2026-12-14` release CLI (`136c259`, vMLX `7e0732e`,
+upstream `191bdfa`); new = the notarized `2026-12-18` archive CLI (`6ad3989`,
+vMLX `55ccfe2`, upstream `0828ab0`). Both on isolated 5802 with the same
+configuration (1 slot, queue 10, wired 32768, `localMaxKVSize` 24576,
+`speculativeDecodingProfile: auto`, `maxCarriedSessions` 4, loopback), c1,
+3 turns × 300 tokens per model; decode is TTFT-excluded. The harness stamps
+`git_commit` from the checkout, so every artifact records `6ad3989`; the
+unified log confirms which binary served each run (installed bundle vs
+`.build-release` archive). **No attributable decode regression.**
+
+Artifacts (gitignored `results/`): `2026-12-18-new-1st-c1-c1-c1`,
+`2026-12-18-old-c1-c1-c1`, `2026-12-18-new-2nd-c1-c1-c1` (matrices);
+`2026-12-18-probe-greedy-inkling.jsonl`,
+`2026-12-18-probe-mtp-greedy-penalty.jsonl`,
+`2026-12-18-probe-ab-{qwen38-27b,qwen36-35b-a3b,bonsai-2-9b}.jsonl` (probes).
+Matrix order was new (1st) → old → new (2nd). Every run: 8/8 models, 24/24
+turns, 0 failures.
+
+| Model | new (1st) | old | new (2nd) | new 2nd vs old | new 1st vs old |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GLM-4.7-Flash | 36.5 | 36.0 | 39.1 | +8.6% | +1.3% |
+| Inkling-2-Mini | 40.0 | 39.6 | 38.4 | −3.0% | +1.0% |
+| Nemotron-3.5-Lightning-30B-A3B | 76.0 | 77.2 | 76.5 | −0.9% | −1.5% |
+| Qwen3.6-27B | 11.6 | 10.8 | 11.0 | +1.7% | +7.3% |
+| Qwen3.6-35B-A3B | 57.8 | 41.9 | 57.1 | +36.4% | +38.1% |
+| Qwen3.8-27B | 11.5 | 13.1 | 10.9 | −16.9% | −12.2% |
+| Ternary-Bonsai-2-9B | 61.3 | 67.2 | 54.7 | −18.6% | −8.8% |
+| Ternary-Bonsai-2.5-27B | 20.1 | 20.4 | 19.4 | −4.7% | −1.1% |
+
+Decode p50 tok/s. Readings:
+
+- **Cache behavior is identical.** Every run ended at 16 session hits / 8
+  misses (66.7%), 0 prefix hits / 32 misses, 24 warmups.
+- **Three models moved by more than 10% in the matrix** — Qwen3.6-35B-A3B
+  (+36…+38% on new), Qwen3.8-27B (−12…−17% on new), Ternary-Bonsai-2-9B
+  (−9…−19% on new). The interleaved greedy probes below show all three
+  within ±3.4% with byte-identical output, so those swings are run-to-run
+  variation on this host, not code. The Qwen3.6-35B-A3B "old" run (41.9) is
+  the outlier: both new runs agree (57.8 / 57.1), and the old binary's own
+  greedy probe reads 69.0.
+
+### Interleaved greedy probes (`temperature=0`, 200 tokens, fixed prompt)
+
+| Probe | old | new | Delta | Pairs new faster | Output |
+| --- | ---: | ---: | ---: | ---: | --- |
+| Inkling-2-Mini (3 rounds × 6 samples) | 36.94 | 37.66 | +2.0% mean, +2.8% median | 13/18 | 36/36 byte-identical |
+| Qwen3.8-27B (2 rounds × 4 samples) | 21.49 | 21.07 | −2.0% mean, −2.8% median | 3/8 | 16/16 byte-identical |
+| Qwen3.6-35B-A3B (2 rounds × 4 samples) | 68.95 | 71.30 | +3.4% mean, +3.2% median | 5/8 | 16/16 byte-identical |
+| Ternary-Bonsai-2-9B (2 rounds × 4 samples) | 63.28 | 63.85 | +0.9% mean, +0.2% median | 5/8 | 16/16 byte-identical |
+
+Pooled mean decode tok/s, old and new alternating within each probe. Per-pass
+means: Inkling old 36.58 / 36.37 / 37.86 vs new 35.86 / 38.48 / 38.65;
+Qwen3.8-27B old 21.75 / 21.23 vs new 20.57 / 21.57; Qwen3.6-35B-A3B old
+67.02 / 70.88 vs new 69.27 / 73.34; Bonsai-2-9B old 64.45 / 62.12 vs new
+63.62 / 64.08. The probe's absolute rate is not comparable with the matrix
+p50 (different prompt, single turn, no context growth); the old/new
+comparison within each method is.
+
+### Greedy MTP under a logit penalty (the #937 path)
+
+`Qwen3.8-27B-4bit` + `Qwen3.8-27B-MTP-4bit` sidecar, `temperature=0`,
+`repetition_penalty=1.1`, 200 tokens, 3 samples per pass, two alternating
+passes. Upstream #937 keeps greedy MTP verification batched when a request
+carries a penalty, instead of falling back to the per-row verify.
+
+- **Byte-identical output on all 12 samples** (`sha256: be89642f5a…`), old
+  and new — the draft-replay batching is lossless on this path.
+- Per-pass mean decode: old 15.22 / 15.70, new 15.59 / 16.18. Pooled
+  15.46 → 15.89 (**+2.8%**), new faster in **6/6** pairs, pass sd ≤ 0.44.
+  Small sample; read it as a small consistent gain, not a headline number.
+
 ## 2026-12-14 — Architectural Simplification & Strict Typing (Waves 1–5)
 
 Old = the installed `2026-12-12` release CLI (`8fa4a9d`); new = the

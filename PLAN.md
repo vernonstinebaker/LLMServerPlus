@@ -88,15 +88,23 @@ Production vs HEAD:
   (`cacheStats.sessionCacheHits` 3→4, turn-2 `cached_tokens: 141`),
   Qwen3.8 + MTP sidecar (`speculativeActive`), `OpenCode Go` proxied chat,
   models unloaded — all pass.
-- **Operational finding, not from this deploy:** Command Code rejects every
-  model with upstream `401 Invalid 'Authorization' header or token`. The
-  request log shows the last Command Code success on 2026-12-07
-  (`subq-savant-1.4`) and upstream rejections beginning 2026-12-15 14:25 UTC
-  — three days before this deploy, while the old bundle was running — so the
-  stored Command Code credential has been invalid since then and needs
-  renewal. Remote proxying itself is healthy (OpenCode Go smoke passes);
-  the session header is covered by tests and will be exercised against
-  Command Code once the key is renewed.
+- **Operational finding, resolved 2026-12-18 evening:** Command Code had
+  rejected every model with upstream `401 Invalid 'Authorization' header or
+  token` — the request log shows the last pre-renewal success on 2026-12-07
+  (`subq-savant-1.4`) and upstream rejections beginning 2026-12-15 14:25 UTC,
+  three days before this deploy, while the old bundle was running. The user
+  renewed the stored credential; verification through production (key
+  presence/length checked only, value never read into a report): proxied
+  chats return 200 with correct content on `subq-savant-1.4`,
+  `deepseek/deepseek-v4.1-flash` and `MiniMaxAI/MiniMax-M2.5`, and streaming
+  SSE works (`reasoning_content` deltas then content; the two reasoning
+  models need more than ~8 completion tokens to emit a final answer). The
+  renewed key also means the outbound `CommandCode-Session-Id` header is now
+  exercised live against Command Code ahead of the 2026-12-23 enforcement.
+  Remote proxying generally healthy (OpenCode Go control passes).
+  **Minor curiosity for a future look:** today's Command Code 200s do not
+  appear in `request-log.jsonl` (its 401/499 entries do, and OpenCode Go
+  200s log normally); no functional impact — verified directly over HTTP.
 - **HEAD and production differ only by docs** (`459e79a` lane-advance and
   release records; `0a780a9`/`ab3f66c` upstream-watch records).
 - **Deployed 2026-12-14 (current production):** bundle identity **`2026-12-14`

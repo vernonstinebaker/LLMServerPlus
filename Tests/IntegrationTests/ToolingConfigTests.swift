@@ -146,6 +146,7 @@ private func sourceSigningEnv(xcconfig: String?, overriding overrides: [String: 
     var environment = ProcessInfo.processInfo.environment
     environment["CODE_SIGN_IDENTITY"] = nil
     environment["DEVELOPMENT_TEAM"] = nil
+    environment["HOME"] = staging.path
     environment.merge(overrides) { _, overriding in overriding }
 
     let process = Process()

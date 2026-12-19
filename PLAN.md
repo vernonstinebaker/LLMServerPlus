@@ -5742,6 +5742,34 @@ Upstream-visible: the BatchEngine Qwen4 crash is upstream-shaped
 (`ml-explore` code) — a candidate upstream issue, subject to the user's
 PR policy.
 
+### 2026-12-19 — Layer 0 upstream submissions rebased and verified
+
+The two prepared PR branches (`upstream-pr/closing-stop-strings`,
+`upstream-pr/reasoning-span-doctrine`, cut 2026-11-18) were re-diffed per
+the standing warning and rebased onto `lmupstream/main` (`dd9d655`):
+
+- **#707 re-diff verdict:** complementary, not overlapping — #707 recovered
+  unclosed reasoning spans on tool dispatch and never touched
+  `TokenStreamDecoder`; the doctrine's +138-line decoder classification
+  applies cleanly (3-way apply verified). The doctrine branch supersedes
+  the closing-stop commit (it contains it); both were rebased as stacked
+  histories anyway so each stands alone.
+- **Upstream drift handled:** upstream added the `.inkling` dialect
+  (Inkling 2) to `ToolCallFormat` after the branches were cut — both
+  rebased branches now carry the `.inkling` arm (empty closing stop set,
+  matching the lane). Upstream drift on the other touched files was one
+  line each. The fork-only `.surfaceToClient` default divergence was kept
+  OUT of the branches: the PR's `authorization` knob defaults to
+  `.rejectUndeclared`, preserving upstream behavior, and the
+  LLMServerPlus divergence note stays fork-side.
+- **Verification:** each branch builds and passes upstream's
+  `MLXLMTests` standalone — closing-stop-strings: XCTest 1351 (11 skipped,
+  0 failures) + Swift Testing 2119 in 197 suites; doctrine: XCTest 1351 +
+  Swift Testing 2121, both with only the 2 known MiniCPM5 issues. Branches
+  force-pushed to the GitHub fork (`fa42a5f3`, `c133603f`). PR
+  descriptions drafted; **submission is the user's action** (upstream
+  rules bar agent-opened PRs).
+
 ### 2026-12-19 — upstream watch (manual; automation dormant)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7);

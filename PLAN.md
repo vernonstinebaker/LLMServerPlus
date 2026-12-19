@@ -75,7 +75,15 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 Production vs HEAD:
 
 - **Deployed 2026-12-19 (current production):** bundle identity
-  **`2026-12-19` (build `49f3f0a`)** at `/Applications/LLMServerPlusUI.app`,
+  **`2026-12-19` (build `8553235`)** at `/Applications/LLMServerPlusUI.app`.
+  The `49f3f0a` archive was deployed first (same day, verified as below);
+  the user then built and deployed `8553235`
+  ("fix(inference): coerce XML tool-call parameters and forward
+  reasoning_effort" — descends from the Qwen4-fix commit `6bfbae7`, so it
+  carries all three Qwen4 serving fixes plus the XML coercion and
+  reasoning_effort forwarding). Production verified healthy on it; the
+  plist stamps `8553235`.
+  The `49f3f0a` deploy details, for the record:
   deployed after the benchmark campaign verified no regressions (see the
   2026-12-19 diagnosis and `docs/benchmark-matrix.md` entries); previous
   `2026-12-18` bundle preserved at `.bak-2026-12-18`. Carries the Qwen4 MoE
@@ -88,6 +96,17 @@ Production vs HEAD:
   config** ("OK", 22 tokens), Muse Glimmer 1.5 "OK" (106), Inkling and
   Qwen3.8+MTP pass, 16 models listed, models unloaded after (production
   idle).
+- **Old rollback bundles removed 2026-12-19** (user request): `.bak-2026-12-10`,
+  `.bak-2026-12-12`, `.bak-2026-12-14`, `.bak-v0.9.10` deleted; `.bak-2026-12-18`
+  (`6ad3989`, the most recent rollback) retained. Every removed bundle maps to
+  a pushed commit (`1ad1b40`, `8fa4a9d`, `136c259`) or tag
+  (`pre-simplification-v0.9.10-2026-12-11` → `d575f49`) and can be rebuilt:
+  check out the commit (the committed `Package.resolved` pins the exact
+  dependency revisions), run `Scripts/release/build_release.sh` (re-signs and
+  re-notarizes — bundles are not bit-reproducible across toolchains), and
+  deploy per `docs/release-process.md`. Caveat: originals from before the
+  2026-12-18 Xcode 27.3 upgrade were built with the older toolchain; rebuilds
+  are functionally equivalent, not bit-identical.
 - **Deployed 2026-12-18 (superseded):** bundle identity
   **`2026-12-18` (build `6ad3989`)** at `/Applications/LLMServerPlusUI.app`,
   deployed via the documented sequence (quit menu bar app → `POST

@@ -4,6 +4,61 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-19 — vMLX lane `326c1e2` / upstream `dd9d655` (Qwen4 MoE) + Muse Glimmer 1.5
+
+Old = the deployed `2026-12-18` release CLI (`6ad3989`, vMLX `55ccfe2`);
+new = the notarized `2026-12-19` archive CLI (`49f3f0a`, vMLX `326c1e2`,
+upstream `dd9d655`, plus the Qwen4 serving fixes). Both on isolated 5802 with
+the same configuration (1 slot, queue 10, wired 32768, `localMaxKVSize`
+24576, `speculativeDecodingProfile: auto`, `maxCarriedSessions` 4, loopback),
+c1, 3 turns × 300 tokens; decode is TTFT-excluded. The suite grew to **10
+models**: Muse Glimmer 1.5 (`joaoalvarenga/Muse-Glimmer-1.5-30B-5bit-mlx`)
+is served by both binaries; **Qwen4 runs on the new binary only** (older
+binaries return empty completions for it — see the 2026-12-19 diagnosis
+entry), so the old run covers the 9 shared models. Matrix order new-1st →
+old → new-2nd; production was idle at the start and taken fully down after
+`new-1st` for the remainder. **No attributable regression.**
+
+Artifacts (gitignored `results/`): `2026-12-19-{new-1st,old,new-2nd}-c1-c1`
+(matrices; new runs 30/30 turns incl. Qwen4, old run 27/27),
+`2026-12-19-probe-greedy-inkling.jsonl` style `greedy-1219.jsonl`,
+`ab2.jsonl` (Nemotron/Muse/Bonsai-2.5 A/B), `qwen4-muse.jsonl`.
+
+| Model | new (1st) | old | new (2nd) | new 2nd vs old |
+| --- | ---: | ---: | ---: | ---: |
+| Muse-Glimmer-1.5-30B | 11.4 | 11.0 | 10.3 | −7.0% |
+| GLM-4.7-Flash | 44.7 | 36.7 | 37.7 | +2.6% |
+| Inkling-2-Mini | 45.8 | 41.1 | 39.3 | −4.5% |
+| Nemotron-3.5-Lightning-30B-A3B | 84.6 | 79.3 | 70.1 | −11.6% |
+| Qwen3.6-27B | 14.4 | 10.8 | 11.4 | +4.8% |
+| Qwen3.6-35B-A3B | 68.2 | 57.3 | 58.9 | +2.8% |
+| Qwen3.8-27B | 14.4 | 10.6 | 11.5 | +8.0% |
+| Ternary-Bonsai-2-9B | 69.9 | 63.5 | 65.4 | +2.9% |
+| Ternary-Bonsai-2.5-27B | 23.5 | 21.7 | 19.7 | −9.2% |
+| **Qwen4-35B-A3B (new binary only)** | **77.8** | — | **70.1** | — |
+
+Decode p50 tok/s. Readings:
+
+- **The three negative new-2nd deltas are run variance, refuted by
+  interleaved greedy A/B probes** (3 samples × 2 rounds each, old/new
+  alternating, fixed prompt, `temperature=0`, 200 tokens): Nemotron
+  **+2.0%**, Muse **+2.9%**, Bonsai-2.5 **+6.1%** — all with **one distinct
+  output hash per model across both binaries** (12 samples each), new faster
+  in 4/6 pairs each. Inkling greedy: −2.0% (byte-identical). Same lesson as
+  the 2026-12-12 entry: this host's run-to-run spread dwarfs old/new deltas;
+  new-1st ran high today (+10–35% on several models) and is not evidence.
+- **Session-cache behavior identical**: every run ended at 66.7% session hit
+  rate (20/10 on the 10-model runs, 18/9 on the 9-model run), prefix 0 hits.
+- **Qwen4-35B-A3B (30 GB, qwen4_moe, first serving release)**: matrix p50
+  **77.8 / 70.1 tok/s**, greedy fixed-prompt **67.5 mean** (byte-identical
+  across passes), TTFT 2.2–4.8 s. Served through the direct path (see the
+  2026-12-19 diagnosis entry for the three BatchEngine/thinking/KV fixes).
+- **Muse Glimmer 1.5 (21 GB, muse_glimmer)**: matrix p50 **11.4 / 11.0 /
+  10.3 tok/s**, greedy **9.3 mean** (byte-identical). The model always
+  reasons (glimmer protocol); with `include_reasoning` absent, answers need
+  enough budget to finish the reasoning span — a 64-token budget yields empty
+  content by design, 300 is sufficient.
+
 ## 2026-12-18 — vMLX lane `55ccfe2` / upstream `0828ab0`
 
 Old = the installed `2026-12-14` release CLI (`136c259`, vMLX `7e0732e`,

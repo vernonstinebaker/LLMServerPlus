@@ -21,7 +21,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-19 (vMLX lane advanced to `326c1e2` with **#870 Qwen4 MoE merged** — Qwen4 now servable after two app-side fixes, see the diagnosis entry; all gates and the live gate green; the deployed production bundle is **`2026-12-18` (`6ad3989`)** — a new bundle with the Qwen4 fixes awaits the deploy decision). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-19 (`326c1e2`); swift-jinja last advanced 2026-12-09 (3.4.0).
+Last audited: 2026-12-19 (vMLX lane advanced to `326c1e2` with **#870 Qwen4 MoE merged** — Qwen4 servable after three app-side fixes, benchmarked with no regressions, and the notarized **`2026-12-19` (`49f3f0a`)** bundle **deployed to production**; Muse Glimmer 1.5 added to the 10-model benchmark suite). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-19 (`326c1e2`); swift-jinja last advanced 2026-12-09 (3.4.0).
 
 Upstream re-checked 2026-12-18: lm `main` is contained in the lane (`0828ab0` merged as `55ccfe2`). **mlx core `v0.33.0` released 2026-12-18** — includes #5126 (do not cache input-dependent SDPA padding / gated-delta chunking defaults; the fix Qwen4 decode speed was waiting on) plus Metal small-M GEMV/GEMM and split-SDPA work — but no mlx-swift tag vendors it yet (`0.33.1` still latest; `main` 3 commits past the tag, none a vendor bump). The next mlx-swift tag is the pin-move trigger: two-step resolve for the `traits: []` line, then re-run the concurrent-request benchmark. See the dated log entries.
 
@@ -74,7 +74,21 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 
 Production vs HEAD:
 
-- **Deployed 2026-12-18 (current production):** bundle identity
+- **Deployed 2026-12-19 (current production):** bundle identity
+  **`2026-12-19` (build `49f3f0a`)** at `/Applications/LLMServerPlusUI.app`,
+  deployed after the benchmark campaign verified no regressions (see the
+  2026-12-19 diagnosis and `docs/benchmark-matrix.md` entries); previous
+  `2026-12-18` bundle preserved at `.bak-2026-12-18`. Carries the Qwen4 MoE
+  lane (`326c1e2`), the three Qwen4 serving fixes, the Muse Glimmer 1.5 +
+  Qwen4 benchmark-suite growth, and everything in the `2026-12-18` bundle.
+  Verified: `verify_release_bundle.sh`, `codesign --verify --deep --strict`,
+  plist identity, installed-vs-archive CLI SHA-256 equality; one healthy
+  server on 5801 (pid 6557, relaunched by the app) with the original flags.
+  Production smoke: **Qwen4 completes on the production 32768 wired
+  config** ("OK", 22 tokens), Muse Glimmer 1.5 "OK" (106), Inkling and
+  Qwen3.8+MTP pass, 16 models listed, models unloaded after (production
+  idle).
+- **Deployed 2026-12-18 (superseded):** bundle identity
   **`2026-12-18` (build `6ad3989`)** at `/Applications/LLMServerPlusUI.app`,
   deployed via the documented sequence (quit menu bar app → `POST
   /v1/shutdown` → `ditto` from the notarized archive → verify → relaunch);
@@ -105,9 +119,11 @@ Production vs HEAD:
   **Minor curiosity for a future look:** today's Command Code 200s do not
   appear in `request-log.jsonl` (its 401/499 entries do, and OpenCode Go
   200s log normally); no functional impact — verified directly over HTTP.
-- **HEAD and production differ only by docs** (`459e79a` lane-advance and
-  release records; `0a780a9`/`ab3f66c` upstream-watch records).
-- **Deployed 2026-12-14 (current production):** bundle identity **`2026-12-14`
+- **HEAD and production are in step on code** (deployed build `49f3f0a` ==
+  `main` code at `6bfbae7`; the only later commits are docs: the release
+  records and this entry, plus `18d1339`/`6c5865b` bench-suite updates that
+  the deployed bundle predates by its benchmark-only nature).
+- **Deployed 2026-12-14 (superseded):** bundle identity **`2026-12-14`
   (build `136c259`)** at `/Applications/LLMServerPlusUI.app`, deployed via
   `ditto` from the signed archive (old `2026-12-12` bundle preserved at
   `.bak-2026-12-12`), **Developer ID Application** signed
@@ -5643,8 +5659,12 @@ the corresponding local divergence is deleted in the same change.
 
 ### 2026-12-19 — Qwen4 serving: diagnosis, two app-side root causes, fixes
 
-Status: **executed and verified** (the #870 follow-up from the same day's
-lane advance; deploy pending with the rest of `main`).
+Status: **executed, verified, benchmarked, and deployed.** Benchmarks
+(2026-12-19 entry in `docs/benchmark-matrix.md`): no attributable regression
+across the 9 shared models (all three matrix deltas flagged by the matrix
+were refuted by greedy A/B probes, byte-identical output), and Qwen4 serves
+at 70–78 tok/s p50. The notarized **`2026-12-19` (`49f3f0a`)** bundle was
+deployed to production the same day (see the deployment entry below).
 
 **Symptom.** After the pin advance, the on-disk
 `mlx-community/Qwen4-35B-A3B-4bit` listed and "loaded" but every completion
@@ -5697,6 +5717,21 @@ out). Gates: package build 0 errors, `swift test` **1358** passing,
 swiftlint 0, swiftformat 0, periphery 0. Live gate
 (`Scripts/xcode-mlx.sh test`): 1354 tests, 0 failures, production held down
 and restored (see the 2026-12-19 watch entry's gate paragraph).
+
+**Benchmarks and deployment.** The benchmark campaign (isolated 5802;
+production idle for `new-1st`, fully down for the remainder — the user
+flagged the contention risk and the takedown was performed mid-campaign) and
+the notarized release build (`build_release.sh`, notary Accepted, stapled)
+both happened before the swap. Production was already down at deploy time,
+so the deployment was the same swap directly: `.bak-2026-12-18` preserved,
+`verify_release_bundle` + `codesign --deep --strict` + identity
+(`2026-12-19`/`49f3f0a`) + installed-vs-archive CLI SHA all verified, app
+relaunched, one healthy server on 5801 (pid 6557, original flags).**
+Production smoke: **Qwen4 completes on production at its 32768 wired
+config** ("OK", 22 tokens), Muse Glimmer 1.5 "OK" (106 tokens), Inkling and
+Qwen3.8+MTP pass, 16 models listed, models unloaded after. Deployment
+record committed after the release build per `check_version.sh` convention
+(green against the archive at `49f3f0a`).
 
 **Exit conditions:** drop `isQwen4Model`'s two carve-outs when the fork's
 engine tier supports Qwen4 (batch packed decode + cache planning that

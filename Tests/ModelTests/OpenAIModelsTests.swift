@@ -81,6 +81,47 @@ struct OpenAIModelsTests {
         #expect(decoded.thinkingBudget == 64)
     }
 
+    @Test(
+        "ChatCompletionRequest decodes reasoning_effort values",
+        arguments: ["low", "medium", "high", "none"]
+    )
+    func decodeReasoningEffort(effort: String) throws {
+        let json = Data("""
+        {
+            "model": "mlx-community/Qwen4-35B-A3B-4bit",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "reasoning_effort": "\(effort)"
+        }
+        """.utf8)
+        let req = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: json)
+        #expect(req.reasoningEffort == effort)
+    }
+
+    @Test("ChatCompletionRequest reasoning_effort is nil when omitted and round-trips when set")
+    func reasoningEffortOmittedAndRoundTrip() throws {
+        let omittedJSON = Data("""
+        {
+            "model": "mlx-community/Qwen4-35B-A3B-4bit",
+            "messages": [{"role": "user", "content": "Hello"}]
+        }
+        """.utf8)
+        let omitted = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: omittedJSON)
+        #expect(omitted.reasoningEffort == nil)
+        let encodedOmitted = try #require(String(data: JSONCoding.encode(omitted), encoding: .utf8))
+        #expect(!encodedOmitted.contains("reasoning_effort"))
+
+        let request = OpenAIModels.ChatCompletionRequest(
+            model: "mlx-community/Qwen4-35B-A3B-4bit",
+            messages: [.init(role: "user", content: .text("hi"))],
+            reasoningEffort: "low"
+        )
+        let encoded = try JSONCoding.encode(request)
+        let decoded = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: encoded)
+        #expect(decoded.reasoningEffort == "low")
+        #expect(request.with(model: "other").reasoningEffort == "low")
+        #expect(request.with(stream: true).reasoningEffort == "low")
+    }
+
     @Test("ContentPart decodes video_url")
     func decodeVideoURLPart() throws {
         let json = Data("""

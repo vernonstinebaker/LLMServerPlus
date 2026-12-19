@@ -354,7 +354,8 @@ struct ModelServiceRouterTests {
             branchingBudget: 6,
             logprobs: true,
             topLogprobs: 2,
-            thinkingBudget: 64
+            thinkingBudget: 64,
+            reasoningEffort: "low"
         )
 
         _ = try await router.completeChat(request: request)
@@ -383,6 +384,7 @@ struct ModelServiceRouterTests {
         #expect(forwarded.logprobs == true)
         #expect(forwarded.topLogprobs == 2)
         #expect(forwarded.thinkingBudget == 64)
+        #expect(forwarded.reasoningEffort == "low")
     }
 
     @Test("remote-provider embeddings return a structured capability error")

@@ -16,6 +16,7 @@ extension MLXGenerationBackend {
         let mlxMessages: [MLXLMCommon.Chat.Message]
         let stopSequences: [String]
         let toolsSpec: [[String: any Sendable]]?
+        let toolSchemas: [[String: any Sendable]]?
         let thinkingContext: [String: any Sendable]?
     }
 
@@ -26,6 +27,7 @@ extension MLXGenerationBackend {
         let messages: [MLXLMCommon.Chat.Message]
         let genParams: GenerateParameters
         let toolsSpec: [[String: any Sendable]]?
+        let toolSchemas: [[String: any Sendable]]?
         let thinkingContext: [String: any Sendable]?
         let mtpBlockSize: Int?
         let thinkingBudgetTokens: Int?
@@ -65,6 +67,7 @@ extension MLXGenerationBackend {
         let entry = try await loadContainer(modelPath: request.modelPath, name: request.modelName)
         let mlxMessages = mapOpenAIChatToMLX(request.messages)
         let toolsSpec = makeTokenizerTools(tools: request.tools, toolChoice: request.toolChoice)
+        let toolSchemas = makeToolValidationSchemas(tools: request.tools, toolChoice: request.toolChoice)
         let stopSeqs = await effectiveStopSequences(
             request.stopSequences,
             tools: request.tools,
@@ -73,7 +76,8 @@ extension MLXGenerationBackend {
         let reasoningConfig = await entry.container.configuration.reasoningConfig
         let thinkingContext: [String: any Sendable]? = thinkingTemplateContext(
             thinking: request.generation.thinking,
-            reasoningConfig: reasoningConfig
+            reasoningConfig: reasoningConfig,
+            reasoningEffort: request.generation.reasoningEffort
         )
         let resolvedParameters = await resolveGenerationParameters(
             request.generation,
@@ -93,6 +97,7 @@ extension MLXGenerationBackend {
             mlxMessages: mlxMessages,
             stopSequences: stopSeqs,
             toolsSpec: toolsSpec,
+            toolSchemas: toolSchemas,
             thinkingContext: thinkingContext
         )
         let stream = try await generateWithBatchEngine(prepared)
@@ -122,6 +127,7 @@ extension MLXGenerationBackend {
             messages: prepared.mlxMessages,
             genParams: genParams,
             toolsSpec: prepared.toolsSpec,
+            toolSchemas: prepared.toolSchemas,
             thinkingContext: prepared.thinkingContext,
             mtpBlockSize: mtpBlockSize,
             thinkingBudgetTokens: generation.thinkingBudgetTokens,
@@ -238,7 +244,7 @@ extension MLXGenerationBackend {
                 incoming: prepared.request.messages,
                 parameters: carriedParams,
                 additionalContext: prepared.thinkingContext,
-                tools: prepared.toolsSpec
+                tools: makeToolTemplateSchemas(tools: prepared.request.tools, toolChoice: prepared.request.toolChoice)
             )
             if let sessionStream = await sessionCache.stream(request) {
                 return streamSessionEvents(sessionStream, key: cacheKey)
@@ -328,7 +334,7 @@ extension MLXGenerationBackend {
                 parameters: specParams,
                 context: context,
                 components: components,
-                tools: inputs.toolsSpec
+                tools: inputs.toolSchemas
             )
         }
         return try MLXLMCommon.generate(
@@ -336,7 +342,7 @@ extension MLXGenerationBackend {
             parameters: inputs.genParams,
             context: context,
             components: components,
-            tools: inputs.toolsSpec
+            tools: inputs.toolSchemas
         )
     }
 }

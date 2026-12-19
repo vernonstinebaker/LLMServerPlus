@@ -117,6 +117,27 @@ public func makeTokenizerTools(
     tools: [OpenAIModels.ToolDefinition],
     toolChoice: ToolChoiceOption?
 ) -> [[String: any Sendable]]? {
+    filteredTools(tools: tools, toolChoice: toolChoice)?.map { $0.tokenizerToolSpec() }
+}
+
+public func makeToolValidationSchemas(
+    tools: [OpenAIModels.ToolDefinition],
+    toolChoice: ToolChoiceOption?
+) -> [[String: any Sendable]]? {
+    filteredTools(tools: tools, toolChoice: toolChoice)?.map { $0.toolSchemaSpec() }
+}
+
+public func makeToolTemplateSchemas(
+    tools: [OpenAIModels.ToolDefinition],
+    toolChoice: ToolChoiceOption?
+) -> [[String: any Sendable]]? {
+    filteredTools(tools: tools, toolChoice: toolChoice)?.map { $0.toolSchemaSpec(nullAsOptional: true) }
+}
+
+private func filteredTools(
+    tools: [OpenAIModels.ToolDefinition],
+    toolChoice: ToolChoiceOption?
+) -> [OpenAIModels.ToolDefinition]? {
     guard !tools.isEmpty else { return nil }
     let filtered: [OpenAIModels.ToolDefinition]
     switch toolChoice {
@@ -124,18 +145,15 @@ public func makeTokenizerTools(
         return nil
     case let .some(.function(name)):
         filtered = tools.filter { $0.function.name == name }
-    case .some(.auto):
-        filtered = tools
-    case nil:
+    case .some(.auto), nil:
         filtered = tools
     }
-    guard !filtered.isEmpty else { return nil }
-    return filtered.map { $0.tokenizerToolSpec() }
+    return filtered.isEmpty ? nil : filtered
 }
 
-/// The `additionalContext` a generation request's thinking preference maps to,
-/// or `nil` when nothing should be injected and the model's chat template keeps
-/// its protocol default.
+/// The `additionalContext` a generation request's thinking preference and
+/// reasoning effort map to, or `nil` when nothing should be injected and the
+/// model's chat template keeps its protocol default.
 ///
 /// A protocol that declares no ``ReasoningConfig/budgetTransition`` cannot
 /// start from a closed reasoning span: Qwen4 answers a prompt whose generation
@@ -144,15 +162,21 @@ public func makeTokenizerTools(
 /// true)`, so instead of forcing thinking off, leave the flag unset and let
 /// the template default apply. Explicit enable requests are always forwarded;
 /// an explicit disable is only forwarded when the protocol can honor it.
+/// A non-empty `reasoningEffort` is forwarded verbatim so each template
+/// validates its own accepted values (e.g. Qwen4's `"low"`).
 public func thinkingTemplateContext(
     thinking: ThinkingPreference?,
-    reasoningConfig: ReasoningConfig?
+    reasoningConfig: ReasoningConfig?,
+    reasoningEffort: String? = nil
 ) -> [String: any Sendable]? {
-    guard let thinking else { return nil }
-    if thinking == .disabled, reasoningConfig?.budgetTransition == nil {
-        return nil
+    var context: [String: any Sendable] = [:]
+    if let thinking, thinking != .disabled || reasoningConfig?.budgetTransition != nil {
+        context["enable_thinking"] = thinking.isEnabled
     }
-    return ["enable_thinking": thinking.isEnabled]
+    if let reasoningEffort, !reasoningEffort.isEmpty {
+        context["reasoning_effort"] = reasoningEffort
+    }
+    return context.isEmpty ? nil : context
 }
 
 public func effectiveStopSequences(

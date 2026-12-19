@@ -261,6 +261,24 @@ struct MLXServiceTests {
         #expect(generation?.thinkingBudgetTokens == 96)
     }
 
+    @Test("completeChat propagates reasoning_effort into runtime generation parameters")
+    func completeChatPropagatesReasoningEffort() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime()
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        _ = try await service.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            reasoningEffort: "low"
+        ))
+
+        let generation = await runtime.lastGeneration
+        #expect(generation?.reasoningEffort == "low")
+    }
+
     @Test("draftStrategy is propagated from request when draft_strategy=mtp")
     func draftStrategyMTPPropagated() async throws {
         let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3_5","mtp_num_hidden_layers":1}"#)

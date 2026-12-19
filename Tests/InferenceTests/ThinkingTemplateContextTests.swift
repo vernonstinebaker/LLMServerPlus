@@ -1,4 +1,5 @@
 @testable import Inference
+import Jinja
 import LLMServerModels
 import MLXLMCommon
 import Testing
@@ -32,6 +33,79 @@ struct ThinkingTemplateContextTests {
         // template flag stays at its default instead.
         #expect(thinkingTemplateContext(thinking: .disabled, reasoningConfig: tagged) == nil)
         #expect(thinkingTemplateContext(thinking: .disabled, reasoningConfig: nil) == nil)
+    }
+
+    @Test("reasoning_effort forwards without injecting enable_thinking false for Qwen4")
+    func reasoningEffortForwardsSafely() {
+        let taggedDisabled = thinkingTemplateContext(
+            thinking: .disabled,
+            reasoningConfig: tagged,
+            reasoningEffort: "low"
+        )
+        #expect(taggedDisabled?["reasoning_effort"] as? String == "low")
+        #expect(taggedDisabled?["enable_thinking"] == nil)
+
+        let taggedAbsent = thinkingTemplateContext(
+            thinking: nil,
+            reasoningConfig: tagged,
+            reasoningEffort: "low"
+        )
+        #expect(taggedAbsent?["reasoning_effort"] as? String == "low")
+        #expect(taggedAbsent?["enable_thinking"] == nil)
+
+        let taggedEnabled = thinkingTemplateContext(
+            thinking: .enabled,
+            reasoningConfig: tagged,
+            reasoningEffort: "low"
+        )
+        #expect(taggedEnabled?["enable_thinking"] as? Bool == true)
+        #expect(taggedEnabled?["reasoning_effort"] as? String == "low")
+
+        let qwen35Disabled = thinkingTemplateContext(
+            thinking: .disabled,
+            reasoningConfig: qwen35,
+            reasoningEffort: "low"
+        )
+        #expect(qwen35Disabled?["enable_thinking"] as? Bool == false)
+        #expect(qwen35Disabled?["reasoning_effort"] as? String == "low")
+
+        #expect(thinkingTemplateContext(thinking: nil, reasoningConfig: tagged, reasoningEffort: "") == nil)
+        #expect(thinkingTemplateContext(thinking: .disabled, reasoningConfig: tagged, reasoningEffort: "") == nil)
+    }
+
+    @Test("reasoning_effort renders Qwen4 low effort with an open think span")
+    func reasoningEffortRendersQwen4TemplateSnippet() throws {
+        let snippet = """
+        {%- set enable_thinking = enable_thinking | default(none) -%}
+        {%- set reasoning_effort = reasoning_effort | default(none) -%}
+        {%- if reasoning_effort is not none and reasoning_effort not in ('xhigh', 'high', 'low', 'off') -%}
+            {{- raise_exception('Unexpected reasoning effort') -}}
+        {%- endif -%}
+        {%- if enable_thinking is none -%}
+            {%- set effort = reasoning_effort if reasoning_effort is not none else 'high' -%}
+        {%- elif enable_thinking -%}
+            {%- if reasoning_effort == 'off' -%}
+                {{- raise_exception('Conflicting thinking settings') -}}
+            {%- endif -%}
+            {%- set effort = reasoning_effort if reasoning_effort is not none else 'high' -%}
+        {%- else -%}
+            {%- if reasoning_effort is not none and reasoning_effort != 'off' -%}
+                {{- raise_exception('Conflicting thinking settings') -}}
+            {%- endif -%}
+            {%- set effort = 'off' -%}
+        {%- endif -%}
+        {{- 'Reasoning effort is set to ' + effort + '.<think>' -}}
+        {%- if effort == 'off' -%}{{- '</think>' -}}{%- endif -%}
+        """
+        let template = try Template(snippet)
+        let context = try #require(thinkingTemplateContext(
+            thinking: .disabled,
+            reasoningConfig: tagged,
+            reasoningEffort: "low"
+        ))
+        let jinjaContext = try context.mapValues { try Value(any: $0) }
+        let rendered = try template.render(jinjaContext)
+        #expect(rendered == "Reasoning effort is set to low.<think>")
     }
 
     @Test("The tuned KV limit is cleared and direct generation is used for Qwen4 only")

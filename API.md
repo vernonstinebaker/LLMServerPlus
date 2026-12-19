@@ -357,6 +357,13 @@ Decode-only throughput (median tok/s after TTFT) is measured with `Scripts/bench
 
 Local chat requests may set `"thinking_budget": <token count>` to cap model-selected reasoning tokens. Protocol tokens that enter or leave a thinking span are not charged to the budget. The overall `max_tokens` limit must still leave room for the forced protocol transition and at least one answer token. Models whose reasoning protocol does not declare a safe budget transition reject the request rather than guessing a close sequence.
 
+#### Reasoning effort (`reasoning_effort`)
+
+Chat requests to `/v1/chat/completions` may set `"reasoning_effort": "<level>"` (for example `"low"`, `"medium"`, `"high"`, `"xhigh"`, `"off"`, or `"none"`).
+
+- **Local models:** A non-empty `reasoning_effort` is forwarded verbatim into the chat template's `additionalContext` so each model template validates its own supported values (for example, Qwen4 accepts `"xhigh"`, `"high"`, `"low"`, and `"off"`, defaulting to `"high"`). For reasoning protocols that do not declare a `budgetTransition` (such as Qwen4's tagged `<think>` protocol), omitting `include_reasoning` does not inject `enable_thinking: false`, so `"reasoning_effort": "low"` shortens reasoning while keeping `<think>` open.
+- **Remote providers:** When set, `reasoning_effort` is preserved in the forwarded OpenAI-compatible request payload; when omitted, the field is not emitted.
+
 #### Video inputs (`video_url`)
 
 Multipart `messages[].content` parts may include `"type": "video_url"` with a `video_url.url` string, alongside the existing `"image_url"` parts. Local VLM requests map those URLs into vMLX `UserInput` video containers.
@@ -573,7 +580,12 @@ Supported dialect detection and recovery live in the model runtime
 (`ToolCallFormat`: json, lfm2, xml_function, qwen3_5, glm4, gemma, gemma4,
 kimi_k2, minimax_m2, atem, mistral, llama3, gpt_oss). Clients that want tool
 execution must still send the request `tools` array; a model that emits tool
-syntax during a no-tools request streams it as ordinary content.
+syntax during a no-tools request streams it as ordinary content. Tool
+parameter schemas are supplied to the runtime's parser and argument normalizer
+as native JSON schema dictionaries (separately from Jinja template rendering)
+so XML and text-encoded dialects (including `xml_function` on Qwen4 MoE)
+coerce declared `integer`, `number`, `boolean`, `array`, and `object`
+parameters to native JSON types in `tool_calls[].function.arguments`.
 
 `maxPromptTokens`: Optional admission bound for local chat requests (default `null` = unlimited). When set, a request whose rendered prompt exceeds this many token count is rejected with **413 Payload Too Large** after the chat template is applied but before prefill begins. The error body names both the actual token count and the limit. Applies to the local MLX inference path; proxied remote providers are unaffected.
 

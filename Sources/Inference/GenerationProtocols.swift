@@ -142,12 +142,20 @@ extension OpenAIModels.ToolChoice {
 
 extension OpenAIModels.ToolDefinition {
     func tokenizerToolSpec() -> [String: any Sendable] {
+        toolSpec(parameters: function.parameters?.toJinjaValue())
+    }
+
+    func toolSchemaSpec(nullAsOptional: Bool = false) -> [String: any Sendable] {
+        toolSpec(parameters: function.parameters?.toSendableValue(nullAsOptional: nullAsOptional))
+    }
+
+    private func toolSpec(parameters: (any Sendable)?) -> [String: any Sendable] {
         var functionSpec: [String: any Sendable] = ["name": function.name]
         if let description = function.description {
             functionSpec["description"] = description
         }
-        if let parameters = function.parameters {
-            functionSpec["parameters"] = parameters.toJinjaValue()
+        if let parameters {
+            functionSpec["parameters"] = parameters
         }
         return ["type": type, "function": functionSpec]
     }
@@ -185,6 +193,26 @@ extension JSONValue {
             .object(o.reduce(into: OrderedDictionary<String, Jinja.Value>()) { dict, pair in
                 dict[pair.key] = pair.value.toJinjaValue()
             })
+        }
+    }
+
+    func toSendableValue(nullAsOptional: Bool = false) -> any Sendable {
+        switch self {
+        case .null:
+            if nullAsOptional {
+                return (any Sendable)?.none
+            }
+            return NSNull()
+        case let .bool(b):
+            return b
+        case let .number(n):
+            return Int(exactly: n) ?? n
+        case let .string(s):
+            return s
+        case let .array(a):
+            return a.map { $0.toSendableValue(nullAsOptional: nullAsOptional) }
+        case let .object(o):
+            return o.mapValues { $0.toSendableValue(nullAsOptional: nullAsOptional) }
         }
     }
 }

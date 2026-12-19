@@ -88,6 +88,7 @@ public struct GenerationParameters: Sendable {
     public let topLogprobs: Int?
     public let thinking: ThinkingPreference?
     public let thinkingBudgetTokens: Int?
+    public let reasoningEffort: String?
     public let draftStrategy: DraftStrategy?
     public let draftStrategyFromProfile: Bool
 
@@ -111,6 +112,7 @@ public struct GenerationParameters: Sendable {
         topLogprobs: Int? = nil,
         thinking: ThinkingPreference? = nil,
         thinkingBudgetTokens: Int? = nil,
+        reasoningEffort: String? = nil,
         draftStrategy: DraftStrategy? = nil,
         draftStrategyFromProfile: Bool = false
     ) {
@@ -133,6 +135,7 @@ public struct GenerationParameters: Sendable {
         self.topLogprobs = topLogprobs
         self.thinking = thinking
         self.thinkingBudgetTokens = thinkingBudgetTokens
+        self.reasoningEffort = reasoningEffort
         self.draftStrategy = draftStrategy
         self.draftStrategyFromProfile = draftStrategyFromProfile
     }
@@ -161,6 +164,7 @@ public struct GenerationParameters: Sendable {
             topLogprobs: topLogprobs,
             thinking: thinking,
             thinkingBudgetTokens: thinkingBudgetTokens,
+            reasoningEffort: reasoningEffort,
             draftStrategy: draftStrategy,
             draftStrategyFromProfile: draftStrategyFromProfile
         )

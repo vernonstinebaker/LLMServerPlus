@@ -145,6 +145,7 @@ extension MLXService {
             topLogprobs: request.topLogprobs,
             thinking: request.includeReasoning.map(ThinkingPreference.init) ?? .disabled,
             thinkingBudgetTokens: request.thinkingBudget,
+            reasoningEffort: request.reasoningEffort,
             draftStrategy: resolution.strategy,
             draftStrategyFromProfile: resolution.strategy != nil
                 && request.draftStrategy == nil

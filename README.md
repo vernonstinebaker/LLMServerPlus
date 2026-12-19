@@ -40,6 +40,8 @@ LLMServerPlus automatically handles certain model format differences:
 
 **Muse Glimmer and Nemotron Lightning**: `mlx-community/Muse-Glimmer-30B-4bit` and `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` have both completed live local generation. Muse Glimmer is detected as a VLM and its Onyx/ATEM protocol correctly separates framed reasoning and response text in the batch runtime. Nemotron Lightning supports its `layers_block_type` configuration and ignores its unused `mtp.*` prediction head during load.
 
+**Qwen4 MoE**: `mlx-community/Qwen4-35B-A3B-4bit` (`qwen4_moe`) is supported via the direct generation path with native schema-guided XML tool-call parameter coercion (`xml_function` coerces declared integers, booleans, arrays, and objects to native JSON types in `tool_calls[].function.arguments`) and `reasoning_effort` template forwarding (e.g. `"reasoning_effort": "low"` keeps `<think>` open while shortening reasoning).
+
 The server also auto-detects vision models from `processor_config.json` (in addition to the standard `preprocessor_config.json`), which is required for Gemma4 model bundles that ship only the former.
 
 **Prism ternary packs** (e.g. `prism-ml/Ternary-Bonsai-2-27B-mlx-2bit`): registered under `prism_hadamard_qwen35`. Weights carry a Hadamard-rotated basis and require a manifest-driven activation transform at load; the server applies it and refuses to load any pack whose manifest fails fail-safe validation. The pack ships a vision tower but is served through the text path (vision routing requires a future VLM registration pass — Phase 54.6 in `PLAN.md`).

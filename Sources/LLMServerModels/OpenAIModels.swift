@@ -28,6 +28,7 @@ public enum OpenAIModels {
         public let logprobs: Bool?
         public let topLogprobs: Int?
         public let thinkingBudget: Int?
+        public let reasoningEffort: String?
         public let user: String?
         /// Inbound `x-opencode-session`, transport metadata forwarded to
         /// remote providers; deliberately absent from `CodingKeys`.
@@ -54,6 +55,7 @@ public enum OpenAIModels {
             case branchingBudget = "branching_budget"
             case topLogprobs = "top_logprobs"
             case thinkingBudget = "thinking_budget"
+            case reasoningEffort = "reasoning_effort"
         }
 
         public init(from decoder: any Decoder) throws {
@@ -83,6 +85,7 @@ public enum OpenAIModels {
             logprobs = try container.decodeIfPresent(Bool.self, forKey: .logprobs)
             topLogprobs = try container.decodeIfPresent(Int.self, forKey: .topLogprobs)
             thinkingBudget = try container.decodeIfPresent(Int.self, forKey: .thinkingBudget)
+            reasoningEffort = try container.decodeIfPresent(String.self, forKey: .reasoningEffort)
             user = try container.decodeIfPresent(String.self, forKey: .user)
 
             if let stops = try? container.decode([String].self, forKey: .stop) {
@@ -122,6 +125,7 @@ public enum OpenAIModels {
             logprobs: Bool? = nil,
             topLogprobs: Int? = nil,
             thinkingBudget: Int? = nil,
+            reasoningEffort: String? = nil,
             user: String? = nil,
             forwardedSessionID: String? = nil
         ) {
@@ -151,6 +155,7 @@ public enum OpenAIModels {
             self.logprobs = logprobs
             self.topLogprobs = topLogprobs
             self.thinkingBudget = thinkingBudget
+            self.reasoningEffort = reasoningEffort
             self.user = user
             self.forwardedSessionID = forwardedSessionID
         }

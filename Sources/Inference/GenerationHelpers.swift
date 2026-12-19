@@ -133,6 +133,28 @@ public func makeTokenizerTools(
     return filtered.map { $0.tokenizerToolSpec() }
 }
 
+/// The `additionalContext` a generation request's thinking preference maps to,
+/// or `nil` when nothing should be injected and the model's chat template keeps
+/// its protocol default.
+///
+/// A protocol that declares no ``ReasoningConfig/budgetTransition`` cannot
+/// start from a closed reasoning span: Qwen4 answers a prompt whose generation
+/// prompt closes `<think>` with immediate EOS and never produces a token. The
+/// fork declares such protocols with `promptStrategy: .templateFlag(defaultOn:
+/// true)`, so instead of forcing thinking off, leave the flag unset and let
+/// the template default apply. Explicit enable requests are always forwarded;
+/// an explicit disable is only forwarded when the protocol can honor it.
+public func thinkingTemplateContext(
+    thinking: ThinkingPreference?,
+    reasoningConfig: ReasoningConfig?
+) -> [String: any Sendable]? {
+    guard let thinking else { return nil }
+    if thinking == .disabled, reasoningConfig?.budgetTransition == nil {
+        return nil
+    }
+    return ["enable_thinking": thinking.isEnabled]
+}
+
 public func effectiveStopSequences(
     _ stopSequences: [String],
     tools: [OpenAIModels.ToolDefinition],

@@ -226,7 +226,35 @@ exits and quarry policy are at the end of this section.
 
 The current local inference dependencies are:
 
-- **Adopted 2026-12-18 (lane advance to upstream `0828ab0`, in place):**
+- **Adopted 2026-12-19 (lane advance to upstream `dd9d655`, in place; Qwen4 MoE #870):**
+  - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`326c1e2`**
+    (`326c1e2d685134e07f810db605d488a72c02148f`) — upstream `dd9d655`
+    (+7 past `0828ab0`: #947, **#870 Qwen4 MoE**, #801, #928, #726, #933,
+    #929) merged onto `55ccfe2`. Conflict-free. mlx-swift stays `0.33.1` and
+    swift-jinja `3.4.0`. Rollback pair: `55ccfe2` + mlx-swift `0.33.1`.
+  - **Why:** #870 registers Qwen4 MoE (`qwen4_moe`, VL + MTP drafter + text)
+    — the on-disk `mlx-community/Qwen4-35B-A3B-4bit` becomes servable.
+    Serving it exposed two app-side issues (both fixed 2026-12-19, see the
+    PLAN diagnosis entry): absent `include_reasoning` must not inject
+    `enable_thinking: false` into protocols that cannot start from a closed
+    span (`thinkingTemplateContext` gates on
+    `ReasoningConfig.budgetTransition == nil`), and the wired-limit-tuned KV
+    capacity must not reach Qwen4 (`newCache` throws `incompatibleCapacity`;
+    `MLXGenerationBackend.isQwen4Model` clears it and routes Qwen4 through
+    the direct path because the BatchEngine's packed decode trips a
+    `Qwen4ExpAttention` assertion). Exit: fork engine tier learns Qwen4.
+  - **Divergence audit 2026-12-19:** conflict-free merge; the fork patch
+    keeps its sizes in the overlapping files (`Evaluate.swift` 30,
+    `KVCache.swift` 109). Upstream still does not register `flint`, still
+    has no batch engine / `CacheCoordinator` / SpecDec tier.
+  - Fork gate green on `326c1e2`: XCTest **1355** (11 skipped, 0 failures);
+    Swift Testing **2147** in 206 suites, 0 issues; the 2 MiniCPM5 CDATA
+    items remain `withKnownIssue` (upstream's documented baseline).
+  - Live gates green: package `swift test` 1358, live
+    `Scripts/xcode-mlx.sh test` 1354/0 on real models with production held
+    down and restored.
+
+- **Adopted 2026-12-18 (lane advance to upstream `0828ab0`, in place; vMLX pin superseded 2026-12-19):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`55ccfe2`**
     (`55ccfe2d9db63a396a89fceffc5627f979d26957`) — upstream `0828ab0`
     (+18 past `191bdfa`: #749, #916, #920, #937, #936, #805, #930, #925,

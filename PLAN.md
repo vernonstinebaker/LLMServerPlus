@@ -21,7 +21,7 @@ The product remains a focused macOS local-model server and management app:
 
 ## Status
 
-Last audited: 2026-12-18 (vMLX lane advanced to `55ccfe2`, all gates and the live gate green, benchmarked with no attributable regression, and the notarized **`2026-12-18` (`6ad3989`)** bundle **deployed to production** — carries the Command Code session header from `4514fc2`, ahead of the 2026-12-23 enforcement). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-18 (`55ccfe2`); swift-jinja last advanced 2026-12-09 (3.4.0).
+Last audited: 2026-12-19 (vMLX lane advanced to `326c1e2` with **#870 Qwen4 MoE merged** — Qwen4 now servable after two app-side fixes, see the diagnosis entry; all gates and the live gate green; the deployed production bundle is **`2026-12-18` (`6ad3989`)** — a new bundle with the Qwen4 fixes awaits the deploy decision). mlx-swift last advanced 2026-12-09 (0.33.1); vMLX last advanced 2026-12-19 (`326c1e2`); swift-jinja last advanced 2026-12-09 (3.4.0).
 
 Upstream re-checked 2026-12-18: lm `main` is contained in the lane (`0828ab0` merged as `55ccfe2`). **mlx core `v0.33.0` released 2026-12-18** — includes #5126 (do not cache input-dependent SDPA padding / gated-delta chunking defaults; the fix Qwen4 decode speed was waiting on) plus Metal small-M GEMV/GEMM and split-SDPA work — but no mlx-swift tag vendors it yet (`0.33.1` still latest; `main` 3 commits past the tag, none a vendor bump). The next mlx-swift tag is the pin-move trigger: two-step resolve for the `traits: []` line, then re-run the concurrent-request benchmark. See the dated log entries.
 
@@ -5640,6 +5640,114 @@ next pin/shim track. The long-term goal is full upstream convergence (see the
 Status section): every capability taken from the vMLX fork moves into
 `ml-explore/mlx-swift` / `ml-explore/mlx-swift-lm` as upstream ships it, and
 the corresponding local divergence is deleted in the same change.
+
+### 2026-12-19 — Qwen4 serving: diagnosis, two app-side root causes, fixes
+
+Status: **executed and verified** (the #870 follow-up from the same day's
+lane advance; deploy pending with the rest of `main`).
+
+**Symptom.** After the pin advance, the on-disk
+`mlx-community/Qwen4-35B-A3B-4bit` listed and "loaded" but every completion
+returned empty: `prompt_tokens` 31 (30 with `include_reasoning`),
+`completion_tokens` 0, `finish_reason: stop` — greedy and sampled, streaming
+and not, across speculation/caching/session settings. Layer-by-layer probes
+(factory loads, `processor.prepare`, `container.generate`, the server's exact
+`generate` call shape, the fork `ChatSession` path) all produced healthy
+output, isolating the failure to server-side request wiring. Two distinct
+causes, plus one hidden by them:
+
+1. **Forced think-close.** `MLXService+Diagnostics` mapped an absent
+   `include_reasoning` to `ThinkingPreference.disabled`, so the backend
+   injected `enable_thinking: false`; Qwen4's template (7 references) closes
+   `<think>` in the generation prompt, and the model answers a closed empty
+   span with immediate EOS. Fix: `thinkingTemplateContext` in
+   `GenerationHelpers` — a disable is only injected when the model's
+   `ReasoningConfig` **declares a budget transition** (the fork's own marker
+   for "closing the span is safe": `qwen35` declares `.immediate`, Qwen4's
+   `tagged` deliberately does not — "without claiming that a hard-budget
+   transition is safe"). Absent preference → inject nothing (template
+   default, `defaultOn: true`); explicit enable always forwards; explicit
+   disable forwards only on transition-declaring protocols.
+2. **Tuned KV capacity.** `RuntimeConfig.tunedCacheLimits` derives
+   `maxKVSize` 16384 from the 40 GB wired band and passes it on every
+   request; Qwen4's `Qwen4ExpModelInner.newCache` **throws
+   `incompatibleCapacity` for any bounded KV cache** ("the QSA indexer needs
+   every past key"). Fix: `MLXGenerationBackend.isQwen4Model` clears the
+   tuned limit for `qwen4*` model names — same carve-out class as the
+   existing gemma-4 compiled-decode exception in the same function.
+3. **BatchEngine packed decode.** With both fixes in, the direct path works
+   but the default BatchEngine route still produced nothing — and a Debug
+   build **crashed** with an `EXC_BREAKPOINT` assertion trap in
+   `Qwen4ExpAttention.callAsFunction` driven from `BatchEngine.decodePacked`
+   (crash report `llmserverplus-2026-12-19-121145.ips`; the Release archive
+   strips the assertion, which is why the failure was silent). Fix: route
+   Qwen4 through `generateDirect` — carried sessions are unaffected (the
+   `ChatSession` path was probed healthy).
+
+**Verification** (debug server, production-like single slot): Qwen4
+non-streaming "OK" (22 tokens), reasoning surfaced with correct math
+(391) under `include_reasoning`, streaming counts, two-turn carried session
+(turn 1 "Received."; turn 2 spent its budget reasoning without answering —
+model verbosity, same class as the Inkling recall note), Inkling and
+Qwen3.8+MTP regressions pass.
+
+**Tests:** `ThinkingTemplateContextTests` (4 cases: absent/enable/disable on
+transition-declaring and non-declaring protocols; the `isQwen4Model` carve
+out). Gates: package build 0 errors, `swift test` **1358** passing,
+swiftlint 0, swiftformat 0, periphery 0. Live gate
+(`Scripts/xcode-mlx.sh test`): 1354 tests, 0 failures, production held down
+and restored (see the 2026-12-19 watch entry's gate paragraph).
+
+**Exit conditions:** drop `isQwen4Model`'s two carve-outs when the fork's
+engine tier supports Qwen4 (batch packed decode + cache planning that
+tolerates an unbounded-hybrid cache), and reconsider the
+`thinkingTemplateContext` guard if the fork exposes "bounded KV
+unsupported" / "closed-span prompting unsupported" as model capabilities.
+Upstream-visible: the BatchEngine Qwen4 crash is upstream-shaped
+(`ml-explore` code) — a candidate upstream issue, subject to the user's
+PR policy.
+
+### 2026-12-19 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7);
+the Dec 18 18:00 and Dec 19 06:00 slots were also missed.
+
+- **#870 Qwen4 MoE MERGED** (2026-12-18 21:23 UTC, merged by davidkoski as
+  `3e079583`). The author had updated the branch after the re-review
+  (`e8f14d6` → `ee63b09`: the fusion-state lock David Koski asked for, config
+  refusals, expert-index validation, file-backed input tables, n-gram table
+  exposure, Flash-Next images through the Qwen4 MoE model). Registered as a
+  VLM (`Qwen4MoE`) with an MTP drafter (`Qwen4MoEMTPDraftModel`), plus a text
+  registration (`qwen4_moe` → `Qwen4ExpModel`) — the on-disk
+  `mlx-community/Qwen4-35B-A3B-4bit` becomes servable, and serving it needed
+  the two app-side fixes recorded in the same-day diagnosis entry.
+- **`ml-explore/mlx-swift-lm` `main` moved `0828ab0` → `dd9d655` (+7, all
+  2026-12-18). New baseline: `dd9d655`.** Besides #870: #801 (ChatSession
+  cache move-out/back), #928 (checkpoint a long user turn), #726 (Gemma 4
+  fusion sharing + drafter head matrix), #933 (LFM3 tool-call tests), #929
+  (ModernBERT), #947 (GLiDE-0.4B). All merged onto the lane in the same-day
+  advance (`326c1e2`) — conflict-free, as the trial merge predicted. The
+  upstream nightly has not yet run on `dd9d655`; our empty-output find above
+  is a candidate upstream issue.
+- **Lane advanced in place:** `55ccfe2` → `326c1e2`
+  (`326c1e2d685134e07f810db605d488a72c02148f`); app pin bumped to it
+  (`f44819c`). Fork gate: XCTest **1355** (11 skipped, 0 failures — +63 new
+  Qwen4MoE/LFM3/ModernBERT tests), Swift Testing **2147** in 206 suites with
+  the 2 known MiniCPM5 issues. App gates: build 0 errors, `swift test`
+  1358, lint/format/dead-code 0; live gate 1354/0. Rollback pair:
+  `55ccfe2` + mlx-swift `0.33.1`.
+- **mlx-swift unchanged:** `main` still `7dae910` (3 commits past the
+  0.33.1 tag, none a vendor bump) — mlx core `v0.33.0` (released Dec 18,
+  includes #5126) is still not vendored by any tag; the next mlx-swift tag
+  remains the pin-move trigger. lm release still `3.33.0`.
+- **Watched PRs:** #819 (the other queued lane-advance trigger) OPEN at
+  `4c9241a`; #906 moved (`1725339`, 2026-12-18); #903 `69f53fd`; #934
+  `e5ba207` (2026-12-19); #931 DIRTY `ea4d610`; #607 DIRTY; batching
+  #775/#776/#777/#785 unchanged. Merged since the last watch and dropped:
+  #801, #928, #908 (Dec 17), #923, #888, #936, #930, #924, #925, #926, #918,
+  #920, #921, #938, #805, #806.
+- Nightly integration tests: last run 2026-12-18 on `0828ab0` — success
+  (the Dec 16 failure remains a one-off). CI on `dd9d655` green.
 
 ### 2026-12-18 — deployment: bundle `2026-12-18` (`6ad3989`)
 

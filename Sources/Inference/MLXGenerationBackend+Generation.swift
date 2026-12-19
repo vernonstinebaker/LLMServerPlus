@@ -70,9 +70,11 @@ extension MLXGenerationBackend {
             tools: request.tools,
             toolCallFormat: entry.container.configuration.toolCallFormat
         )
-        let thinkingContext: [String: any Sendable]? = request.generation.thinking.map {
-            ["enable_thinking": $0.isEnabled]
-        }
+        let reasoningConfig = await entry.container.configuration.reasoningConfig
+        let thinkingContext: [String: any Sendable]? = thinkingTemplateContext(
+            thinking: request.generation.thinking,
+            reasoningConfig: reasoningConfig
+        )
         let resolvedParameters = await resolveGenerationParameters(
             request.generation,
             messages: request.messages,
@@ -133,7 +135,10 @@ extension MLXGenerationBackend {
         if let carriedStream = await tryCarriedSessionStream(prepared: prepared, genParams: genParams) {
             return carriedStream
         }
-        if !prepared.request.tools.isEmpty || generation.draftStrategy != nil {
+        if
+            !prepared.request.tools.isEmpty || generation.draftStrategy != nil
+            || Self.isQwen4Model(modelName: prepared.request.modelName)
+        {
             return try await generateDirect(directInputs)
         }
 
@@ -178,7 +183,26 @@ extension MLXGenerationBackend {
         if prepared.request.modelName.lowercased().contains("gemma-4") || configName.lowercased().contains("gemma-4") {
             genParams.enableCompiledBatchDecode = false
         }
+        // Qwen4's QSA indexer needs every past key: the fork refuses a bounded
+        // KV cache for it (Qwen4ExpModelInner.newCache throws
+        // incompatibleCapacity), so the wired-limit-tuned capacity must not
+        // reach this model. Same class of carve-out as gemma-4 above; exit
+        // when the fork exposes "bounded KV unsupported" as a model
+        // capability instead of a generate-time throw.
+        if Self.isQwen4Model(modelName: prepared.request.modelName) {
+            genParams.maxKVSize = nil
+        }
         return genParams
+    }
+
+    /// Qwen4 carries two server-side incompatibilities with the batch tier:
+    /// its `newCache` rejects a bounded KV cache (see above), and the
+    /// BatchEngine's packed decode trips an assertion inside
+    /// `Qwen4ExpAttention` (silently producing no tokens on a Release build).
+    /// Both carve-outs exit when the fork's engine tier learns Qwen4's hybrid
+    /// cache.
+    static func isQwen4Model(modelName: String) -> Bool {
+        modelName.lowercased().contains("qwen4")
     }
 
     private func tryCarriedSessionStream(

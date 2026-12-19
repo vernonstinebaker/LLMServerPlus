@@ -48,9 +48,11 @@ BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 # absorbed in the v0.9.6 lane; live-load verified before matrix inclusion).
 # Library slim-down 2026-12-04: removed on-disk (host model management,
 # not compatibility): Phi-4-mini, Phi-4-reasoning-plus, LFM2.5-24B,
-# gemma-4-12B/31b/e4b, flint-int4. Matrix is 8 models until the library
-# grows again. Qwen4-35B-A3B-4bit is on disk but unservable (qwen4_moe
-# has no Swift port yet).
+# gemma-4-12B/31b/e4b, flint-int4. Matrix grew to 10 models on 2026-12-19:
+# joaoalvarenga/Muse-Glimmer-1.5-30B-5bit-mlx (muse_glimmer) and
+# mlx-community/Qwen4-35B-A3B-4bit (qwen4_moe, upstream #870). Qwen4 serving
+# requires >= f44819c (pin 326c1e2 + the thinking-flag/KV-carve-out/
+# direct-route fixes); older binaries return empty completions for it.
 # Removed from disk 2026-12-04 (never in LOCAL_MODELS; DFlash 2 unsupported):
 # mlx-community/Qwen3.8-27B-DFlash2-4bit, -b4, -badlayer,
 # z-lab/Qwen3.8-27B-DFlash2, arbora-anon/arbora-qwen3.8-27b-drafter.

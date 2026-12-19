@@ -22,7 +22,7 @@ let package = Package(
             traits: []
         ),
         .package(
-            url: "https://github.com/vernonstinebaker/vmlx-swift-lm.git",
+            url: "https://github.com/vernonstinebaker/mlx-swift-lm.git",
             revision: "326c1e2d685134e07f810db605d488a72c02148f"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
@@ -47,11 +47,11 @@ let package = Package(
             dependencies: [
                 "LLMServerModels",
                 .product(name: "MLX", package: "mlx-swift"),
-                .product(name: "MLXLLM", package: "vmlx-swift-lm"),
-                .product(name: "MLXVLM", package: "vmlx-swift-lm"),
-                .product(name: "MLXLMCommon", package: "vmlx-swift-lm"),
-                .product(name: "MLXEmbedders", package: "vmlx-swift-lm"),
-                .product(name: "MLXHuggingFace", package: "vmlx-swift-lm"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXVLM", package: "mlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "MLXEmbedders", package: "mlx-swift-lm"),
+                .product(name: "MLXHuggingFace", package: "mlx-swift-lm"),
                 .product(name: "HuggingFace", package: "swift-huggingface"),
                 .product(name: "Tokenizers", package: "swift-transformers"),
                 .product(name: "Jinja", package: "swift-jinja")
@@ -130,10 +130,10 @@ let package = Package(
                 "LLMServerModels",
                 .product(name: "MLX", package: "mlx-swift"),
                 .product(name: "MLXNN", package: "mlx-swift"),
-                .product(name: "MLXLMCommon", package: "vmlx-swift-lm"),
-                .product(name: "MLXLLM", package: "vmlx-swift-lm"),
-                .product(name: "MLXHuggingFace", package: "vmlx-swift-lm"),
-                .product(name: "MLXEmbedders", package: "vmlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXHuggingFace", package: "mlx-swift-lm"),
+                .product(name: "MLXEmbedders", package: "mlx-swift-lm"),
                 .product(name: "Tokenizers", package: "swift-transformers")
             ],
             path: "Tests/InferenceTests"

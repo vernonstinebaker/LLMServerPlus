@@ -213,7 +213,7 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
 for the local-inference stack is a `Package.swift` that depends only on the
 official `ml-explore` projects — `mlx-swift` (vendoring MLX core/Cmlx),
 `mlx-swift-lm` (the Swift port of `mlx-lm`), and their transitive deps — with
-no `vernonstinebaker/vmlx-swift-lm` fork line at all. The fork is a temporary
+no fork line at all. The fork is a temporary
 vehicle for capabilities upstream has not shipped yet (BatchEngine, prefix
 CacheCoordinator, SpecDec/DFlash/DDTree, Flint registration, reasoning spans,
 tool-call dialect shims). **On every upstream release, re-audit each kept
@@ -430,7 +430,11 @@ The previous local inference dependencies were:
   traits, so `traits: []` on this pin is the SwiftPM fatalError (same
   trap as the vMLX line below). Re-evaluate the opt-out at the next pin
   advance past 0.33.0.
-- vMLX: `vernonstinebaker/vmlx-swift-lm`
+- vMLX: `vernonstinebaker/mlx-swift-lm` (2026-12-19: the dependency moved
+  from the detached `vernonstinebaker/vmlx-swift-lm` fork — its parent
+  network died with the osaurus repo — to a true fork of
+  `ml-explore/mlx-swift-lm`; Package.swift identity `vmlx-swift-lm` →
+  `mlx-swift-lm`)
   `ca5ea68b05d58425a5e2f441a812718c375425cf` on pin-lane branch
   **`llmserverplus/mlx-swift-0.33.0`** (advanced 2026-12-05; history:
   `b626ef60` = upstream `c8dabc6` merge 2026-11-06, `a23dac4` =

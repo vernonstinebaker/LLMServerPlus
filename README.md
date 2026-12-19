@@ -106,7 +106,7 @@ sudo xcodebuild -runFirstLaunch
 
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
 **0.33.1**, pinned at revision `4838dd67987ffb10bfa75005cdf5f8766171d3e8`,
-with `vernonstinebaker/vmlx-swift-lm` revision
+with `vernonstinebaker/mlx-swift-lm` revision
 `55ccfe2d9db63a396a89fceffc5627f979d26957` on
 **`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `0828ab0`,
 plus the app's batching, cache-coordination, speculative-decoding, and Flint

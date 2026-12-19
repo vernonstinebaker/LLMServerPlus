@@ -39,7 +39,9 @@ this file.
 stack is to migrate entirely to the official `ml-explore` upstream —
 `mlx-swift` (which vendors MLX core/Cmlx) and `mlx-swift-lm`, the Swift port
 of `mlx-lm` — as those projects gain the capabilities this app currently takes
-from the vMLX fork. The fork (`vernonstinebaker/vmlx-swift-lm`) is a temporary
+from the vMLX fork. The fork (`vernonstinebaker/mlx-swift-lm` since the 2026-12-19 URL
+migration; formerly the detached `vernonstinebaker/vmlx-swift-lm`) is a
+temporary
 bridge, not an asset: every fork-side capability carries an exit condition,
 every upstream release is re-audited (Phase 48 / 55 / 56 pattern), local
 divergences are deleted as soon as upstream covers them (prove coverage with a
@@ -56,7 +58,7 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
   (2026-12-07). The app's direct dependency sets `traits: []`, omitting the
   unused JACCL/Thunderbolt-5 RDMA backend now that the tag declares the trait
   and upstream lm #891 makes it opt-in.
-- vMLX: `vernonstinebaker/vmlx-swift-lm`
+- vMLX: `vernonstinebaker/mlx-swift-lm`
   `55ccfe2d9db63a396a89fceffc5627f979d26957` on pin-lane branch
   **`llmserverplus/mlx-swift-0.33.1`** — upstream `0828ab0` (through #856)
   merged in place onto `7e0732e` (which carried upstream `191bdfa` onto

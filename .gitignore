@@ -31,3 +31,4 @@ Xcode/ReleaseSigning.local.xcconfig
 __pycache__/
 .ruff_cache/
 *.pyc
+.swift-test-lock/

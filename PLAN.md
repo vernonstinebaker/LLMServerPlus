@@ -5767,8 +5767,15 @@ the standing warning and rebased onto `lmupstream/main` (`dd9d655`):
   0 failures) + Swift Testing 2119 in 197 suites; doctrine: XCTest 1351 +
   Swift Testing 2121, both with only the 2 known MiniCPM5 issues. Branches
   force-pushed to the GitHub fork (`fa42a5f3`, `c133603f`). PR
-  descriptions drafted; **submission is the user's action** (upstream
-  rules bar agent-opened PRs).
+  descriptions drafted. **Submitted 2026-12-19 by the user:**
+  `ml-explore/mlx-swift-lm#952` (closing-stop-strings) and `#953`
+  (reasoning-span-doctrine) — both OPEN, MERGEABLE, correct diffs
+  (+22/−1 in 2 files; +411/−19 in 7 files). Submitted from a fresh true
+  fork `vernonstinebaker/mlx-swift-lm` — the old
+  `vernonstinebaker/vmlx-swift-lm` has `isFork: true, parent: None`
+  (network detached when the osaurus parent went away), so GitHub
+  rejected PR heads from it. Watching CI (first-time-contributor
+  workflow runs may need maintainer approval) and review activity.
 
 ### 2026-12-19 — upstream watch (manual; automation dormant)
 

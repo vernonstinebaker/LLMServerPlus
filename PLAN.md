@@ -98,6 +98,15 @@ Production vs HEAD:
   config** ("OK", 22 tokens), Muse Glimmer 1.5 "OK" (106), Inkling and
   Qwen3.8+MTP pass, 16 models listed, models unloaded after (production
   idle).
+- **Old detached fork `vernonstinebaker/vmlx-swift-lm` deleted 2026-12-19**
+  (user request). Nothing depended on it by deletion time: all 42 refs
+  (lane, dflash2-foundation, archive tags, version tags, upstream-pr
+  branches) verified present on the new true fork
+  `vernonstinebaker/mlx-swift-lm` first, `Package.swift`/`Package.resolved`
+  repointed (resolved revision unchanged: `326c1e2`), the fork checkout's
+  `origin` remote repointed, and PRs #952/#953 already read their heads
+  from the new fork. Local checkout at `Programming/Swift/vmlx-swift-lm`
+  retains every ref locally as well.
 - **Old rollback bundles removed 2026-12-19** (user request): `.bak-2026-12-10`,
   `.bak-2026-12-12`, `.bak-2026-12-14`, `.bak-v0.9.10` deleted; `.bak-2026-12-18`
   (`6ad3989`, the most recent rollback) retained. Every removed bundle maps to

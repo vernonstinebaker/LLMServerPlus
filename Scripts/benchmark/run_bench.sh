@@ -65,7 +65,7 @@ BENCH="${ROOT_DIR}/Scripts/benchmark/benchmark_models.py"
 # mlx-community/Qwen3-4B-Instruct-2507-4bit,
 # z-lab/Qwen3.6-27B-DFlash (unwired official sidecar for Qwen3.6-27B-4bit;
 # the 4-bit target remains). The empty z-lab/ parent was removed.
-LOCAL_MODELS="lmstudio-community/GLM-4.7-Flash-MLX-6bit,mlx-community/Inkling-2-Mini-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.6-35B-A3B-4bit,mlx-community/Qwen3.8-27B-4bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit,prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit"
+LOCAL_MODELS="joaoalvarenga/Muse-Glimmer-1.5-30B-5bit-mlx,lmstudio-community/GLM-4.7-Flash-MLX-6bit,mlx-community/Inkling-2-Mini-4bit,mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit,mlx-community/Qwen3.6-27B-4bit,mlx-community/Qwen3.6-35B-A3B-4bit,mlx-community/Qwen3.8-27B-4bit,mlx-community/Qwen4-35B-A3B-4bit,prism-ml/Ternary-Bonsai-2-9B-mlx-2bit,prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit"
 REMOTE_MODELS="MiniMax/MiniMax-M3,z.AI/glm-5.2,DeepSeek/deepseek-v4-flash,OpenCode Go/qwen3.8-max,OpenCode Go/kimi-k3"
 
 if [[ $# -gt 0 ]]; then

@@ -5795,6 +5795,13 @@ the standing warning and rebased onto `lmupstream/main` (`dd9d655`):
   (network detached when the osaurus parent went away), so GitHub
   rejected PR heads from it. Watching CI (first-time-contributor
   workflow runs may need maintainer approval) and review activity.
+- **CI lint fixup:** #953's first `Build and Test` run failed lint —
+  upstream's pre-commit `swift-format` hook reflows single-line closures and
+  flags a missing trailing newline. Fixed by running the repo's own
+  `swift-format` (Xcode toolchain) over the touched files and pushing
+  (`2cd125c0`); #952's branch verified already clean. `mac_build_and_test`
+  on both PRs sits at `action_required` — the workflow-approval gate
+  awaiting a maintainer click.
 
 ### 2026-12-19 — upstream watch (manual; automation dormant)
 

@@ -76,7 +76,30 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 
 Production vs HEAD:
 
-- **Deployed 2026-12-19 (current production):** bundle identity
+- **Deployed 2026-12-20 (current production):** bundle identity
+  **`2026-12-20` (build `d6e52e1`)** at `/Applications/LLMServerPlusUI.app`.
+  Carries the MCP Swift SDK 1.0.0 bump with the initialize-handshake fix
+  (`e80266d`: `Client.Configuration(protocolMode: .handshake)` — the SDK 1.0
+  default `.automatic` mode spends its 10 s `discoveryTimeout` on
+  `server/discover` before falling back to `initialize`, which broke every
+  plain initialize-era server against our 2 s connect timeout) plus the
+  release-script hardening chain (`8e40699` stamp enforcement,
+  `289b0f9` staple-before-DMG ordering, `d6e52e1` zip submission to
+  notarytool). Verified: 1368 package tests / 0 failures, swiftlint 0,
+  swiftformat 0, periphery clean; isolated-5802 smoke of the production
+  config connected all 10 servers (386 tools) in 4.3 s with real tool calls
+  through each transport class; `check_version.sh` green against the fresh
+  archive; installed-vs-archive binary SHA-256 equality; production relaunched
+  with the original flags (`--wired-limit 32768 --expose`) and all 10 MCP
+  servers reconnected with a live tool call green. Rollback:
+  `.bak-2026-12-19`. **DMG pending:** the DMG step of `build_release.sh`
+  failed when the `xcode-notarize` notarytool keychain profile vanished
+  mid-run (worked for the app submission, gone seconds later for the DMG
+  submission; not present in any keychain afterwards). The deployed app
+  itself is fully notarized and stapled (Accepted + validate green); restore
+  the profile with `xcrun notarytool store-credentials xcode-notarize` and
+  re-run `build_release.sh` to regenerate `LLMServerPlusUI-2026-12-20.dmg`.
+- **Deployed 2026-12-19 (superseded 2026-12-20):** bundle identity
   **`2026-12-19` (build `8553235`)** at `/Applications/LLMServerPlusUI.app`.
   The `49f3f0a` archive was deployed first (same day, verified as below);
   the user then built and deployed `8553235`

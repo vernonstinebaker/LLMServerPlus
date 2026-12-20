@@ -43,13 +43,12 @@ extension MCPServiceManager {
             OriginValidator(allowedHosts: allowedHosts, allowedOrigins: origins(for: allowedHosts))
         }
 
-        let pipeline = StandardValidationPipeline(validators: [
+        return StatelessHTTPServerTransport(validators: [
             originValidator,
-            AcceptHeaderValidator(mode: .jsonOnly),
+            AcceptHeaderValidator(mode: .requiresJSON),
             ContentTypeValidator(),
             ProtocolVersionValidator()
         ])
-        return StatelessHTTPServerTransport(validationPipeline: pipeline)
     }
 
     func invokeTool(
@@ -73,7 +72,7 @@ extension MCPServiceManager {
                 group.addTask {
                     try await Task.sleep(for: .milliseconds(timeoutMilliseconds))
                     resultTask.cancel()
-                    try? await client.cancelRequest(requestContext.requestID, reason: "Tool call timed out")
+                    try? await client.cancelRequest(requestContext.id, reason: "Tool call timed out")
                     throw MCPServiceError.toolCallTimeout(name)
                 }
 
@@ -99,11 +98,11 @@ extension MCPServiceManager {
             capabilities: .init(tools: .init(listChanged: true))
         )
 
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             await .init(tools: self.currentToolsForMCP())
         }
 
-        await server.withMethodHandler(CallTool.self) { params in
+        await server.setHandler(for: CallTool.self) { params, _ in
             do {
                 let arguments = params.arguments.map { MCPValueCodec.valueObjectToJSONValue(.object($0)) }
                 let response = try await self.callTool(name: params.name, arguments: arguments)
@@ -111,11 +110,11 @@ extension MCPServiceManager {
                     content: response.content.map(MCPValueCodec.toMCPContent),
                     structuredContent: response.structuredContent.map(MCPValueCodec.jsonValueToMCPValue),
                     isError: response.isError,
-                    _meta: MCPValueCodec.mcpMetadata(from: response.meta)
+                    meta: MCPValueCodec.mcpMetadata(from: response.meta)
                 )
             } catch {
                 return .init(
-                    content: [.text(text: error.localizedDescription, annotations: nil, _meta: nil)],
+                    content: [.text(error.localizedDescription, annotations: nil, meta: nil)],
                     isError: true
                 )
             }
@@ -134,13 +133,13 @@ extension MCPServiceManager {
         toolsByName.values.sorted { $0.prefixedName < $1.prefixedName }.map { tool in
             Tool(
                 name: tool.prefixedName,
-                title: tool.title,
                 description: tool.description,
                 inputSchema: MCPValueCodec.jsonValueToMCPValue(MCPValueCodec.normalizedInputSchema(tool.inputSchema)),
+                title: tool.title,
                 annotations: MCPValueCodec.mcpToolAnnotations(tool.annotations),
                 outputSchema: tool.outputSchema.map(MCPValueCodec.jsonValueToMCPValue),
                 icons: tool.icons?.map(MCPValueCodec.mcpIcon),
-                _meta: MCPValueCodec.mcpMetadata(from: tool.meta)
+                meta: MCPValueCodec.mcpMetadata(from: tool.meta)
             )
         }
     }

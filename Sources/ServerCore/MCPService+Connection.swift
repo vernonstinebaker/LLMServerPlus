@@ -105,8 +105,8 @@ extension MCPServiceManager {
         _ client: Client,
         transport: StdioTransport,
         serverName: String
-    ) async throws -> Initialize.Result {
-        let result = await withTaskGroup(of: Result<Initialize.Result, Error>.self) { group in
+    ) async throws -> Client.ConnectionInfo {
+        let result = await withTaskGroup(of: Result<Client.ConnectionInfo, Error>.self) { group in
             group.addTask {
                 do {
                     return try await .success(client.connect(transport: transport))
@@ -124,7 +124,7 @@ extension MCPServiceManager {
             }
 
             guard let firstResult = await group.next() else {
-                return Result<Initialize.Result, Error>.failure(MCPServiceError.connectionTimeout(serverName))
+                return Result<Client.ConnectionInfo, Error>.failure(MCPServiceError.connectionTimeout(serverName))
             }
             group.cancelAll()
             if case .failure = firstResult {
@@ -138,7 +138,14 @@ extension MCPServiceManager {
     }
 
     private func makeConnection(_ server: MCPServerConfig) async throws -> MCPClientConnection {
-        let client = Client(name: "LLMServerPlus", version: "0.1.0")
+        // Every configured MCP server is initialize-era (2025-11-25); the SDK
+        // 1.0 default `automatic` mode spends `discoveryTimeout` (10 s) waiting
+        // on `server/discover` before falling back to `initialize`.
+        let client = Client(
+            name: "LLMServerPlus",
+            version: "0.1.0",
+            configuration: Client.Configuration(protocolMode: .handshake)
+        )
         switch server.transport {
         case .stdio:
             return try await makeSTDIOConnection(server, client: client)
@@ -195,14 +202,12 @@ extension MCPServiceManager {
 
         let transport = HTTPClientTransport(
             endpoint: url,
-            streaming: true,
-            requestModifier: { request in
-                var request = request
+            opensStandaloneStream: true,
+            requestModifier: { (request: inout URLRequest) in
                 request.setValue(nil, forHTTPHeaderField: "MCP-Protocol-Version")
                 for (header, value) in server.headers {
                     request.setValue(value, forHTTPHeaderField: header)
                 }
-                return request
             }
         )
         _ = try await client.connect(transport: transport)

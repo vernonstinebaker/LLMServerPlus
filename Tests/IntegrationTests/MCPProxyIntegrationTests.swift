@@ -764,7 +764,7 @@ private final actor StubProxyMCPService: MCPService {
         )
         let capturedHasEcho = hasEchoTool
         let capturedHasRich = hasRichTool
-        await server.withMethodHandler(ListTools.self) { _ in
+        await server.setHandler(for: ListTools.self) { _, _ in
             var tools: [Tool] = []
             if capturedHasEcho {
                 tools.append(
@@ -786,10 +786,10 @@ private final actor StubProxyMCPService: MCPService {
             }
             return .init(tools: tools)
         }
-        await server.withMethodHandler(CallTool.self) { params in
+        await server.setHandler(for: CallTool.self) { params, _ in
             if capturedHasEcho, params.name == "echo_stub" {
                 let text = params.arguments?["text"]?.stringValue ?? ""
-                return .init(content: [.text(text: "echo: \(text)", annotations: nil, _meta: nil)])
+                return .init(content: [.text("echo: \(text)")])
             }
 
             if capturedHasRich, params.name == "rich_stub" {
@@ -797,19 +797,19 @@ private final actor StubProxyMCPService: MCPService {
                 return .init(
                     content: [
                         .text(
-                            text: "rich: \(text)",
+                            "rich: \(text)",
                             annotations: nil,
-                            _meta: Metadata(additionalFields: ["contentSource": .string("proxy-fixture")])
+                            meta: Metadata(fields: ["contentSource": .string("proxy-fixture")])
                         ),
                         .resource(
-                            resource: .text(
-                                "resource body",
+                            .init(
                                 uri: "file:///tmp/rich.txt",
+                                body: .text("resource body"),
                                 mimeType: "text/plain",
-                                _meta: Metadata(additionalFields: ["resourceSource": .string("proxy-fixture")])
+                                meta: Metadata(fields: ["resourceSource": .string("proxy-fixture")])
                             ),
                             annotations: nil,
-                            _meta: Metadata(additionalFields: ["wrapperSource": .string("proxy-fixture")])
+                            meta: Metadata(fields: ["wrapperSource": .string("proxy-fixture")])
                         )
                     ],
                     structuredContent: .object([
@@ -817,18 +817,18 @@ private final actor StubProxyMCPService: MCPService {
                         "ok": .bool(true)
                     ]),
                     isError: false,
-                    _meta: Metadata(additionalFields: ["source": .string("proxy-fixture")])
+                    meta: Metadata(fields: ["source": .string("proxy-fixture")])
                 )
             }
 
             return .init(
-                content: [.text(text: "Unknown tool", annotations: nil, _meta: nil)],
+                content: [.text("Unknown tool")],
                 isError: true
             )
         }
         proxyTask = Task.detached(priority: .userInitiated) {
             try? await server.start(transport: transport)
-            await server.waitUntilCompleted()
+            try? await server.waitUntilFinished()
         }
         proxyServer = server
         proxyTransport = transport

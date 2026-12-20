@@ -185,7 +185,7 @@ public final actor MCPServiceManager: MCPService {
             content: result.content.map(MCPValueCodec.fromMCPContent),
             isError: result.isError ?? false,
             structuredContent: result.structuredContent.map(MCPValueCodec.valueObjectToJSONValue),
-            meta: result._meta.map(MCPValueCodec.metadataToJSONValue)
+            meta: result.meta.map(MCPValueCodec.metadataToJSONValue)
         )
     }
 }

@@ -26,7 +26,7 @@ let package = Package(
             revision: "326c1e2d685134e07f810db605d488a72c02148f"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
-        .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "0.12.0"),
+        .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "1.0.0"),
         .package(
             url: "https://github.com/huggingface/swift-transformers",
             from: "1.3.3"

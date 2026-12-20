@@ -111,7 +111,7 @@ extension MCPServiceManager {
                 outputSchema: tool.outputSchema.map(MCPValueCodec.valueObjectToJSONValue),
                 annotations: MCPValueCodec.toolAnnotations(tool.annotations),
                 icons: tool.icons?.map(MCPValueCodec.toolIcon),
-                meta: tool._meta.map(MCPValueCodec.metadataToJSONValue)
+                meta: tool.meta.map(MCPValueCodec.metadataToJSONValue)
             )
         }
 

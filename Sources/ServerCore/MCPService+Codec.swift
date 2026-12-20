@@ -28,76 +28,6 @@ enum MCPValueCodec {
         return .object(obj)
     }
 
-    static func toMCPContent(_ content: MCPCallResponse.Content) -> Tool.Content {
-        let annotations = content.annotations.map(resourceAnnotations)
-        let meta = mcpMetadata(from: content.meta)
-        switch content.type {
-        case "resource":
-            return .resource(
-                resource: .text(content.text ?? "", uri: content.uri ?? "", mimeType: content.mimeType),
-                annotations: annotations,
-                _meta: meta
-            )
-        case "image":
-            return .image(
-                data: content.data ?? "",
-                mimeType: content.mimeType ?? "application/octet-stream",
-                annotations: annotations,
-                _meta: meta
-            )
-        case "audio":
-            return .audio(
-                data: content.data ?? "",
-                mimeType: content.mimeType ?? "application/octet-stream",
-                annotations: annotations,
-                _meta: meta
-            )
-        default:
-            return .text(text: content.text ?? "", annotations: annotations, _meta: meta)
-        }
-    }
-
-    static func fromMCPContent(_ content: Tool.Content) -> MCPCallResponse.Content {
-        switch content {
-        case let .text(text, annotations, meta):
-            return .init(
-                type: "text",
-                text: text,
-                annotations: annotations.flatMap(contentAnnotations),
-                meta: meta.map(metadataToJSONValue)
-            )
-        case let .image(data, mimeType, annotations, meta):
-            return .init(
-                type: "image",
-                mimeType: mimeType,
-                data: data,
-                annotations: annotations.flatMap(contentAnnotations),
-                meta: meta.map(metadataToJSONValue)
-            )
-        case let .audio(data, mimeType, annotations, meta):
-            return .init(
-                type: "audio",
-                mimeType: mimeType,
-                data: data,
-                annotations: annotations.flatMap(contentAnnotations),
-                meta: meta.map(metadataToJSONValue)
-            )
-        case let .resource(resource, annotations, meta):
-            return .init(
-                type: "resource",
-                text: resource.text,
-                mimeType: resource.mimeType,
-                data: resource.blob,
-                uri: resource.uri,
-                annotations: annotations.flatMap(contentAnnotations),
-                meta: meta.map(metadataToJSONValue)
-            )
-        case let .resourceLink(uri, name, title, description, mimeType, _):
-            let text = [title, description, name].compactMap(\.self).joined(separator: " - ")
-            return .init(type: "resource", text: text.isEmpty ? nil : text, mimeType: mimeType, uri: uri)
-        }
-    }
-
     static func toolAnnotations(_ annotations: Tool.Annotations) -> MCPToolDescriptor.Annotations? {
         let mapped = MCPToolDescriptor.Annotations(
             title: annotations.title,
@@ -110,7 +40,7 @@ enum MCPValueCodec {
     }
 
     static func mcpToolAnnotations(_ annotations: MCPToolDescriptor.Annotations?) -> Tool.Annotations {
-        guard let annotations else { return nil }
+        guard let annotations else { return Tool.Annotations() }
         return Tool.Annotations(
             title: annotations.title,
             readOnlyHint: annotations.readOnlyHint,
@@ -145,7 +75,7 @@ enum MCPValueCodec {
         {
             return nil
         }
-        return Metadata(additionalFields: fields)
+        return Metadata(fields: fields)
     }
 
     static func metadataToJSONValue(_ metadata: Metadata) -> JSONValue {
@@ -185,8 +115,6 @@ enum MCPValueCodec {
             .number(double)
         case let .string(string):
             .string(string)
-        case let .data(_, data):
-            .string(data.base64EncodedString())
         case let .array(array):
             .array(array.map(valueObjectToJSONValue))
         case let .object(object):
@@ -194,8 +122,8 @@ enum MCPValueCodec {
         }
     }
 
-    private static func contentAnnotations(
-        _ annotations: Resource.Annotations?
+    static func contentAnnotations(
+        _ annotations: MCP.Annotations?
     ) -> MCPCallResponse.Content.Annotations? {
         guard let annotations else { return nil }
         return .init(
@@ -205,11 +133,11 @@ enum MCPValueCodec {
         )
     }
 
-    private static func resourceAnnotations(
+    static func resourceAnnotations(
         _ annotations: MCPCallResponse.Content.Annotations
-    ) -> Resource.Annotations {
-        Resource.Annotations(
-            audience: annotations.audience?.compactMap(Resource.Annotations.Audience.init(rawValue:)),
+    ) -> MCP.Annotations {
+        MCP.Annotations(
+            audience: annotations.audience?.compactMap(MCP.Role.init(rawValue:)),
             priority: annotations.priority,
             lastModified: annotations.lastModified
         )

@@ -42,19 +42,14 @@ public enum MCPTransportAdapter {
         headers: [String: String],
         request: RouteRequestContext
     ) {
-        switch response {
-        case .accepted:
-            writeJSONResponse(status: .accepted, headers: headers, body: "", includeCORS: false, request: request)
-        case .ok:
-            writeJSONResponse(status: .ok, headers: headers, body: "", includeCORS: false, request: request)
-        case let .data(data, _):
+        let status = HTTPResponseStatus(statusCode: response.statusCode)
+        switch response.body {
+        case .empty:
+            writeJSONResponse(status: status, headers: headers, body: "", includeCORS: false, request: request)
+        case let .data(data):
             let body = String(data: data, encoding: .utf8) ?? ""
-            writeJSONResponse(status: .ok, headers: headers, body: body, includeCORS: false, request: request)
-        case let .error(statusCode, _, _, _):
-            let code = HTTPResponseStatus(statusCode: statusCode)
-            let body = String(data: response.bodyData ?? Data(), encoding: .utf8) ?? ""
-            writeJSONResponse(status: code, headers: headers, body: body, includeCORS: false, request: request)
-        case let .stream(asyncStream, _):
+            writeJSONResponse(status: status, headers: headers, body: body, includeCORS: false, request: request)
+        case let .stream(asyncStream):
             writeStream(asyncStream: asyncStream, headers: headers, ctxBound: request.ctxBound, loop: request.loop)
         }
     }

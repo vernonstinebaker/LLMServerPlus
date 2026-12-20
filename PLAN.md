@@ -92,13 +92,15 @@ Production vs HEAD:
   archive; installed-vs-archive binary SHA-256 equality; production relaunched
   with the original flags (`--wired-limit 32768 --expose`) and all 10 MCP
   servers reconnected with a live tool call green. Rollback:
-  `.bak-2026-12-19`. **DMG pending:** the DMG step of `build_release.sh`
-  failed when the `xcode-notarize` notarytool keychain profile vanished
-  mid-run (worked for the app submission, gone seconds later for the DMG
-  submission; not present in any keychain afterwards). The deployed app
-  itself is fully notarized and stapled (Accepted + validate green); restore
-  the profile with `xcrun notarytool store-credentials xcode-notarize` and
-  re-run `build_release.sh` to regenerate `LLMServerPlusUI-2026-12-20.dmg`.
+  `.bak-2026-12-19`. **DMG completed:** an earlier DMG step hit a transient
+  `xcode-notarize` notarytool keychain-profile lookup failure after the app
+  submission had been Accepted. A clean rebuild from `d6e52e1` completed with
+  both app and DMG notarization Accepted, stapled, and validated. The final
+  `LLMServerPlusUI-2026-12-20.dmg` contains a codesign-clean, stapled app
+  stamped `2026-12-20` / `d6e52e1`; both its binaries were installed and
+  verified byte-identical to the final archive (rebuilds are not
+  bit-reproducible, so the final archive supersedes the earlier installed
+  build of the same commit).
 - **Deployed 2026-12-19 (superseded 2026-12-20):** bundle identity
   **`2026-12-19` (build `8553235`)** at `/Applications/LLMServerPlusUI.app`.
   The `49f3f0a` archive was deployed first (same day, verified as below);

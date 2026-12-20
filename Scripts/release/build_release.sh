@@ -108,6 +108,24 @@ if [[ ! -d "$APP_PATH" ]]; then
     exit 1
 fi
 
+# Enforce the date-version stamp on the archive product. The Inject Git
+# Version phase stamps during the build, but ProcessInfoPlistFile can
+# regenerate the archive's Info.plist from Xcode/Info.plist afterwards
+# (observed 2026-12-20: the shipped plist carried raw MARKETING_VERSION /
+# CURRENT_PROJECT_VERSION). The bundle is re-signed below regardless, so
+# stamping here keeps the CodeSign seal valid.
+PLIST="${APP_PATH}/Contents/Info.plist"
+CUR_VERSION=$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$PLIST" 2>/dev/null || echo "")
+CUR_COMMIT=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$PLIST" 2>/dev/null || echo "")
+if [[ "$CUR_VERSION" != "$VERSION" ]]; then
+    printf 'Stamping CFBundleShortVersionString %s (archive carried %s)\n' "$VERSION" "${CUR_VERSION:-<none>}"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VERSION" "$PLIST"
+fi
+if [[ "$CUR_COMMIT" != "$COMMIT" ]]; then
+    printf 'Stamping CFBundleVersion %s (archive carried %s)\n' "$COMMIT" "${CUR_COMMIT:-<none>}"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $COMMIT" "$PLIST"
+fi
+
 printf '\n=== Re-signing bundle for notarization ===\n'
 codesign --force --options runtime --timestamp \
     --sign "$CODE_SIGN_IDENTITY" \

@@ -147,17 +147,20 @@ if [[ "$SKIP_NOTARIZE" == "true" ]]; then
     printf '\nSkipping notarization (--skip-notarize)\n'
 else
     printf '\n=== Notarizing app ===\n'
+    APP_ZIP="$OUTPUT_DIR/LLMServerPlusUI-${VERSION}.app.zip"
+    ditto -c -k --keepParent "$APP_PATH" "$APP_ZIP"
     if [[ -n "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
-        xcrun notarytool submit "$APP_PATH" \
+        xcrun notarytool submit "$APP_ZIP" \
             --keychain-profile "$NOTARIZATION_KEYCHAIN_PROFILE" \
             --wait
     else
-        xcrun notarytool submit "$APP_PATH" \
+        xcrun notarytool submit "$APP_ZIP" \
             --apple-id "$NOTARIZATION_APPLE_ID" \
             --team-id "$NOTARIZATION_TEAM_ID" \
             --password "$NOTARIZATION_PASSWORD" \
             --wait
     fi
+    rm -f "$APP_ZIP"
     xcrun stapler staple "$APP_PATH"
     xcrun stapler validate "$APP_PATH"
 fi

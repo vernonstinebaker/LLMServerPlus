@@ -139,6 +139,29 @@ codesign --force --options runtime --timestamp \
 printf '\n=== Verifying bundle ===\n'
 "$ROOT/Scripts/release/verify_release_bundle.sh" "$APP_PATH"
 
+# Notarize the app BEFORE staging the DMG. Notarizing the DMG alone leaves
+# the enclosed app without its staple attached (observed 2026-12-20), so
+# the canonical order is: notarize + staple the app, then build and
+# notarize the DMG from the stapled app.
+if [[ "$SKIP_NOTARIZE" == "true" ]]; then
+    printf '\nSkipping notarization (--skip-notarize)\n'
+else
+    printf '\n=== Notarizing app ===\n'
+    if [[ -n "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
+        xcrun notarytool submit "$APP_PATH" \
+            --keychain-profile "$NOTARIZATION_KEYCHAIN_PROFILE" \
+            --wait
+    else
+        xcrun notarytool submit "$APP_PATH" \
+            --apple-id "$NOTARIZATION_APPLE_ID" \
+            --team-id "$NOTARIZATION_TEAM_ID" \
+            --password "$NOTARIZATION_PASSWORD" \
+            --wait
+    fi
+    xcrun stapler staple "$APP_PATH"
+    xcrun stapler validate "$APP_PATH"
+fi
+
 # Create DMG
 printf '\n=== Creating DMG ===\n'
 DMG_NAME="LLMServerPlusUI-${VERSION}.dmg"
@@ -162,9 +185,8 @@ printf 'DMG created: %s\n' "$DMG_PATH"
 printf '\n=== Signing DMG ===\n'
 codesign --force --sign "$CODE_SIGN_IDENTITY" --timestamp "$DMG_PATH"
 
-# Notarize
 if [[ "$SKIP_NOTARIZE" == "true" ]]; then
-    printf '\nSkipping notarization (--skip-notarize)\n'
+    printf '\nDMG not stapled (notarization skipped)\n'
 else
     printf '\n=== Notarizing DMG ===\n'
     if [[ -n "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
@@ -183,8 +205,6 @@ else
     printf '\n=== Stapling ticket ===\n'
     xcrun stapler staple "$DMG_PATH"
     xcrun stapler validate "$DMG_PATH"
-    xcrun stapler staple "$APP_PATH"
-    xcrun stapler validate "$APP_PATH"
     printf 'Notarization tickets stapled and validated\n'
 fi
 

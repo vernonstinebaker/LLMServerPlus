@@ -57,12 +57,15 @@ The script:
    `CODE_SIGN_IDENTITY`, `DEVELOPMENT_TEAM`, and `CODE_SIGN_STYLE=Manual` as
    build-setting overrides (SwiftPM package targets default to automatic
    signing and reject a manually specified identity otherwise).
-3. Runs `verify_release_bundle.sh` on the built app.
-4. Creates a DMG with the app and a symlink to /Applications.
-5. Signs the DMG.
-6. Submits to notarization via `notarytool` and waits.
-7. Staples the notarization ticket to both the DMG and app bundle.
-8. Runs `spctl --assess` on the final DMG and app bundle.
+3. Enforces the date-version and commit stamps on the archive plist, re-signs
+   the app and embedded CLI, and runs `verify_release_bundle.sh`.
+4. Submits the app to notarization as a zip, waits for acceptance, then staples
+   and validates the app bundle.
+5. Creates a DMG containing that stapled app and a symlink to /Applications,
+   then signs the DMG.
+6. Submits the DMG to notarization, waits for acceptance, then staples and
+   validates it.
+7. Runs `spctl --assess` on the final DMG and app bundle.
 
 ## Verifying a Release Bundle
 

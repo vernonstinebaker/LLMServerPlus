@@ -122,6 +122,7 @@ struct VMLXBatchingTests {
 
         #expect(parameters.enableCompiledBatchDecode)
         #expect(parameters.compiledBatchBuckets == [1, 2, 4])
+        #expect(parameters.promptLookup == nil)
     }
 
     @Test("batch-aware runtime dispatches queued requests when slots free")

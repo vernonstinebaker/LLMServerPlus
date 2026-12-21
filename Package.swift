@@ -23,7 +23,7 @@ let package = Package(
         ),
         .package(
             url: "https://github.com/vernonstinebaker/mlx-swift-lm.git",
-            revision: "326c1e2d685134e07f810db605d488a72c02148f"
+            revision: "c1b558676ccbd2cbfdd24c1b68fab06ad233cd28"
         ),
         .package(url: "https://github.com/huggingface/swift-huggingface", from: "0.9.0"),
         .package(url: "https://github.com/modelcontextprotocol/swift-sdk", from: "1.0.0"),

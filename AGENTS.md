@@ -226,7 +226,40 @@ exits and quarry policy are at the end of this section.
 
 The current local inference dependencies are:
 
-- **Adopted 2026-12-19 (lane advance to upstream `dd9d655`, in place; Qwen4 MoE #870):**
+- **Adopted 2026-12-21 (lane advance to upstream `4ad90763`, in place; Qwen RoPE + prompt lookup):**
+  - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`c1b5586`**
+    (`c1b558676ccbd2cbfdd24c1b68fab06ad233cd28`) — upstream `4ad90763`
+    (+5 past `dd9d655`: #945 OneJev, #643 bounded prompt lookup, #951
+    preamble-cache checkpoints, #958 Qwen2/Qwen3 MoE RoPE scaling, #906 CPU
+    Hadamard + Qwen4 configuration validation) merged onto `326c1e2`.
+    mlx-swift stays `0.33.1` and swift-jinja `3.4.0`. Rollback pair:
+    `326c1e2` + mlx-swift `0.33.1`.
+  - **Why:** #958 fixes full RoPE-scaling configuration handling for the
+    served Qwen families; #951 fixes attached-preamble checkpoint reuse;
+    #643 adds opt-in model-free prompt lookup. Prompt lookup remains dormant
+    in this app: `RuntimeConfig.makeParameters` leaves `promptLookup == nil`,
+    with a regression assertion in `VMLXBatchingTests`.
+  - **Divergence audit 2026-12-21:** three-way union in `Evaluate.swift`,
+    `Qwen35.swift`, and `Qwen35ContinuationTests.swift`; the fork patch stays
+    at **69 files, +6781/−56**. Upstream still has no BatchEngine /
+    CacheCoordinator / SpecDec tier and still does not register `flint`.
+    Qwen4's direct route, unbounded KV carve-out, and thinking-template guard
+    remain required; #906 does not replace them.
+  - Fork gate green on `c1b5586`: XCTest **1360** (11 skipped, 0 failures);
+    Swift Testing **2198** in 212 suites, 0 unexpected issues; the 2
+    MiniCPM5 CDATA items remain `withKnownIssue`. Pre-commit with CI-pinned
+    swift-format 603.0.0 passed. `verify-docs.sh` fails identically on the
+    pre-merge baseline due to existing SpecDec documentation warnings.
+  - App gates green: `swift test` **1368**, `make lint` 0, `make check` 0,
+    `make dead-code` 0. Live gate: 362 main tests + 13
+    `LiveInferenceIntegrationTests`, all 7 real `SessionCacheLiveTests`, and
+    the real Qwen3.8 MTP sidecar test executed with production held down and
+    restored. The DFlash/DDTree live probe remains skipped (no drafter).
+  - Benchmark: corrected interleaved 10-model matrices (30/30 turns each)
+    followed by fixed-prompt A/B probes; no attributable regression. See
+    `docs/benchmark-matrix.md` (2026-12-21).
+
+- **Adopted 2026-12-19 (lane advance to upstream `dd9d655`, in place; Qwen4 MoE #870; pin superseded 2026-12-21):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`326c1e2`**
     (`326c1e2d685134e07f810db605d488a72c02148f`) — upstream `dd9d655`
     (+7 past `0828ab0`: #947, **#870 Qwen4 MoE**, #801, #928, #726, #933,

@@ -51,7 +51,7 @@ in `AGENTS.md` under "Convergence policy"; recorded divergences and their
 exits live in `docs/dflash2-design-notes.md`.
 
 Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
-2026-12-18, mlx-swift and swift-jinja 2026-12-09; see the dated log entries):
+2026-12-21, mlx-swift and swift-jinja 2026-12-09; see the dated log entries):
 
 - MLX-Swift: official `ml-explore/mlx-swift` pinned at exact revision
   `4838dd67987ffb10bfa75005cdf5f8766171d3e8` — the **`0.33.1` tag**
@@ -59,12 +59,12 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
   unused JACCL/Thunderbolt-5 RDMA backend now that the tag declares the trait
   and upstream lm #891 makes it opt-in.
 - vMLX: `vernonstinebaker/mlx-swift-lm`
-  `55ccfe2d9db63a396a89fceffc5627f979d26957` on pin-lane branch
-  **`llmserverplus/mlx-swift-0.33.1`** — upstream `0828ab0` (through #856)
-  merged in place onto `7e0732e` (which carried upstream `191bdfa` onto
-  `76c2449`, and `ca540ca` onto `ca5ea68`). Swift-jinja is **3.4.0**. Fork
-  gate: XCTest 1292 (11 skips), Swift Testing 2121, 0 failures. Rollback
-  pair: `7e0732e` + mlx-swift `0.33.1`; one step further back
+  `c1b558676ccbd2cbfdd24c1b68fab06ad233cd28` on pin-lane branch
+  **`llmserverplus/mlx-swift-0.33.1`** — upstream `4ad90763` (through #906,
+  #643, #951, #958, #945) merged in place onto `326c1e2`. Swift-jinja is
+  **3.4.0**. Fork gate: XCTest 1360 (11 skips), Swift Testing 2198 in 212
+  suites, 0 unexpected issues (2 documented MiniCPM5 CDATA known issues).
+  Rollback pair: `326c1e2` + mlx-swift `0.33.1`; one step further back
   `archive/llmserverplus-mlx-swift-0.33.0` (`ca5ea68`)
   + mlx-swift `0.33.0` (`7ede4fd`). Full lane history and kept divergences in
   `AGENTS.md`. **Do not pin fork `main` / vMLX HEAD.** The lane advances in

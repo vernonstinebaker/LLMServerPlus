@@ -4,6 +4,62 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-21 — vMLX lane `c1b5586` / upstream `4ad90763` (Qwen RoPE + prompt lookup)
+
+Old = the deployed `2026-12-20` release CLI (`d6e52e1`, vMLX `326c1e2`);
+new = the notarized `2026-12-21` archive CLI (`4f4c703`, vMLX `c1b5586`,
+upstream `4ad90763`). Both on isolated 5802 with the same configuration (1
+slot, queue 10, wired 32768, `localMaxKVSize` 24576, `speculativeDecodingProfile:
+auto`, `maxCarriedSessions` 4, loopback), c1, 3 turns × 300 tokens; decode is
+TTFT-excluded. Matrix order new-1st → old → new-2nd. All 10 models ran on
+both binaries, including Qwen4. **No attributable regression after controlled
+A/B probes.**
+
+Artifacts (gitignored `results/`): `2026-12-21-valid-{new-1st,old,new-2nd}-c1-c1`
+(matrices; 30/30 turns each), `2026-12-21-mtp-agent-c1-c1` (Qwen3.8 + MTP
+agent preset, 3/3 turns). The fixed-prompt probes are in
+`/tmp/lsp-gate-20261221/` (`ab-{old,new}-qwen4.json`, `q38-{old,new}.json`,
+`q36moe-{old,new}.json`, `bonsai25-{old,new}.json`, and the exact two/three-turn
+Qwen4 sessions). The earlier `2026-12-21-{new-1st,old,new-2nd}-c1-c1` runs were
+discarded for the release decision because an isolated `providers: {}` mistake
+made the server fall back to defaults; the `valid-` runs use the corrected
+`providers: []` and were verified to record `speculativeDecodingProfile: auto`
+and `maxCarriedSessions: 4`.
+
+| Model | new (1st) | old | new (2nd) | new median vs old |
+| --- | ---: | ---: | ---: | ---: |
+| Muse-Glimmer-1.5-30B | 8.7 | 7.8 | 8.2 | +7.2% |
+| GLM-4.7-Flash | 32.1 | 29.8 | 30.1 | +4.3% |
+| Inkling-2-Mini | 29.7 | 30.8 | 36.8 | +7.9% |
+| Nemotron-3.5-Lightning-30B-A3B | 68.5 | 59.6 | 64.9 | +12.0% |
+| Qwen3.6-27B | 10.7 | 11.8 | 10.8 | −8.8% |
+| Qwen3.6-35B-A3B | 51.5 | 65.1 | 51.0 | −21.3% |
+| Qwen3.8-27B | 9.8 | 13.6 | 10.0 | −27.1% |
+| Qwen4-35B-A3B | 12.9 | 78.0 | 13.8 | −82.9% |
+| Ternary-Bonsai-2-9B | 56.3 | 68.8 | 58.9 | −16.3% |
+| Ternary-Bonsai-2.5-27B | 18.2 | 23.0 | 18.4 | −20.6% |
+
+Decode p50 tok/s. Readings:
+
+- The raw matrix shows large model-specific swings, especially Qwen4. Fixed
+  300-token greedy probes **do not reproduce them**: Qwen4 new 19.53 s vs old
+  25.65 s, Qwen3.8 new 20.70 s vs old 23.04 s, Qwen3.6-MoE new 10.12 s vs old
+  12.34 s, Bonsai-2.5 new 17.78 s vs old 19.28 s. Every probe produced the
+  same output SHA-256 on both binaries. The exact two-turn and three-turn
+  Qwen4 carried sessions also produced byte-identical output and healthy warm
+  turns (new 4.55/4.54 s vs old 4.83/4.76 s), with the same 102 cached prompt
+  tokens. The matrix outliers are therefore host/run/path variance, not a
+  demonstrated dependency regression.
+- Qwen4's direct route, unbounded KV carve-out, and thinking-template guard
+  remain necessary and active; both binaries report ordinary autoregressive
+  decoding for the plain Qwen4 probe.
+- The explicit Qwen3.8 + MTP agent preset completed 3/3 turns with
+  `speculativeActive: true`, the real `Qwen3.8-27B-MTP-4bit` sidecar, 71.8%
+  acceptance, and no fallback. Session reuse hit rate was 66.7%.
+- The new `promptLookup` API is present upstream but remains `nil` in the
+  app's `RuntimeConfig.makeParameters`; it is not exposed or enabled by this
+  release.
+
 ## 2026-12-19 — vMLX lane `326c1e2` / upstream `dd9d655` (Qwen4 MoE) + Muse Glimmer 1.5
 
 Old = the deployed `2026-12-18` release CLI (`6ad3989`, vMLX `55ccfe2`);

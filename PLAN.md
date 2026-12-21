@@ -76,7 +76,23 @@ Current runtime pair (`Package.swift` / `Package.resolved`; vMLX advanced
 
 Production vs HEAD:
 
-- **Deployed 2026-12-20 (current production):** bundle identity
+- **Deployed 2026-12-21 (current production):** bundle identity
+  **`2026-12-21` (build `4f4c703`)** at `/Applications/LLMServerPlusUI.app`.
+  Carries the vMLX `c1b5586` lane through upstream `4ad90763` (Qwen RoPE
+  scaling, attached-preamble checkpoints, dormant prompt lookup, OneJev,
+  Qwen4 config validation) with all Qwen4 serving protections retained.
+  Fork gates: XCTest 1360 (11 skips) and Swift Testing 2198 in 212 suites,
+  0 unexpected issues (2 documented MiniCPM5 known issues). App gates:
+  1368 package tests, lint/format/dead-code 0, 362 live tests + 13 live
+  integration tests, all 7 real session-cache tests and the real MTP sidecar
+  test executed. Corrected interleaved 10-model matrices plus byte-identical
+  greedy A/B probes found no attributable regression; Qwen3.8 + MTP active
+  with 71.8% acceptance. Release app and DMG notarized, stapled, and
+  validated; installed/archive binary SHA-256 match. Production smoke:
+  Qwen4 "OK", Qwen3.8 + MTP active, carried session reused 96 cached prompt
+  tokens, 10/10 MCP servers and 386 tools connected, live tool call green,
+  models unloaded. Rollback: `.bak-2026-12-20`.
+- **Deployed 2026-12-20 (superseded 2026-12-21):** bundle identity
   **`2026-12-20` (build `d6e52e1`)** at `/Applications/LLMServerPlusUI.app`.
   Carries the MCP Swift SDK 1.0.0 bump with the initialize-handshake fix
   (`e80266d`: `Client.Configuration(protocolMode: .handshake)` — the SDK 1.0

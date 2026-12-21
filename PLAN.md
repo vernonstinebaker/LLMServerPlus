@@ -5839,6 +5839,73 @@ the standing warning and rebased onto `lmupstream/main` (`dd9d655`):
   on both PRs sits at `action_required` — the workflow-approval gate
   awaiting a maintainer click.
 
+### 2026-12-21 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+Fetched `lmupstream`/`upstream` with tags; no pins, source code, or running
+servers changed by this watch.
+
+- **`ml-explore/mlx-swift-lm` `main` moved `dd9d655` → `4ad90763` (+5, all
+  2026-12-20). New baseline: `4ad90763`.** In order:
+  - **#945 `c5d6b263` — OneJev1.6-0.8B in `MLXDecisions`.** A small
+    Qwen3.5-based decision model with file-backed tied embeddings and shared
+    fixed-preamble caching. Awareness only for the current app: it does not
+    link `MLXDecisions`. The accompanying Qwen3.5 image-mask improvement is
+    VLM-relevant and will arrive with the lane.
+  - **#643 `fdf6a7cc` — opt-in bounded prompt-lookup decoding.** Model-free
+    speculative decoding for repeated prompt text, with checkpoint/replay for
+    recurrent caches and support for Qwen3.8. Useful for coding-agent edits
+    and document reproduction (upstream measurements include a 1.99× Qwen3.8
+    rename workload); original prose can lose up to roughly 8%, and batched
+    verification need not be token-identical to ordinary decode. It requires
+    explicit `GenerateParameters.promptLookup` wiring and an app request/API
+    policy — **do not enable globally**. Evaluate separately after the lane
+    advance, with interleaved workload matrices and greedy output checks.
+  - **#951 `8f67380f` — attached preamble caches get cold-session
+    checkpoints.** Avoids full cache rebuilds on later forks and on turns
+    whose templates rewrite past reasoning; upstream measured a second
+    Qwen3.8 conversation prefill at 7.05 s → 0.34 s. **No current app-path
+    urgency:** `SessionCache` uses `ChatSession(history:)` and does not call
+    `preambleCache()`/`attachCache()`, so this is not a bug in the present
+    carried-session implementation. Valuable groundwork if app-level
+    preamble attachment is introduced.
+  - **#958 `c0c1a456` — Qwen2/Qwen3 MoE use `initializeRope`.** Reads the
+    full RoPE-scaling configuration rather than only linear scaling and
+    validates it. This is the clearest correctness improvement for existing
+    Qwen-family serving; the lane should take it and the Qwen matrix should
+    include a non-linear-scaled checkpoint if one is available locally.
+  - **#906 `4ad90763` — CPU Hadamard + invalid Qwen4Exp configuration
+    refusals.** **Does not absorb our Qwen4 runtime workarounds.** The
+    `maxKVSize` carve-out, direct BatchEngine route, and
+    `thinkingTemplateContext` guard remain required; the changed files do
+    not address bounded-hybrid cache support or the packed-decode assertion.
+    Keep all three, and keep the candidate upstream BatchEngine issue open
+    as a follow-up.
+- **Dry-run lane merge:** three overlapping files — the usual
+  `MLXLMCommon/Evaluate.swift` (union fork engine parameters with
+  `promptLookup`), `MLXVLM/Models/Qwen35.swift` (union hidden-state capture
+  with decision-mode input-only embeddings), and
+  `Tests/MLXLMTests/Qwen35ContinuationTests.swift` (union test-factory
+  changes). No BatchEngine conflict. Fork patch against the new upstream
+  remains **69 files, +6781/−56**. Recommended next lane advance: all five
+  commits, retaining the Qwen4 carve-outs; evaluate #643 separately rather
+  than coupling its API/policy work to the dependency advance.
+- **`ml-explore/mlx-swift`: no new tag; `0.33.1` remains the pin and newest
+  release. `main` remains `7dae910`, three commits past the tag.** #536
+  `923705e` fixes `compile()` when a function returns a state array — worth
+  taking with the next core pin move because of the compiled-decode tier;
+  #537 `5062160` defines `NDEBUG` in Release Cmlx builds (matching CMake)
+  and #538 exposes device accelerators. No mlx-core vendor bump, so no
+  urgent pin move. The Qwen4-related mlx PR #4957 is still OPEN.
+- **Watched PRs:** continuous-batching #775/#776/#777/#785 and #819 remain
+  OPEN with no merges (no convergence or queued-lane trigger); #782, #816,
+  #607, and #436 also remain OPEN. Our Layer-0 PRs **#952/#953 remain OPEN
+  with all three checks green and no reviews or comments**. Issues #771 and
+  #629 remain OPEN.
+- Other dependencies: MCP Swift SDK **1.0.0** remains newest/current;
+  swift-jinja **3.4.0** and swift-transformers **1.4.0** remain
+  newest/current.
+
 ### 2026-12-19 — upstream watch (manual; automation dormant)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7);

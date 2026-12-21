@@ -17,10 +17,11 @@ A/B probes.**
 
 Artifacts (gitignored `results/`): `2026-12-21-valid-{new-1st,old,new-2nd}-c1-c1`
 (matrices; 30/30 turns each), `2026-12-21-mtp-agent-c1-c1` (Qwen3.8 + MTP
-agent preset, 3/3 turns). The fixed-prompt probes are in
-`/tmp/lsp-gate-20261221/` (`ab-{old,new}-qwen4.json`, `q38-{old,new}.json`,
-`q36moe-{old,new}.json`, `bonsai25-{old,new}.json`, and the exact two/three-turn
-Qwen4 sessions). The earlier `2026-12-21-{new-1st,old,new-2nd}-c1-c1` runs were
+agent preset, 3/3 turns). The fixed-prompt probes are preserved in `results/` as
+`2026-12-21-ab-{old,new}-qwen4.json`, `2026-12-21-q38-{old,new}.json`,
+`2026-12-21-q36moe-{old,new}.json`, `2026-12-21-bonsai25-{old,new}.json`, and
+`2026-12-21-{turns,three}-{old,new}-qwen4.json` (the exact two/three-turn Qwen4
+sessions). The earlier `2026-12-21-{new-1st,old,new-2nd}-c1-c1` runs were
 discarded for the release decision because an isolated `providers: {}` mistake
 made the server fall back to defaults; the `valid-` runs use the corrected
 `providers: []` and were verified to record `speculativeDecodingProfile: auto`

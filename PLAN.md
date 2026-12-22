@@ -5855,6 +5855,72 @@ the standing warning and rebased onto `lmupstream/main` (`dd9d655`):
   on both PRs sits at `action_required` — the workflow-approval gate
   awaiting a maintainer click.
 
+### 2026-12-22 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+Fetched `lmupstream`/`upstream` with tags; no pins, source code, or running
+servers changed by this watch.
+
+- **`ml-explore/mlx-swift-lm` `main` moved `4ad90763` → `0566fdf7` (+7, all
+  2026-12-21). New baseline: `0566fdf7`.** In chronological order:
+  - **#970 `6267e6cf` — no quadratic attention mask for one Pixtral/Mistral 3
+    image.** Replaces the masked attention path with fused SDPA for a single
+    image; upstream reports substantially lower peak memory and faster vision
+    layers at large patch counts, with float16-rounding-level output changes.
+    Valuable when these VLM families are served; none is in the current
+    10-model production benchmark matrix.
+  - **#964 `6a755d98` — reject ambiguous reranker labels and missing special
+    tokens; separate `Reranker.scores` overloads from its protocol
+    requirement.** Prevents silently wrong scores and accidental recursive
+    default implementations. No current app call site, so low urgency.
+  - **#960 `285954f9` — preserve the preamble checkpoint when every cache
+    layer trims to any prefix.** The previous `needsCheckpoint` condition
+    made `preambleCache()` nil for ordinary and affine/TurboQuant KV caches;
+    upstream measured an 11.7K-token first-new-conversation prefill at
+    3.3 s → 255–269 ms. **No current app-path urgency:** `SessionCache` uses
+    `ChatSession(history:)`, not `preambleCache()`/`attachCache()`. Take with
+    the lane; valuable if preamble persistence is adopted later.
+  - **#946 `c5bae14d` — GLiNER2.5-multi-Decide in `MLXDecisions`.** New small
+    multilingual decision/classification family. The app does not link
+    `MLXDecisions`; awareness only.
+  - **#966 `174db9ff` — follow the reference Nomic BERT position/NTK
+    behavior.** Corrects rotary position scaling and truncation; Nomic v1
+    embeddings change at every length and stored vectors must be recomputed.
+    No current production Nomic embedding workload or stored app embedding
+    index; note the migration requirement before adopting that family.
+  - **#903 `38d3d642` — report model log probabilities before an in-place
+    logit processor edits them.** Uses a shared `stopGradient` handle across
+    TokenIterator, SpeculativeTokenIterator, and MTPSpeculativeTokenIterator.
+    Correctness fix for `.model` logprobs under penalties; generated tokens
+    are unchanged. Current `RuntimeConfig.makeParameters` does not enable
+    library logprobs, so this is latent-path correctness for the app.
+  - **#963 `0566fdf7` — normalize float16 logits in float32 for log
+    probabilities and filtered sampling.** Fixes float16 entropy and makes
+    plain/speculative sampling agree. Top-p/top-k/min-p seeded float16 output
+    may legitimately change; greedy, bfloat16, float32, and unfiltered
+    temperature sampling are unchanged. Quantization alone does not establish
+    logits dtype, so verify this with the standard greedy/speculation probes
+    rather than assuming byte-identical output for every checkpoint.
+- **Recommendation:** one routine lane advance through all seven, retaining
+  the Qwen4 protections and leaving prompt lookup dormant. **Not an emergency
+  redeploy:** the two generation fixes mostly cover latent app paths, and the
+  preamble fix does not repair the app's current `ChatSession(history:)`
+  reuse route. Validate the merge and run the normal fork/package/live gates
+  and benchmark before any production deployment; do not cherry-pick isolated
+  files out of the upstream sequence. The surviving fork patch is still 69
+  files, now +6884/−56 against the new upstream; `Evaluate.swift` needs the
+  usual union of fork engine controls with upstream iterator changes.
+- **`ml-explore/mlx-swift`: no new tag; `0.33.1` remains the pin and newest
+  release. `main` remains `7dae910`, three commits past the tag.** No
+  mlx-core vendor bump, so no pin move trigger.
+- **Watched PRs:** continuous-batching #775/#776/#777/#785 and #819 remain
+  OPEN with no merges (no convergence or queued-lane trigger); #782, #816,
+  #607, and #436 also remain OPEN (#782 received further review activity but
+  is not merged). Our Layer-0 PRs **#952/#953 remain OPEN with no reviews or
+  comments**. Issues #771 and #629 remain OPEN.
+- Other dependencies: MCP Swift SDK **1.0.0**, swift-jinja **3.4.0**, and
+  swift-transformers **1.4.0** remain newest/current.
+
 ### 2026-12-21 — upstream watch (manual; automation dormant)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).

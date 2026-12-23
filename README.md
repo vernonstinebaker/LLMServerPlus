@@ -107,16 +107,15 @@ sudo xcodebuild -runFirstLaunch
 The current known-good local runtime pair is official `ml-explore/mlx-swift`
 **0.33.1**, pinned at revision `4838dd67987ffb10bfa75005cdf5f8766171d3e8`,
 with `vernonstinebaker/mlx-swift-lm` revision
-`c1b558676ccbd2cbfdd24c1b68fab06ad233cd28` on
-**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `4ad90763`,
+`8382da063ffba4381138d20a9f63143f1f45e294` on
+**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `0566fdf7`,
 plus the app's batching, cache-coordination, speculative-decoding, and Flint
 support). The direct mlx-swift dependency uses `traits: []` to omit the unused
 JACCL/Thunderbolt-5 RDMA backend. `swift-jinja` is **3.4.0**.
 
-Rollback pair: vMLX `326c1e2` (the previous tip of the same lane, upstream
-through `dd9d655`) with mlx-swift **0.33.1**; one step further back,
-`archive/llmserverplus-mlx-swift-0.33.0` (`ca5ea68`) with mlx-swift **0.33.0**
-(`7ede4fd`). Do not pin fork `main`. See `AGENTS.md` for
+Rollback pair: vMLX `c1b5586` (the previous tip of the same lane, upstream
+through `4ad90763`) with mlx-swift **0.33.1**; one step further back,
+`326c1e2` with the same mlx-swift pin. Do not pin fork `main`. See `AGENTS.md` for
 kept divergences and their exit conditions, and
 `docs/mlx-upstream-migration-plan.md` for the migration history.
 

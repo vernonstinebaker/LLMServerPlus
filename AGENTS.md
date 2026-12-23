@@ -224,9 +224,36 @@ reimplementations of upstream features; a divergence that survives two
 upstream releases without an open tracking issue is debt. The ordered clean
 exits and quarry policy are at the end of this section.
 
-The current local inference dependencies are:
+- **Adopted 2026-12-23 (lane advance to upstream `0566fdf7`, in place; logprob correctness + Pixtral memory):**
+  - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`8382da0`**
+    (`8382da063ffba4381138d20a9f63143f1f45e294`) — upstream `0566fdf7`
+    (+7 past `4ad90763`: #970 single-image Pixtral/Mistral 3 fused attention,
+    #964 reranker validation, #960 trimmable-cache preamble retention, #946
+    GLiNER2.5, #966 Nomic BERT position/NTK correctness, #903 pre-processor
+    model logprobs, #963 float16 logprob/filtered-sampling normalization)
+    merged onto `c1b5586`. Conflict-free. mlx-swift stays `0.33.1` and
+    swift-jinja `3.4.0`. Rollback pair: `c1b5586` + mlx-swift `0.33.1`.
+  - **Why:** #903 and #963 fix logprob correctness and make filtered
+    plain/speculative float16 sampling consistent; #970 removes the quadratic
+    single-image Pixtral/Mistral 3 mask and its memory cost. The app does not
+    currently enable upstream logprobs or attach persisted preamble caches,
+    so those are latent-path improvements, not claims of a current hot-path
+    speedup. Nomic v1 embeddings must be recomputed if that family is adopted.
+  - **Divergence audit 2026-12-23:** automatic union in `Evaluate.swift` and
+    `MTPSpeculativeTokenIteratorTests.swift` retains fork engine controls and
+    live-cache support alongside upstream logprob handling. Fork patch stays
+    at **69 files, +6884/−56**. No engine-tier or Flint divergence is
+    absorbed. Qwen4's direct route, unbounded KV carve-out, and thinking
+    guard remain required. Prompt lookup stays dormant (`nil` assertion).
+  - Fork gate green on `8382da0`: XCTest **1363** (11 skipped, 0 failures);
+    Swift Testing **2214** in 216 suites, 0 unexpected issues; the 2
+    MiniCPM5 CDATA items remain `withKnownIssue`. CI-pinned swift-format
+    603.0.0 passed. `verify-docs.sh` still fails on the same existing
+    DFlash/SpecDec documentation warnings as the previous baseline.
+  - App gates green: `swift test` **1368**. Production deployment and
+    live/benchmark results are recorded in `PLAN.md` after validation.
 
-- **Adopted 2026-12-21 (lane advance to upstream `4ad90763`, in place; Qwen RoPE + prompt lookup):**
+- **Adopted 2026-12-21 (lane advance to upstream `4ad90763`, in place; vMLX pin superseded 2026-12-23; Qwen RoPE + prompt lookup):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`c1b5586`**
     (`c1b558676ccbd2cbfdd24c1b68fab06ad233cd28`) — upstream `4ad90763`
     (+5 past `dd9d655`: #945 OneJev, #643 bounded prompt lookup, #951

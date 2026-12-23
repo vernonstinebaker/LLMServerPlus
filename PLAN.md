@@ -5855,6 +5855,28 @@ the standing warning and rebased onto `lmupstream/main` (`dd9d655`):
   on both PRs sits at `action_required` — the workflow-approval gate
   awaiting a maintainer click.
 
+### 2026-12-23 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+Fetched `lmupstream`/`upstream` with tags; no pins, source code, or running
+servers changed by this watch.
+
+- **No new landed commits since the 2026-12-22 watch.** `mlx-swift-lm` main
+  remains `0566fdf7`, with the same seven commits recommended for the next
+  lane advance. `mlx-swift` main remains `7dae910`, and `0.33.1` is still the
+  newest tag. MCP Swift SDK 1.0.0, swift-jinja 3.4.0, and swift-transformers
+  1.4.0 remain current.
+- **#775 has contributor activity, but no convergence trigger.** A contributor
+  offered a branch that merges current main and fixes the documentation build;
+  the PR author replied on 2026-12-22 after the earlier maintainer rebase
+  request. The PR is still DRAFT, CONFLICTING, and its macOS build/test check
+  fails. The rest of the batching stack and #819 remain OPEN without merges.
+- Our PRs **#952/#953 remain OPEN, MERGEABLE, and CI-green with no reviews or
+  comments**. No rebase-only churn is indicated.
+- **Recommendation unchanged:** proceed with the seven-commit lane advance
+  through `0566fdf7` when ready, followed by the full gates and benchmarks;
+  there is no new emergency or fork-elimination trigger today.
+
 ### 2026-12-22 — upstream watch (manual; automation dormant)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).

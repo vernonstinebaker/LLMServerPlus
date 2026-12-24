@@ -5854,6 +5854,32 @@ the standing warning and rebased onto `lmupstream/main` (`dd9d655`):
   on both PRs sits at `action_required` — the workflow-approval gate
   awaiting a maintainer click.
 
+### 2026-12-24 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+Fetched `lmupstream`/`upstream` with tags; no pins or production code changed
+by this watch.
+
+- **`ml-explore/mlx-swift-lm` main moved `0566fdf7` → `e1862000` (+1).**
+  #973 `e1862000` fixes LoRA training loss target counts for padded samples.
+  This app does not train or link the LoRA training path; no serving behavior
+  or Qwen4/scheduler behavior changes. No additional lane advance is required.
+- **`ml-explore/mlx-swift`: no new tag.** `0.33.1` remains newest and pinned;
+  main remains `7dae910`. No MLX core vendor bump or scheduler fix is present.
+- **Watched PRs:** continuous-batching #775/#776/#777/#785 and #819 remain
+  OPEN without merges; #775 has left draft but still needs rebase/repair.
+  #782, #816, #607, and #436 remain OPEN. Our #952/#953 remain OPEN with no
+  reviews or comments. No convergence trigger.
+- **Qwen4 diagnostic underway:** the seven-commit lane and app pin passed
+  fork/package/live gates, but production smoke exposed Qwen4 direct
+  generation timing out without tokens on both the old `c1b5586` production
+  binary and new `8382da0` candidate. Symbolicated debug stacks reach MLX
+  `Scheduler::wait_for_capacity` after Qwen4's first token-level evaluation.
+  Bonsai-2-9B and Qwen3.8 old/new probes return byte-identical output. Raising
+  the MLX cache limit does not clear the stall. Production remains on the
+  unchanged `2026-12-21`/`4f4c703` bundle; the `2026-12-23` candidate is
+  notarized but **not deployed** while this shared Qwen4 failure is diagnosed.
+
 ### 2026-12-23 — upstream watch (manual; automation dormant)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).

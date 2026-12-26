@@ -5943,40 +5943,41 @@ Fetched `lmupstream` with tags and reviewed release feeds; no pins changed.
   adapter, not to a dependency — see the 2026-12-26 diagnosis entry. Hotfix
   `2026-12-26` (`63797b7`) ships the fix on the production pin `c1b5586`.
 
-### 2026-12-26 — Qwen4 first-decode stall isolated to the host
+### 2026-12-26 — Qwen4/GLM first-decode stalls: wired-memory contention (corrected)
 
-Isolation probes on an idle, freshly restarted host (isolated 5802,
-production-matching settings, no other GPU user):
+Probes on an isolated 5802 instance with production-matching settings:
 
-- The `2026-12-26` hotfix binary (`63797b7`, lane `c1b5586`) stalls: Qwen4
-  fully loads and wires (29 GB footprint; ~30.4 GB system-wired), the slot
-  goes active, Metal's command-queue thread churns continuously in
-  `submitAvailableCommandBuffers`, and no token is ever emitted.
-- **The actual `2026-12-21`/`4f4c703` binary, extracted from its DMG,
-  stalls identically** on the same host in the same session. The stall is
-  therefore not the lane advance, not the MCP fix, and not any build
-  difference; memory knobs are also exonerated (48 GB wired, disabled
-  wired reservation, and raised cache limits all failed on 2026-12-24).
-- Qwen3.8 and Bonsai generate fine on the same host and day (Bonsai on
-  production during the hotfix smoke; Qwen3.8's bare iterator passed
-  2026-12-24), so the failure is Qwen4-workload-specific on this host.
-- **Timeline:** the last known-good Qwen4 serving is the 2026-12-21 matrix.
-  Every recorded stall observation postdates the 2026-12-24 11:55 macOS
-  27.4 beta update and 11:59 reboot (first recorded 13:19). The crash
-  reports do not carry driver versions, so the prior GPU driver build is
-  unrecorded, but the working run and every stall are cleanly separated by
-  that reboot. Prime suspect: the updated beta GPU/driver stack
-  (AGXMetalG16X 364.3), with the GPU never completing Qwen4's first
-  decode-step command buffers.
-
-Consequences: Qwen4 is **excluded from the 2026-12-26 benchmark matrix on
-both sides** (both binaries stall identically, so no comparison exists to
-make); the matrix runs the remaining 9 models. The lane advance is
-unaffected on the evidence — Qwen4 fails equally on the old and new lane.
-When the host's OS/driver situation changes, re-run the Qwen4 behavioral
-gates and a Qwen4-only old/new A/B before re-enabling it in matrices or
-claiming serving health. This is a host/OS issue to report upstream by the
-user; agents must not open the upstream issue.
+- Qwen4 stalls deterministically on the `2026-12-26` hotfix binary, on the
+  `2026-12-23` candidate, **and on the actual `2026-12-21`/`4f4c703` binary
+  extracted from its DMG** — so no binary, lane, or code difference is
+  implicated. The model fully loads and wires (~30 GB footprint), the slot
+  goes active, and the first decode step never completes.
+- GLM-4.7-Flash stalls intermittently on both binaries (passed twice in the
+  matrices, hung in seven later probes); small models (Bonsai-2-9B) never
+  fail. The hang signature is uniform: prefill/first bytes arrive, then no
+  token is ever produced, with MLX waiting in the scheduler's
+  capacity/memory path.
+- **Root cause (identified by Vernon 2026-12-26): memory contention with a
+  concurrently running LLM engine.** `tensorfold serve` runs continuously
+  on this host against a Nemotron model from the same models directory and
+  holds ~31 GB wired at rest (2,050,911 wired pages with no test instance
+  running). A probe instance adds another 15–30 GB wired under the
+  32768 MiB wired limit on a 64 GB host, oversubscribing the wired pool:
+  Qwen4 (~30 GB) always exceeds it, GLM (~15 GB) straddles it, small
+  models fit. The 2026-12-21 matrix was clean because the concurrent
+  engine was not running then; the 2026-12-24 macOS-beta correlation was
+  coincidental, and the GPU driver is exonerated.
+- Consequences: (1) the 2026-12-26 benchmark matrices are **contaminated**
+  by the same contention and are inconclusive for old-vs-new — the lane
+  advance (`8382da0`) stays **not deployed**; rerun new → old → new plus
+  the MTP preset when the concurrent engine is idle, and only then decide
+  the release. (2) Production itself can hit the same wall whenever the
+  concurrent engine holds enough wired memory: Qwen4 or GLM requests may
+  hang while Bonsai-class models keep working. This is an operating
+  environment constraint (total wired budgets), not a code bug; treat
+  "model stalls with tokens never emitted" as a contention symptom before
+  debugging code. (3) The MCP stream crash hotfix (`63797b7`) is unrelated
+  and remains deployed and healthy.
 
 ### 2026-12-24 — upstream watch (manual; automation dormant)
 

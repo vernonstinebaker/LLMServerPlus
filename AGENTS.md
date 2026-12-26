@@ -269,11 +269,12 @@ exits and quarry policy are at the end of this section.
     DFlash/SpecDec documentation warnings as the previous baseline.
   - App gates green: `swift test` **1368**, live 362 main + 13 integration.
   - **Not deployed.** The `2026-12-23` candidate (`07d8167`) is notarized but
-    held: Qwen4 direct generation stalls on it and on the `c1b5586` production
-    binary alike (same OS build, model files, and binary as its working
-    2026-12-21 matrix run — a host-state change, not the lane), and the
-    benchmark matrix is incomplete. Production instead runs the
-    `2026-12-26` hotfix (`63797b7`, MCP stream crash fix) on `c1b5586`.
+    held: the 2026-12-26 benchmark matrices were contaminated by wired-memory
+    contention with a concurrently running LLM engine (`tensorfold`, ~31 GB
+    wired at rest), which stalls Qwen4-class loads on **any** binary
+    including the working `2026-12-21` build. Rerun new → old → new when the
+    concurrent engine is idle; deploy only on clean results. Production runs
+    the `2026-12-26` hotfix (`63797b7`, MCP stream crash fix) on `c1b5586`.
 
 - **Adopted 2026-12-21 (lane advance to upstream `4ad90763`, in place; vMLX pin superseded 2026-12-23; Qwen RoPE + prompt lookup):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`c1b5586`**

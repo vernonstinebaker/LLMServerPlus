@@ -303,6 +303,49 @@ struct MCPProxyIntegrationTests {
         #expect(result?["isError"] == nil)
     }
 
+    @Test("POST /mcp streams progress notifications before the tool result")
+    func proxyStreamsProgressBeforeToolResult() async throws {
+        let svc = try await StubProxyMCPService.withProgressTool()
+        try await svc.startProxyServer()
+        let (server, port) = try await makeServer(mcpService: svc)
+        defer { _ = makeServerStopTask(server) }
+
+        let body: [String: Any] = [
+            "jsonrpc": "2.0",
+            "id": "12",
+            "method": "tools/call",
+            "params": [
+                "name": "progress_stub",
+                "arguments": ["text": "hello"] as [String: Any],
+                "_meta": ["progressToken": "tok"] as [String: Any]
+            ] as [String: Any]
+        ]
+
+        let (data, response) = try await mcpPost(port: port, path: "/mcp", body: body)
+        #expect(response.statusCode == 200)
+        #expect(response.value(forHTTPHeaderField: "Content-Type")?.contains("text/event-stream") == true)
+
+        let text = String(data: data, encoding: .utf8) ?? ""
+        let notification = try #require(text.range(of: "notifications/progress"))
+        let result = try #require(text.range(of: "progress: hello"))
+        #expect(notification.lowerBound < result.lowerBound)
+    }
+
+    @Test("POST /mcp writes a buffered stream after its response head on every request")
+    func proxyStreamsBufferedEventsAfterHead() async throws {
+        let events = (1 ... 12).map { "event: message\ndata: {\"seq\":\($0)}\n\n" }
+        let svc = await StubProxyMCPService.withBufferedStream(events: events)
+        try await svc.startProxyServer()
+        let (server, port) = try await makeServer(mcpService: svc)
+        defer { _ = makeServerStopTask(server) }
+
+        for _ in 0 ..< 60 {
+            let (data, response) = try await mcpPost(port: port, path: "/mcp", body: toolCallBody(id: "1", name: "any"))
+            #expect(response.statusCode == 200)
+            #expect(String(data: data, encoding: .utf8) == events.joined())
+        }
+    }
+
     @Test("POST /mcp tools/call preserves structured content and meta")
     func proxyToolsCallPreservesStructuredContentAndMeta() async throws {
         let svc = try await StubProxyMCPService.withRichTool()
@@ -733,6 +776,8 @@ private final actor StubProxyMCPService: MCPService {
     private var proxyTask: Task<Void, Never>?
     private var hasEchoTool = false
     private var hasRichTool = false
+    private var hasProgressTool = false
+    private var bufferedStreamEvents: [String]?
 
     static func withEchoTool() async throws -> StubProxyMCPService {
         let svc = StubProxyMCPService()
@@ -746,12 +791,32 @@ private final actor StubProxyMCPService: MCPService {
         return svc
     }
 
+    static func withProgressTool() async throws -> StubProxyMCPService {
+        let svc = StubProxyMCPService()
+        await svc.injectProgressTool()
+        return svc
+    }
+
+    static func withBufferedStream(events: [String]) async -> StubProxyMCPService {
+        let svc = StubProxyMCPService()
+        await svc.bufferStream(events: events)
+        return svc
+    }
+
     func injectEchoTool() {
         hasEchoTool = true
     }
 
     func injectRichTool() {
         hasRichTool = true
+    }
+
+    func injectProgressTool() {
+        hasProgressTool = true
+    }
+
+    func bufferStream(events: [String]) {
+        bufferedStreamEvents = events
     }
 
     func startProxyServer() async throws {
@@ -764,6 +829,7 @@ private final actor StubProxyMCPService: MCPService {
         )
         let capturedHasEcho = hasEchoTool
         let capturedHasRich = hasRichTool
+        let capturedHasProgress = hasProgressTool
         await server.setHandler(for: ListTools.self) { _, _ in
             var tools: [Tool] = []
             if capturedHasEcho {
@@ -784,12 +850,27 @@ private final actor StubProxyMCPService: MCPService {
                     )
                 )
             }
+            if capturedHasProgress {
+                tools.append(
+                    Tool(
+                        name: "progress_stub",
+                        description: "Reports progress before echoing input",
+                        inputSchema: .object(["type": .string("object")])
+                    )
+                )
+            }
             return .init(tools: tools)
         }
-        await server.setHandler(for: CallTool.self) { params, _ in
+        await server.setHandler(for: CallTool.self) { params, context in
             if capturedHasEcho, params.name == "echo_stub" {
                 let text = params.arguments?["text"]?.stringValue ?? ""
                 return .init(content: [.text("echo: \(text)")])
+            }
+
+            if capturedHasProgress, params.name == "progress_stub" {
+                let text = params.arguments?["text"]?.stringValue ?? ""
+                _ = try? await context.reportProgress(0.5, total: 1)
+                return .init(content: [.text("progress: \(text)")])
             }
 
             if capturedHasRich, params.name == "rich_stub" {
@@ -850,6 +931,15 @@ private final actor StubProxyMCPService: MCPService {
         headers: [String: String],
         body: Data?
     ) async -> HTTPResponse? {
+        if let events = bufferedStreamEvents {
+            let stream = AsyncThrowingStream<Data, Error> { continuation in
+                for event in events {
+                    continuation.yield(Data(event.utf8))
+                }
+                continuation.finish()
+            }
+            return HTTPResponse(statusCode: 200, headers: ["Content-Type": "text/event-stream"], body: .stream(stream))
+        }
         guard let transport = proxyTransport else { return nil }
         let request = HTTPRequest(method: method, headers: headers, body: body, path: path)
         return await transport.handleRequest(request)

@@ -5943,6 +5943,41 @@ Fetched `lmupstream` with tags and reviewed release feeds; no pins changed.
   adapter, not to a dependency — see the 2026-12-26 diagnosis entry. Hotfix
   `2026-12-26` (`63797b7`) ships the fix on the production pin `c1b5586`.
 
+### 2026-12-26 — Qwen4 first-decode stall isolated to the host
+
+Isolation probes on an idle, freshly restarted host (isolated 5802,
+production-matching settings, no other GPU user):
+
+- The `2026-12-26` hotfix binary (`63797b7`, lane `c1b5586`) stalls: Qwen4
+  fully loads and wires (29 GB footprint; ~30.4 GB system-wired), the slot
+  goes active, Metal's command-queue thread churns continuously in
+  `submitAvailableCommandBuffers`, and no token is ever emitted.
+- **The actual `2026-12-21`/`4f4c703` binary, extracted from its DMG,
+  stalls identically** on the same host in the same session. The stall is
+  therefore not the lane advance, not the MCP fix, and not any build
+  difference; memory knobs are also exonerated (48 GB wired, disabled
+  wired reservation, and raised cache limits all failed on 2026-12-24).
+- Qwen3.8 and Bonsai generate fine on the same host and day (Bonsai on
+  production during the hotfix smoke; Qwen3.8's bare iterator passed
+  2026-12-24), so the failure is Qwen4-workload-specific on this host.
+- **Timeline:** the last known-good Qwen4 serving is the 2026-12-21 matrix.
+  Every recorded stall observation postdates the 2026-12-24 11:55 macOS
+  27.4 beta update and 11:59 reboot (first recorded 13:19). The crash
+  reports do not carry driver versions, so the prior GPU driver build is
+  unrecorded, but the working run and every stall are cleanly separated by
+  that reboot. Prime suspect: the updated beta GPU/driver stack
+  (AGXMetalG16X 364.3), with the GPU never completing Qwen4's first
+  decode-step command buffers.
+
+Consequences: Qwen4 is **excluded from the 2026-12-26 benchmark matrix on
+both sides** (both binaries stall identically, so no comparison exists to
+make); the matrix runs the remaining 9 models. The lane advance is
+unaffected on the evidence — Qwen4 fails equally on the old and new lane.
+When the host's OS/driver situation changes, re-run the Qwen4 behavioral
+gates and a Qwen4-only old/new A/B before re-enabling it in matrices or
+claiming serving health. This is a host/OS issue to report upstream by the
+user; agents must not open the upstream issue.
+
 ### 2026-12-24 — upstream watch (manual; automation dormant)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).

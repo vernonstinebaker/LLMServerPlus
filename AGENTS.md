@@ -206,6 +206,23 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
   `Scripts/release/check_version.sh <app>` against a fresh archive **before**
   any new commit: it compares the plist with `HEAD` and fails once `HEAD`
   moves. Details: `docs/release-process.md`.
+- **Server crashes are silent — check `~/Library/Logs/DiagnosticReports`.** The
+  menu bar app restarts the server about 1 s after a crash and truncates
+  `~/.llmserverplus/server.log` on relaunch, so a trap leaves no log line and
+  no request-log entry. From 2026-12-20 to 2026-12-26 production trapped
+  ~every 20–60 min (128 reports) before anyone noticed. When production
+  looks "fine", count `llmserverplus-*.ips` reports first.
+- **Streamed HTTP responses must write the head before any body or end part,
+  and never a second head while one is open.** NIO's
+  `HTTPServerProtocolErrorHandler` enforces this with `precondition`, which
+  is a process trap, not an error. Separate `loop.execute` hops for the head
+  and the first body race whenever the stream already holds data (the MCP
+  SDK yields the first SSE event in the same task that returns `.stream`).
+  Write the head and start the forwarder inside one event-loop turn
+  (`MCPTransportAdapter.writeStream`), and keep the per-request proxy
+  `Server` alive until a streamed response ends (`MCPServiceManager.serve`).
+  A 2026-07-28 client's `subscriptions/listen` is a long-lived SSE stream by
+  design; closing it cancels the request and stops that server.
 
 ## MLX Upstream Follow-Up
 
@@ -250,8 +267,13 @@ exits and quarry policy are at the end of this section.
     MiniCPM5 CDATA items remain `withKnownIssue`. CI-pinned swift-format
     603.0.0 passed. `verify-docs.sh` still fails on the same existing
     DFlash/SpecDec documentation warnings as the previous baseline.
-  - App gates green: `swift test` **1368**. Production deployment and
-    live/benchmark results are recorded in `PLAN.md` after validation.
+  - App gates green: `swift test` **1368**, live 362 main + 13 integration.
+  - **Not deployed.** The `2026-12-23` candidate (`07d8167`) is notarized but
+    held: Qwen4 direct generation stalls on it and on the `c1b5586` production
+    binary alike (same OS build, model files, and binary as its working
+    2026-12-21 matrix run — a host-state change, not the lane), and the
+    benchmark matrix is incomplete. Production instead runs the
+    `2026-12-26` hotfix (`63797b7`, MCP stream crash fix) on `c1b5586`.
 
 - **Adopted 2026-12-21 (lane advance to upstream `4ad90763`, in place; vMLX pin superseded 2026-12-23; Qwen RoPE + prompt lookup):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`c1b5586`**

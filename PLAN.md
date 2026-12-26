@@ -5854,6 +5854,95 @@ the standing warning and rebased onto `lmupstream/main` (`dd9d655`):
   on both PRs sits at `action_required` — the workflow-approval gate
   awaiting a maintainer click.
 
+### 2026-12-26 — production crash: MCP streamed responses (diagnosis and hotfix)
+
+**Symptom.** Since 2026-12-20 the production server trapped (`Trace/BPT
+trap: 5`, `EXC_BREAKPOINT` on a `NIO-ELT-*` thread) every 20–60 minutes — 128
+crash reports by 2026-12-26, 121 at one site (29 on the `2026-12-20` build,
+92 on `2026-12-21`/`4f4c703`). The menu bar app restarts the child about 1 s
+after each exit, so the crashes were silent: no inference was in flight (the
+request log held only 404 probes), and each relaunch truncates
+`~/.llmserverplus/server.log`, discarding the fatal message. The
+`apple-notes-mcp` reports in the same second are a consequence, not a cause:
+the server's death breaks its stderr pipe and its `Logger.write` throws an
+uncaught `NSFileHandle` exception.
+
+**Root cause** (symbolicated by matching the crash frames' bytes against the
+`2026-12-23` archive dSYM): `MCPTransportAdapter.writeStream` created its
+forwarding task before enqueuing the response head, and the two reached the
+event loop through separate `loop.execute` hops. The SDK's
+`StatelessHTTPServerTransport.respond` resumes with `.stream` and yields the
+first event in the same task, so the forwarder never suspends; when its body
+hop landed first, NIO's `HTTPServerProtocolErrorHandler.write`
+(`precondition(self.hasUnterminatedResponse)`,
+`HTTPServerProtocolErrorHandler.swift:66`) trapped the process. A second
+defect sat in the same path: `handleProxyRequest` called `server.stop()` as
+soon as `handleRequest` returned, which cancels the in-flight request and
+ends a streamed response after its first notification (`[-32000] Connection
+closed`, result never delivered).
+
+**Trigger.** A 2026-07-28 client's `subscriptions/listen` answers
+`200 text/event-stream` with the acknowledgement buffered immediately.
+Reproduced on an isolated `2026-12-23` candidate: the process died after 177
+such requests under six concurrent clients, with the identical stack.
+
+**Fix (`eeb328d`).** The head is written and the forwarder started in one
+event-loop turn, so a body or end part can only follow the head; the adapter
+awaits the stream before releasing the request; and the per-request proxy
+server stops when the stream finishes or the client goes away. A
+`subscriptions/listen` stream therefore stays open with `: keep-alive`
+comments until the client disconnects (the SDK's documented behavior) instead
+of ending at once.
+
+**Validation.** Package 1371 tests in 147 suites; swiftlint, swiftformat and
+periphery clean. New coverage: `proxiedStreamStopsServerAfterResponse` (the
+old sequence yields one event then `[-32000] Connection closed`),
+`proxyStreamsProgressBeforeToolResult`, and
+`proxyStreamsBufferedEventsAfterHead` (60 buffered streams). On an isolated
+instance the hotfix debug build survived 20,000 churned
+`subscriptions/listen` streams (about 1,775/s) and two rounds of 60
+concurrent held streams with flat RSS and six threads.
+
+**Release.** Hotfix `2026-12-26` (build `63797b7`, branch
+`hotfix/mcp-stream-crash` = `addbb89` + the fix) keeps production's vMLX pin
+`c1b5586`; the `8382da0` lane advance stays undeployed pending the Qwen4
+diagnosis and the benchmark matrix.
+
+**Follow-ups.** (1) `server.log` is truncated on every relaunch — rotate it so
+the fatal message survives. (2) Stopping an instance while a generation is
+stuck in `asyncEval` segfaults in MLX teardown (`eval_impl` → `objc_msgSend`
+/ `setComputePipelineState`), seen on 2026-12-23 while stopping stalled Qwen4
+test instances. (3) swift-nio 2.106.1 is available; 2.106.0 carries two
+security fixes that do not apply here (no HTTP upgrade handler, no QUIC
+encoding) — take it with the next regular release.
+
+### 2026-12-26 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+Fetched `lmupstream` with tags and reviewed release feeds; no pins changed.
+
+- **`ml-explore/mlx-swift-lm` main stays `e1862000`**, one commit past the
+  lane's `0566fdf7`: #973 fixes LoRA training loss target counts. Not linked
+  by this app; no lane advance required. No new tag past 3.33.0.
+- **`ml-explore/mlx-swift`: no new tag.** `0.33.1` remains newest and
+  pinned. `main` still vendors MLX core **v0.32.5** (`cfc675e9e`), so MLX
+  core **v0.33.0** (2026-12-18) is not reachable through a pin move yet.
+  Relevant once mlx-swift bumps: Metal SDPA tile/split-kernel changes
+  (#4941, #4973), `hadamard_n` float threadgroup storage (#5006), and the
+  NAX `gather_qmm` K-tail bound (#4993, M5-only NaN fix — not this host).
+- **Watched PRs:** continuous-batching #775/#776/#777/#785 and #819 remain
+  OPEN and are now all `CONFLICTING` against `main`; #782, #816, #607 and
+  #436 remain OPEN. Our #952/#953 remain OPEN with no reviews or comments.
+  No convergence trigger.
+- **Other dependencies:** MCP `swift-sdk` 1.0.0 is newest (pinned).
+  swift-nio is at 2.104.0 with 2.106.1 available; 2.106.0 is a security
+  release whose two advisories (HTTP upgrade handlers without
+  `Connection: upgrade`; a QUIC integer-decode trap) do not reach this
+  server. Queue the bump for the next regular release.
+- **Production:** the hourly server crashes traced to the MCP stream
+  adapter, not to a dependency — see the 2026-12-26 diagnosis entry. Hotfix
+  `2026-12-26` (`63797b7`) ships the fix on the production pin `c1b5586`.
+
 ### 2026-12-24 — upstream watch (manual; automation dormant)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).

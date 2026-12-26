@@ -34,14 +34,14 @@ public enum MCPTransportAdapter {
         for (key, value) in request.corsHeaders {
             finalHeaders[key] = value
         }
-        writeProxyResponse(response, headers: finalHeaders, request: request)
+        await writeProxyResponse(response, headers: finalHeaders, request: request)
     }
 
     private static func writeProxyResponse(
         _ response: MCP.HTTPResponse,
         headers: [String: String],
         request: RouteRequestContext
-    ) {
+    ) async {
         let status = HTTPResponseStatus(statusCode: response.statusCode)
         switch response.body {
         case .empty:
@@ -50,7 +50,12 @@ public enum MCPTransportAdapter {
             let body = String(data: data, encoding: .utf8) ?? ""
             writeJSONResponse(status: status, headers: headers, body: body, includeCORS: false, request: request)
         case let .stream(asyncStream):
-            writeStream(asyncStream: asyncStream, headers: headers, ctxBound: request.ctxBound, loop: request.loop)
+            await writeStream(
+                asyncStream: asyncStream,
+                headers: headers,
+                ctxBound: request.ctxBound,
+                loop: request.loop
+            )
         }
     }
 
@@ -97,50 +102,70 @@ public enum MCPTransportAdapter {
         headers: [String: String],
         ctxBound: NIOLoopBound<ChannelHandlerContext>,
         loop: EventLoop
-    ) {
-        let forwardingTask = Task {
-            do {
-                for try await eventData in asyncStream {
-                    let chunk = eventData
-                    loop.execute {
-                        let ctx = ctxBound.value
-                        guard ctx.channel.isActive else { return }
-                        var buffer = ctx.channel.allocator.buffer(capacity: chunk.count)
-                        buffer.writeBytes(chunk)
-                        ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
-                    }
-                }
-            } catch is CancellationError {
-                return
-            } catch {
-                // Stream failed after headers were written; close cleanly.
-            }
-
+    ) async {
+        let forwardingTask = await withCheckedContinuation { (continuation: CheckedContinuation<
+            Task<Void, Never>?,
+            Never
+        >) in
             loop.execute {
                 let ctx = ctxBound.value
-                guard ctx.channel.isActive else { return }
-                ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)), promise: nil)
-                ctx.close(promise: nil)
+                let task = Task {
+                    await forwardStream(asyncStream, ctxBound: ctxBound, loop: loop)
+                }
+                guard ctx.channel.isActive else {
+                    task.cancel()
+                    continuation.resume(returning: nil)
+                    return
+                }
+
+                var head = HTTPResponseHead(version: .http1_1, status: .ok)
+                var nioHeaders = HTTPHeaders()
+                for (key, value) in headers {
+                    nioHeaders.add(name: key, value: value)
+                }
+                nioHeaders.add(name: "Transfer-Encoding", value: "chunked")
+                head.headers = nioHeaders
+
+                ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
+                ctx.channel.closeFuture.whenComplete { _ in task.cancel() }
+                continuation.resume(returning: task)
             }
+        }
+
+        guard let forwardingTask else { return }
+        await withTaskCancellationHandler(operation: {
+            await forwardingTask.value
+        }, onCancel: {
+            forwardingTask.cancel()
+        })
+    }
+
+    private static func forwardStream(
+        _ asyncStream: AsyncThrowingStream<Data, Error>,
+        ctxBound: NIOLoopBound<ChannelHandlerContext>,
+        loop: EventLoop
+    ) async {
+        do {
+            for try await chunk in asyncStream {
+                loop.execute {
+                    let ctx = ctxBound.value
+                    guard ctx.channel.isActive else { return }
+                    var buffer = ctx.channel.allocator.buffer(capacity: chunk.count)
+                    buffer.writeBytes(chunk)
+                    ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
+                }
+            }
+        } catch is CancellationError {
+            return
+        } catch {
+            // Stream failed after headers were written; close cleanly.
         }
 
         loop.execute {
             let ctx = ctxBound.value
-            guard ctx.channel.isActive else {
-                forwardingTask.cancel()
-                return
-            }
-
-            var head = HTTPResponseHead(version: .http1_1, status: .ok)
-            var nioHeaders = HTTPHeaders()
-            for (key, value) in headers {
-                nioHeaders.add(name: key, value: value)
-            }
-            nioHeaders.add(name: "Transfer-Encoding", value: "chunked")
-            head.headers = nioHeaders
-
-            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
-            ctx.channel.closeFuture.whenComplete { _ in forwardingTask.cancel() }
+            guard ctx.channel.isActive else { return }
+            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)), promise: nil)
+            ctx.close(promise: nil)
         }
     }
 }

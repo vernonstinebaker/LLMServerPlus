@@ -19,6 +19,58 @@ struct MCPServiceTests {
         #expect(config.prefixedToolName(for: "list_projects") == "vikunja_list_projects")
     }
 
+    @Test("a proxied stream keeps its server until the response follows the notifications", .timeLimit(.minutes(1)))
+    func proxiedStreamStopsServerAfterResponse() async throws {
+        let transport = StatelessHTTPServerTransport()
+        let server = Server(
+            name: "stream-proxy",
+            version: "0.1.0",
+            capabilities: .init(tools: .init())
+        )
+        await server.setHandler(for: CallTool.self) { _, context in
+            _ = try? await context.reportProgress(0.5, total: 1)
+            return .init(content: [.text("done")])
+        }
+        try await server.start(transport: transport)
+
+        let body = try JSONSerialization.data(withJSONObject: [
+            "jsonrpc": "2.0",
+            "id": "1",
+            "method": "tools/call",
+            "params": [
+                "name": "any",
+                "arguments": [String: String](),
+                "_meta": ["progressToken": "token"] as [String: Any]
+            ] as [String: Any]
+        ])
+        let request = HTTPRequest(
+            method: "POST",
+            headers: [
+                "Accept": "application/json, text/event-stream",
+                "Content-Type": "application/json",
+                "MCP-Protocol-Version": "2025-11-25"
+            ],
+            body: body,
+            path: "/mcp"
+        )
+
+        let response = await MCPServiceManager.serve(request, on: server, transport: transport)
+        guard case let .stream(stream) = response.body else {
+            Issue.record("expected a streamed response")
+            return
+        }
+
+        var events: [String] = []
+        for try await data in stream {
+            events.append(String(data: data, encoding: .utf8) ?? "")
+        }
+
+        #expect(events.count == 2)
+        #expect(events.first?.contains("notifications/progress") == true)
+        #expect(events.last?.contains("done") == true)
+        try await server.waitUntilFinished()
+    }
+
     @Test("server config round trips MCP servers")
     func configRoundTrip() throws {
         let config = ServerConfig(

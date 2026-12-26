@@ -25,15 +25,57 @@ extension MCPServiceManager {
             return nil
         }
 
-        return await withTaskCancellationHandler(operation: {
-            let response = await transport.handleRequest(request)
-            await server.stop()
-            return response
+        return await Self.serve(request, on: server, transport: transport)
+    }
+
+    static func serve(
+        _ request: HTTPRequest,
+        on server: Server,
+        transport: StatelessHTTPServerTransport
+    ) async -> HTTPResponse {
+        let response = await withTaskCancellationHandler(operation: {
+            await transport.handleRequest(request)
         }, onCancel: {
             Task {
                 await server.stop()
             }
         })
+
+        guard case let .stream(source) = response.body else {
+            await server.stop()
+            return response
+        }
+
+        var streamed = response
+        streamed.body = .stream(relay(source, stopping: server))
+        return streamed
+    }
+
+    private static func relay(
+        _ source: AsyncThrowingStream<Data, Swift.Error>,
+        stopping server: Server
+    ) -> AsyncThrowingStream<Data, Swift.Error> {
+        let (stream, continuation) = AsyncThrowingStream<Data, Swift.Error>.makeStream(
+            bufferingPolicy: .bufferingNewest(1024)
+        )
+        continuation.onTermination = { _ in
+            Task {
+                await server.stop()
+            }
+        }
+        Task {
+            do {
+                for try await data in source {
+                    if case .terminated = continuation.yield(data) {
+                        return
+                    }
+                }
+                continuation.finish()
+            } catch {
+                continuation.finish(throwing: error)
+            }
+        }
+        return stream
     }
 
     static func makeTransport(allowedHosts: [String]) -> StatelessHTTPServerTransport {

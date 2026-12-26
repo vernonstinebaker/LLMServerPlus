@@ -107,19 +107,15 @@ sudo xcodebuild -runFirstLaunch
 The current production runtime pair is official `ml-explore/mlx-swift`
 **0.33.1**, pinned at revision `4838dd67987ffb10bfa75005cdf5f8766171d3e8`,
 with `vernonstinebaker/mlx-swift-lm` revision
-`c1b558676ccbd2cbfdd24c1b68fab06ad233cd28` on
-**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `4ad90763`,
+`8382da063ffba4381138d20a9f63143f1f45e294` on
+**`llmserverplus/mlx-swift-0.33.1`** (upstream `mlx-swift-lm` through `0566fdf7`,
 plus the app's batching, cache-coordination, speculative-decoding, and Flint
-support), shipped as the `2026-12-26` hotfix. `main` advances that revision to
-`8382da063ffba4381138d20a9f63143f1f45e294` (upstream through `0566fdf7`); it
-passes the fork, package, and live gates and ships once its benchmark matrix
-is complete. The direct mlx-swift dependency uses `traits: []` to omit the unused
+support), shipped as the `2026-12-26` release together with the MCP
+streamed-response crash fix. Rollback pair: vMLX `c1b5586` (upstream through
+`4ad90763`, the `2026-12-21` DMG) with the same mlx-swift pin; one step
+further back, `326c1e2` (upstream through `dd9d655`). The direct mlx-swift
+dependency uses `traits: []` to omit the unused
 JACCL/Thunderbolt-5 RDMA backend. `swift-jinja` is **3.4.0**.
-
-Rollback pair for production: vMLX `326c1e2` (the previous tip of the same lane,
-upstream through `dd9d655`) with mlx-swift **0.33.1**; for `main`'s `8382da0`
-the rollback is `c1b5586` (upstream through `4ad90763`). Do not pin fork `main`. See `AGENTS.md` for
-kept divergences and their exit conditions, and
 `docs/mlx-upstream-migration-plan.md` for the migration history.
 
 Use this split:

@@ -4,6 +4,40 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-26 — vMLX lane `8382da0` / upstream `0566fdf7`, uncontended rerun
+
+Binary comparison on isolated 5802 (identical config: c1, 3 turns × 300
+tokens, TTFT-excluded decode, wired 32768, settings per the 2026-12-21
+protocol), **after stopping a concurrently running `tensorfold` engine**
+that had held ~31 GB wired and contaminated the first attempt:
+
+- **First attempt (contaminated, superseded):** GLM-4.7-Flash and Qwen4
+  stalls traced to wired-memory contention, not code — Qwen4 stalled
+  identically on the old `2026-12-21`/`4f4c703` binary, GLM passed and
+  hung interchangeably on both lanes, and small models never failed.
+  See `PLAN.md` (2026-12-26 entries). Those matrices
+  (`2026-12-26-valid-*` from ~17:15–18:02) are recorded but not used for
+  conclusions; the evening rerun below replaces them.
+- **Uncontended rerun (22:02–22:30):** 10-model matrices new → old → new,
+  **30/30 turns succeeded, including Qwen4 on both binaries**, plus the
+  Qwen3.8 + MTP agent preset (1/1, 18.9 tok/s p50 decode vs 10.2–12.5
+  plain — speculation clearly active).
+- **Matrix p50 decode tok/s (old | new-1st | new-2nd):** Muse 8.9 | 8.9 |
+  10.6; GLM 32.9 | 35.6 | 42.5; Inkling 36.6 | 39.0 | 44.3; Nemotron 68.6 |
+  68.7 | 86.3; Qwen3.6-27B 10.1 | 10.8 | 12.4; Qwen3.6-35B 56.8 | 60.3 |
+  66.4; Qwen3.8 10.1 | 10.2 | 12.5; Qwen4 74.6 | 59.6 | 72.1; Bonsai-2
+  69.3 | 59.1 | 64.9; Bonsai-2.5 23.1 | 19.9 | 21.9. Deltas point both
+  directions and sit inside same-binary spread.
+- **Greedy fixed-prompt A/B (interleaved old/new ×2, temperature 0,
+  include_reasoning, output hashes)** for the three suspicious models —
+  Qwen4, Bonsai-2-9B, Bonsai-2.5-27B: **byte-identical outputs across
+  lanes** (one SHA-256 per model across all four runs) and interleaving
+  wall times. No attributable regression.
+- Artifacts (gitignored `results/`): `2026-12-26-valid-{new-1st,old,new-2nd}-c1-c1-c1`
+  and `2026-12-26-mtp-agent-c1-c1-c1`; probe logs under `/tmp/lsp-bench-1226/`
+  (session-local). The earlier `2026-12-21` fixed-prompt probe paths remain
+  preserved.
+
 ## 2026-12-21 — vMLX lane `c1b5586` / upstream `4ad90763` (Qwen RoPE + prompt lookup)
 
 Old = the deployed `2026-12-20` release CLI (`d6e52e1`, vMLX `326c1e2`);

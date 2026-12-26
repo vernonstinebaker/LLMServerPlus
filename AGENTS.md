@@ -268,13 +268,18 @@ exits and quarry policy are at the end of this section.
     603.0.0 passed. `verify-docs.sh` still fails on the same existing
     DFlash/SpecDec documentation warnings as the previous baseline.
   - App gates green: `swift test` **1368**, live 362 main + 13 integration.
-  - **Not deployed.** The `2026-12-23` candidate (`07d8167`) is notarized but
-    held: the 2026-12-26 benchmark matrices were contaminated by wired-memory
-    contention with a concurrently running LLM engine (`tensorfold`, ~31 GB
-    wired at rest), which stalls Qwen4-class loads on **any** binary
-    including the working `2026-12-21` build. Rerun new → old → new when the
-    concurrent engine is idle; deploy only on clean results. Production runs
-    the `2026-12-26` hotfix (`63797b7`, MCP stream crash fix) on `c1b5586`.
+  - **Deployed 2026-12-26 (evening).** The first benchmark attempt was
+    contaminated by wired-memory contention with a concurrently running
+    engine (`tensorfold`, ~31 GB wired); after stopping it, the uncontended
+    rerun passed 30/30 turns including Qwen4, the MTP preset ran healthy,
+    and suspicious deltas resolved as byte-identical greedy outputs across
+    lanes. Production runs the `2026-12-26` release with the `8382da0`
+    lane plus the MCP stream crash fix; rollback DMG
+    `LLMServerPlusUI-2026-12-21.dmg` (pair `c1b5586`) and the 12-23
+    candidate DMG remain in `.build-release/`. Operational note: with the
+    concurrent engine running again, large-model requests can hit the same
+    wired-pool wall on any binary — "stalls with zero tokens emitted" is a
+    contention symptom first, a code bug second.
 
 - **Adopted 2026-12-21 (lane advance to upstream `4ad90763`, in place; vMLX pin superseded 2026-12-23; Qwen RoPE + prompt lookup):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`c1b5586`**

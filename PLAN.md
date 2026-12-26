@@ -5979,6 +5979,17 @@ Probes on an isolated 5802 instance with production-matching settings:
   debugging code. (3) The MCP stream crash hotfix (`63797b7`) is unrelated
   and remains deployed and healthy.
 
+**Rerun and release (2026-12-26 evening, tensorfold stopped).** With the
+concurrent engine stopped and 84% of memory free, Qwen4 works immediately on
+both binaries (reasoning span + content on the new lane). The uncontended
+rerun — 10-model matrices new → old → new, 30/30 turns, plus the Qwen3.8 +
+MTP agent preset (18.9 tok/s p50 decode) — shows deltas pointing both
+directions inside same-binary spread, and the three suspicious models
+(Qwen4, Bonsai-2-9B, Bonsai-2.5-27B) produce **byte-identical greedy outputs
+across lanes** with interleaving wall times. No attributable regression; the
+lane advance ships. Details and artifact names: `docs/benchmark-matrix.md`
+(2026-12-26).
+
 ### 2026-12-24 — upstream watch (manual; automation dormant)
 
 Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).

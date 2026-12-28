@@ -5943,6 +5943,32 @@ Fetched `lmupstream` with tags and reviewed release feeds; no pins changed.
   adapter, not to a dependency — see the 2026-12-26 diagnosis entry. Hotfix
   `2026-12-26` (`63797b7`) ships the fix on the production pin `c1b5586`.
 
+### 2026-12-28 — upstream watch (manual; automation dormant)
+
+Automation state: last fire still **2026-11-30 06:00:13 CST** (`runCount` 7).
+Fetched `lmupstream` with tags; checked release feeds; no pins changed.
+
+- **`ml-explore/mlx-swift-lm` main stays `e1862000`**, one commit past the
+  lane's `0566fdf7` merge base: #973 (LoRA training loss target counts).
+  Not linked by this app; no lane advance required. No new tag past 3.33.0.
+- **`ml-explore/mlx-swift`: no new tag.** `0.33.1` remains newest and
+  pinned; `main` still vendors MLX core **v0.32.5**, so MLX core
+  **v0.33.0** is still unreachable through a pin move. When that bump
+  lands upstream it brings the Metal SDPA tile/split-kernel changes
+  (#4941/#4973), `hadamard_n` float threadgroup storage (#5006), and the
+  M5-only NAX `gather_qmm` K-tail bound (#4993) — pin move + JACCL trait
+  evaluation + concurrent-request benchmark at that point, per policy.
+- **MCP `swift-sdk` 1.0.0 remains newest** (pinned); **swift-nio**
+  2.106.1 remains queued as hygiene for the next regular release (its
+  2.106.0 security advisories do not reach this server: no HTTP upgrade
+  handler, no QUIC encoding).
+- **Watched PRs:** continuous-batching #775/#776/#777/#785 and #819 all
+  OPEN (no merges — no convergence or lane-advance trigger); #782, #816,
+  #607, #436 OPEN. Our #952/#953 OPEN with no reviews or comments.
+- **Production note:** running release `2026-12-26`/`1537d81` (lane
+  `8382da0`) is current with everything upstream that matters for
+  serving.
+
 ### 2026-12-26 — Qwen4/GLM first-decode stalls: wired-memory contention (corrected)
 
 Probes on an isolated 5802 instance with production-matching settings:

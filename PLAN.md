@@ -8859,3 +8859,35 @@ No `Package.swift` or fork changes are required. All changes live in
 - All unit, live MLX, lint, format, and dead-code gates pass.
 - Benchmarks show clear speedup on Qwen4 tool prompts and no regression on
   the standard models before deploying.
+
+### 4. Completion & Deployment (2026-12-30, `270dd9a` + `b5be7ef`)
+
+- **59A–59C:** Implemented `PreambleCacheKey.swift`, `PreambleCache.swift`,
+  `MLXGenerationBackend+Preamble.swift`, `SessionCache.swift` (`role == "tool"`
+  + `instructions:` splitting + `PreambleCache` integration),
+  `SessionPrefixPlanner.swift` (`.sortedKeys` canonicalization), and
+  `unloadAllModels(except:)` cleanup. Fixed streaming tool-call early abort in
+  `MLXService+Streaming.swift` and added `sawInfo && !Task.isCancelled &&
+  !consumerTerminated` commit guard in `MLXGenerationBackend+Events.swift`
+  (`b5be7ef`).
+- **Verification:** `swiftformat --lint .` (0 issues), `make lint` (0
+  violations in 351 files), `make dead-code` (0 unused), `swift test` (383/383
+  in `InferenceTests`), live `SessionCacheLiveTests` (9/9, incl. Qwen4 20-tool
+  preamble and `role == "tool"` continuation), live
+  `LiveInferenceIntegrationTests` (13/13).
+- **Benchmarks (uncontended port 5802, TensorFold & 5801 stopped):**
+  - Qwen4 25-tool stateless turns 2–5 mean: **8.81s → 0.83s wall (10.6×)**,
+    **8.56s → 0.61s TTFT (14.0×)**, `cached_tokens: 0 → 5,940`.
+  - Qwen4 tool loop turn 1: **13.00s → 0.71s (18.4×)**, `cached_tokens=5,940`.
+  - Qwen4 tool loop turn 2 (`role == "tool"`): **9.17s → 1.01s wall (9.1×)**,
+    **8.47s → 0.35s TTFT (23.9×)**, `cached_tokens: 0 → 6,015`.
+  - 4-model regression check (Qwen4, Qwen3.8, Nemotron, Bonsai-2.5): zero
+    regression (decode within ±0.3%, total wall faster on all 4).
+- **Deployment:** Deployed Developer ID–signed `2026-12-30`/`b5be7ef` bundle
+  via `ditto` to `/Applications/LLMServerPlusUI.app` (backup at
+  `/Applications/LLMServerPlusUI.app.bak-2026-12-26`); verified with
+  `verify_release_bundle.sh` and `codesign --verify --deep --strict`.
+  Notarization was skipped (`--skip-notarize`) because the `xcode-notarize`
+  keychain profile was unavailable in this session; re-notarize for external
+  distribution. Production server healthy on port 5801 with original flags;
+  TensorFold restarted on port 8889 with original flags.

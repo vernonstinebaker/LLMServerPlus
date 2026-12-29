@@ -4,6 +4,51 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-30 — Phase 59 preamble caching & streaming tool-call drain (`b5be7ef`)
+
+Uncontended binary A/B on isolated port 5802 (`tensorfold` and production 5801
+stopped; identical config: c1, wired 32768, `maxCarriedSessions: 4`,
+`maxPrefixCachesPerModel: 2`, `providers: []`). Old = deployed `2026-12-26`
+(`1537d81`, lane `8382da0`); new = Developer ID–signed `2026-12-30` (`b5be7ef`,
+same lane `8382da0`; notarization skipped because `xcode-notarize` keychain
+profile was unavailable in this session).
+
+### Benchmark A — Qwen4-35B-A3B-4bit 25-tool preamble + `role == "tool"` loop
+
+5 independent stateless turns (no `session_id`, ~5,960 tokens, `temperature: 0`,
+`max_tokens: 256`) followed by a 2-turn `user -> assistant(tool_calls) -> tool`
+session loop (`session_id` set). Artifacts:
+`results/2026-12-30-phase59-qwen4-preamble-v2-{old,new}.json`.
+
+| Workload | OLD (`1537d81`) | NEW (`b5be7ef`) | Speedup |
+| --- | ---: | ---: | ---: |
+| Stateless turn 1 (cold) | 18.65s (TTFT 18.45s, `cached=0`) | 17.81s (TTFT 17.51s, `cached=0`) | 1.05× |
+| Stateless turns 2–5 mean (no `session_id`) | 8.81s (TTFT 8.56s, `cached=0`) | **0.83s** (TTFT **0.61s**, `cached=5,940`) | **10.6× wall / 14.0× TTFT** |
+| Tool loop turn 1 (tool call emission) | 13.00s (TTFT 13.00s, `prompt=None`) | **0.71s** (TTFT **0.70s**, `prompt=5,967, cached=5,940`) | **18.4× wall / 18.4× TTFT** |
+| Tool loop turn 2 (`role == "tool"`) | 9.17s (TTFT 8.47s, `cached=0`) | **1.01s** (TTFT **0.35s**, `cached=6,015`) | **9.1× wall / 23.9× TTFT** |
+
+All 5 stateless turns and both tool-loop turns returned complete, accurate
+answers (including `loop 2` reporting `"build succeeded in 12.4s"`). The first
+A/B pass caught a real `stream: true` bug where `MLXService.streamChat` threw
+`ServiceToolInvocation` early before `.usage`/`.info` arrived, causing
+`ChatSession` to revert `recordedStep` and lose both the tool call and KV cache;
+fixed in `b5be7ef`.
+
+### Benchmark B — 4-model regression check (c1, 3 turns × 300 tokens)
+
+Artifacts: `results/2026-12-30-phase59-reg-{old,new}-c1-c1`.
+
+| Model | OLD p50 decode | NEW p50 decode | OLD wall | NEW wall |
+| --- | ---: | ---: | ---: | ---: |
+| `Qwen4-35B-A3B-4bit` | 84.1 tok/s | 83.9 tok/s | 32.4s | **27.0s** |
+| `Qwen3.8-27B-4bit` | 14.7 tok/s | 14.7 tok/s | 76.0s | **75.0s** |
+| `NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` | 95.2 tok/s | 94.9 tok/s | 20.1s | **20.0s** |
+| `Ternary-Bonsai-2.5-27B-mlx-2bit` | 24.6 tok/s | 24.6 tok/s | 51.9s | **51.8s** |
+
+No regressions across all 4 models. Cache delta identical (8/12 session hits,
+66.7%). Deployed to `/Applications/LLMServerPlusUI.app` (`2026-12-30`/`b5be7ef`);
+previous bundle preserved at `/Applications/LLMServerPlusUI.app.bak-2026-12-26`.
+
 ## 2026-12-26 — vMLX lane `8382da0` / upstream `0566fdf7`, uncontended rerun
 
 Binary comparison on isolated 5802 (identical config: c1, 3 turns × 300

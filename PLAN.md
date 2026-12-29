@@ -8777,3 +8777,85 @@ Work in progress in the tree as of 2026-12-07: `ToolResultField` plus
 Responses-backed gateways). Before closing: verify `.output` against the live
 OpenCode Go upstream, and keep the upstream error body in stream failures
 (`OpenAIProvider.swift` currently drops it for the initial non-200 response).
+
+## Phase 59: Qwen4 & Tool-Prompt Preamble Caching + Tool-Turn Session Reuse (TDD, Upstream-First)
+
+Opened 2026-12-30. Track: Local Inference / Agent. Depends on: none
+(Phase 57 carried-session reuse and the `8382da0` / upstream `0566fdf7` lane
+already contain every required upstream primitive).
+
+### 1. Problem and motivation
+
+On identical 4-bit `Qwen4-35B-A3B`, TensorFold ran ~4.5× faster than
+`llmserverplus` on a 20–25 tool benchmark (4m24s vs 19m45s; 4.67s vs 23.51s
+warm) because `llmserverplus` re-prefills the tool preamble on every turn:
+
+1. The fork's `CacheCoordinator` is a stub, and `generateDirect` passes no cache.
+2. `SessionCache` is skipped for stateless/unkeyed clients by default
+   (`implicitSessionReuseFromPrefix: false`).
+3. `SessionCache` hard-rejects `role == "tool"` turns (`last.role == "user"`).
+4. `SessionCache` passes the leading `system` message inside `history:` instead
+   of `instructions:`, preventing upstream `ChatSession` from recording
+   `checkpoints.preamble`.
+
+Upstream `mlx-swift-lm` (already pinned at `8382da0`) supports:
+- `checkpoints.preamble` on Qwen4 hybrid caches (`MambaCache` → `.copy`,
+  `KVCacheSimple` → `.trim`, `Qwen4ExpIndexerKeyCache` → `.trim`),
+- `session.preambleCache() -> PromptCacheSnapshot?`,
+- `anchor.attachCache(snapshot)`,
+- `anchor.fork(history:)` via `replacingTranscript(with:)`, and
+- `session.streamDetails(to: [Chat.Message])` for `role == .tool` turns.
+
+No `Package.swift` or fork changes are required. All changes live in
+`Sources/Inference/` and `Tests/InferenceTests/`.
+
+### 2. Sub-phases
+
+- **59A (TDD): Pure preamble key, system splitting, eligibility, and tool-call canonicalization**
+  - `PreambleCacheKey.swift` (`splitLeadingSystem`, SHA-256 canonical key over
+    model + instructions + filtered tools + `additionalContext`, `isEligible`).
+  - Canonicalize `SessionMessageSignature.ToolCallIdentity.argumentsJSON` and
+    `MLXGenerationBackend.encodedToolArgs` with `.sortedKeys`.
+  - Unit tests: `PreambleCacheKeyTests.swift`, extended `SessionPrefixPlannerTests.swift`.
+- **59B (TDD): `PreambleCache` actor + `SessionCache` instructions splitting & tool-turn support**
+  - `PreambleCache.swift` holding LRU-bounded anchor `ChatSession`s keyed by
+    `PreambleCacheKey`, supporting `forkSession(...)`, `record(...)`,
+    `clearModel(_:)`, `clearAll()`.
+  - `SessionCache.swift`: allow `last.role == "user" || last.role == "tool"`,
+    split leading `system` message into `instructions:`, fork from / record to
+    `PreambleCache`.
+  - Unit tests: `PreambleCacheTests.swift`.
+- **59C (TDD): Wire preamble-backed stateless path into `MLXGenerationBackend`**
+  - Own `preambleCache` on `MLXGenerationBackend`, clear on model eviction.
+  - Route eligible stateless tool-bearing / Qwen4 requests through a fresh
+    `ChatSession` seeded from `preambleCache`, recording the preamble on clean
+    completion and calling `session.clear()` on exit/cancel/error.
+  - Keep MTP / draft / thinking-budget / media / plain non-Qwen4 stateless
+    requests untouched (`generateDirect` or `BatchEngine`).
+  - Unit tests: `PreambleRoutingTests.swift`.
+- **59D (Live MLX tests): Qwen4 preamble & tool-turn live validation**
+  - Live tests in `SessionCacheLiveTests.swift` for Qwen4 20-tool preamble reuse
+    across unrelated stateless requests and multi-turn `role == "tool"` reuse.
+  - Update `toolBearingSessionWithoutKeyDoesNotReuse` to distinguish shared
+    preamble reuse from forbidden conversation-history leakage.
+  - Run full live suite (`LLMSERVERPLUS_ENABLE_MLX_RUNTIME_TESTS=1 Scripts/xcode-mlx.sh test`)
+    and static gates (`swift test`, `make check`, `make lint`, `make dead-code`)
+    with TensorFold and production 5801 stopped.
+- **59E: Release build, uncontended A/B benchmark, deploy, and restart TensorFold**
+  - Build signed & notarized release DMG via `Scripts/release/build_release.sh`.
+  - A/B benchmark OLD vs NEW on isolated port 5802 (Qwen4 25-tool preamble +
+    tool-call loop + key model regression check).
+  - Deploy via `ditto` + verify bundle + relaunch app + restart TensorFold.
+  - Record measured results in `docs/benchmark-matrix.md` and `PLAN.md`.
+
+### 3. Acceptance criteria
+
+- Stateless Qwen4 (and tool-bearing) requests with identical system prompt +
+  tools report `cachedTokens > 0` on turns 2+ with no `session_id`.
+- Multi-turn `user -> assistant(tool_calls) -> tool` requests stay on
+  `SessionCache` and report `cachedTokens > 0`.
+- Plain non-Qwen4 stateless requests still run on `BatchEngine`; MTP/draft
+  requests still run on `generateDirect`.
+- All unit, live MLX, lint, format, and dead-code gates pass.
+- Benchmarks show clear speedup on Qwen4 tool prompts and no regression on
+  the standard models before deploying.

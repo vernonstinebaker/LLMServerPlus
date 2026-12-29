@@ -66,7 +66,10 @@ extension MLXGenerationBackend {
     }
 
     private static func encodedToolArgs(_ call: MLXLMCommon.ToolCall) -> String {
-        let data = try? JSONSerialization.data(withJSONObject: call.function.arguments.mapValues(\.anyValue))
+        let data = try? JSONSerialization.data(
+            withJSONObject: call.function.arguments.mapValues(\.anyValue),
+            options: [.sortedKeys]
+        )
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
@@ -110,6 +113,37 @@ extension MLXGenerationBackend {
             } catch {
                 await sessionCache.fail(key: key)
                 await carriedSessionLane.release(key: key)
+                continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { @Sendable _ in forwardTask.cancel() }
+        return output
+    }
+
+    func streamPreambleSessionEvents(
+        _ stream: AsyncThrowingStream<Generation, Error>,
+        session: SendableChatSession,
+        anchorRequest: PreambleAnchorRequest,
+        wasHit: Bool
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+        let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
+        let forwardTask = Task {
+            var completedCleanly = false
+            do {
+                for try await event in stream {
+                    for mapped in Self.runtimeEvents(from: event) {
+                        if case .terminated = continuation.yield(mapped) { break }
+                    }
+                }
+                completedCleanly = !Task.isCancelled
+                if completedCleanly {
+                    await preambleCache.record(from: session, request: anchorRequest)
+                    prefixCacheTracker.recordCarriedOutcome(reused: wasHit)
+                }
+                await session.value.clear()
+                continuation.finish()
+            } catch {
+                await session.value.clear()
                 continuation.finish(throwing: error)
             }
         }

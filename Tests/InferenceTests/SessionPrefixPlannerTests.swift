@@ -112,4 +112,36 @@ struct SessionPrefixPlannerTests {
         let incoming = [system, firstUser, toolAssistant, resultTwo, secondUser]
         #expect(SessionPrefixPlanner.suffixStart(previous: previous, incoming: incoming) == nil)
     }
+
+    @Test("tool-call arguments JSON is canonicalized regardless of key order or whitespace")
+    func toolCallArgumentsCanonicalized() {
+        let compact = SessionMessageSignature.ToolCallIdentity(
+            name: "read_dms",
+            argumentsJSON: #"{"b":2,"a":1}"#
+        )
+        let spaced = SessionMessageSignature.ToolCallIdentity(
+            name: "read_dms",
+            argumentsJSON: #"{"a": 1, "b": 2}"#
+        )
+        #expect(compact == spaced)
+    }
+
+    @Test("appending a tool result after assistant tool calls extends history")
+    func appendingToolResultExtendsHistory() {
+        let toolAssistant = SessionMessageSignature(
+            role: "assistant",
+            content: "",
+            hasTool: true,
+            toolCalls: [.init(name: "read_dms", argumentsJSON: #"{"key":"alpha"}"#)]
+        )
+        let toolResult = SessionMessageSignature(
+            role: "tool",
+            content: #"{"status":"ok"}"#,
+            hasTool: true,
+            toolResultName: "read_dms"
+        )
+        let previous = [system, firstUser, toolAssistant]
+        let incoming = previous + [toolResult]
+        #expect(SessionPrefixPlanner.suffixStart(previous: previous, incoming: incoming) == 3)
+    }
 }

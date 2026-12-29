@@ -10,7 +10,7 @@ struct TokenUsageCounts: Equatable {
 }
 
 extension MLXGenerationBackend {
-    private struct PreparedBatchGeneration {
+    struct PreparedBatchGeneration {
         let request: GenerationRequest
         let container: ModelContainer
         let mlxMessages: [MLXLMCommon.Chat.Message]
@@ -142,6 +142,14 @@ extension MLXGenerationBackend {
             return carriedStream
         }
         if
+            let stream = await tryPreambleCachedStream(
+                request: prepared.request,
+                container: prepared.container,
+                genParams: genParams,
+                thinkingContext: prepared.thinkingContext,
+                mtpBlockSize: mtpBlockSize
+            ) { return stream }
+        if
             !prepared.request.tools.isEmpty || generation.draftStrategy != nil
             || Self.isQwen4Model(modelName: prepared.request.modelName)
         {
@@ -209,51 +217,6 @@ extension MLXGenerationBackend {
     /// cache.
     static func isQwen4Model(modelName: String) -> Bool {
         modelName.lowercased().contains("qwen4")
-    }
-
-    private func tryCarriedSessionStream(
-        prepared: PreparedBatchGeneration,
-        genParams: GenerateParameters
-    ) async -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
-        let hasMedia = prepared.mlxMessages.contains { !$0.images.isEmpty || !$0.videos.isEmpty || !$0.audios.isEmpty }
-        guard !hasMedia else { return nil }
-        let generation = prepared.request.generation
-        guard
-            let sessionKey = SessionKeyResolver.resolve(
-                explicit: generation.clientSessionId,
-                user: generation.user,
-                cacheHint: generation.cacheHint,
-                policy: sessionKeyPolicy
-            ) else { return nil }
-
-        let cacheKey = SessionCache.key(modelName: prepared.request.modelName, sessionId: sessionKey)
-        let laneAvailable = await carriedSessionLane.acquire(key: cacheKey)
-        let decision = SessionReusePolicy.decide(
-            sessionKey: sessionKey,
-            hasMedia: false,
-            draftStrategy: nil,
-            thinkingBudgetTokens: nil,
-            laneAvailable: laneAvailable
-        )
-        if case .reuse = decision {
-            var carriedParams = genParams
-            carriedParams.draftStrategy = nil
-            let request = SessionStreamRequest(
-                key: cacheKey,
-                container: prepared.container,
-                incoming: prepared.request.messages,
-                parameters: carriedParams,
-                additionalContext: prepared.thinkingContext,
-                tools: makeToolTemplateSchemas(tools: prepared.request.tools, toolChoice: prepared.request.toolChoice)
-            )
-            if let sessionStream = await sessionCache.stream(request) {
-                return streamSessionEvents(sessionStream, key: cacheKey)
-            }
-        }
-        if laneAvailable {
-            await carriedSessionLane.release(key: cacheKey)
-        }
-        return nil
     }
 
     private func generateDirect(_ inputs: DirectGenerationInputs) async throws

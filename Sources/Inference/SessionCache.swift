@@ -9,30 +9,48 @@ struct SessionStreamRequest {
     let parameters: GenerateParameters
     let additionalContext: [String: any Sendable]?
     let tools: [[String: any Sendable]]?
+    let preambleKey: PreambleCacheKey?
+
+    init(
+        key: String,
+        container: ModelContainer,
+        incoming: [OpenAIModels.ChatMessage],
+        parameters: GenerateParameters,
+        additionalContext: [String: any Sendable]?,
+        tools: [[String: any Sendable]]?,
+        preambleKey: PreambleCacheKey? = nil
+    ) {
+        self.key = key
+        self.container = container
+        self.incoming = incoming
+        self.parameters = parameters
+        self.additionalContext = additionalContext
+        self.tools = tools
+        self.preambleKey = preambleKey
+    }
 }
 
 /// Owns one `ChatSession` per `(model, session id)` so a multi-turn client can
 /// reuse the KV prefix the previous turn left in the cache.
 actor SessionCache {
-    private struct UncheckedChatSession: @unchecked Sendable {
-        let value: ChatSession
-    }
-
     private struct Entry {
-        let session: UncheckedChatSession
+        let session: SendableChatSession
         var history: [SessionMessageSignature]
         var pendingSuffix: [SessionMessageSignature]
         var lastUsed: Date
         var busy: Bool
+        var preambleRequest: PreambleAnchorRequest?
     }
 
     private var entries: [String: Entry] = [:]
     private let maxEntries: Int
+    private let preambleCache: PreambleCache?
     private(set) var lastReuse = false
     private(set) var lastOutcome = "none"
 
-    init(maxEntries: Int) {
+    init(maxEntries: Int, preambleCache: PreambleCache? = nil) {
         self.maxEntries = max(1, maxEntries)
+        self.preambleCache = preambleCache
     }
 
     static func key(modelName: String, sessionId: String) -> String {
@@ -51,8 +69,7 @@ actor SessionCache {
             toolCalls: message.toolCalls.map { calls in
                 calls.map {
                     SessionMessageSignature.ToolCallIdentity(
-                        name: $0.function.name,
-                        argumentsJSON: $0.function.arguments
+                        name: $0.function.name, argumentsJSON: $0.function.arguments
                     )
                 }
             },
@@ -61,7 +78,7 @@ actor SessionCache {
     }
 
     func stream(_ request: SessionStreamRequest) async -> AsyncThrowingStream<Generation, Error>? {
-        guard let last = request.incoming.last, last.role == "user" else {
+        guard let last = request.incoming.last, last.role == "user" || last.role == "tool" else {
             #if DEBUG || ENABLE_TESTING
                 lastOutcome = "last-not-user"
             #endif
@@ -105,28 +122,59 @@ actor SessionCache {
         _ request: SessionStreamRequest,
         signatures: [SessionMessageSignature]
     ) async -> AsyncThrowingStream<Generation, Error> {
+        let split = PreambleCacheKey.splitLeadingSystem(request.incoming)
+        let remaining = split.remaining
+        let historyMessages = mapOpenAIChatToMLX(Array(remaining.dropLast()))
+        let lastMessage = mapOpenAIChatToMLX([remaining[remaining.count - 1]])
+        let preambleRequest: PreambleAnchorRequest? = if
+            let preambleKey = request.preambleKey, let instructions = split.instructions
+        {
+            PreambleAnchorRequest(
+                key: preambleKey,
+                container: request.container,
+                instructions: instructions,
+                parameters: request.parameters,
+                additionalContext: request.additionalContext,
+                tools: request.tools
+            )
+        } else {
+            nil
+        }
+        let forkedSession: SendableChatSession? = if let preambleRequest {
+            await preambleCache?.forkSession(
+                PreambleForkRequest(
+                    key: preambleRequest.key,
+                    history: historyMessages,
+                    parameters: request.parameters,
+                    additionalContext: request.additionalContext,
+                    tools: request.tools
+                )
+            )
+        } else {
+            nil
+        }
         #if DEBUG || ENABLE_TESTING
             let didDiverge = lastOutcome == "diverged"
             lastReuse = false
-            lastOutcome = didDiverge ? "diverged" : "new"
+            lastOutcome = didDiverge ? "diverged" : (forkedSession != nil ? "preamble-reuse" : "new")
         #endif
-        let historyCount = request.incoming.count - 1
-        let session = ChatSession(
+        let session = forkedSession?.value ?? ChatSession(
             request.container,
-            history: mapOpenAIChatToMLX(Array(request.incoming.prefix(historyCount))),
+            instructions: split.instructions,
+            history: historyMessages,
             generateParameters: request.parameters,
             additionalContext: request.additionalContext,
             tools: request.tools
         )
         entries[request.key] = Entry(
-            session: UncheckedChatSession(value: session),
+            session: SendableChatSession(value: session),
             history: signatures,
             pendingSuffix: [],
             lastUsed: Date(),
-            busy: true
+            busy: true,
+            preambleRequest: preambleRequest
         )
         await evictIfNeeded(except: request.key)
-        let lastMessage = mapOpenAIChatToMLX([request.incoming[historyCount]])
         return session.streamDetails(to: lastMessage)
     }
 
@@ -135,20 +183,19 @@ actor SessionCache {
     }
 
     #if DEBUG || ENABLE_TESTING
-        func debugLastReuse() -> Bool {
-            lastReuse
-        }
-
-        func debugLastOutcome() -> String {
-            lastOutcome
-        }
+        func debugLastReuse() -> Bool { lastReuse }
+        func debugLastOutcome() -> String { lastOutcome }
     #endif
 
     func finish(
         key: String,
         assistantText: String,
         toolCalls: [SessionMessageSignature.ToolCallIdentity]
-    ) {
+    ) async {
+        guard let initial = entries[key] else { return }
+        if let preambleRequest = initial.preambleRequest {
+            await preambleCache?.record(from: initial.session, request: preambleRequest)
+        }
         guard var entry = entries[key] else { return }
         entry.busy = false
         entry.lastUsed = Date()
@@ -174,11 +221,11 @@ actor SessionCache {
 
     func clearModel(_ modelName: String) async {
         let prefix = "\(modelName)|"
-        let keys = entries.keys.filter { $0.hasPrefix(prefix) }
-        for key in keys {
+        for key in entries.keys.filter({ $0.hasPrefix(prefix) }) {
             guard let entry = entries.removeValue(forKey: key) else { continue }
             await entry.session.value.clear()
         }
+        await preambleCache?.clearModel(modelName)
     }
 
     private func evictIfNeeded(except key: String) async {

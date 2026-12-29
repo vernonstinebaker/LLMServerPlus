@@ -14,6 +14,7 @@ extension MLXGenerationBackend {
     public func unloadAllModels(except name: String? = nil) async -> [String] {
         let targets = modelSlots.keys.filter { $0 != name }.sorted()
         await evictSlots(named: targets, clearSessions: true, settleDelay: true)
+        await preambleCache.clearAll(except: name)
         return targets
     }
 
@@ -154,6 +155,7 @@ extension MLXGenerationBackend {
         guard !names.isEmpty else { return }
         var enginesToShutdown: [BatchEngine] = []
         for modelName in names {
+            await preambleCache.clearModel(modelName)
             if clearSessions {
                 await sessionCache.clearModel(modelName)
             }

@@ -10,7 +10,21 @@ public struct SessionMessageSignature: Equatable, Sendable {
 
         public init(name: String, argumentsJSON: String) {
             self.name = name
-            self.argumentsJSON = argumentsJSON
+            self.argumentsJSON = Self.canonicalizeJSON(argumentsJSON)
+        }
+
+        private static func canonicalizeJSON(_ raw: String) -> String {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard
+                let data = trimmed.data(using: .utf8),
+                let object = try? JSONSerialization.jsonObject(with: data),
+                JSONSerialization.isValidJSONObject(object),
+                let canonical = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys]),
+                let string = String(data: canonical, encoding: .utf8) else
+            {
+                return trimmed
+            }
+            return string
         }
     }
 

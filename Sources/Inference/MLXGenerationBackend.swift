@@ -69,6 +69,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     let compiledDecodeMultiSlotEnabled: Bool
     let kvCachePolicy: KVCachePolicy
     let prefixCachePolicy: PrefixCachePolicy
+    let preambleCache: PreambleCache
     let sessionCache: SessionCache
     let carriedSessionLane: CarriedSessionLane
     let sessionKeyPolicy: SessionKeyResolver.Policy
@@ -95,7 +96,12 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.compiledDecodeMultiSlotEnabled = compiledDecodeMultiSlotEnabled
         self.kvCachePolicy = kvCachePolicy
         self.prefixCachePolicy = prefixCachePolicy
-        sessionCache = SessionCache(maxEntries: prefixCachePolicy.maxPrefixCachesPerModel)
+        let preambleCache = PreambleCache(maxEntries: prefixCachePolicy.maxPrefixCachesPerModel)
+        self.preambleCache = preambleCache
+        sessionCache = SessionCache(
+            maxEntries: prefixCachePolicy.maxPrefixCachesPerModel,
+            preambleCache: preambleCache
+        )
         carriedSessionLane = CarriedSessionLane(maxActive: maxCarriedSessions)
         sessionKeyPolicy = SessionKeyResolver.Policy(
             implicitFromUser: implicitSessionReuseFromUser,
@@ -226,6 +232,15 @@ public actor MLXGenerationBackend: GenerationBackend {
 
         func _testRecordCarriedOutcome(reused: Bool) {
             prefixCacheTracker.recordCarriedOutcome(reused: reused)
+        }
+
+        func _testPreambleCacheCount() async -> Int {
+            await preambleCache.debugEntryCount()
+        }
+
+        func _testInsertPreambleAnchor(modelName: String, digest: String) async {
+            let key = PreambleCacheKey(modelName: modelName, digest: digest)
+            await preambleCache._testInsertAnchor(key: key, onClear: {})
         }
     }
 #endif

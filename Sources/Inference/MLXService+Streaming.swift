@@ -12,6 +12,7 @@ extension MLXService {
         var queueWaitMs: Double?
         var rejectedToolCalls = 0
         var recordedTTFT = false
+        var emittedToolCalls = false
     }
 
     func chatCompletionResponse(from result: UsageResult, model: String) -> OpenAIModels.ChatCompletionResponse {
@@ -101,16 +102,17 @@ extension MLXService {
                     await speculativeDiagnostics.recordGenerationStats(stats)
                 }
                 guard handleChatEvent(event, state: &state, continuation: continuation) else {
-                    if case .toolInvocation = event, let first = state.toolInvocations.first {
-                        throw ServiceToolInvocation(
-                            toolName: first.toolName,
-                            jsonArguments: first.jsonArguments,
-                            toolCallId: first.toolCallId,
-                            toolInvocations: state.toolInvocations
-                        )
-                    }
                     return
                 }
+            }
+            if !state.toolInvocations.isEmpty, !state.emittedToolCalls, let first = state.toolInvocations.first {
+                let calls = toolCalls(from: first, fallback: state.toolInvocations)
+                guard yieldChunk(
+                    to: continuation,
+                    state: state,
+                    delta: .init(toolCalls: calls),
+                    finishReason: "tool_calls"
+                ) else { return }
             }
             continuation.finish()
         } catch is CancellationError {
@@ -149,8 +151,9 @@ extension MLXService {
             recordTTFTIfNeeded(streamStartedAt: state.streamStartedAt, recordedTTFT: &state.recordedTTFT)
             return true
         case let .toolInvocation(name, argsJSON):
+            recordTTFTIfNeeded(streamStartedAt: state.streamStartedAt, recordedTTFT: &state.recordedTTFT)
             state.toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
-            return false
+            return true
         case .rejectedToolCall:
             state.rejectedToolCalls += 1
             return true
@@ -164,6 +167,17 @@ extension MLXService {
                 xRejectedToolCalls: state.rejectedToolCalls > 0 ? state.rejectedToolCalls : nil,
                 promptTokensDetails: cachedTokens > 0 ? .init(cachedTokens: cachedTokens) : nil
             )
+            if let first = state.toolInvocations.first {
+                state.emittedToolCalls = true
+                let calls = toolCalls(from: first, fallback: state.toolInvocations)
+                return yieldChunk(
+                    to: continuation,
+                    state: state,
+                    delta: .init(toolCalls: calls),
+                    finishReason: "tool_calls",
+                    usage: usage
+                )
+            }
             return yieldChunk(to: continuation, state: state, delta: .init(), finishReason: "stop", usage: usage)
         case let .tokenLogprobs(data):
             state.pendingLogprobs.append(data)

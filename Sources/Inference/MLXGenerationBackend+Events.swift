@@ -95,19 +95,29 @@ extension MLXGenerationBackend {
         let forwardTask = Task {
             var assistantText = ""
             var toolCalls: [SessionMessageSignature.ToolCallIdentity] = []
+            var sawInfo = false
+            var consumerTerminated = false
             do {
-                for try await event in stream {
+                outer: for try await event in stream {
                     if case let .chunk(text) = event { assistantText += text }
+                    if case .info = event { sawInfo = true }
                     if case let .toolCall(call) = event {
                         toolCalls.append(.init(name: call.function.name, argumentsJSON: Self.encodedToolArgs(call)))
                     }
                     for mapped in Self.runtimeEvents(from: event) {
-                        if case .terminated = continuation.yield(mapped) { break }
+                        if case .terminated = continuation.yield(mapped) {
+                            consumerTerminated = true
+                            break outer
+                        }
                     }
                 }
-                await sessionCache.finish(key: key, assistantText: assistantText, toolCalls: toolCalls)
-                let outcome = await sessionCache.lastRecordedOutcome()
-                prefixCacheTracker.recordCarriedOutcome(reused: outcome == "reuse")
+                if sawInfo, !Task.isCancelled, !consumerTerminated {
+                    await sessionCache.finish(key: key, assistantText: assistantText, toolCalls: toolCalls)
+                    let outcome = await sessionCache.lastRecordedOutcome()
+                    prefixCacheTracker.recordCarriedOutcome(reused: outcome == "reuse")
+                } else {
+                    await sessionCache.fail(key: key)
+                }
                 await carriedSessionLane.release(key: key)
                 continuation.finish()
             } catch {
@@ -128,15 +138,19 @@ extension MLXGenerationBackend {
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let forwardTask = Task {
-            var completedCleanly = false
+            var sawInfo = false
+            var consumerTerminated = false
             do {
-                for try await event in stream {
+                outer: for try await event in stream {
+                    if case .info = event { sawInfo = true }
                     for mapped in Self.runtimeEvents(from: event) {
-                        if case .terminated = continuation.yield(mapped) { break }
+                        if case .terminated = continuation.yield(mapped) {
+                            consumerTerminated = true
+                            break outer
+                        }
                     }
                 }
-                completedCleanly = !Task.isCancelled
-                if completedCleanly {
+                if sawInfo, !Task.isCancelled, !consumerTerminated {
                     await preambleCache.record(from: session, request: anchorRequest)
                     prefixCacheTracker.recordCarriedOutcome(reused: wasHit)
                 }

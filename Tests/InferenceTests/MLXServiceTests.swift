@@ -59,6 +59,45 @@ struct MLXServiceTests {
         #expect(toolChunk.choices.first?.delta.toolCalls?.first?.function.name == "lookup_weather")
     }
 
+    @Test("streamChat drains tool invocations through usage and emits tool_calls with cached tokens")
+    func streamChatDrainsToolInvocationThroughUsage() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        final class CompletionFlag: @unchecked Sendable {
+            var finished = false
+        }
+        let flag = CompletionFlag()
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.toolInvocation(name: "lookup_weather", argsJSON: #"{"city":"SF"}"#))
+                continuation.yield(.usage(promptTokens: 6000, completionTokens: 18, cachedTokens: 5940))
+                flag.finished = true
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+
+        let stream = try await service.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("weather in SF"))],
+            tools: [.init(function: .init(name: "lookup_weather", parameters: .object([:])))]
+        ))
+
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
+
+        #expect(flag.finished, "streamChat must drain eventStream through usage instead of cancelling early")
+        let finishReasons = chunks.compactMap { $0.choices.first?.finishReason }
+        #expect(finishReasons == ["tool_calls"])
+        let toolChunk = try #require(chunks.first { $0.choices.first?.finishReason == "tool_calls" })
+        #expect(toolChunk.choices.first?.delta.toolCalls?.first?.function.name == "lookup_weather")
+        #expect(toolChunk.usage?.promptTokens == 6000)
+        #expect(toolChunk.usage?.promptTokensDetails?.cachedTokens == 5940)
+    }
+
     @Test("completeChat converts multiple tool invocations into OpenAI tool call response")
     func completeChatMultipleToolInvocations() async throws {
         let root = try makeModelRoot()

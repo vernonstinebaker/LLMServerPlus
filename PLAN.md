@@ -8891,3 +8891,35 @@ No `Package.swift` or fork changes are required. All changes live in
   keychain profile was unavailable in this session; re-notarize for external
   distribution. Production server healthy on port 5801 with original flags;
   TensorFold restarted on port 8889 with original flags.
+
+## Phase 60: Parallel Tool-Call Indexing, Strict 400 Validation & Forced `tool_choice` (complete)
+
+Completed 2026-12-30 (`dd41a7e`). Track: OpenAI Tool-Call Contract.
+
+- **Streaming parallel tool-call index fix:** `MLXService+Streaming.swift` and
+  `OpenAIHandler+Streaming.swift` now populate incrementing `index` (`0, 1, ...`)
+  on streamed `delta.tool_calls`, fixing the `b5be7ef` regression where SSE
+  clients merged parallel calls into index `0` (`observe_worldinventory`,
+  `withdrawinventory`). Non-streaming `completeChat` keeps `index: nil`.
+- **Strict HTTP 400 validation:** Added `OpenAIChatRequestValidator.swift` and
+  wired it into `OpenAIHandler.handleChatCompletionWithHeaders` (rejecting
+  `tool_choice: "required"` with no tools, unknown named functions,
+  non-`"function"` types, and empty/whitespace function names).
+- **Forced `tool_choice` enforcement:** Added `ToolChoiceOption.required`,
+  mapped `OpenAIModels.ToolChoice.required` → `.required`, injected a concise
+  system directive for `.required`/`.function(name)` via
+  `applyingToolChoiceDirective`, included `.required` in `PreambleCacheKey`,
+  and defaulted Qwen4 `reasoning_effort` to `"low"` on forced tool calls.
+- **Verification:** `swiftformat --lint .` (0 issues), `make lint` (0
+  violations in 353 files), `make dead-code` (exit 0), `InferenceTests`
+  386/386, `IntegrationTests` 143/143.
+- **LocalFrontier `ipad_full_suite.py --battery B,C,D,E,F` (5802, uncontended):**
+  - F: `3/8` → **`8/8 (100.0%)`**
+  - E: **`3/3 (100.0%)`** (`busy_errors=0`, `total_wall=4.77s`)
+  - D: **`2/2 (100.0%)`** (`~4k`: 12.65s → **0.45s, 28.12×**; `~8k`: 22.35s → **1.75s, 12.77×**)
+  - B: **`7/8 (87.5%)`** (`0` leaks, `0` errors; only `sse_neg_coords` returned `inventory({})` under `required`)
+  - C: `1/6` → **`3/6 (50.0%)`** (`0` leaks, `0` errors; remaining 3 returned clean `observe_world({})`)
+- **Deployment:** Deployed Developer ID–signed `2026-12-30`/`dd41a7e`
+  (`--skip-notarize`) via `ditto` to `/Applications/LLMServerPlusUI.app`
+  (backup at `/Applications/LLMServerPlusUI.app.bak-2026-12-30-b5be7ef`);
+  production healthy on 5801 with original flags; TensorFold left stopped.

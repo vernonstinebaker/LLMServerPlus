@@ -4,6 +4,27 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-30 — Phase 60 LocalFrontier B–F (`dd41a7e`)
+
+Uncontended `ipad_full_suite.py --battery B,C,D,E,F` against Developer ID–signed
+`2026-12-30` / `dd41a7e` on port 5802 (TensorFold and production 5801 stopped;
+`mlx-community/Qwen4-35B-A3B-4bit`, 48 real MC tools, 4,027-char real system
+prompt; `--skip-notarize` because `xcode-notarize` keychain profile was
+unavailable in this session).
+
+| Battery | Baseline (`b5be7ef`) | New (`dd41a7e`) | Notes |
+| --- | ---: | ---: | --- |
+| **F (Modes & 400s)** | 3/8 (37.5%) | **8/8 (100.0%)** | `err_req_no_tools`, `err_unknown_named`, `err_malformed_tool` now return 400; `tc_named_forced` (2.25s) and `tc_final_role_tool` (2.31s) pass |
+| **E (FIFO queue)** | — | **3/3 (100.0%)** | `busy_errors=0`, `errs=0`, `total_wall=4.77s` |
+| **D (Prefix cache)** | — | **2/2 (100.0%)** | `~4k` (6,903 tok): **12.65s → 0.45s (28.12×)**; `~8k` (11,752 tok): **22.35s → 1.75s (12.77×)** |
+| **B (SSE stream)** | — | **7/8 (87.5%)** | 0 leaks, 0 errors; `sse_neg_coords` (`tool_choice: "required"`) returned `inventory({})` instead of `place` |
+| **C (Run #81 replays)** | 1/6 (16.7%) | **3/6 (50.0%)** | 0 leaks, 0 errors; parallel tool-call index fix eliminated `observe_worldinventory`/`withdrawinventory` concatenation (`r81_place_table` 2.96s, `r81_chest_withdraw` 1.61s, `r81_door_inside` 1.73s pass); remaining 3 returned clean `observe_world({})` |
+
+Grand total (B–F): **23/27 (85.2%)**, 0 leaks, 0 errors. Deployed `dd41a7e` to
+`/Applications/LLMServerPlusUI.app` (backup at
+`/Applications/LLMServerPlusUI.app.bak-2026-12-30-b5be7ef`); TensorFold left
+stopped per user request.
+
 ## 2026-12-30 — Phase 59 preamble caching & streaming tool-call drain (`b5be7ef`)
 
 Uncontended binary A/B on isolated port 5802 (`tensorfold` and production 5801

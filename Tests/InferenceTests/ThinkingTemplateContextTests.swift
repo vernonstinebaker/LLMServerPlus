@@ -165,4 +165,39 @@ struct ThinkingTemplateContextTests {
         #expect(named[0].role == "system")
         #expect(named[0].textContent.contains("post_chat"))
     }
+
+    @Test("effectiveReasoningEffort defaults Qwen4 tool-bearing requests to low unless explicit or tool_choice none")
+    func effectiveReasoningEffortDefaults() {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "gather"))
+        let qwen4 = "mlx-community/Qwen4-35B-A3B-4bit"
+        let qwen38 = "mlx-community/Qwen3.8-27B-4bit"
+
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen4, tools: [tool], toolChoice: .auto, explicit: nil
+        ) == "low")
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen4, tools: [tool], toolChoice: nil, explicit: nil
+        ) == "low")
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen4, tools: [tool], toolChoice: .required, explicit: nil
+        ) == "low")
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen4, tools: [tool], toolChoice: .function("gather"), explicit: nil
+        ) == "low")
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen4, tools: [], toolChoice: nil, explicit: nil
+        ) == nil)
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen4, tools: [tool], toolChoice: .some(.none), explicit: nil
+        ) == nil)
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen4, tools: [tool], toolChoice: .auto, explicit: "high"
+        ) == "high")
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen4, tools: [tool], toolChoice: .required, explicit: "xhigh"
+        ) == "xhigh")
+        #expect(MLXGenerationBackend.effectiveReasoningEffort(
+            modelName: qwen38, tools: [tool], toolChoice: .auto, explicit: nil
+        ) == nil)
+    }
 }

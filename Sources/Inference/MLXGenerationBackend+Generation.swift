@@ -75,16 +75,16 @@ extension MLXGenerationBackend {
             toolCallFormat: entry.container.configuration.toolCallFormat
         )
         let reasoningConfig = await entry.container.configuration.reasoningConfig
-        let forcesToolCall = switch request.toolChoice {
-        case .some(.required), .some(.function): true
-        case .some(.auto), .some(.none), nil: false
-        }
-        let effectiveReasoningEffort = request.generation.reasoningEffort
-            ?? ((Self.isQwen4Model(modelName: request.modelName) && forcesToolCall) ? "low" : nil)
+        let effectiveEffort = Self.effectiveReasoningEffort(
+            modelName: request.modelName,
+            tools: request.tools,
+            toolChoice: request.toolChoice,
+            explicit: request.generation.reasoningEffort
+        )
         let thinkingContext: [String: any Sendable]? = thinkingTemplateContext(
             thinking: request.generation.thinking,
             reasoningConfig: reasoningConfig,
-            reasoningEffort: effectiveReasoningEffort
+            reasoningEffort: effectiveEffort
         )
         let resolvedParameters = await resolveGenerationParameters(
             request.generation,
@@ -224,6 +224,19 @@ extension MLXGenerationBackend {
     /// cache.
     static func isQwen4Model(modelName: String) -> Bool {
         modelName.lowercased().contains("qwen4")
+    }
+
+    static func effectiveReasoningEffort(
+        modelName: String,
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?,
+        explicit: String?
+    ) -> String? {
+        if let explicit { return explicit }
+        guard isQwen4Model(modelName: modelName), !tools.isEmpty, toolChoice != .some(.none) else {
+            return nil
+        }
+        return "low"
     }
 
     private func generateDirect(_ inputs: DirectGenerationInputs) async throws

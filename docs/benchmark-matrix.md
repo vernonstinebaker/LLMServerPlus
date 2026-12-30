@@ -4,6 +4,61 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-30 — Post-hardening full benchmark baseline (`a186e91`)
+
+Uncontended runs on isolated port `5802` against Developer ID–signed
+`2026-12-30` / `a186e91` (`de93db3` `finish_reason`, `1bf1d85`
+`DirectGenerationGate`, `ab4fed6` `max_completion_tokens`, `a186e91` Qwen4
+thinking-budget cap on `ChatSession` + streaming `finishReason` logging;
+TensorFold and production `5801` stopped; zero crashes during run).
+
+> Note on host CPU load: during the 10-model matrix, background macOS daemons
+> (`contactsd` ~134%, `syspolicyd` ~96%, `CodexBarCLI` ~96%) held ~3+ CPU
+> cores, shifting all 10 models uniformly lower than the idle Phase 59 spot
+> check while remaining close to the `2026-12-26` baseline.
+
+### 10-Model Local Matrix (`run_bench.sh`, c1, 3 turns × 300 tok)
+
+**30/30 turns succeeded** (`session hits=20 misses=10 hit_rate=66.7%`).
+Artifacts: `results/2026-12-30-a186e91-local-10model-c1`.
+
+| Model | Wall | Mean TTFT | p50 TTFT | Mean Total | p50 Decode |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `joaoalvarenga/Muse-Glimmer-1.5-30B-5bit-mlx` | 128.6s | 4033ms | 5167ms | 40868ms | 8.1 tok/s |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 38.1s | 2367ms | 1002ms | 10682ms | 38.5 tok/s |
+| `mlx-community/Inkling-2-Mini-4bit` | 37.7s | 2105ms | 1334ms | 10578ms | 34.9 tok/s |
+| `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` | 24.4s | 1728ms | 895ms | 6117ms | 67.6 tok/s |
+| `mlx-community/Qwen3.6-27B-4bit` | 105.5s | 3400ms | 4008ms | 33180ms | 10.0 tok/s |
+| `mlx-community/Qwen3.6-35B-A3B-4bit` | 29.8s | 2127ms | 963ms | 7927ms | 49.4 tok/s |
+| `mlx-community/Qwen3.8-27B-4bit` | 104.6s | 3539ms | 4437ms | 32868ms | 10.1 tok/s |
+| `mlx-community/Qwen4-35B-A3B-4bit` | 34.2s | 2360ms | 1265ms | 9412ms | 60.2 tok/s |
+| `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` | 26.9s | 1337ms | 1451ms | 6972ms | 52.2 tok/s |
+| `prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit` | 70.9s | 2947ms | 2855ms | 21621ms | 17.5 tok/s |
+
+### Agent Serving Preset (`Qwen3.8-27B-4bit` + MTP)
+
+- **1/1 (3/3 turns OK)**, wall `94.7s`, p50 TTFT `5118ms`, **p50 decode `12.3 tok/s`** (vs `10.1 tok/s` plain), `session hits=2 misses=1 hit_rate=66.7%`.
+- Artifact: `results/2026-12-30-a186e91-mtp-agent-c1`.
+
+### LocalFrontier Suites 1, 2 & 3 (`mlx-community/Qwen4-35B-A3B-4bit`)
+
+MCP schemas loaded from `/Users/vds/.gemini/antigravity/mcp/`.
+
+| Suite / Battery | `f98b283` | `a186e91` | Notes |
+| --- | ---: | ---: | --- |
+| **A (48 MC tools)** | 48/48 (warm 1.48s) | **48/48 (warm 1.33s)** | 0 leaks, 0 errors |
+| **B (SSE stream)** | 7/8 (87.5%) | **8/8 (100.0%)** | 0 leaks, 0 errors |
+| **C (Run #81 replays)** | 4/6 (66.7%) | **4/6 (66.7%)** | 0 leaks, 0 errors (`r81_inventory_no_halluc`, `r81_claim_and_wall`) |
+| **D (Prefix cache)** | 2/2 (28.05× / 14.94×) | **2/2 (28.92× / 19.27×)** | `~4k`: 15.54s → 0.54s; `~8k`: 28.16s → 1.46s |
+| **E (FIFO queue)** | 3/3 (100.0%) | **3/3 (100.0%)** | `busy_errors=0`, `total_wall=5.83s` |
+| **F (Modes & 400s)** | 8/8 (100.0%) | 5/8 (62.5%) | All 4 `400`s pass; 3 flips (`tc_none_no_call`, `tc_named_forced`, `tc_final_role_tool`) now honestly report `finish_reason: "length"` at `max_tokens: 64`/`96` (previously masked by hardcoded `"stop"` before `de93db3`) |
+| **G (20 MCP schemas)** | 21/21 (avg 2.79s) | 19/21 (avg 3.18s) | 0 leaks, 0 errors (`mcp_xcode_setting_bool`, `mcp_multi_sse`) |
+| **E debug (3 concurrent)** | 2/3 | **3/3 (100.0%)** | `c1_sleep` passed cleanly (`3.23s`, `tool_calls`, `c=93`) |
+| **H (25 new MCP schemas)** | 25/27 (warm 2.16s) | **25/27 (warm 1.79s)** | 0 leaks, 0 errors (`vmpal_mouse_zero` passed; `webdav_move_false`, `chain_3step_sse` refused/prose) |
+
+Production `LLMServerPlusUI` restored cleanly on `5801` (`GET /health` 200);
+TensorFold left stopped.
+
 ## 2026-12-30 — Full Suite 1 (75 cases), MCP Suites 2 & 3, and Qwen4 `"low"` Effort Default (`f98b283`)
 
 Uncontended runs on `mlx-community/Qwen4-35B-A3B-4bit` (TensorFold stopped).

@@ -4,6 +4,41 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2026-12-30 — Full Suite 1 (75 cases), MCP Suites 2 & 3, and Qwen4 `"low"` Effort Default (`f98b283`)
+
+Uncontended runs on `mlx-community/Qwen4-35B-A3B-4bit` (TensorFold stopped).
+MCP schemas loaded from `/Users/vds/.gemini/antigravity-cli/mcp/`.
+
+### Full 75-Case Suite 1 (`ipad_full_suite.py --battery all` on `dd41a7e`, 5801)
+
+**`TOTAL: 71/75 (94.7%)` in `3m23s` (`203s`) — 0 leaks, 0 errors**
+(5.8× faster than pre-Phase 59 `19m45s`; 23% faster than iPad Pro TensorFold `4m24s`).
+
+- **A (48 MC tools, ~9,340 tok):** **48/48 (100.0%)**, `valid=48/48`, `cold=17.42s`, `warm_avg=1.48s`, `avg=1.81s`
+- **B (SSE stream):** 7/8 (87.5%), 0 leaks, 0 errors (`sse_neg_coords` returned `inventory({})`)
+- **C (Run #81 replays):** 3/6 (50.0%), 0 leaks, 0 errors
+- **D (Prefix cache):** 2/2 (100.0%) — `~4k`: 13.87s → 0.49s (**28.16×**); `~8k`: 29.17s → 2.72s (**10.74×**)
+- **E (FIFO queue):** 3/3 (100.0%), `busy_errors=0`, `total_wall=5.28s`
+- **F (Modes & 400s):** 8/8 (100.0%)
+
+### `f98b283` (Qwen4 tool-bearing `reasoning_effort: "low"` default) vs `dd41a7e` (5802)
+
+| Suite / Battery | `dd41a7e` | `f98b283` | Notes |
+| --- | ---: | ---: | --- |
+| **F (Modes & 400s)** | 8/8 (100.0%) | **8/8 (100.0%)** | `0.00s` on all 4 HTTP `400`s |
+| **E (FIFO queue)** | 3/3 (100.0%) | **3/3 (100.0%)** | `busy_errors=0`, `total_wall=5.46s` |
+| **D (Prefix cache)** | 2/2 (28.16× / 10.74×) | **2/2 (28.05× / 14.94×)** | `~4k`: 15.29s → 0.55s; `~8k`: 26.75s → 1.79s |
+| **B (SSE stream)** | 7/8 (87.5%) | **7/8 (87.5%)** | 0 leaks, 0 errors (`sse_neg_coords` → `inventory({})`) |
+| **C (Run #81 replays)** | 3/6 (50.0%) | **4/6 (66.7%)** | `r81_gather_oak` flipped to `gather({"block":"oak_log","count":8})`; 0 leaks, 0 errors |
+| **G (20 MCP schemas)** | 21/21 (100.0%), avg 2.89s | **21/21 (100.0%), avg 2.79s** | 0 leaks, 0 errors, `schema_rejected=False` |
+| **H (25 new MCP schemas)** | 25/27 (92.6%), warm 1.91s | **25/27 (92.6%), warm 2.16s** | 0 leaks, 0 errors (`vmpal_mouse_zero`, `chain_3step_sse`) |
+| **E debug (3 concurrent)** | 2/3 | **2/3** | `c1_sleep` hit `c=128` inside `<think>` |
+
+Deployed Developer ID–signed `2026-12-30`/`f98b283` (`--skip-notarize`) to
+`/Applications/LLMServerPlusUI.app` (backup at
+`/Applications/LLMServerPlusUI.app.bak-2026-12-30-dd41a7e`); TensorFold left
+stopped.
+
 ## 2026-12-30 — Phase 60 LocalFrontier B–F (`dd41a7e`)
 
 Uncontended `ipad_full_suite.py --battery B,C,D,E,F` against Developer ID–signed

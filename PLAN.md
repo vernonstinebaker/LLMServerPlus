@@ -8923,3 +8923,21 @@ Completed 2026-12-30 (`dd41a7e`). Track: OpenAI Tool-Call Contract.
   (`--skip-notarize`) via `ditto` to `/Applications/LLMServerPlusUI.app`
   (backup at `/Applications/LLMServerPlusUI.app.bak-2026-12-30-b5be7ef`);
   production healthy on 5801 with original flags; TensorFold left stopped.
+
+### Follow-up (`f98b283`, 2026-12-30) — Qwen4 `"low"` effort default & MCP Suites 2–3
+
+- Added `MLXGenerationBackend.effectiveReasoningEffort(modelName:tools:toolChoice:explicit:)`
+  defaulting Qwen4 tool-bearing requests (when `explicit == nil` and
+  `toolChoice != .none`) to `reasoning_effort: "low"`.
+- Verified: `swiftformat --lint .` (0 issues), `make lint` (0 violations in
+  353 files), `make dead-code` (exit 0), `ThinkingTemplateContextTests` 9/9,
+  `IntegrationTests` 143/143.
+- Full Suite 1 (`dd41a7e`, 75 cases, 5801): **71/75 (94.7%) in 3m23s**
+  (`A 48/48`, `B 7/8`, `C 3/6`, `D 2/2`, `E 3/3`, `F 8/8`, 0 leaks / 0 errors).
+- `f98b283` re-check (5802): `F 8/8`, `E 3/3`, `D 2/2` (`28.05×` / `14.94×`),
+  `B 7/8`, **`C 4/6 (+1: r81_gather_oak)`**, **`G 21/21 (avg 2.79s)`**,
+  `H 25/27`, `E-debug 2/3` (`c1_sleep` `c=128`), 0 leaks / 0 errors.
+- Deployed `2026-12-30`/`f98b283` (`--skip-notarize`) via `ditto` to
+  `/Applications/LLMServerPlusUI.app` (backup at
+  `/Applications/LLMServerPlusUI.app.bak-2026-12-30-dd41a7e`); production
+  healthy on 5801 with original flags; TensorFold left stopped.

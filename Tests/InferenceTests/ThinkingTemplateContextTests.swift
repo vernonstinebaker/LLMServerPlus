@@ -116,4 +116,53 @@ struct ThinkingTemplateContextTests {
         #expect(!MLXGenerationBackend.isQwen4Model(modelName: "mlx-community/Qwen3.6-35B-A3B-4bit"))
         #expect(!MLXGenerationBackend.isQwen4Model(modelName: "mlx-community/Inkling-2-Mini-4bit"))
     }
+
+    @Test("ToolChoice.required maps to .required and distinguishes preamble cache keys")
+    func toolChoiceRequiredMappingAndCacheKey() {
+        #expect(OpenAIModels.ToolChoice.required.runtimeChoice == .required)
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "post_chat"))
+        let autoKey = PreambleCacheKey.make(
+            modelName: "qwen4", instructions: "Sys", tools: [tool], toolChoice: .auto, additionalContext: nil
+        )
+        let requiredKey = PreambleCacheKey.make(
+            modelName: "qwen4", instructions: "Sys", tools: [tool], toolChoice: .required, additionalContext: nil
+        )
+        let namedKey = PreambleCacheKey.make(
+            modelName: "qwen4",
+            instructions: "Sys",
+            tools: [tool],
+            toolChoice: .function("post_chat"),
+            additionalContext: nil
+        )
+        #expect(autoKey != requiredKey)
+        #expect(requiredKey != namedKey)
+        #expect(autoKey != namedKey)
+    }
+
+    @Test("applyingToolChoiceDirective injects system directives only for required and named tool_choice")
+    func applyingToolChoiceDirectiveBehavior() {
+        let messages: [OpenAIModels.ChatMessage] = [
+            .init(role: "system", content: .text("Base system.")),
+            .init(role: "user", content: .text("Status?"))
+        ]
+        #expect(applyingToolChoiceDirective(to: messages, toolChoice: .auto).map(\.textContent) == messages
+            .map(\.textContent))
+        #expect(applyingToolChoiceDirective(to: messages, toolChoice: .none).map(\.textContent) == messages
+            .map(\.textContent))
+        #expect(applyingToolChoiceDirective(to: messages, toolChoice: nil).map(\.textContent) == messages
+            .map(\.textContent))
+
+        let required = applyingToolChoiceDirective(to: messages, toolChoice: .required)
+        #expect(required.count == 2)
+        #expect(required[0].textContent.contains("Base system."))
+        #expect(required[0].textContent.contains("must call one of the provided tools"))
+
+        let named = applyingToolChoiceDirective(
+            to: [.init(role: "user", content: .text("Hi"))],
+            toolChoice: .function("post_chat")
+        )
+        #expect(named.count == 2)
+        #expect(named[0].role == "system")
+        #expect(named[0].textContent.contains("post_chat"))
+    }
 }

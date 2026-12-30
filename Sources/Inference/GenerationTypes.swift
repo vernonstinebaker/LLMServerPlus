@@ -197,6 +197,7 @@ public enum ToolChoiceOption: Sendable, Equatable {
     case auto
     // swiftlint:disable:next discouraged_none_name
     case none
+    case required
     case function(String)
 }
 

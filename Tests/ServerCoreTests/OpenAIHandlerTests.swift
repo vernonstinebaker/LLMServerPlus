@@ -494,6 +494,46 @@ struct OpenAIHandlerTests {
         #expect(events.contains(.content("The answer is 42.")))
     }
 
+    @Test("handleChatCompletionWithHeaders returns 400 for invalid tool_choice and malformed tools")
+    func handleChatCompletionRejectsInvalidToolsAndToolChoice() async {
+        let service = MockOpenAIModelService()
+        let handler = OpenAIHandler(modelService: service)
+        let payloads = [
+            #"{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[],"tool_choice":"required"}"#,
+            #"{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"eat"}}],"tool_choice":{"type":"function","function":{"name":"nonexistent"}}}"#,
+            #"{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"not_a_function","function":{"name":""}}]}"#
+        ]
+        for raw in payloads {
+            let result = await handler.handleChatCompletionWithHeaders(body: Data(raw.utf8))
+            #expect(result.status == .badRequest)
+            #expect(result.json.contains("invalid_request_error"))
+        }
+    }
+
+    @Test("normalized streaming assigns incrementing indices to parallel tool calls")
+    func normalizedStreamingAssignsToolCallIndices() {
+        let first = OpenAIHandler.normalizedEventToChunk(
+            .toolInvocation(name: "observe_world", argsJSON: "{}"),
+            id: "chatcmpl-1",
+            created: 0,
+            model: "test-model",
+            toolCallIndex: 0
+        )
+        let second = OpenAIHandler.normalizedEventToChunk(
+            .toolInvocation(name: "inventory", argsJSON: "{}"),
+            id: "chatcmpl-1",
+            created: 0,
+            model: "test-model",
+            toolCallIndex: 1
+        )
+        #expect(first.choices.first?.delta.toolCalls?.first?.index == 0)
+        #expect(first.choices.first?.delta.toolCalls?.first?.id == "call_chatcmpl-1_0")
+        #expect(first.choices.first?.delta.toolCalls?.first?.function.name == "observe_world")
+        #expect(second.choices.first?.delta.toolCalls?.first?.index == 1)
+        #expect(second.choices.first?.delta.toolCalls?.first?.id == "call_chatcmpl-1_1")
+        #expect(second.choices.first?.delta.toolCalls?.first?.function.name == "inventory")
+    }
+
     // MARK: - Helpers
 
     private func makeRequestBody(model: String = "test-model") throws -> Data {

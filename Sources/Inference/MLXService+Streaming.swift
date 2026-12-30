@@ -106,7 +106,7 @@ extension MLXService {
                 }
             }
             if !state.toolInvocations.isEmpty, !state.emittedToolCalls, let first = state.toolInvocations.first {
-                let calls = toolCalls(from: first, fallback: state.toolInvocations)
+                let calls = toolCalls(from: first, fallback: state.toolInvocations, includeIndex: true)
                 guard yieldChunk(
                     to: continuation,
                     state: state,
@@ -118,7 +118,7 @@ extension MLXService {
         } catch is CancellationError {
             continuation.finish()
         } catch let invocation as ServiceToolInvocation {
-            let calls = toolCalls(from: invocation, fallback: state.toolInvocations)
+            let calls = toolCalls(from: invocation, fallback: state.toolInvocations, includeIndex: true)
             guard yieldChunk(
                 to: continuation,
                 state: state,
@@ -169,7 +169,7 @@ extension MLXService {
             )
             if let first = state.toolInvocations.first {
                 state.emittedToolCalls = true
-                let calls = toolCalls(from: first, fallback: state.toolInvocations)
+                let calls = toolCalls(from: first, fallback: state.toolInvocations, includeIndex: true)
                 return yieldChunk(
                     to: continuation,
                     state: state,
@@ -196,11 +196,13 @@ extension MLXService {
 
     private func toolCalls(
         from invocation: ServiceToolInvocation,
-        fallback: [ServiceToolInvocation] = []
+        fallback: [ServiceToolInvocation] = [],
+        includeIndex: Bool = false
     ) -> [OpenAIModels.ToolCall] {
         let invocations = invocation.toolInvocations ?? (fallback.isEmpty ? [invocation] : fallback)
-        return invocations.map { item in
+        return invocations.enumerated().map { offset, item in
             OpenAIModels.ToolCall(
+                index: includeIndex ? offset : nil,
                 id: item.toolCallId ?? "call_\(UUID().uuidString.prefix(8))",
                 function: .init(name: item.toolName, arguments: item.jsonArguments)
             )

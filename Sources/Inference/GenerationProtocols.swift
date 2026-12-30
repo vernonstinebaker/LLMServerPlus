@@ -30,11 +30,14 @@ public struct GenerationRequest: Sendable {
         self.toolChoice = toolChoice
     }
 
-    public func with(generation: GenerationParameters) -> GenerationRequest {
+    public func with(
+        messages: [OpenAIModels.ChatMessage]? = nil,
+        generation: GenerationParameters
+    ) -> GenerationRequest {
         GenerationRequest(
             modelPath: modelPath,
             modelName: modelName,
-            messages: messages,
+            messages: messages ?? self.messages,
             generation: generation,
             stopSequences: stopSequences,
             tools: tools,
@@ -133,8 +136,9 @@ public extension GenerationSessionManaging {
 extension OpenAIModels.ToolChoice {
     var runtimeChoice: ToolChoiceOption {
         switch self {
-        case .auto, .required: .auto
+        case .auto: .auto
         case .none: .none
+        case .required: .required
         case let .specific(specific): .function(specific.function.name)
         }
     }

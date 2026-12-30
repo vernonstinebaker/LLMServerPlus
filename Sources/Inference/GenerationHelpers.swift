@@ -145,10 +145,32 @@ private func filteredTools(
         return nil
     case let .some(.function(name)):
         filtered = tools.filter { $0.function.name == name }
-    case .some(.auto), nil:
+    case .some(.auto), .some(.required), nil:
         filtered = tools
     }
     return filtered.isEmpty ? nil : filtered
+}
+
+public func applyingToolChoiceDirective(
+    to messages: [OpenAIModels.ChatMessage],
+    toolChoice: ToolChoiceOption?
+) -> [OpenAIModels.ChatMessage] {
+    let directive: String
+    switch toolChoice {
+    case .some(.required):
+        directive = "You must call one of the provided tools now. Do not respond with plain text."
+    case let .some(.function(name)):
+        directive = "You must call the '\(name)' tool now. Do not respond with plain text."
+    case .some(.auto), .some(.none), nil:
+        return messages
+    }
+    guard let first = messages.first, first.role == "system" else {
+        return [.init(role: "system", content: .text(directive))] + messages
+    }
+    var updated = messages
+    let combined = first.textContent.isEmpty ? directive : "\(first.textContent)\n\n\(directive)"
+    updated[0] = .init(role: "system", content: .text(combined))
+    return updated
 }
 
 /// The `additionalContext` a generation request's thinking preference and

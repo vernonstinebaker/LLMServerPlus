@@ -98,6 +98,49 @@ struct MLXServiceTests {
         #expect(toolChunk.usage?.promptTokensDetails?.cachedTokens == 5940)
     }
 
+    @Test("streamChat assigns incrementing indices to parallel tool calls while completeChat omits index")
+    func streamChatAssignsParallelToolCallIndices() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let runtime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.toolInvocation(name: "observe_world", argsJSON: "{}"))
+                continuation.yield(.toolInvocation(name: "inventory", argsJSON: "{}"))
+                continuation.yield(.usage(promptTokens: 100, completionTokens: 12, cachedTokens: 0))
+                continuation.finish()
+            }
+        })
+        let service = MLXService(modelsDirectory: root, runtime: runtime)
+        let req = OpenAIModels.ChatCompletionRequest(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("check"))],
+            tools: [
+                .init(function: .init(name: "observe_world", parameters: .object([:]))),
+                .init(function: .init(name: "inventory", parameters: .object([:])))
+            ]
+        )
+
+        let stream = try await service.streamChat(request: req)
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
+        let toolChunk = try #require(chunks.first { $0.choices.first?.finishReason == "tool_calls" })
+        let streamedCalls = try #require(toolChunk.choices.first?.delta.toolCalls)
+        #expect(streamedCalls.count == 2)
+        #expect(streamedCalls[0].index == 0)
+        #expect(streamedCalls[0].function.name == "observe_world")
+        #expect(streamedCalls[1].index == 1)
+        #expect(streamedCalls[1].function.name == "inventory")
+
+        let response = try await service.completeChat(request: req)
+        let completeCalls = try #require(response.choices.first?.message.toolCalls)
+        #expect(completeCalls.count == 2)
+        #expect(completeCalls[0].index == nil)
+        #expect(completeCalls[1].index == nil)
+    }
+
     @Test("completeChat converts multiple tool invocations into OpenAI tool call response")
     func completeChatMultipleToolInvocations() async throws {
         let root = try makeModelRoot()

@@ -138,8 +138,14 @@ extension OpenAIHandler {
         let service = modelService
 
         return await withTaskGroup(of: StreamUsage.self) { group in
-            let toChunk: @Sendable (NormalizedStreamEvent) -> OpenAIModels.ChatCompletionChunk = {
-                Self.normalizedEventToChunk($0, id: id, created: created, model: session.request.model)
+            let toChunk: @Sendable (NormalizedStreamEvent, Int) -> OpenAIModels.ChatCompletionChunk = {
+                Self.normalizedEventToChunk(
+                    $0,
+                    id: id,
+                    created: created,
+                    model: session.request.model,
+                    toolCallIndex: $1
+                )
             }
             group.addTask {
                 await Self.drainNormalizedStream(service: service, session: session, toChunk: toChunk)
@@ -157,7 +163,7 @@ extension OpenAIHandler {
     private static func drainNormalizedStream(
         service: any ModelService,
         session: StreamSession,
-        toChunk: @Sendable (NormalizedStreamEvent) -> OpenAIModels.ChatCompletionChunk
+        toChunk: @Sendable (NormalizedStreamEvent, Int) -> OpenAIModels.ChatCompletionChunk
     ) async -> StreamUsage {
         defer { session.keepAliveTask.cancel() }
         let eventStream: AsyncThrowingStream<NormalizedStreamEvent, Error>
@@ -172,11 +178,14 @@ extension OpenAIHandler {
         }
 
         var state = NormalizedStreamState()
+        var toolCallIndex = 0
         do {
             for try await event in eventStream {
                 session.keepAliveTask.cancel()
                 state.record(event)
-                guard let json = try? JSONCoding.encodeString(toChunk(event)) else { break }
+                let currentIndex = toolCallIndex
+                if case .toolInvocation = event { toolCallIndex += 1 }
+                guard let json = try? JSONCoding.encodeString(toChunk(event, currentIndex)) else { break }
                 session.writer.writeChunk(json)
             }
             session.keepAliveTask.cancel()
@@ -201,11 +210,12 @@ extension OpenAIHandler {
         SSEStream.writeDone(context: session.context, eventLoop: session.eventLoop)
     }
 
-    private static func normalizedEventToChunk(
+    static func normalizedEventToChunk(
         _ event: NormalizedStreamEvent,
         id: String,
         created: Int64,
-        model: String
+        model: String,
+        toolCallIndex: Int = 0
     ) -> OpenAIModels.ChatCompletionChunk {
         switch event {
         case let .content(text):
@@ -224,7 +234,8 @@ extension OpenAIHandler {
                 choices: [.init(
                     index: 0,
                     delta: .init(toolCalls: [.init(
-                        id: "call_\(id)",
+                        index: toolCallIndex,
+                        id: "call_\(id)_\(toolCallIndex)",
                         function: .init(name: name, arguments: argsJSON)
                     )]),
                     finishReason: "tool_calls"

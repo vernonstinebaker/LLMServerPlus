@@ -21,6 +21,7 @@ public struct PreambleCacheKey: Hashable, Sendable {
         let toolChoiceValue = switch toolChoice {
         case .some(.auto): "auto"
         case .some(.none): "none"
+        case .some(.required): "required"
         case let .some(.function(name)): "function:\(name)"
         case nil: "default"
         }

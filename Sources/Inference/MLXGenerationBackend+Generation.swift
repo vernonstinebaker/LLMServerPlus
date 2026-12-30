@@ -65,7 +65,8 @@ extension MLXGenerationBackend {
             throw CancellationError()
         }
         let entry = try await loadContainer(modelPath: request.modelPath, name: request.modelName)
-        let mlxMessages = mapOpenAIChatToMLX(request.messages)
+        let effectiveMessages = applyingToolChoiceDirective(to: request.messages, toolChoice: request.toolChoice)
+        let mlxMessages = mapOpenAIChatToMLX(effectiveMessages)
         let toolsSpec = makeTokenizerTools(tools: request.tools, toolChoice: request.toolChoice)
         let toolSchemas = makeToolValidationSchemas(tools: request.tools, toolChoice: request.toolChoice)
         let stopSeqs = await effectiveStopSequences(
@@ -74,14 +75,20 @@ extension MLXGenerationBackend {
             toolCallFormat: entry.container.configuration.toolCallFormat
         )
         let reasoningConfig = await entry.container.configuration.reasoningConfig
+        let forcesToolCall = switch request.toolChoice {
+        case .some(.required), .some(.function): true
+        case .some(.auto), .some(.none), nil: false
+        }
+        let effectiveReasoningEffort = request.generation.reasoningEffort
+            ?? ((Self.isQwen4Model(modelName: request.modelName) && forcesToolCall) ? "low" : nil)
         let thinkingContext: [String: any Sendable]? = thinkingTemplateContext(
             thinking: request.generation.thinking,
             reasoningConfig: reasoningConfig,
-            reasoningEffort: request.generation.reasoningEffort
+            reasoningEffort: effectiveReasoningEffort
         )
         let resolvedParameters = await resolveGenerationParameters(
             request.generation,
-            messages: request.messages,
+            messages: effectiveMessages,
             tools: request.tools,
             container: entry.container
         )
@@ -92,7 +99,7 @@ extension MLXGenerationBackend {
         )
 
         let prepared = PreparedBatchGeneration(
-            request: request.with(generation: resolvedParameters),
+            request: request.with(messages: effectiveMessages, generation: resolvedParameters),
             container: entry.container,
             mlxMessages: mlxMessages,
             stopSequences: stopSeqs,

@@ -74,6 +74,9 @@ public struct OpenAIHandler {
         guard let decoded = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
             return (.badRequest, errorJSON("Invalid request body"), [])
         }
+        if let validationError = OpenAIChatRequestValidator.validate(decoded) {
+            return (.badRequest, errorJSON(validationError), [])
+        }
         let request = decoded.with(forwardedSessionID: forwardedSessionID)
 
         let bp = await modelService.backpressureHeaders()

@@ -52,6 +52,21 @@ struct ModelRuntimeEventNormalizationTests {
         #expect(event.normalized == .usage(promptTokens: 10, completionTokens: 5, cachedTokens: 4))
     }
 
+    @Test("finish case normalized returns .finish")
+    func finishNormalizesToFinish() {
+        let event = ModelRuntimeEvent.finish(reason: "length")
+        #expect(event.normalized == .finish(reason: "length"))
+    }
+
+    @Test("MLXGenerationBackend.finishReason maps stopReason values")
+    func finishReasonMapping() {
+        #expect(MLXGenerationBackend.finishReason(from: .length) == "length")
+        #expect(MLXGenerationBackend.finishReason(from: .stop) == "stop")
+        #expect(MLXGenerationBackend.finishReason(from: .cancelled) == "stop")
+        #expect(MLXGenerationBackend.finishReason(from: .steered) == "stop")
+        #expect(MLXGenerationBackend.finishReason(from: .interrupted) == "stop")
+    }
+
     @Test("generationStats case normalized returns nil")
     func generationStatsNormalizesToNil() {
         let event = ModelRuntimeEvent.generationStats(

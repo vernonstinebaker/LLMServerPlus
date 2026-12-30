@@ -44,6 +44,13 @@ extension MLXGenerationBackend {
         )
     }
 
+    static func finishReason(from stopReason: GenerateStopReason) -> String {
+        switch stopReason {
+        case .length: "length"
+        case .stop, .steered, .interrupted, .cancelled: "stop"
+        }
+    }
+
     private static func runtimeEvents(from event: Generation) -> [ModelRuntimeEvent] {
         switch event {
         case let .chunk(text): [.tokens(text)]
@@ -55,6 +62,7 @@ extension MLXGenerationBackend {
         case .steering: []
         case let .info(info):
             [
+                .finish(reason: finishReason(from: info.stopReason)),
                 .usage(
                     promptTokens: info.totalPromptTokenCount,
                     completionTokens: info.generationTokenCount,

@@ -13,6 +13,7 @@ extension MLXService {
         var rejectedToolCalls = 0
         var recordedTTFT = false
         var emittedToolCalls = false
+        var finishReason = "stop"
     }
 
     func chatCompletionResponse(from result: UsageResult, model: String) -> OpenAIModels.ChatCompletionResponse {
@@ -27,7 +28,7 @@ extension MLXService {
                     content: .text(result.text),
                     reasoningContent: result.reasoningText.isEmpty ? nil : result.reasoningText
                 ),
-                finishReason: "stop",
+                finishReason: result.finishReason,
                 logprobs: result.logprobs.isEmpty ? nil : Self.makeChoiceLogprobs(from: result.logprobs)
             )],
             usage: OpenAIModels.Usage(
@@ -157,6 +158,9 @@ extension MLXService {
         case .rejectedToolCall:
             state.rejectedToolCalls += 1
             return true
+        case let .finish(reason):
+            state.finishReason = reason
+            return true
         case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
             let usage = OpenAIModels.Usage(
                 promptTokens: promptTokens,
@@ -178,7 +182,13 @@ extension MLXService {
                     usage: usage
                 )
             }
-            return yieldChunk(to: continuation, state: state, delta: .init(), finishReason: "stop", usage: usage)
+            return yieldChunk(
+                to: continuation,
+                state: state,
+                delta: .init(),
+                finishReason: state.finishReason,
+                usage: usage
+            )
         case let .tokenLogprobs(data):
             state.pendingLogprobs.append(data)
             return true
@@ -257,10 +267,15 @@ extension MLXService {
         to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
     ) async {
         var recordedTTFT = false
+        var finishReason = "stop"
         let streamStartedAt = Date()
         do {
             for try await event in eventStream {
                 try Task.checkCancellation()
+                if case let .finish(reason) = event {
+                    finishReason = reason
+                    continue
+                }
                 if case let .generationStats(stats) = event {
                     await speculativeDiagnostics.recordGenerationStats(stats)
                 }
@@ -272,7 +287,7 @@ extension MLXService {
                         to: continuation
                     ) else { return }
             }
-            guard yieldNormalizedEvent(.finish(reason: "stop"), to: continuation) else { return }
+            guard yieldNormalizedEvent(.finish(reason: finishReason), to: continuation) else { return }
             continuation.finish()
         } catch is CancellationError {
             continuation.finish()
@@ -307,22 +322,7 @@ extension MLXService {
         from event: ModelRuntimeEvent,
         to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
     ) -> Bool {
-        switch event {
-        case .scheduling:
-            true
-        case let .usage(promptTokens, completionTokens, cachedTokens, loopDetected):
-            yieldNormalizedEvent(
-                .usage(
-                    promptTokens: promptTokens,
-                    completionTokens: completionTokens,
-                    cachedTokens: cachedTokens,
-                    loopDetected: loopDetected
-                ),
-                to: continuation
-            )
-        default:
-            event.normalized.map { yieldNormalizedEvent($0, to: continuation) } ?? true
-        }
+        event.normalized.map { yieldNormalizedEvent($0, to: continuation) } ?? true
     }
 
     private func yieldNormalizedEvent(

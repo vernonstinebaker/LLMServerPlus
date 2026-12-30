@@ -253,6 +253,7 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
     case reasoning(String)
     case toolInvocation(name: String, argsJSON: String)
     case rejectedToolCall(reason: String, toolName: String?)
+    case finish(reason: String)
     case usage(promptTokens: Int, completionTokens: Int, cachedTokens: Int = 0, loopDetected: Bool = false)
     case tokenLogprobs(TokenLogprobData)
     case generationStats(GenerationRuntimeStats)
@@ -269,6 +270,8 @@ public enum ModelRuntimeEvent: Sendable, Equatable {
             .toolInvocation(name: name, argsJSON: argsJSON)
         case let .rejectedToolCall(reason, toolName):
             .rejectedToolCall(reason: reason, toolName: toolName)
+        case let .finish(reason):
+            .finish(reason: reason)
         case let .usage(p, c, cached, loopDetected):
             .usage(promptTokens: p, completionTokens: c, cachedTokens: cached, loopDetected: loopDetected)
         case .tokenLogprobs, .generationStats:
@@ -288,6 +291,7 @@ public struct UsageResult: Sendable {
     public let queueWaitMs: Double?
     public let generationStats: GenerationRuntimeStats?
     public let rejectedToolCalls: Int?
+    public let finishReason: String
 
     public init(
         text: String,
@@ -299,7 +303,8 @@ public struct UsageResult: Sendable {
         logprobs: [TokenLogprobData] = [],
         queueWaitMs: Double? = nil,
         generationStats: GenerationRuntimeStats? = nil,
-        rejectedToolCalls: Int? = nil
+        rejectedToolCalls: Int? = nil,
+        finishReason: String = "stop"
     ) {
         self.text = text
         self.reasoningText = reasoningText
@@ -311,5 +316,6 @@ public struct UsageResult: Sendable {
         self.queueWaitMs = queueWaitMs
         self.generationStats = generationStats
         self.rejectedToolCalls = rejectedToolCalls
+        self.finishReason = finishReason
     }
 }

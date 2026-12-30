@@ -1708,7 +1708,12 @@ private actor StubRuntime: GenerationSessionManaging {
             var logprobs: [TokenLogprobData] = []
             var toolInvocations: [ServiceToolInvocation] = []
             var generationStats: GenerationRuntimeStats?
+            var finishReason = "stop"
             for try await event in factory() {
+                if case let .finish(reason) = event {
+                    finishReason = reason
+                    continue
+                }
                 applyStubRuntimeEvent(
                     event,
                     text: &text,
@@ -1736,7 +1741,8 @@ private actor StubRuntime: GenerationSessionManaging {
                 cachedTokens: cachedTokens,
                 loopDetected: loopDetected,
                 logprobs: logprobs,
-                generationStats: generationStats
+                generationStats: generationStats,
+                finishReason: finishReason
             )
         }
         switch response {
@@ -1797,7 +1803,7 @@ private func applyStubRuntimeEvent(
     generationStats: inout GenerationRuntimeStats?
 ) {
     switch event {
-    case .scheduling, .reasoning:
+    case .scheduling, .reasoning, .finish:
         break
     case .rejectedToolCall:
         break
@@ -1920,5 +1926,135 @@ extension MLXServiceTests {
             at: root
         )
         #expect(!candidates.isEmpty, "drafter discovery is unaffected by the client-facing filter")
+    }
+
+    @Test("completeChat propagates finishReason length and defaults to stop")
+    func completeChatPropagatesFinishReason() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let lengthRuntime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("cut"))
+                continuation.yield(.finish(reason: "length"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 4))
+                continuation.finish()
+            }
+        })
+        let lengthService = MLXService(modelsDirectory: root, runtime: lengthRuntime)
+        let lengthResp = try await lengthService.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            maxTokens: 4
+        ))
+        #expect(lengthResp.choices.first?.finishReason == "length")
+
+        let defaultRuntime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("done"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 1))
+                continuation.finish()
+            }
+        })
+        let defaultService = MLXService(modelsDirectory: root, runtime: defaultRuntime)
+        let defaultResp = try await defaultService.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+        #expect(defaultResp.choices.first?.finishReason == "stop")
+    }
+
+    @Test("streamChat propagates finishReason length and preserves tool_calls")
+    func streamChatPropagatesFinishReason() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let lengthRuntime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("cut"))
+                continuation.yield(.finish(reason: "length"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 4))
+                continuation.finish()
+            }
+        })
+        let lengthService = MLXService(modelsDirectory: root, runtime: lengthRuntime)
+        let lengthStream = try await lengthService.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            maxTokens: 4
+        ))
+        var lengthChunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in lengthStream {
+            lengthChunks.append(chunk)
+        }
+        #expect(lengthChunks.last?.choices.first?.finishReason == "length")
+
+        let toolRuntime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.toolInvocation(name: "ping", argsJSON: "{}"))
+                continuation.yield(.finish(reason: "length"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 4))
+                continuation.finish()
+            }
+        })
+        let toolService = MLXService(modelsDirectory: root, runtime: toolRuntime)
+        let toolStream = try await toolService.streamChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            maxTokens: 4
+        ))
+        var toolChunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in toolStream {
+            toolChunks.append(chunk)
+        }
+        #expect(toolChunks.last?.choices.first?.finishReason == "tool_calls")
+    }
+
+    @Test("streamNormalizedEvents emits single finish event with propagated reason at end")
+    func streamNormalizedEventsPropagatesFinishReason() async throws {
+        let root = try makeModelRoot()
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let lengthRuntime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("cut"))
+                continuation.yield(.finish(reason: "length"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 4))
+                continuation.finish()
+            }
+        })
+        let lengthService = MLXService(modelsDirectory: root, runtime: lengthRuntime)
+        var lengthEvents: [NormalizedStreamEvent] = []
+        for try await event in try await lengthService.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            maxTokens: 4
+        )) {
+            lengthEvents.append(event)
+        }
+        let lengthFinishes = lengthEvents.compactMap { event -> String?? in
+            if case let .finish(reason) = event { return .some(reason) }
+            return nil
+        }
+        #expect(lengthFinishes.count == 1)
+        #expect(lengthFinishes.first == .some("length"))
+        #expect(lengthEvents.last == .finish(reason: "length"))
+
+        let defaultRuntime = StubRuntime(eventStreamFactory: {
+            AsyncThrowingStream { continuation in
+                continuation.yield(.tokens("ok"))
+                continuation.yield(.usage(promptTokens: 5, completionTokens: 1))
+                continuation.finish()
+            }
+        })
+        let defaultService = MLXService(modelsDirectory: root, runtime: defaultRuntime)
+        var defaultEvents: [NormalizedStreamEvent] = []
+        for try await event in try await defaultService.streamNormalizedEvents(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        )) {
+            defaultEvents.append(event)
+        }
+        #expect(defaultEvents.last == .finish(reason: "stop"))
     }
 }

@@ -97,7 +97,7 @@ public actor GenerationSessionManager: GenerationSessionManaging {
             continuation.yield(text)
         case let .toolInvocation(name, argsJSON):
             toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
-        case .tokens, .rejectedToolCall, .scheduling, .reasoning, .usage, .tokenLogprobs, .generationStats:
+        case .tokens, .rejectedToolCall, .scheduling, .reasoning, .finish, .usage, .tokenLogprobs, .generationStats:
             break
         }
     }
@@ -155,6 +155,7 @@ private struct GenerationUsageAccumulator {
     var queueWaitMs: Double?
     var generationStats: GenerationRuntimeStats?
     var rejectedToolCalls = 0
+    var finishReason = "stop"
 
     mutating func consume(_ event: ModelRuntimeEvent) {
         switch event {
@@ -164,6 +165,8 @@ private struct GenerationUsageAccumulator {
             accumulated += text
         case let .reasoning(text):
             reasoningAccumulated += text
+        case let .finish(reason):
+            finishReason = reason
         case let .usage(prompt, completion, cached, loop):
             promptTokens = prompt
             completionTokens = completion
@@ -203,7 +206,8 @@ private struct GenerationUsageAccumulator {
             logprobs: logprobs,
             queueWaitMs: queueWaitMs,
             generationStats: generationStats,
-            rejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil
+            rejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil,
+            finishReason: finishReason
         )
     }
 }

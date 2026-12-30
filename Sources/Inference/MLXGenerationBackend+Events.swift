@@ -81,13 +81,19 @@ extension MLXGenerationBackend {
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
     }
 
-    func streamRuntimeEvents(from genStream: AsyncStream<Generation>) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
+    func streamRuntimeEvents(
+        from genStream: AsyncStream<Generation>,
+        gateToken: UUID? = nil
+    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let forwardTask = Task {
             for await event in genStream {
                 for mapped in Self.runtimeEvents(from: event) {
                     if case .terminated = continuation.yield(mapped) { break }
                 }
+            }
+            if let gateToken {
+                await directGenerationGate.release(token: gateToken)
             }
             continuation.finish()
         }
@@ -97,7 +103,8 @@ extension MLXGenerationBackend {
 
     func streamSessionEvents(
         _ stream: AsyncThrowingStream<Generation, Error>,
-        key: String
+        key: String,
+        gateToken: UUID
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let forwardTask = Task {
@@ -127,10 +134,12 @@ extension MLXGenerationBackend {
                     await sessionCache.fail(key: key)
                 }
                 await carriedSessionLane.release(key: key)
+                await directGenerationGate.release(token: gateToken)
                 continuation.finish()
             } catch {
                 await sessionCache.fail(key: key)
                 await carriedSessionLane.release(key: key)
+                await directGenerationGate.release(token: gateToken)
                 continuation.finish(throwing: error)
             }
         }
@@ -142,7 +151,8 @@ extension MLXGenerationBackend {
         _ stream: AsyncThrowingStream<Generation, Error>,
         session: SendableChatSession,
         anchorRequest: PreambleAnchorRequest,
-        wasHit: Bool
+        wasHit: Bool,
+        gateToken: UUID
     ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let forwardTask = Task {
@@ -163,9 +173,11 @@ extension MLXGenerationBackend {
                     prefixCacheTracker.recordCarriedOutcome(reused: wasHit)
                 }
                 await session.value.clear()
+                await directGenerationGate.release(token: gateToken)
                 continuation.finish()
             } catch {
                 await session.value.clear()
+                await directGenerationGate.release(token: gateToken)
                 continuation.finish(throwing: error)
             }
         }

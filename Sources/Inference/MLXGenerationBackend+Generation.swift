@@ -145,11 +145,11 @@ extension MLXGenerationBackend {
         if generation.thinkingBudgetTokens != nil || explicitDraft {
             return try await generateDirect(directInputs)
         }
-        if let carriedStream = await tryCarriedSessionStream(prepared: prepared, genParams: genParams) {
+        if let carriedStream = try await tryCarriedSessionStream(prepared: prepared, genParams: genParams) {
             return carriedStream
         }
         if
-            let stream = await tryPreambleCachedStream(
+            let stream = try await tryPreambleCachedStream(
                 request: prepared.request,
                 container: prepared.container,
                 genParams: genParams,
@@ -242,41 +242,48 @@ extension MLXGenerationBackend {
     private func generateDirect(_ inputs: DirectGenerationInputs) async throws
         -> AsyncThrowingStream<ModelRuntimeEvent, Error>
     {
-        let drafterModel: (any MTPDrafterModel)?
-        if inputs.mtpBlockSize != nil {
-            let drafterContainer = try await loadMTPDrafter(
-                modelPath: inputs.draftModelPath ?? inputs.modelPath,
-                name: inputs.modelName,
-                targetPath: inputs.modelPath
-            )
-            drafterModel = await drafterContainer.perform { UncheckedMTPDrafter(model: $0.model) }.model
-        } else {
-            drafterModel = nil
+        let gateToken = try await directGenerationGate.acquire()
+        do {
+            let drafterModel: (any MTPDrafterModel)?
+            if inputs.mtpBlockSize != nil {
+                let drafterContainer = try await loadMTPDrafter(
+                    modelPath: inputs.draftModelPath ?? inputs.modelPath,
+                    name: inputs.modelName,
+                    targetPath: inputs.modelPath
+                )
+                drafterModel = await drafterContainer.perform { UncheckedMTPDrafter(model: $0.model) }.model
+            } else {
+                drafterModel = nil
+            }
+            nonisolated(unsafe) let capturedDrafter = drafterModel
+            nonisolated(unsafe) var directPromptTokens = 0
+            let genStream: AsyncStream<Generation> = try await inputs.container.perform { context in
+                let fullInput = MLXLMCommon.UserInput(
+                    chat: inputs.messages,
+                    processing: .init(),
+                    tools: inputs.toolsSpec,
+                    additionalContext: inputs.thinkingContext
+                )
+                let lmInput = try await context.processor.prepare(input: fullInput)
+                directPromptTokens = lmInput.text.tokens.size
+                try Self.validatePromptTokenCount(
+                    directPromptTokens,
+                    maxKVSize: inputs.genParams.maxKVSize,
+                    maxPromptTokens: maxPromptTokens
+                )
+                return try Self.executeDirectGeneration(
+                    context: context,
+                    lmInput: lmInput,
+                    inputs: inputs,
+                    drafter: capturedDrafter
+                )
+            }
+            let events = streamRuntimeEvents(from: genStream, gateToken: gateToken)
+            return Self.attributingPromptTokens(events, promptTokens: directPromptTokens)
+        } catch {
+            await directGenerationGate.release(token: gateToken)
+            throw error
         }
-        nonisolated(unsafe) let capturedDrafter = drafterModel
-        nonisolated(unsafe) var directPromptTokens = 0
-        let genStream: AsyncStream<Generation> = try await inputs.container.perform { context in
-            let fullInput = MLXLMCommon.UserInput(
-                chat: inputs.messages,
-                processing: .init(),
-                tools: inputs.toolsSpec,
-                additionalContext: inputs.thinkingContext
-            )
-            let lmInput = try await context.processor.prepare(input: fullInput)
-            directPromptTokens = lmInput.text.tokens.size
-            try Self.validatePromptTokenCount(
-                directPromptTokens,
-                maxKVSize: inputs.genParams.maxKVSize,
-                maxPromptTokens: maxPromptTokens
-            )
-            return try Self.executeDirectGeneration(
-                context: context,
-                lmInput: lmInput,
-                inputs: inputs,
-                drafter: capturedDrafter
-            )
-        }
-        return Self.attributingPromptTokens(streamRuntimeEvents(from: genStream), promptTokens: directPromptTokens)
     }
 
     private static func executeDirectGeneration(

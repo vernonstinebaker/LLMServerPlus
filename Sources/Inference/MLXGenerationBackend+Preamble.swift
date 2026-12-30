@@ -6,7 +6,7 @@ extension MLXGenerationBackend {
     func tryCarriedSessionStream(
         prepared: PreparedBatchGeneration,
         genParams: GenerateParameters
-    ) async -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
         let hasMedia = prepared.mlxMessages.contains { !$0.images.isEmpty || !$0.videos.isEmpty || !$0.audios.isEmpty }
         guard !hasMedia else { return nil }
         let generation = prepared.request.generation
@@ -39,9 +39,17 @@ extension MLXGenerationBackend {
                 tools: makeToolTemplateSchemas(tools: prepared.request.tools, toolChoice: prepared.request.toolChoice),
                 preambleKey: preambleKey(for: prepared.request, thinkingContext: prepared.thinkingContext)
             )
-            if let sessionStream = await sessionCache.stream(request) {
-                return streamSessionEvents(sessionStream, key: cacheKey)
+            let gateToken: UUID
+            do {
+                gateToken = try await directGenerationGate.acquire()
+            } catch {
+                await carriedSessionLane.release(key: cacheKey)
+                throw error
             }
+            if let sessionStream = await sessionCache.stream(request) {
+                return streamSessionEvents(sessionStream, key: cacheKey, gateToken: gateToken)
+            }
+            await directGenerationGate.release(token: gateToken)
         }
         if laneAvailable {
             await carriedSessionLane.release(key: cacheKey)
@@ -70,7 +78,7 @@ extension MLXGenerationBackend {
         genParams: GenerateParameters,
         thinkingContext: [String: any Sendable]?,
         mtpBlockSize: Int?
-    ) async -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
+    ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
         guard
             PreambleCacheKey.isEligible(
                 messages: request.messages,
@@ -102,6 +110,7 @@ extension MLXGenerationBackend {
             additionalContext: thinkingContext,
             tools: toolSchemas
         )
+        let gateToken = try await directGenerationGate.acquire()
         let forked = await preambleCache.forkSession(
             PreambleForkRequest(
                 key: key,
@@ -125,7 +134,8 @@ extension MLXGenerationBackend {
             session.value.streamDetails(to: lastMessage),
             session: session,
             anchorRequest: anchorRequest,
-            wasHit: forked != nil
+            wasHit: forked != nil,
+            gateToken: gateToken
         )
     }
 }

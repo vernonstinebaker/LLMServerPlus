@@ -315,6 +315,65 @@ struct SessionCacheLiveTests {
         await backend.unloadModel(name: modelName)
     }
 
+    @Test(
+        "Qwen4 serializes two concurrent tool-bearing bot sessions safely when slots > 1",
+        .timeLimit(.minutes(10))
+    )
+    func qwen4TwoConcurrentBotsSerializeSafely() async throws {
+        guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwen4ModelPath) else {
+            return
+        }
+        let lock = lockSerializedMLXTest()
+        defer { lock.unlock() }
+
+        let backend = MLXGenerationBackend(
+            maxCachedModels: 1,
+            maxConcurrentInferenceSlots: 2,
+            prefixCachePolicy: PrefixCachePolicy(maxPrefixCachesPerModel: 2),
+            maxCarriedSessions: 4
+        )
+        let modelName = "mlx-community/Qwen4-35B-A3B-4bit"
+        let tools = Self.twentySampleTools()
+        let systemPrompt = Self.agentSystemPrompt
+
+        func makeRequest(user: String, prompt: String) -> GenerationRequest {
+            GenerationRequest(
+                modelPath: qwen4ModelPath,
+                modelName: modelName,
+                messages: [
+                    .init(role: "system", content: .text(systemPrompt)),
+                    .init(role: "user", content: .text(prompt))
+                ],
+                generation: GenerationParameters(
+                    temperature: 0,
+                    maxTokens: 32,
+                    user: user,
+                    thinking: .disabled
+                ),
+                tools: tools
+            )
+        }
+
+        async let first = collect(backend.generate(
+            requestId: "qwen4-concurrent-bot-a",
+            request: makeRequest(user: "bot-a", prompt: "Reply with the single word ALPHA.")
+        ))
+        async let second = collect(backend.generate(
+            requestId: "qwen4-concurrent-bot-b",
+            request: makeRequest(user: "bot-b", prompt: "Reply with the single word BETA.")
+        ))
+
+        let results = try await [first, second]
+        for events in results {
+            let sawUsage = events.contains { event in
+                if case .usage = event { return true }
+                return false
+            }
+            #expect(sawUsage, "each concurrent bot request must complete with usage")
+        }
+        await backend.unloadModel(name: modelName)
+    }
+
     @Test("Qwen4 keeps multi-turn role==tool continuations on SessionCache", .timeLimit(.minutes(10)))
     func qwen4MultiTurnToolResultReusesSession() async throws {
         guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwen4ModelPath) else {

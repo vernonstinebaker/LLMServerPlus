@@ -72,6 +72,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     let preambleCache: PreambleCache
     let sessionCache: SessionCache
     let carriedSessionLane: CarriedSessionLane
+    let directGenerationGate = DirectGenerationGate()
     let sessionKeyPolicy: SessionKeyResolver.Policy
     let runtimeOverrides: RuntimeConfig.Overrides
 

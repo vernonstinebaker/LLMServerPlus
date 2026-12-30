@@ -37,6 +37,22 @@ struct OpenAIHandlerTests {
         #expect(json.contains("Hello!"))
     }
 
+    @Test("handleChatCompletion forwards max_completion_tokens as maxTokens")
+    func handleChatCompletionForwardsMaxCompletionTokens() async {
+        let service = MockOpenAIModelService()
+        let handler = OpenAIHandler(modelService: service)
+        let body = Data("""
+        {
+            "model": "mlx-community/Qwen4-35B-A3B-4bit",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "max_completion_tokens": 1024
+        }
+        """.utf8)
+        let (status, _, _) = await handler.handleChatCompletionWithHeaders(body: body, priority: .normal)
+        #expect(status.code == 200)
+        #expect(await service.lastRequest?.maxTokens == 1024)
+    }
+
     @Test("handleChatCompletion propagates generic errors as 500")
     func handleChatCompletionGenericError() async throws {
         let service = MockOpenAIModelService(shouldThrow: .generic)
@@ -569,6 +585,7 @@ private actor MockOpenAIModelService: ModelService {
     enum ThrowBehavior { case generic, queueFull, unsupported }
 
     private(set) var lastPriority: RequestPriority?
+    private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
     private(set) var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
     private(set) var lastEmbeddingPriority: RequestPriority?
     let shouldThrow: ThrowBehavior?
@@ -640,6 +657,7 @@ private actor MockOpenAIModelService: ModelService {
         priority: RequestPriority
     ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastPriority = priority
+        lastRequest = request
         switch shouldThrow {
         case .generic: throw MockServiceError.intentional
         case .queueFull: throw SchedulerError.queueFull

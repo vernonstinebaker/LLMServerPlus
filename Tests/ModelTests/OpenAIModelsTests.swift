@@ -28,6 +28,30 @@ struct OpenAIModelsTests {
         #expect(req.user == nil)
     }
 
+    @Test("ChatCompletionRequest decodes max_completion_tokens as fallback for max_tokens")
+    func decodeMaxCompletionTokens() throws {
+        let fallbackJSON = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "max_completion_tokens": 1024
+        }
+        """.utf8)
+        let fallbackReq = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: fallbackJSON)
+        #expect(fallbackReq.maxTokens == 1024)
+
+        let precedenceJSON = Data("""
+        {
+            "model": "gpt-4",
+            "messages": [{"role": "user", "content": "Hello"}],
+            "max_tokens": 512,
+            "max_completion_tokens": 1024
+        }
+        """.utf8)
+        let precedenceReq = try JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: precedenceJSON)
+        #expect(precedenceReq.maxTokens == 512)
+    }
+
     @Test("ChatCompletionRequest decodes and round-trips user and session_id")
     func decodeRequestUserField() throws {
         let json = Data("""

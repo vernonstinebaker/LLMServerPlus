@@ -58,12 +58,18 @@ public enum OpenAIModels {
             case reasoningEffort = "reasoning_effort"
         }
 
+        private enum AlternateCodingKeys: String, CodingKey {
+            case maxCompletionTokens = "max_completion_tokens"
+        }
+
         public init(from decoder: any Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
+            let alternateContainer = try decoder.container(keyedBy: AlternateCodingKeys.self)
             model = try container.decode(String.self, forKey: .model)
             messages = try container.decode([ChatMessage].self, forKey: .messages)
             sessionId = try container.decodeIfPresent(String.self, forKey: .sessionId)
             maxTokens = try container.decodeIfPresent(Int.self, forKey: .maxTokens)
+                ?? alternateContainer.decodeIfPresent(Int.self, forKey: .maxCompletionTokens)
             temperature = try container.decodeIfPresent(Double.self, forKey: .temperature)
             topP = try container.decodeIfPresent(Double.self, forKey: .topP)
             topK = try container.decodeIfPresent(Int.self, forKey: .topK)

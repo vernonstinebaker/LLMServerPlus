@@ -273,12 +273,16 @@ private struct DefaultStreamState {
     var outputTokens = 0
     var queueWaitMs: Double?
     var rejectedToolCalls: Int?
+    var finishReason: String?
 
     mutating func record(_ chunk: OpenAIModels.ChatCompletionChunk) {
         promptTokens = chunk.usage?.promptTokens ?? promptTokens
         completionTokens = chunk.usage?.completionTokens ?? completionTokens
         queueWaitMs = chunk.usage?.xQueueWaitMs ?? queueWaitMs
         rejectedToolCalls = chunk.usage?.xRejectedToolCalls ?? rejectedToolCalls
+        if let reason = chunk.choices.first?.finishReason {
+            finishReason = reason
+        }
         outputTokens += chunk.choices.reduce(0) { sum, choice in
             sum + (choice.delta.content?.isEmpty == false ? 1 : 0)
         }
@@ -290,7 +294,8 @@ private struct DefaultStreamState {
             completionTokens: completionTokens ?? outputTokens,
             queueWaitMs: queueWaitMs,
             cancelled: cancelled,
-            rejectedToolCalls: rejectedToolCalls
+            rejectedToolCalls: rejectedToolCalls,
+            finishReason: finishReason
         )
     }
 }
@@ -299,11 +304,18 @@ private struct NormalizedStreamState {
     var promptTokens: Int?
     var completionTokens: Int?
     var rejectedToolCalls = 0
+    var finishReason: String?
 
     mutating func record(_ event: NormalizedStreamEvent) {
         if case let .usage(prompt, completion, _, _) = event {
             promptTokens = prompt
             completionTokens = completion
+        }
+        if case .toolInvocation = event {
+            finishReason = "tool_calls"
+        }
+        if case let .finish(reason) = event {
+            finishReason = finishReason ?? reason ?? "stop"
         }
         if case .rejectedToolCall = event {
             rejectedToolCalls += 1
@@ -315,7 +327,8 @@ private struct NormalizedStreamState {
             promptTokens: promptTokens,
             completionTokens: completionTokens,
             cancelled: cancelled,
-            rejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil
+            rejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil,
+            finishReason: finishReason
         )
     }
 }

@@ -24,9 +24,6 @@ public enum SessionReusePolicy {
         if draftStrategy != nil {
             return .stateless(reason: .draftStrategy)
         }
-        if thinkingBudgetTokens != nil {
-            return .stateless(reason: .thinkingBudget)
-        }
         if hasMedia {
             return .stateless(reason: .media)
         }

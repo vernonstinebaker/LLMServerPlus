@@ -200,4 +200,30 @@ struct ThinkingTemplateContextTests {
             modelName: qwen38, tools: [tool], toolChoice: .auto, explicit: nil
         ) == nil)
     }
+
+    @Test("effectiveThinkingBudgetTokens caps Qwen4 tool-bearing turns safely")
+    func effectiveThinkingBudgetTokensDefaults() {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "gather"))
+        let qwen4 = "mlx-community/Qwen4-35B-A3B-4bit"
+        let qwen38 = "mlx-community/Qwen3.8-27B-4bit"
+
+        #expect(MLXGenerationBackend.effectiveThinkingBudgetTokens(
+            modelName: qwen4, tools: [tool], toolChoice: .auto, maxTokens: 1024, explicit: nil
+        ) == 512)
+        #expect(MLXGenerationBackend.effectiveThinkingBudgetTokens(
+            modelName: qwen4, tools: [tool], toolChoice: .auto, maxTokens: 768, explicit: nil
+        ) == 384)
+        #expect(MLXGenerationBackend.effectiveThinkingBudgetTokens(
+            modelName: qwen4, tools: [tool], toolChoice: .auto, maxTokens: 512, explicit: nil
+        ) == nil)
+        #expect(MLXGenerationBackend.effectiveThinkingBudgetTokens(
+            modelName: qwen4, tools: [tool], toolChoice: .auto, maxTokens: 1024, explicit: 200
+        ) == 200)
+        #expect(MLXGenerationBackend.effectiveThinkingBudgetTokens(
+            modelName: qwen4, tools: [tool], toolChoice: .some(.none), maxTokens: 1024, explicit: nil
+        ) == nil)
+        #expect(MLXGenerationBackend.effectiveThinkingBudgetTokens(
+            modelName: qwen38, tools: [tool], toolChoice: .auto, maxTokens: 1024, explicit: nil
+        ) == nil)
+    }
 }

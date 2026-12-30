@@ -217,7 +217,7 @@ struct PreambleCacheKeyTests {
         ))
     }
 
-    @Test("eligibility rejects plain non-Qwen4, media, draft, thinking budget, and missing system")
+    @Test("eligibility rejects plain non-Qwen4, media, draft, and missing system while allowing thinking budget")
     func eligibilityRejectsIneligibleRequests() {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "ping"))
         let userMsgs: [OpenAIModels.ChatMessage] = [
@@ -259,7 +259,7 @@ struct PreambleCacheKeyTests {
             thinkingBudgetTokens: nil,
             hasDraftStrategy: false
         ))
-        #expect(!PreambleCacheKey.isEligible(
+        #expect(PreambleCacheKey.isEligible(
             messages: userMsgs,
             tools: [tool],
             isQwen4: true,

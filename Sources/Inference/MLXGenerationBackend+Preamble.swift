@@ -3,9 +3,50 @@ import LLMServerModels
 @preconcurrency import MLXLMCommon
 
 extension MLXGenerationBackend {
+    static func effectiveThinkingBudgetTokens(
+        modelName: String,
+        tools: [OpenAIModels.ToolDefinition],
+        toolChoice: ToolChoiceOption?,
+        maxTokens: Int,
+        explicit: Int?
+    ) -> Int? {
+        if let explicit { return explicit }
+        guard
+            isQwen4Model(modelName: modelName), !tools.isEmpty, toolChoice != .some(.none),
+            maxTokens >= 768 else { return nil }
+        return min(512, maxTokens - 384)
+    }
+
+    static func makeGenerationComponents(
+        thinkingBudgetTokens: Int?,
+        isQwen4: Bool,
+        container: ModelContainer
+    ) async throws -> GenerationComponents {
+        guard let budget = thinkingBudgetTokens else {
+            return GenerationComponents()
+        }
+        return try await container.perform { context in
+            guard let reasoning = context.configuration.reasoningConfig else {
+                throw ThinkingBudgetError.unsupportedReasoningProtocol
+            }
+            let transition: ReasoningBudgetTransition? = (isQwen4 && reasoning.budgetTransition == nil)
+                ? .immediate
+                : nil
+            return try GenerationComponents().applyingThinkingBudget(
+                ThinkingBudgetConfiguration(
+                    maximumTokenCount: budget,
+                    transitionOverride: transition
+                ),
+                reasoning: reasoning,
+                tokenizer: context.tokenizer
+            )
+        }
+    }
+
     func tryCarriedSessionStream(
         prepared: PreparedBatchGeneration,
-        genParams: GenerateParameters
+        genParams: GenerateParameters,
+        components: GenerationComponents
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
         let hasMedia = prepared.mlxMessages.contains { !$0.images.isEmpty || !$0.videos.isEmpty || !$0.audios.isEmpty }
         guard !hasMedia else { return nil }
@@ -37,7 +78,8 @@ extension MLXGenerationBackend {
                 parameters: carriedParams,
                 additionalContext: prepared.thinkingContext,
                 tools: makeToolTemplateSchemas(tools: prepared.request.tools, toolChoice: prepared.request.toolChoice),
-                preambleKey: preambleKey(for: prepared.request, thinkingContext: prepared.thinkingContext)
+                preambleKey: preambleKey(for: prepared.request, thinkingContext: prepared.thinkingContext),
+                components: components
             )
             let gateToken: UUID
             do {
@@ -72,13 +114,32 @@ extension MLXGenerationBackend {
         )
     }
 
+    static func prepareComponentsAndBudget(
+        for prepared: PreparedBatchGeneration
+    ) async throws -> (effectiveBudget: Int?, isQwen4: Bool, components: GenerationComponents) {
+        let isQwen4 = isQwen4Model(modelName: prepared.request.modelName)
+        let effectiveBudget = effectiveThinkingBudgetTokens(
+            modelName: prepared.request.modelName,
+            tools: prepared.request.tools,
+            toolChoice: prepared.request.toolChoice,
+            maxTokens: prepared.request.generation.maxTokens,
+            explicit: prepared.request.generation.thinkingBudgetTokens
+        )
+        let components = try await makeGenerationComponents(
+            thinkingBudgetTokens: effectiveBudget,
+            isQwen4: isQwen4,
+            container: prepared.container
+        )
+        return (effectiveBudget, isQwen4, components)
+    }
+
     func tryPreambleCachedStream(
-        request: GenerationRequest,
-        container: ModelContainer,
+        prepared: PreparedBatchGeneration,
         genParams: GenerateParameters,
-        thinkingContext: [String: any Sendable]?,
-        mtpBlockSize: Int?
+        mtpBlockSize: Int?,
+        components: GenerationComponents
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
+        let request = prepared.request
         guard
             PreambleCacheKey.isEligible(
                 messages: request.messages,
@@ -95,7 +156,7 @@ extension MLXGenerationBackend {
             instructions: instructions,
             tools: request.tools,
             toolChoice: request.toolChoice,
-            additionalContext: thinkingContext
+            additionalContext: prepared.thinkingContext
         )
         let toolSchemas = makeToolTemplateSchemas(tools: request.tools, toolChoice: request.toolChoice)
         let historyMessages = mapOpenAIChatToMLX(Array(split.remaining.dropLast()))
@@ -104,10 +165,10 @@ extension MLXGenerationBackend {
         params.draftStrategy = nil
         let anchorRequest = PreambleAnchorRequest(
             key: key,
-            container: container,
+            container: prepared.container,
             instructions: instructions,
             parameters: params,
-            additionalContext: thinkingContext,
+            additionalContext: prepared.thinkingContext,
             tools: toolSchemas
         )
         let gateToken = try await directGenerationGate.acquire()
@@ -116,17 +177,19 @@ extension MLXGenerationBackend {
                 key: key,
                 history: historyMessages,
                 parameters: params,
-                additionalContext: thinkingContext,
-                tools: toolSchemas
+                additionalContext: prepared.thinkingContext,
+                tools: toolSchemas,
+                components: components
             )
         )
         let session = forked ?? SendableChatSession(
             value: ChatSession(
-                container,
+                prepared.container,
                 instructions: instructions,
                 history: historyMessages,
                 generateParameters: params,
-                additionalContext: thinkingContext,
+                components: components,
+                additionalContext: prepared.thinkingContext,
                 tools: toolSchemas
             )
         )

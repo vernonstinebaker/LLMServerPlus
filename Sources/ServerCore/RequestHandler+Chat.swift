@@ -80,6 +80,7 @@ extension RequestHandler {
             log.completionTokens = streamUsage.completionTokens
             log.queueWaitMs = streamUsage.queueWaitMs
             log.rejectedToolCalls = streamUsage.rejectedToolCalls.flatMap { $0 > 0 ? $0 : nil }
+            log.finishReason = streamUsage.finishReason
             applyCancellation(
                 cancelled: streamUsage.cancelled,
                 closedStatus: OpenAIHandler.clientClosedStatus,

@@ -316,6 +316,88 @@ struct SessionCacheLiveTests {
     }
 
     @Test(
+        "Qwen4 thinking budget forces </think> cleanly and emits tool call with preamble reuse",
+        .timeLimit(.minutes(10))
+    )
+    func qwen4ThinkingBudgetForcesCloseAndReusesPreamble() async throws {
+        guard runtimeTestsEnabled, FileManager.default.fileExists(atPath: qwen4ModelPath) else {
+            return
+        }
+        let lock = lockSerializedMLXTest()
+        defer { lock.unlock() }
+
+        let backend = MLXGenerationBackend(
+            maxCachedModels: 1,
+            prefixCachePolicy: PrefixCachePolicy(maxPrefixCachesPerModel: 2)
+        )
+        let modelName = "mlx-community/Qwen4-35B-A3B-4bit"
+        let tools = Self.twentySampleTools()
+        let systemPrompt = Self.agentSystemPrompt
+        let params = GenerationParameters(
+            temperature: 0,
+            maxTokens: 1024,
+            thinkingBudgetTokens: 64
+        )
+        let prompt = """
+        Carefully analyze every single constraint, compare all 20 available tools and their pros and cons \
+        in detail, consider edge cases, and then call tool_01 with query "status".
+        """
+        let first = try await collect(backend.generate(
+            requestId: "qwen4-budget-1",
+            request: GenerationRequest(
+                modelPath: qwen4ModelPath,
+                modelName: modelName,
+                messages: [
+                    .init(role: "system", content: .text(systemPrompt)),
+                    .init(role: "user", content: .text(prompt))
+                ],
+                generation: params,
+                tools: tools
+            )
+        ))
+        let second = try await collect(backend.generate(
+            requestId: "qwen4-budget-2",
+            request: GenerationRequest(
+                modelPath: qwen4ModelPath,
+                modelName: modelName,
+                messages: [
+                    .init(role: "system", content: .text(systemPrompt)),
+                    .init(role: "user", content: .text("Call tool_01 with query \"ping\"."))
+                ],
+                generation: params,
+                tools: tools
+            )
+        ))
+
+        let hasToolOrText = first.contains { event in
+            switch event {
+            case .toolInvocation: true
+            case let .tokens(text): !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            default: false
+            }
+        }
+        let firstCompletion = first.compactMap { event -> Int? in
+            if case let .usage(_, completion, _, _) = event { return completion }
+            return nil
+        }.last ?? 0
+        let firstStats = first.compactMap { event -> GenerationRuntimeStats? in
+            if case let .generationStats(stats) = event { return stats }
+            return nil
+        }.last
+        let firstReasoning = firstStats?.reasoningTokens ?? -1
+        let secondCached = Self.cachedTokens(in: second)
+
+        #expect(hasToolOrText, "forced </think> must emit a tool call or non-empty text, not empty EOS")
+        #expect(
+            firstReasoning >= 0 && firstReasoning <= 80,
+            "expected reasoning tokens <= 80 (budget 64), got \(firstReasoning) (total=\(firstCompletion))"
+        )
+        #expect(firstCompletion > 0 && firstCompletion < 1024, "expected completion < 1024, got \(firstCompletion)")
+        #expect(secondCached > 0, "expected preamble cache reuse on turn 2, got \(secondCached)")
+        await backend.unloadModel(name: modelName)
+    }
+
+    @Test(
         "Qwen4 serializes two concurrent tool-bearing bot sessions safely when slots > 1",
         .timeLimit(.minutes(10))
     )

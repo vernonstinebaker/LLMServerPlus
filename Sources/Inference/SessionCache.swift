@@ -10,6 +10,7 @@ struct SessionStreamRequest {
     let additionalContext: [String: any Sendable]?
     let tools: [[String: any Sendable]]?
     let preambleKey: PreambleCacheKey?
+    let components: GenerationComponents
 
     init(
         key: String,
@@ -18,7 +19,8 @@ struct SessionStreamRequest {
         parameters: GenerateParameters,
         additionalContext: [String: any Sendable]?,
         tools: [[String: any Sendable]]?,
-        preambleKey: PreambleCacheKey? = nil
+        preambleKey: PreambleCacheKey? = nil,
+        components: GenerationComponents = .init()
     ) {
         self.key = key
         self.container = container
@@ -27,6 +29,7 @@ struct SessionStreamRequest {
         self.additionalContext = additionalContext
         self.tools = tools
         self.preambleKey = preambleKey
+        self.components = components
     }
 }
 
@@ -101,6 +104,7 @@ actor SessionCache {
                 entry.session.value.generateParameters = request.parameters
                 entry.session.value.additionalContext = request.additionalContext
                 entry.session.value.tools = request.tools
+                entry.session.value.components = request.components
                 entry.busy = true
                 entry.lastUsed = Date()
                 entry.pendingSuffix = Array(signatures[start...])
@@ -147,7 +151,8 @@ actor SessionCache {
                     history: historyMessages,
                     parameters: request.parameters,
                     additionalContext: request.additionalContext,
-                    tools: request.tools
+                    tools: request.tools,
+                    components: request.components
                 )
             )
         } else {
@@ -163,6 +168,7 @@ actor SessionCache {
             instructions: split.instructions,
             history: historyMessages,
             generateParameters: request.parameters,
+            components: request.components,
             additionalContext: request.additionalContext,
             tools: request.tools
         )

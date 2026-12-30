@@ -12,19 +12,22 @@ public struct OpenAIHandler {
         /// True when the client went away before the response finished.
         public let cancelled: Bool
         public let rejectedToolCalls: Int?
+        public let finishReason: String?
 
         public init(
             promptTokens: Int? = nil,
             completionTokens: Int? = nil,
             queueWaitMs: Double? = nil,
             cancelled: Bool = false,
-            rejectedToolCalls: Int? = nil
+            rejectedToolCalls: Int? = nil,
+            finishReason: String? = nil
         ) {
             self.promptTokens = promptTokens
             self.completionTokens = completionTokens
             self.queueWaitMs = queueWaitMs
             self.cancelled = cancelled
             self.rejectedToolCalls = rejectedToolCalls
+            self.finishReason = finishReason
         }
     }
 

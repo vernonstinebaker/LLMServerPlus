@@ -362,6 +362,76 @@ struct RequestHandlerTests {
         #expect(await modelService.activeSlotCount() == 0, "Slot must be released after disconnect")
     }
 
+    @Test("streaming chat records finishReason for default and normalized streams")
+    func streamingChatLogsFinishReason() async throws {
+        let defaultLogStore = RequestLogStore(logFileURL: nil)
+        let defaultService = FinishReasonStreamingModelService(
+            chunkFinishReason: "length",
+            normalizedEvents: []
+        )
+        let defaultChannel = try await makeChannel(modelService: defaultService, logStore: defaultLogStore)
+        let defaultBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            stream: true
+        ))
+        try await sendRequest(
+            channel: defaultChannel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Accept", "text/event-stream")],
+            body: defaultBody
+        )
+        let defaultEntry = try await waitForLoggedEntry(defaultLogStore)
+        #expect(defaultEntry.finishReason == "length")
+
+        let toolLogStore = RequestLogStore(logFileURL: nil)
+        let toolService = FinishReasonStreamingModelService(
+            chunkFinishReason: "stop",
+            normalizedEvents: [
+                .toolInvocation(name: "ping", argsJSON: "{}"),
+                .usage(promptTokens: 10, completionTokens: 4),
+                .finish(reason: "stop")
+            ]
+        )
+        let toolChannel = try await makeChannel(modelService: toolService, logStore: toolLogStore)
+        let toolBody = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "test-model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            stream: true,
+            includeReasoning: true
+        ))
+        try await sendRequest(
+            channel: toolChannel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Accept", "text/event-stream")],
+            body: toolBody
+        )
+        let toolEntry = try await waitForLoggedEntry(toolLogStore)
+        #expect(toolEntry.finishReason == "tool_calls")
+
+        let normLenLogStore = RequestLogStore(logFileURL: nil)
+        let normLenService = FinishReasonStreamingModelService(
+            chunkFinishReason: "stop",
+            normalizedEvents: [
+                .content("cut"),
+                .usage(promptTokens: 10, completionTokens: 4),
+                .finish(reason: "length")
+            ]
+        )
+        let normLenChannel = try await makeChannel(modelService: normLenService, logStore: normLenLogStore)
+        try await sendRequest(
+            channel: normLenChannel,
+            method: .POST,
+            uri: "/v1/chat/completions",
+            headers: [("Content-Type", "application/json"), ("Accept", "text/event-stream")],
+            body: toolBody
+        )
+        let normLenEntry = try await waitForLoggedEntry(normLenLogStore)
+        #expect(normLenEntry.finishReason == "length")
+    }
+
     @Test("non-streaming disconnect records a cancelled outcome in the request log")
     func nonStreamingDisconnectLogsCancelledOutcome() async throws {
         let logStore = RequestLogStore(logFileURL: nil)
@@ -960,5 +1030,82 @@ private actor BlockingChatModelService: ModelService {
         await withCheckedContinuation { continuation in
             waiter = continuation
         }
+    }
+}
+
+private actor FinishReasonStreamingModelService: ModelService {
+    let chunkFinishReason: String
+    let normalizedEvents: [NormalizedStreamEvent]
+
+    init(chunkFinishReason: String, normalizedEvents: [NormalizedStreamEvent]) {
+        self.chunkFinishReason = chunkFinishReason
+        self.normalizedEvents = normalizedEvents
+    }
+
+    func listModels() async -> [ModelInfo] { [] }
+
+    func createEmbeddings(
+        request: OpenAIModels.EmbeddingRequest,
+        priority _: RequestPriority
+    ) async throws -> OpenAIModels.EmbeddingResponse {
+        OpenAIModels.EmbeddingResponse(
+            data: [],
+            model: request.model,
+            usage: .init(promptTokens: 0, completionTokens: 0, totalTokens: 0)
+        )
+    }
+
+    func completeChat(
+        request _: OpenAIModels.ChatCompletionRequest,
+        priority _: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
+        throw StubError.notImplemented
+    }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request, priority: .normal)
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority _: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        let reason = chunkFinishReason
+        let model = request.model
+        return AsyncThrowingStream { continuation in
+            continuation.yield(OpenAIModels.ChatCompletionChunk(
+                id: "chunk-1",
+                created: 0,
+                model: model,
+                choices: [.init(index: 0, delta: .init(content: "hi"), finishReason: reason)],
+                usage: .init(promptTokens: 5, completionTokens: 4, totalTokens: 9)
+            ))
+            continuation.finish()
+        }
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        try await streamChat(request: request, priority: .normal)
+    }
+
+    func streamNormalizedEvents(
+        request _: OpenAIModels.ChatCompletionRequest,
+        priority _: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        let events = normalizedEvents
+        return AsyncThrowingStream { continuation in
+            for event in events {
+                continuation.yield(event)
+            }
+            continuation.finish()
+        }
+    }
+
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        try await streamNormalizedEvents(request: request, priority: .normal)
     }
 }

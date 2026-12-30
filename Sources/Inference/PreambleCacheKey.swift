@@ -72,7 +72,7 @@ public struct PreambleCacheKey: Hashable, Sendable {
         thinkingBudgetTokens: Int?,
         hasDraftStrategy: Bool
     ) -> Bool {
-        guard thinkingBudgetTokens == nil, !hasDraftStrategy, !tools.isEmpty || isQwen4 else { return false }
+        guard !hasDraftStrategy, !tools.isEmpty || isQwen4 else { return false }
         let hasMedia = messages.contains { !$0.imageURLs.isEmpty || !$0.videoURLs.isEmpty }
         guard !hasMedia else { return false }
         let split = splitLeadingSystem(messages)

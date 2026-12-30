@@ -30,7 +30,7 @@ extension MLXGenerationBackend {
         let toolSchemas: [[String: any Sendable]]?
         let thinkingContext: [String: any Sendable]?
         let mtpBlockSize: Int?
-        let thinkingBudgetTokens: Int?
+        let components: GenerationComponents
         let draftModelPath: String?
     }
 
@@ -127,6 +127,7 @@ extension MLXGenerationBackend {
         #endif
 
         let generation = prepared.request.generation
+        let (effectiveBudget, isQwen4, components) = try await Self.prepareComponentsAndBudget(for: prepared)
         let directInputs = DirectGenerationInputs(
             modelPath: prepared.request.modelPath,
             modelName: prepared.request.modelName,
@@ -137,29 +138,27 @@ extension MLXGenerationBackend {
             toolSchemas: prepared.toolSchemas,
             thinkingContext: prepared.thinkingContext,
             mtpBlockSize: mtpBlockSize,
-            thinkingBudgetTokens: generation.thinkingBudgetTokens,
+            components: components,
             draftModelPath: generation.draftModelPath
         )
 
-        let explicitDraft = generation.draftStrategy != nil && !generation.draftStrategyFromProfile
-        if generation.thinkingBudgetTokens != nil || explicitDraft {
+        if generation.draftStrategy != nil, !generation.draftStrategyFromProfile {
             return try await generateDirect(directInputs)
         }
-        if let carriedStream = try await tryCarriedSessionStream(prepared: prepared, genParams: genParams) {
-            return carriedStream
-        }
+        if
+            let carriedStream = try await tryCarriedSessionStream(
+                prepared: prepared,
+                genParams: genParams,
+                components: components
+            ) { return carriedStream }
         if
             let stream = try await tryPreambleCachedStream(
-                request: prepared.request,
-                container: prepared.container,
+                prepared: prepared,
                 genParams: genParams,
-                thinkingContext: prepared.thinkingContext,
-                mtpBlockSize: mtpBlockSize
+                mtpBlockSize: mtpBlockSize,
+                components: components
             ) { return stream }
-        if
-            !prepared.request.tools.isEmpty || generation.draftStrategy != nil
-            || Self.isQwen4Model(modelName: prepared.request.modelName)
-        {
+        if !prepared.request.tools.isEmpty || generation.draftStrategy != nil || effectiveBudget != nil || isQwen4 {
             return try await generateDirect(directInputs)
         }
 
@@ -292,17 +291,7 @@ extension MLXGenerationBackend {
         inputs: DirectGenerationInputs,
         drafter: (any MTPDrafterModel)?
     ) throws -> AsyncStream<Generation> {
-        var components = GenerationComponents()
-        if let budget = inputs.thinkingBudgetTokens {
-            guard let reasoning = context.configuration.reasoningConfig else {
-                throw ThinkingBudgetError.unsupportedReasoningProtocol
-            }
-            components = try components.applyingThinkingBudget(
-                ThinkingBudgetConfiguration(maximumTokenCount: budget),
-                reasoning: reasoning,
-                tokenizer: context.tokenizer
-            )
-        }
+        let components = inputs.components
         if let drafter, let blockSize = inputs.mtpBlockSize {
             return try MLXLMCommon.generate(
                 input: lmInput,

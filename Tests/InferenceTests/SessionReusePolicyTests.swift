@@ -63,8 +63,8 @@ struct SessionReusePolicyTests {
         #expect(decision == .stateless(reason: .draftStrategy))
     }
 
-    @Test("a thinking budget still bypasses reuse")
-    func thinkingBudgetStillBypassesReuse() {
+    @Test("a thinking budget allows reuse")
+    func thinkingBudgetAllowsReuse() {
         let decision = SessionReusePolicy.decide(
             sessionKey: "agent-miner1",
             hasMedia: false,
@@ -72,7 +72,7 @@ struct SessionReusePolicyTests {
             thinkingBudgetTokens: 512,
             laneAvailable: true
         )
-        #expect(decision == .stateless(reason: .thinkingBudget))
+        #expect(decision == .reuse(key: "agent-miner1"))
     }
 
     @Test("media still bypasses reuse")

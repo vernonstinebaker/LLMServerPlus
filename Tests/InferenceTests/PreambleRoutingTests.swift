@@ -56,7 +56,7 @@ struct PreambleRoutingTests {
             thinkingBudgetTokens: nil,
             hasDraftStrategy: true
         ))
-        #expect(!PreambleCacheKey.isEligible(
+        #expect(PreambleCacheKey.isEligible(
             messages: systemUser,
             tools: [tool],
             isQwen4: true,

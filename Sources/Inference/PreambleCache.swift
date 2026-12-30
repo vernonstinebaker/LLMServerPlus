@@ -21,6 +21,23 @@ struct PreambleForkRequest {
     let parameters: GenerateParameters
     let additionalContext: [String: any Sendable]?
     let tools: [[String: any Sendable]]?
+    let components: GenerationComponents
+
+    init(
+        key: PreambleCacheKey,
+        history: [MLXLMCommon.Chat.Message],
+        parameters: GenerateParameters,
+        additionalContext: [String: any Sendable]?,
+        tools: [[String: any Sendable]]?,
+        components: GenerationComponents = .init()
+    ) {
+        self.key = key
+        self.history = history
+        self.parameters = parameters
+        self.additionalContext = additionalContext
+        self.tools = tools
+        self.components = components
+    }
 }
 
 actor PreambleCache {
@@ -51,6 +68,7 @@ actor PreambleCache {
         forked.generateParameters = request.parameters
         forked.additionalContext = request.additionalContext
         forked.tools = request.tools
+        forked.components = request.components
         return SendableChatSession(value: forked)
     }
 

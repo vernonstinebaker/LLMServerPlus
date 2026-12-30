@@ -15,8 +15,10 @@
 #     with CODE_SIGN_STYLE=Manual (package targets use automatic signing and
 #     reject a manually specified identity otherwise).
 #   - For notarization (optional, skip with --skip-notarize):
-#     NOTARIZATION_APPLE_ID, NOTARIZATION_TEAM_ID,
-#     NOTARIZATION_PASSWORD (or NOTARIZATION_KEYCHAIN_PROFILE)
+#     Preferred: NOTARIZATION_KEY_PATH, NOTARIZATION_KEY_ID, NOTARIZATION_ISSUER
+#       (App Store Connect API key; works in headless/SSH/agent sessions)
+#     Fallback:  NOTARIZATION_KEYCHAIN_PROFILE
+#     Legacy:    NOTARIZATION_APPLE_ID, NOTARIZATION_TEAM_ID, NOTARIZATION_PASSWORD
 #
 # Usage:
 #   Scripts/release/build_release.sh [--skip-notarize] [--output-dir <dir>]
@@ -56,14 +58,29 @@ require_env() {
 require_env CODE_SIGN_IDENTITY
 require_env DEVELOPMENT_TEAM
 
+NOTARY_AUTH_ARGS=()
 if [[ "$SKIP_NOTARIZE" == "false" ]]; then
-    if [[ -z "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
-        require_env NOTARIZATION_APPLE_ID
-        require_env NOTARIZATION_TEAM_ID
-        if [[ -z "${NOTARIZATION_PASSWORD:-}" ]]; then
-            printf 'Missing notarization credentials: set NOTARIZATION_KEYCHAIN_PROFILE or NOTARIZATION_APPLE_ID/NOTARIZATION_TEAM_ID/NOTARIZATION_PASSWORD\n' >&2
+    if [[ -n "${NOTARIZATION_KEY_PATH:-}" && -n "${NOTARIZATION_KEY_ID:-}" && -n "${NOTARIZATION_ISSUER:-}" ]]; then
+        if [[ ! -r "$NOTARIZATION_KEY_PATH" ]]; then
+            printf 'Notarization API key file is not readable: %s\n' "$NOTARIZATION_KEY_PATH" >&2
             exit 1
         fi
+        NOTARY_AUTH_ARGS=(
+            --key "$NOTARIZATION_KEY_PATH"
+            --key-id "$NOTARIZATION_KEY_ID"
+            --issuer "$NOTARIZATION_ISSUER"
+        )
+    elif [[ -n "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
+        NOTARY_AUTH_ARGS=(--keychain-profile "$NOTARIZATION_KEYCHAIN_PROFILE")
+    elif [[ -n "${NOTARIZATION_APPLE_ID:-}" && -n "${NOTARIZATION_TEAM_ID:-}" && -n "${NOTARIZATION_PASSWORD:-}" ]]; then
+        NOTARY_AUTH_ARGS=(
+            --apple-id "$NOTARIZATION_APPLE_ID"
+            --team-id "$NOTARIZATION_TEAM_ID"
+            --password "$NOTARIZATION_PASSWORD"
+        )
+    else
+        printf 'Missing notarization credentials: set NOTARIZATION_KEY_PATH/NOTARIZATION_KEY_ID/NOTARIZATION_ISSUER, NOTARIZATION_KEYCHAIN_PROFILE, or NOTARIZATION_APPLE_ID/NOTARIZATION_TEAM_ID/NOTARIZATION_PASSWORD\n' >&2
+        exit 1
     fi
 fi
 
@@ -149,17 +166,9 @@ else
     printf '\n=== Notarizing app ===\n'
     APP_ZIP="$OUTPUT_DIR/LLMServerPlusUI-${VERSION}.app.zip"
     ditto -c -k --keepParent "$APP_PATH" "$APP_ZIP"
-    if [[ -n "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
-        xcrun notarytool submit "$APP_ZIP" \
-            --keychain-profile "$NOTARIZATION_KEYCHAIN_PROFILE" \
-            --wait
-    else
-        xcrun notarytool submit "$APP_ZIP" \
-            --apple-id "$NOTARIZATION_APPLE_ID" \
-            --team-id "$NOTARIZATION_TEAM_ID" \
-            --password "$NOTARIZATION_PASSWORD" \
-            --wait
-    fi
+    xcrun notarytool submit "$APP_ZIP" \
+        "${NOTARY_AUTH_ARGS[@]}" \
+        --wait
     rm -f "$APP_ZIP"
     xcrun stapler staple "$APP_PATH"
     xcrun stapler validate "$APP_PATH"
@@ -192,17 +201,9 @@ if [[ "$SKIP_NOTARIZE" == "true" ]]; then
     printf '\nDMG not stapled (notarization skipped)\n'
 else
     printf '\n=== Notarizing DMG ===\n'
-    if [[ -n "${NOTARIZATION_KEYCHAIN_PROFILE:-}" ]]; then
-        xcrun notarytool submit "$DMG_PATH" \
-            --keychain-profile "$NOTARIZATION_KEYCHAIN_PROFILE" \
-            --wait
-    else
-        xcrun notarytool submit "$DMG_PATH" \
-            --apple-id "$NOTARIZATION_APPLE_ID" \
-            --team-id "$NOTARIZATION_TEAM_ID" \
-            --password "$NOTARIZATION_PASSWORD" \
-            --wait
-    fi
+    xcrun notarytool submit "$DMG_PATH" \
+        "${NOTARY_AUTH_ARGS[@]}" \
+        --wait
 
     # Staple
     printf '\n=== Stapling ticket ===\n'

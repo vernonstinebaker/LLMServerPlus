@@ -8,8 +8,11 @@ The release pipeline produces a signed, notarized DMG containing
 ## Prerequisites
 
 1. **Apple Developer ID Application certificate** in your keychain.
-2. **App-specific password** for notarization (create at
-   appleid.apple.com → Sign-In and Security → App-Specific Passwords).
+2. **Notarization credentials** — preferred: an **App Store Connect API key**
+   (`.p8`, **Developer** role, saved with `chmod 600` under `~/Config/`),
+   which has zero macOS Keychain dependency and works identically in GUI, SSH,
+   LaunchAgent, and automated sessions. Fallback: an app-specific password
+   stored in a `notarytool` keychain profile (`xcode-notarize`).
 3. **Signing values**: the committed project carries placeholder signing
    values (`TEAMID`), so `Scripts/release/build_release.sh` applies the real
    identity itself via `Scripts/release/signing_env.sh` (environment first,
@@ -19,6 +22,9 @@ The release pipeline produces a signed, notarized DMG containing
    ```
    CODE_SIGN_IDENTITY = Developer ID Application: Vernon STINEBAKER (TEAMID)
    DEVELOPMENT_TEAM = TEAMID
+   NOTARIZATION_KEY_PATH = /Users/<user>/Config/AuthKey_<KEY_ID>.p8
+   NOTARIZATION_KEY_ID = <KEY_ID>
+   NOTARIZATION_ISSUER = <ISSUER_UUID>
    NOTARIZATION_KEYCHAIN_PROFILE = xcode-notarize
    ```
 
@@ -27,16 +33,23 @@ The release pipeline produces a signed, notarized DMG containing
    the variable empty, and `xcodebuild` then fails with "An empty code signing
    identity is not valid".
 
-4. **Notarization credentials** via keychain profile (`xcode-notarize`
-   shared across apps, or `NOTARIZATION_APPLE_ID` + `NOTARIZATION_TEAM_ID` +
-   `NOTARIZATION_PASSWORD` in the environment):
+4. **Credential precedence** (`build_release.sh`):
+   - **Preferred (API key):** `NOTARIZATION_KEY_PATH`, `NOTARIZATION_KEY_ID`,
+     and `NOTARIZATION_ISSUER` (reads the `.p8` file directly via
+     `--key` / `--key-id` / `--issuer`).
+   - **Fallback (keychain profile):** `NOTARIZATION_KEYCHAIN_PROFILE`
+     (`xcode-notarize`, shared across apps; note that default `store-credentials`
+     writes to the Data Protection Keychain, which headless/SSH sessions may not
+     be able to read):
 
-   ```bash
-   xcrun notarytool store-credentials "xcode-notarize" \
-     --apple-id "your@email.com" \
-     --team-id "TEAMID" \
-     --password "xxxx-xxxx-xxxx-xxxx"
-   ```
+     ```bash
+     xcrun notarytool store-credentials "xcode-notarize" \
+       --apple-id "your@email.com" \
+       --team-id "TEAMID" \
+       --password "xxxx-xxxx-xxxx-xxxx"
+     ```
+   - **Legacy (env vars):** `NOTARIZATION_APPLE_ID` + `NOTARIZATION_TEAM_ID` +
+     `NOTARIZATION_PASSWORD`.
 
 ## Building a Release
 

@@ -9014,10 +9014,17 @@ Initiated 2026-12-31 after verifying upstream status (ZCode session `sess_e1a1e9
 - **Upstream finding (Wave 2):** `MTPSpeculativeTokenIterator` in `mlx-swift-lm` `8382da0` does not pass `checkpointsAt` or record `conversation.checkpoints.preamble`, so cold-start MTP turns return `nil` from `preambleCache()`; warm MTP turns reuse a non-MTP preamble and `SessionCache` carries MTP turns directly.
 - **Deferred (gated on user-approved uncontended benchmarks):** Opt-in/default evaluation for `PromptLookupConfiguration` (`#643`) and `BatchEngine` single-slot optimizations (`prefill: slot.parameters.prefill`, `asyncEval` pipelining, removing per-token `Task.yield()`).
 
-### Wave 3 — Simplification, Protocol Parity & Documentation Sync (in progress — Wave 3, pending commit)
+### Wave 3 — Simplification, Protocol Parity & Documentation Sync (complete: `790a9e4`)
 
-- **3A — Inference simplification & drafter/role parity (pending commit):** Retire no-op `CacheCoordinator` runtime wiring and exception-based `ServiceToolInvocation` / `StreamingToolHint` / `streamWithTools` / `respondWithTools`; add `qwen3_8_mtp` drafter recognition and `"developer"` tool-choice merge.
-- **3B — ServerCore streaming & reload parity (pending commit):** Unify OpenAI streaming `streamDefault` / `streamNormalized`, align `SIGHUP` with full reload parity, and resolve the `MCPService.swift:186` warning.
-- **3C — Documentation sync (this update, pending commit):** Synced `PLAN.md`, `AGENTS.md`, `README.md`, and `API.md` against `b0942b0` and `ad676bd`.
-- **Remaining gated checks:** Unified Wave 3 CPU-only gate + commit; live MLX tests (`Scripts/xcode-mlx.sh test`), benchmarks, and release deployment remain gated on explicit user approval because production `5801` is actively serving.
+- **3A — Inference simplification & drafter/role parity:** Retired no-op `CacheCoordinator` runtime wiring and exception-based `ServiceToolInvocation` / `StreamingToolHint` / `streamWithTools` / `respondWithTools` (migrated to `ToolInvocation` on `UsageResult`); added `qwen3_8_mtp` drafter recognition and `"developer"` tool-choice merge; cleaned 4 `Tests/InferenceTests/` compiler warnings.
+- **3B — ServerCore streaming & reload parity:** Unified OpenAI streaming `streamDefault` / `streamNormalized` (including `queueFull` parity), aligned `SIGHUP` with `server.reloadFromDisk()`, resolved `MCPService.swift:186` warning, and fixed `Usage.encode(to:)` omitting `xRejectedToolCalls` (`usage.x_rejected_tool_calls`).
+- **3C — Documentation sync:** Synced `PLAN.md`, `AGENTS.md`, `README.md`, and `API.md`.
+- **Verified CPU-only gates (`790a9e4`, 31 files, +601/−764):** `swiftformat --lint .` 0/354, `make lint` 0/353, `make test` 1,465/1,465 passed, `make dead-code` exit 0.
+
+### Wave 4 — Notable Findings & Upstream `swift-nio` Update (complete, pending commit)
+
+- **Upstream dependency hygiene:** Bumped `swift-nio` `2.104.0` → `2.106.1` (`ba59188d`) with no change to `mlx-swift`, `mlx-swift-lm`, `swift-sdk`, or `swift-jinja` pins (`mlx-swift-lm` `main` remains `e1862000` with only `#973` LoRA past `8382da0`; `mlx-swift` stays `0.33.1` / MLX core `v0.32.5`; `swift-sdk` stays `1.0.0`).
+- **UI `authToken` rotation/clearing:** Moved `mutateRemoteConfig` into `ServerAPIClient` (`Sources/LLMServerUI/ServerAPIClient+Settings.swift`) with follow-up `PATCH /settings` using the previous Bearer token when `authToken` changes (`""` clears); delegated `MenuBarController` to it and added `URLProtocol` tests (`ServerAPIClientSettingsTests.swift`).
+- **`LLM_MODELS_DIR` reload preservation:** Wired `ProviderFactory.makeDiskConfigLoader()` into `LLMServer` so `SIGHUP` and `POST /v1/reload` preserve `LLM_MODELS_DIR` when set, plus reload test coverage.
+- **Remaining gated checks:** Live MLX tests (`Scripts/xcode-mlx.sh test`), benchmarks (plus deferred fork/upstream experiments: `PromptLookupConfiguration` `#643`, `BatchEngine` single-slot optimizations, `MTPSpeculativeTokenIterator` preamble checkpoints), and release deployment remain gated on explicit user approval because production `5801` is actively serving.
 

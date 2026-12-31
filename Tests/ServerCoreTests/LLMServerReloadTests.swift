@@ -507,6 +507,30 @@ struct LLMServerReloadTests {
         try await server.stop()
     }
 
+    @Test("reloadFromDisk propagates diskLoader modelsDirectory override to active config and rebuilt deps")
+    func reloadFromDiskPropagatesModelsDirectoryOverride() async throws {
+        let initialConfig = ServerConfig(port: 0, modelsDirectory: "/initial-models", listenHost: "127.0.0.1")
+        let diskConfig = ServerConfig(port: 0, modelsDirectory: "/override-models", listenHost: "127.0.0.1")
+        let captured = DiskConfigHolder(config: initialConfig)
+        let server = LLMServer(
+            config: initialConfig,
+            modelService: StubReloadModelService(tag: "initial"),
+            modelServiceFactory: { config in
+                captured.update(config)
+                return StubReloadModelService(tag: "reloaded")
+            },
+            diskLoader: { diskConfig }
+        )
+        _ = try await server.start()
+
+        try await server.reloadFromDisk()
+        #expect(await server.currentConfig.modelsDirectory == "/override-models")
+        #expect(captured.load()?.modelsDirectory == "/override-models")
+        #expect(await server.currentModelServiceTag == "reloaded")
+
+        try await server.stop()
+    }
+
     @Test("concurrent reloads isolate reload scopes")
     func concurrentReloadsIsolateScopes() async throws {
         let initialConfig = ServerConfig(port: 0, listenHost: "127.0.0.1")

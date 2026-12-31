@@ -955,17 +955,17 @@ Tool descriptors now preserve richer MCP metadata when the upstream server provi
 {"status":"reloaded"}
 ```
 
-`POST /reload` loads the configuration from disk and applies it live without
-writing anything back — the in-memory snapshot is never persisted over the
-file. If the file is missing or malformed the server responds `500` with an
-`error` body and keeps serving with the current configuration.
+`POST /reload` loads the configuration from disk (preserving `LLM_MODELS_DIR`
+when set) and applies it live without writing anything back — the in-memory
+snapshot is never persisted over the file. If the file is missing or malformed
+the server responds `500` with an `error` body and keeps serving with the
+current configuration.
 
 **Process signals (`llmserverplus serve`):**
 
-- `SIGHUP`: Retained for the lifetime of `runServe`; reloads config from disk,
-  re-applies `localWiredLimitMB`, and rebuilds providers, MCP service, and local
-  model service via `applyReload` (Wave 3 aligns `SIGHUP` with full
-  `reloadFromDisk()` parity with `POST /reload`).
+- `SIGHUP`: Retained for the lifetime of `runServe`; calls
+  `server.reloadFromDisk()` (preserving `LLM_MODELS_DIR` when set) with full
+  parity with `POST /reload`.
 - `SIGTERM` / `SIGINT`: Stop signal handling cleanly and shut down the server
   gracefully via `server.stop()`.
 

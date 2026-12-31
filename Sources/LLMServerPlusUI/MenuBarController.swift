@@ -30,7 +30,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             },
             configMutator: { updated in
                 let target = await configProviderBox.current() ?? updated
-                return try await Self.mutateRemoteConfig(updated, target: target)
+                return try await ServerAPIClient.mutateRemoteConfig(updated, target: target)
             },
             launchAtLoginToggle: Self.toggleLaunchAtLogin
         )
@@ -82,26 +82,6 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
                 try? await Task.sleep(for: ServerAutoStart.retryDelay)
             }
         }
-    }
-
-    private nonisolated static func mutateRemoteConfig(
-        _ config: ServerConfig,
-        target: ServerConfig
-    ) async throws -> ServerConfig {
-        guard let url = target.localURL(path: "/settings") else {
-            throw URLError(.badURL)
-        }
-        var request = target.authorizedRequest(url: url, method: "PUT", timeoutInterval: 15)
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONCoding.encode(SettingsDTO(from: config))
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else {
-            throw URLError(.badServerResponse)
-        }
-        if let dto = try? JSONCoding.decode(SettingsDTO.self, from: data) {
-            return dto.apply(to: config)
-        }
-        return config
     }
 
     deinit {

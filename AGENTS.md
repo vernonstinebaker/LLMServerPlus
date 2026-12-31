@@ -253,6 +253,10 @@ exits and quarry policy are at the end of this section.
       directly.
     - `ModelDiscovery+Validation.swift` synced 20 unique model types (`+12`
       LLM, `+9` VLM, `+3` embedder) with the pinned registries.
+  - **Phase 61 Wave 4 note (2026-12-31):**
+    - `swift-nio` bumped `2.104.0` → `2.106.1` (`ba59188d`); `mlx-swift`,
+      `mlx-swift-lm` (`8382da0`), `swift-sdk` (`1.0.0`), and `swift-jinja`
+      (`3.4.0`) pins unchanged.
 
 - **Adopted 2026-12-23 (lane advance to upstream `0566fdf7`, in place; logprob correctness + Pixtral memory):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`8382da0`**

@@ -81,9 +81,24 @@ extension CLICommandRunner {
                 buildRemoteModelCounter(from: $0, cache: $1)
             },
             mcpServiceFactory: { config in buildMCPService(from: config) },
+            diskLoader: makeDiskConfigLoader(),
             logFileURL: configDirURL.appendingPathComponent("request-log.jsonl"),
             inferenceLogFileURL: configDirURL.appendingPathComponent("inference-log.jsonl")
         )
+    }
+
+    static func makeDiskConfigLoader(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> @Sendable () -> ServerConfig? {
+        {
+            guard var loaded = try? ServerConfig.load().get() else {
+                return nil
+            }
+            if let envDir = environment["LLM_MODELS_DIR"], !envDir.isEmpty {
+                loaded = loaded.with(modelsDirectory: (envDir as NSString).expandingTildeInPath)
+            }
+            return loaded
+        }
     }
 
     private struct ReloadBundle: Sendable {

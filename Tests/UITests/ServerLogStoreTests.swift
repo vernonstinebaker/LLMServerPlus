@@ -1,5 +1,6 @@
 import Foundation
 import LLMServerCLI
+import LLMServerModels
 import Testing
 
 struct ServerLogStoreTests {
@@ -94,6 +95,13 @@ struct ServerLogStoreTests {
         let lines = ServerLogStore.recentLines(logURL: logURL, maxLines: 10)
 
         #expect(lines == ["only", "two"])
+    }
+
+    @Test("defaultLogURL derives from ServerConfig.configDirectory")
+    func defaultLogURLUsesConfigDirectory() {
+        let expected = URL(fileURLWithPath: ServerConfig.configDirectory)
+            .appendingPathComponent("server.log")
+        #expect(ServerLogStore.defaultLogURL == expected)
     }
 
     private func makeTempLogDir() -> URL {

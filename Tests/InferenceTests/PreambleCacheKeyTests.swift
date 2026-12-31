@@ -17,6 +17,19 @@ struct PreambleCacheKeyTests {
         #expect(split.remaining[0].textContent == "Hello")
     }
 
+    @Test("splits a leading text-only developer message when there are at least two messages")
+    func splitsLeadingDeveloperMessage() {
+        let messages: [OpenAIModels.ChatMessage] = [
+            .init(role: "developer", content: .text("Follow policy.")),
+            .init(role: "user", content: .text("Hello"))
+        ]
+        let split = PreambleCacheKey.splitLeadingSystem(messages)
+        #expect(split.instructions == "Follow policy.")
+        #expect(split.remaining.count == 1)
+        #expect(split.remaining[0].role == "user")
+        #expect(split.remaining[0].textContent == "Hello")
+    }
+
     @Test("does not split when there is no leading system message")
     func doesNotSplitWithoutLeadingSystem() {
         let messages: [OpenAIModels.ChatMessage] = [
@@ -176,11 +189,15 @@ struct PreambleCacheKeyTests {
         #expect(base != diffEffort)
     }
 
-    @Test("eligibility allows tool-bearing and Qwen4 text-only requests with leading system prompt")
+    @Test("eligibility allows all models with a leading system or developer prompt")
     func eligibilityAcceptsEligibleRequests() {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "ping"))
         let userMsgs: [OpenAIModels.ChatMessage] = [
             .init(role: "system", content: .text("Be terse")),
+            .init(role: "user", content: .text("Hi"))
+        ]
+        let developerUserMsgs: [OpenAIModels.ChatMessage] = [
+            .init(role: "developer", content: .text("Be terse")),
             .init(role: "user", content: .text("Hi"))
         ]
         let toolResultMsgs: [OpenAIModels.ChatMessage] = [
@@ -194,6 +211,20 @@ struct PreambleCacheKeyTests {
             .init(role: "tool", content: .text("pong"), name: "ping", toolCallId: "c1")
         ]
 
+        #expect(PreambleCacheKey.isEligible(
+            messages: userMsgs,
+            tools: [],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            hasDraftStrategy: false
+        ))
+        #expect(PreambleCacheKey.isEligible(
+            messages: developerUserMsgs,
+            tools: [],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            hasDraftStrategy: false
+        ))
         #expect(PreambleCacheKey.isEligible(
             messages: userMsgs,
             tools: [tool],
@@ -217,7 +248,7 @@ struct PreambleCacheKeyTests {
         ))
     }
 
-    @Test("eligibility rejects plain non-Qwen4, media, draft, and missing system while allowing thinking budget")
+    @Test("eligibility rejects media, draft, non-user tail, and missing system while allowing thinking budget")
     func eligibilityRejectsIneligibleRequests() {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "ping"))
         let userMsgs: [OpenAIModels.ChatMessage] = [
@@ -237,14 +268,12 @@ struct PreambleCacheKeyTests {
                 ])
             )
         ]
+        let assistantTailMsgs: [OpenAIModels.ChatMessage] = [
+            .init(role: "developer", content: .text("Be terse")),
+            .init(role: "user", content: .text("Hi")),
+            .init(role: "assistant", content: .text("Hello"))
+        ]
 
-        #expect(!PreambleCacheKey.isEligible(
-            messages: userMsgs,
-            tools: [],
-            isQwen4: false,
-            thinkingBudgetTokens: nil,
-            hasDraftStrategy: false
-        ))
         #expect(!PreambleCacheKey.isEligible(
             messages: noSystemMsgs,
             tools: [tool],
@@ -256,6 +285,13 @@ struct PreambleCacheKeyTests {
             messages: mediaMsgs,
             tools: [tool],
             isQwen4: true,
+            thinkingBudgetTokens: nil,
+            hasDraftStrategy: false
+        ))
+        #expect(!PreambleCacheKey.isEligible(
+            messages: assistantTailMsgs,
+            tools: [],
+            isQwen4: false,
             thinkingBudgetTokens: nil,
             hasDraftStrategy: false
         ))

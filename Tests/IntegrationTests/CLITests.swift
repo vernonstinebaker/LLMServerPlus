@@ -1,5 +1,5 @@
 import Foundation
-import LLMServerCLI
+@testable import LLMServerCLI
 import LLMServerModels
 import Testing
 
@@ -169,6 +169,32 @@ struct CLITests {
             "10"
         ])
         #expect(!args.contains("--expose"))
+    }
+
+    @Test("server launch command builder omits --expose for custom interface IP")
+    func serverLaunchCommandBuilderCustomIPNoExpose() {
+        let config = ServerConfig(port: 5801, modelsDirectory: "/tmp/models", listenHost: "192.168.1.10")
+        let args = ServerLaunchCommandBuilder.arguments(for: config)
+        #expect(!args.contains("--expose"))
+    }
+
+    @Test("MCP bridge request carries bearer token when configured")
+    func mcpBridgeRequestAuthorization() throws {
+        let body = Data("{}".utf8)
+        let endpoint = try #require(URL(string: "http://127.0.0.1:5801/mcp"))
+        let authed = MCPBridgeCommand.makeRequest(
+            config: ServerConfig(authToken: "bridge-token"),
+            endpoint: endpoint,
+            body: body
+        )
+        #expect(authed.httpMethod == "POST")
+        #expect(authed.value(forHTTPHeaderField: "Authorization") == "Bearer bridge-token")
+        #expect(authed.value(forHTTPHeaderField: "Content-Type") == "application/json")
+        #expect(authed.value(forHTTPHeaderField: "Accept") == "application/json")
+        #expect(authed.httpBody == body)
+
+        let unauthed = MCPBridgeCommand.makeRequest(config: ServerConfig(), endpoint: endpoint, body: body)
+        #expect(unauthed.value(forHTTPHeaderField: "Authorization") == nil)
     }
 
     @Test("shutdown request includes configured bearer token")

@@ -55,7 +55,7 @@ public struct PreambleCacheKey: Hashable, Sendable {
     ) -> (instructions: String?, remaining: [OpenAIModels.ChatMessage]) {
         guard
             messages.count >= 2,
-            messages[0].role == "system",
+            messages[0].role == "system" || messages[0].role == "developer",
             messages[0].imageURLs.isEmpty,
             messages[0].videoURLs.isEmpty else
         {
@@ -72,7 +72,7 @@ public struct PreambleCacheKey: Hashable, Sendable {
         thinkingBudgetTokens: Int?,
         hasDraftStrategy: Bool
     ) -> Bool {
-        guard !hasDraftStrategy, !tools.isEmpty || isQwen4 else { return false }
+        guard !hasDraftStrategy else { return false }
         let hasMedia = messages.contains { !$0.imageURLs.isEmpty || !$0.videoURLs.isEmpty }
         guard !hasMedia else { return false }
         let split = splitLeadingSystem(messages)

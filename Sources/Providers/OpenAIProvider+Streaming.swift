@@ -49,20 +49,30 @@ extension OpenAIProvider {
                     continuation.finish()
                     return
                 }
-                if let errorPayload = upstreamError(from: payload) {
-                    continuation.finish(throwing: ProviderError.requestFailed(
-                        "OpenAI stream error: \(errorPayload)"
-                    ))
-                    return
-                }
                 if let chunk = try? JSONCoding.decode(OpenAIModels.StreamChunk.self, from: payload) {
+                    if chunk.choices == nil, finishWithUpstreamErrorIfPresent(payload, on: continuation) {
+                        return
+                    }
                     continuation.yield(chunk)
+                } else if finishWithUpstreamErrorIfPresent(payload, on: continuation) {
+                    return
                 }
             }
             continuation.finish()
         } catch {
             continuation.finish(throwing: error)
         }
+    }
+
+    private static func finishWithUpstreamErrorIfPresent(
+        _ payload: Data,
+        on continuation: AsyncThrowingStream<OpenAIModels.StreamChunk, Error>.Continuation
+    ) -> Bool {
+        guard let errorPayload = upstreamError(from: payload) else { return false }
+        continuation.finish(throwing: ProviderError.requestFailed(
+            "OpenAI stream error: \(errorPayload)"
+        ))
+        return true
     }
 
     private static func upstreamError(from payload: Data) -> String? {

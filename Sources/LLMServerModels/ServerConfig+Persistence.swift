@@ -24,26 +24,18 @@ public extension ServerConfig {
         modelIdleTimeoutSeconds = try c
             .decodeIfPresent(Int.self, forKey: .modelIdleTimeoutSeconds) ?? modelIdleTimeoutSeconds
         maxCachedModels = try c.decodeIfPresent(Int.self, forKey: .maxCachedModels) ?? maxCachedModels
-        maxConcurrentInferenceSlots = try max(
-            1,
-            c.decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? maxConcurrentInferenceSlots
-        )
-        maxInferenceQueueDepth = try max(
-            0,
-            c.decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? maxInferenceQueueDepth
-        )
+        maxConcurrentInferenceSlots = try c
+            .decodeIfPresent(Int.self, forKey: .maxConcurrentInferenceSlots) ?? maxConcurrentInferenceSlots
+        maxInferenceQueueDepth = try c
+            .decodeIfPresent(Int.self, forKey: .maxInferenceQueueDepth) ?? maxInferenceQueueDepth
         maxBodySizeBytes = try c.decodeIfPresent(Int.self, forKey: .maxBodySizeBytes) ?? maxBodySizeBytes
     }
 
     private mutating func decodeCacheAndInferenceFields(from c: KeyedDecodingContainer<CodingKeys>) throws {
-        maxPrefixCachesPerModel = try max(
-            1,
-            c.decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel) ?? maxPrefixCachesPerModel
-        )
-        maxPrefixKeyTokens = try max(
-            0,
-            c.decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens) ?? maxPrefixKeyTokens
-        )
+        maxPrefixCachesPerModel = try c
+            .decodeIfPresent(Int.self, forKey: .maxPrefixCachesPerModel) ?? maxPrefixCachesPerModel
+        maxPrefixKeyTokens = try c
+            .decodeIfPresent(Int.self, forKey: .maxPrefixKeyTokens) ?? maxPrefixKeyTokens
         implicitSessionReuseFromUser = try c
             .decodeIfPresent(Bool.self, forKey: .implicitSessionReuseFromUser) ?? implicitSessionReuseFromUser
         implicitSessionReuseFromPrefix = try c

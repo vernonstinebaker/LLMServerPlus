@@ -79,10 +79,6 @@ public extension MenuBarViewModel {
         pollingTask?.cancel()
         pollingTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            await refreshModelCounts()
-            if endpointReachable {
-                await refreshMCPDiagnostics(forceConnect: false)
-            }
             while !Task.isCancelled {
                 await refreshModelCounts()
                 await refreshProviderDiagnostics()

@@ -5,16 +5,39 @@ import LLMServerModels
 import ServiceManagement
 
 actor ManagedRuntimeController {
-    private var handle: DetachedServerHandle?
-    private var watchTask: Task<Void, Never>?
+    static let defaultStabilityWindow: Duration = .seconds(60)
 
-    func install(_ handle: DetachedServerHandle, onUnexpectedTermination: @escaping @Sendable (Int32?) -> Void) {
+    private var handle: DetachedServerHandle?
+    private var generation: UInt64 = 0
+    private var watchTask: Task<Void, Never>?
+    private var stabilityTask: Task<Void, Never>?
+
+    func install(
+        _ handle: DetachedServerHandle,
+        stabilityWindow: Duration = defaultStabilityWindow,
+        onStable: @escaping @Sendable () -> Void = {},
+        onUnexpectedTermination: @escaping @Sendable (Int32?) -> Void
+    ) {
         watchTask?.cancel()
+        stabilityTask?.cancel()
+        generation &+= 1
+        let currentGeneration = generation
         self.handle = handle
+        stabilityTask = Task { [weak self] in
+            do {
+                try await Task.sleep(for: stabilityWindow)
+            } catch {
+                return
+            }
+            guard !Task.isCancelled, let self else { return }
+            if await isCurrent(generation: currentGeneration) {
+                onStable()
+            }
+        }
         watchTask = Task { [weak self] in
             await handle.waitForTermination()
             guard let self else { return }
-            let wasUnexpected = await consumeHandleIfPresent()
+            let wasUnexpected = await consumeHandleIfCurrent(generation: currentGeneration)
             if wasUnexpected {
                 onUnexpectedTermination(handle.terminationStatus)
             }
@@ -24,13 +47,22 @@ actor ManagedRuntimeController {
     func stop() async {
         watchTask?.cancel()
         watchTask = nil
+        stabilityTask?.cancel()
+        stabilityTask = nil
+        generation &+= 1
         guard let handle else { return }
         self.handle = nil
         await handle.stop()
     }
 
-    private func consumeHandleIfPresent() -> Bool {
-        guard handle != nil else { return false }
+    private func isCurrent(generation expected: UInt64) -> Bool {
+        handle != nil && generation == expected
+    }
+
+    private func consumeHandleIfCurrent(generation expected: UInt64) -> Bool {
+        guard handle != nil, generation == expected else { return false }
+        stabilityTask?.cancel()
+        stabilityTask = nil
         handle = nil
         return true
     }
@@ -79,10 +111,15 @@ extension MenuBarController {
                 await handle.stop()
                 throw error
             }
-            await runtime.install(handle, onUnexpectedTermination: { [weak self] exitStatus in
-                Task { @MainActor [weak self] in await self?.handleUnexpectedTermination(exitStatus) }
-            })
-            unexpectedRestartAttempts = 0
+            await runtime.install(
+                handle,
+                onStable: { [weak self] in
+                    Task { @MainActor [weak self] in self?.unexpectedRestartAttempts = 0 }
+                },
+                onUnexpectedTermination: { [weak self] exitStatus in
+                    Task { @MainActor [weak self] in await self?.handleUnexpectedTermination(exitStatus) }
+                }
+            )
             await viewModel.refreshDiagnostics()
             if viewModel.endpointReachable {
                 await viewModel.refreshMCPDiagnostics()
@@ -174,11 +211,13 @@ extension MenuBarController {
             let response = alert.runModal()
             switch response {
             case .alertFirstButtonReturn:
-                NSApplication.shared.reply(toApplicationShouldTerminate: true)
                 return .terminateNow
             case .alertSecondButtonReturn:
                 Task { @MainActor in
                     await controller.runtime.stop()
+                    if controller.viewModel.endpointReachable {
+                        _ = await DetachedServerController.requestShutdown(config: controller.viewModel.config)
+                    }
                     NSApplication.shared.reply(toApplicationShouldTerminate: true)
                 }
                 return .terminateLater

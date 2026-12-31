@@ -855,4 +855,101 @@ struct OpenAIProviderTests {
             #expect(message.contains("input/2/output"))
         }
     }
+
+    @Test("streamChat surfaces SSE error chunks when choices is nil")
+    func streamChatSurfacesSSEErrorChunk() async throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    continuation.yield(Data(
+                        #"data: {"error":{"message":"rate limit exceeded","type":"rate_limit_error"}}"#.utf8
+                    ))
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamChat(request: .init(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        do {
+            for try await _ in stream {}
+            Issue.record("expected streamChat to throw on SSE error chunk")
+        } catch let ProviderError.requestFailed(message) {
+            #expect(message.contains("OpenAI stream error"))
+            #expect(message.contains("rate limit exceeded"))
+        }
+    }
+
+    @Test("streamChat surfaces SSE error chunks when StreamChunk decode fails")
+    func streamChatSurfacesMalformedShapeSSEErrorChunk() async throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    continuation.yield(Data(
+                        #"data: {"id":123,"error":{"message":"upstream crash"}}"#.utf8
+                    ))
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamChat(request: .init(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+
+        do {
+            for try await _ in stream {}
+            Issue.record("expected streamChat to throw on malformed-shape SSE error chunk")
+        } catch let ProviderError.requestFailed(message) {
+            #expect(message.contains("OpenAI stream error"))
+            #expect(message.contains("upstream crash"))
+        }
+    }
+
+    @Test("streamChat yields usage-only chunk with empty choices without error")
+    func streamChatYieldsUsageOnlyChunk() async throws {
+        let url = try #require(URL(string: "https://example.com"))
+        let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+        let transport = TestHTTPTransport(
+            dataHandler: { _ in throw ProviderError.notImplemented },
+            streamHandler: { _ in
+                let lines = [
+                    #"data: {"id":"chatcmpl-1","created":0,"model":"gpt-4o","choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3,"total_tokens":8}}"#,
+                    "data: [DONE]"
+                ]
+                let stream = AsyncThrowingStream<Data, Error> { continuation in
+                    for line in lines {
+                        continuation.yield(Data(line.utf8))
+                    }
+                    continuation.finish()
+                }
+                return (stream, response)
+            }
+        )
+        let provider = OpenAIProvider(baseURL: "https://example.com/v1", apiKey: "secret", transport: transport)
+        let stream = try await provider.streamChat(request: .init(
+            model: "gpt-4o",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+        var chunks: [OpenAIModels.ChatCompletionChunk] = []
+        for try await chunk in stream {
+            chunks.append(chunk)
+        }
+
+        #expect(chunks.count == 1)
+        #expect(chunks.first?.choices.isEmpty == true)
+        #expect(chunks.first?.usage?.totalTokens == 8)
+    }
 }

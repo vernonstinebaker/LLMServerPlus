@@ -2,6 +2,8 @@ import Foundation
 import Inference
 import LLMServerModels
 import NIOCore
+import NIOEmbedded
+import NIOHTTP1
 @testable import ServerCore
 import Testing
 
@@ -550,6 +552,62 @@ struct OpenAIHandlerTests {
         #expect(second.choices.first?.delta.toolCalls?.first?.function.name == "inventory")
     }
 
+    @Test("handleChatCompletionStream returns HTTP 400 JSON before SSE headers on invalid tool_choice")
+    func handleChatCompletionStreamValidatesBeforeSSEHeaders() async throws {
+        let channel = try await NIOAsyncTestingChannel { channel in
+            try channel.pipeline.syncOperations.addHandler(StreamContextAnchor(), name: "anchor")
+        }
+        try await channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 0)).get()
+        let loop = channel.testingEventLoop
+        let bound = try await loop.submit {
+            try NIOLoopBound(channel.pipeline.syncOperations.context(name: "anchor"), eventLoop: loop)
+        }.get()
+        let handler = OpenAIHandler(modelService: MockOpenAIModelService())
+        let body = Data(
+            #"{"model":"m","messages":[{"role":"user","content":"hi"}],"tools":[],"tool_choice":"required","stream":true}"#
+                .utf8
+        )
+
+        let usage = await handler.handleChatCompletionStream(
+            body: body,
+            context: bound,
+            eventLoop: loop,
+            corsHeaders: [("Access-Control-Allow-Origin", "*")]
+        )
+        await loop.run()
+
+        var head: HTTPResponseHead?
+        var responseBody = ""
+        var sawEnd = false
+        while let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
+            switch part {
+            case let .head(responseHead):
+                head = responseHead
+            case let .body(.byteBuffer(buffer)):
+                responseBody += String(buffer: buffer)
+            case .body(.fileRegion):
+                break
+            case .end:
+                sawEnd = true
+            }
+        }
+
+        let responseHead = try #require(head)
+        #expect(responseHead.status == .badRequest)
+        #expect(responseHead.headers.first(name: "Content-Type") == "application/json")
+        #expect(responseHead.headers.first(name: "Access-Control-Allow-Origin") == "*")
+        #expect(responseHead.headers.first(name: "Content-Length") == String(responseBody.utf8.count))
+        #expect(responseHead.headers.first(name: "Connection") == "close")
+        #expect(responseBody.contains("invalid_request_error"))
+        #expect(responseBody.contains("tool_choice"))
+        #expect(sawEnd)
+        #expect(usage.promptTokens == nil)
+        #expect(usage.completionTokens == nil)
+        #expect(!usage.cancelled)
+        try await channel.closeFuture.get()
+        _ = try await channel.finish(acceptAlreadyClosed: true)
+    }
+
     // MARK: - Helpers
 
     private func makeRequestBody(model: String = "test-model") throws -> Data {
@@ -561,6 +619,10 @@ struct OpenAIHandlerTests {
         )
         return try JSONCoding.encode(request)
     }
+}
+
+private final class StreamContextAnchor: ChannelInboundHandler {
+    typealias InboundIn = ByteBuffer
 }
 
 private struct LegacyDelta: Decodable {

@@ -86,11 +86,10 @@ extension MLXGenerationBackend {
             reasoningConfig: reasoningConfig,
             reasoningEffort: effectiveEffort
         )
-        let resolvedParameters = await resolveGenerationParameters(
+        let resolvedParameters = resolveGenerationParameters(
             request.generation,
             messages: effectiveMessages,
-            tools: request.tools,
-            container: entry.container
+            tools: request.tools
         )
         prefixCacheTracker.recordLookup(
             modelName: request.modelName,
@@ -194,7 +193,7 @@ extension MLXGenerationBackend {
             frequencyPenalty: parameters.frequencyPenalty,
             enableCompiledBatchDecode: maxConcurrentInferenceSlots == 1 || compiledDecodeMultiSlotEnabled
         )
-        genParams.extraStopStrings = effectiveStopSequences(prepared.stopSequences, tools: prepared.request.tools)
+        genParams.extraStopStrings = prepared.stopSequences
         genParams.toolCallPolicy = Self.generationToolCallPolicy
         #if DEBUG || ENABLE_TESTING
             lastAppliedDraftStrategy = nil
@@ -299,6 +298,7 @@ extension MLXGenerationBackend {
                 context: context,
                 mtpDrafter: drafter,
                 blockSize: blockSize,
+                blockSizing: .adaptive,
                 components: components
             )
         }

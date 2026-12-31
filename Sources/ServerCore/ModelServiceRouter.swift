@@ -41,6 +41,14 @@ public struct ModelServiceRouter: ModelService {
         return try await service.completeChat(request: request)
     }
 
+    public func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
+        let service = resolveService(for: request.model)
+        return try await service.completeChat(request: request, priority: priority)
+    }
+
     public func streamChat(
         request: OpenAIModels
             .ChatCompletionRequest
@@ -49,12 +57,28 @@ public struct ModelServiceRouter: ModelService {
         return try await service.streamChat(request: request)
     }
 
+    public func streamChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        let service = resolveService(for: request.model)
+        return try await service.streamChat(request: request, priority: priority)
+    }
+
     public func streamNormalizedEvents(
         request: OpenAIModels
             .ChatCompletionRequest
     ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         let service = resolveService(for: request.model)
         return try await service.streamNormalizedEvents(request: request)
+    }
+
+    public func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        let service = resolveService(for: request.model)
+        return try await service.streamNormalizedEvents(request: request, priority: priority)
     }
 
     public func queueStatusSnapshot() async -> QueueStatusSnapshot {
@@ -67,6 +91,14 @@ public struct ModelServiceRouter: ModelService {
 
     public func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
         await localService.localRuntimeDiagnostics()
+    }
+
+    public func localMemoryDiagnostics() async -> MemoryDiagnostics {
+        await localService.localMemoryDiagnostics()
+    }
+
+    public func latestBenchmarkDiagnostics() async -> BenchmarkDiagnostics {
+        await localService.latestBenchmarkDiagnostics()
     }
 
     public func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {

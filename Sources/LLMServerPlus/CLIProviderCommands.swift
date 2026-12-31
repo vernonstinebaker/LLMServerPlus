@@ -4,21 +4,17 @@ import Providers
 
 extension CLICommandRunner {
     static func listProviders() {
-        switch ServerConfig.load() {
-        case let .success(config):
-            if config.providers.isEmpty {
-                print("No providers configured.")
-                print("Add one: llmserverplus provider add openai https://api.openai.com/v1 sk-...")
-                return
-            }
-            print("Configured providers:")
-            for p in config.providers {
-                let hasKey = p.resolvedAPIKey() != nil
-                let status = p.enabled ? (hasKey ? "ready" : "no key") : "disabled"
-                print("  \(p.name) — \(p.baseURL) [\(status)]")
-            }
-        case let .failure(error):
-            print("Error loading config: \(error)")
+        let config = loadConfigOrExit()
+        if config.providers.isEmpty {
+            print("No providers configured.")
+            print("Add one: llmserverplus provider add openai https://api.openai.com/v1 sk-...")
+            return
+        }
+        print("Configured providers:")
+        for p in config.providers {
+            let hasKey = p.resolvedAPIKey() != nil
+            let status = p.enabled ? (hasKey ? "ready" : "no key") : "disabled"
+            print("  \(p.name) — \(p.baseURL) [\(status)]")
         }
     }
 
@@ -27,7 +23,7 @@ extension CLICommandRunner {
             print("Error: API key is required. Usage: llmserverplus provider add \(name) <url> <key>")
             return
         }
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
+        var config = loadConfigOrExit()
         let providerConfig = RemoteProviderConfig.custom(name: name, baseURL: url, apiKey: key)
         var providers = config.providers.filter { $0.name != name }
         providers.append(providerConfig)
@@ -44,7 +40,7 @@ extension CLICommandRunner {
     }
 
     static func removeProvider(name: String) {
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
+        var config = loadConfigOrExit()
         let count = config.providers.count
         config = config.with(providers: config.providers.filter { $0.name != name })
         if config.providers.count == count {
@@ -60,13 +56,7 @@ extension CLICommandRunner {
     }
 
     static func testProvider(name: String) async {
-        let config: ServerConfig
-        switch ServerConfig.load() {
-        case let .success(c): config = c
-        case let .failure(error):
-            print("Error loading config: \(error)")
-            return
-        }
+        let config = loadConfigOrExit()
         guard let providerConfig = config.providers.first(where: { $0.name == name }) else {
             print("Provider '\(name)' not found. Use 'llmserverplus providers' to list.")
             return

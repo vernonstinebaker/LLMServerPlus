@@ -15,11 +15,7 @@ public enum MCPBridgeCommand {
         while let line = readLine(strippingNewline: true) {
             guard !line.isEmpty, let data = line.data(using: .utf8) else { continue }
 
-            var request = URLRequest(url: endpoint)
-            request.httpMethod = "POST"
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.httpBody = data
+            let request = makeRequest(config: config, endpoint: endpoint, body: data)
 
             do {
                 let (responseData, response) = try await session.data(for: request)
@@ -44,5 +40,13 @@ public enum MCPBridgeCommand {
                 FileHandle.standardError.write(Data("Bridge execution error: \(error.localizedDescription)\n".utf8))
             }
         }
+    }
+
+    static func makeRequest(config: ServerConfig, endpoint: URL, body: Data) -> URLRequest {
+        var request = config.authorizedRequest(url: endpoint, method: "POST")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.httpBody = body
+        return request
     }
 }

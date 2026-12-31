@@ -1,9 +1,12 @@
 import Foundation
+import LLMServerModels
 import os.log
 
 public enum ServerLogStore {
-    public static let defaultLogURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent(".llmserverplus/server.log")
+    public static var defaultLogURL: URL {
+        URL(fileURLWithPath: ServerConfig.configDirectory)
+            .appendingPathComponent("server.log")
+    }
 
     public static let defaultMaxBytes: Int64 = 5_000_000
 

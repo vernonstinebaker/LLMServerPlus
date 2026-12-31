@@ -308,3 +308,41 @@ func dtoRoundTripsCarriedSessionSettings() throws {
     #expect(omitted.implicitSessionReuseFromUser == false, "absent patch fields keep stored values")
     #expect(omitted.maxCarriedSessions == 3)
 }
+
+@Test("SettingsDTO apply forwards and clears maxPromptTokens and maxQueueWaitMs")
+func dtoAppliesAdmissionBounds() {
+    let base = ServerConfig(maxPromptTokens: 4096, maxQueueWaitMs: 500)
+    var dto = SettingsDTO(from: base)
+    dto.maxPromptTokens = 8192
+    dto.maxQueueWaitMs = 1250
+    let updated = dto.apply(to: ServerConfig())
+    #expect(updated.maxPromptTokens == 8192)
+    #expect(updated.maxQueueWaitMs == 1250)
+    dto.maxPromptTokens = nil
+    dto.maxQueueWaitMs = nil
+    let cleared = dto.apply(to: updated)
+    #expect(cleared.maxPromptTokens == nil)
+    #expect(cleared.maxQueueWaitMs == nil)
+}
+
+@Test("SettingsPatchDTO encodes authToken and preserves stored token on null")
+func patchAuthTokenEncodeAndNullSemantics() throws {
+    let stored = ServerConfig(authToken: "secret")
+    var nullPatch = SettingsPatchDTO()
+    nullPatch.authToken = .some(nil)
+    let nullJSON = try #require(String(data: JSONCoding.encode(nullPatch), encoding: .utf8))
+    #expect(nullJSON.contains(#""authToken":null"#))
+    let decodedNull = try JSONCoding.decode(SettingsPatchDTO.self, from: Data(#"{"authToken":null}"#.utf8))
+    #expect(decodedNull.apply(to: stored).authToken == "secret")
+    #expect(SettingsPatchDTO().apply(to: stored).authToken == "secret")
+
+    var clearPatch = SettingsPatchDTO()
+    clearPatch.authToken = .some("")
+    let decodedClear = try JSONCoding.decode(SettingsPatchDTO.self, from: JSONCoding.encode(clearPatch))
+    #expect(decodedClear.apply(to: stored).authToken == nil)
+
+    var setPatch = SettingsPatchDTO()
+    setPatch.authToken = .some("new-tok")
+    let decodedSet = try JSONCoding.decode(SettingsPatchDTO.self, from: JSONCoding.encode(setPatch))
+    #expect(decodedSet.apply(to: stored).authToken == "new-tok")
+}

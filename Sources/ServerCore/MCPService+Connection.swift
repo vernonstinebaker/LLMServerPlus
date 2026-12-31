@@ -178,7 +178,7 @@ extension MCPServiceManager {
         let stdoutPipe = Pipe()
         process.standardInput = stdinPipe
         process.standardOutput = stdoutPipe
-        process.standardError = Pipe()
+        process.standardError = FileHandle.nullDevice
         try process.run()
 
         let transport = StdioTransport(
@@ -271,7 +271,7 @@ extension MCPServiceManager {
             process.executableURL = URL(fileURLWithPath: "/usr/bin/open")
             process.arguments = ["-g", "-a", appBundleURL.path]
             process.standardOutput = Pipe()
-            process.standardError = Pipe()
+            process.standardError = FileHandle.nullDevice
             try process.run()
             process.waitUntilExit()
 

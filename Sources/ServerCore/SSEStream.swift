@@ -123,14 +123,17 @@ public enum SSEStream {
         }
         return result
     }
+}
 
-    public final class BufferedWriter: @unchecked Sendable {
+public extension SSEStream {
+    final class BufferedWriter: @unchecked Sendable {
         private let context: NIOLoopBound<ChannelHandlerContext>?
         private let eventLoop: (any EventLoop)?
         private let flushThresholdBytes: Int
         private let allocator: ByteBufferAllocator
         private let emitBody: ((ByteBuffer) -> Void)?
         private var buffer: ByteBuffer
+        private var isClosed = false
 
         public init(
             context: NIOLoopBound<ChannelHandlerContext>,
@@ -159,24 +162,63 @@ public enum SSEStream {
         }
 
         public func writeComment(_ comment: String) {
-            buffer.writeString(": ")
-            buffer.writeString(comment)
-            buffer.writeString("\n\n")
-            flush()
+            runOnEventLoop {
+                guard !self.isClosed else { return }
+                self.buffer.writeString(": ")
+                self.buffer.writeString(comment)
+                self.buffer.writeString("\n\n")
+                self.flushOnEventLoop()
+            }
         }
 
         public func writeChunk(_ json: String) {
-            buffer.writeString("data: ")
-            buffer.writeString(json)
-            buffer.writeString("\n\n")
+            runOnEventLoop {
+                guard !self.isClosed else { return }
+                self.buffer.writeString("data: ")
+                self.buffer.writeString(json)
+                self.buffer.writeString("\n\n")
 
-            if buffer.readableBytes >= flushThresholdBytes {
-                flush()
+                if self.buffer.readableBytes >= self.flushThresholdBytes {
+                    self.flushOnEventLoop()
+                }
             }
         }
 
         public func flush() {
-            guard buffer.readableBytes > 0 else { return }
+            runOnEventLoop {
+                self.flushOnEventLoop()
+            }
+        }
+
+        public func writeDone() {
+            runOnEventLoop {
+                guard !self.isClosed else { return }
+                self.flushOnEventLoop()
+                self.isClosed = true
+                guard self.emitBody == nil, let context = self.context else { return }
+                let channelContext = context.value
+                guard channelContext.channel.isActive else { return }
+                var doneBuffer = channelContext.channel.allocator.buffer(capacity: 20)
+                doneBuffer.writeString("data: [DONE]\n\n")
+                channelContext.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(doneBuffer))), promise: nil)
+                channelContext.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)), promise: nil)
+            }
+        }
+
+        private func runOnEventLoop(_ operation: @escaping @Sendable () -> Void) {
+            guard let eventLoop else {
+                operation()
+                return
+            }
+            if eventLoop.inEventLoop {
+                operation()
+            } else {
+                eventLoop.execute(operation)
+            }
+        }
+
+        private func flushOnEventLoop() {
+            guard !isClosed, buffer.readableBytes > 0 else { return }
 
             let chunk = buffer
             buffer = allocator.buffer(capacity: max(flushThresholdBytes, 256))
@@ -186,19 +228,11 @@ public enum SSEStream {
                 return
             }
 
-            guard let eventLoop, let context else { return }
-            eventLoop.execute {
-                let context = context.value
-                guard context.channel.isActive else { return }
-                context.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(chunk))), promise: nil)
-                context.flush()
-            }
-        }
-
-        public func writeDone() {
-            flush()
-            guard emitBody == nil, let context, let eventLoop else { return }
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
+            guard let context else { return }
+            let channelContext = context.value
+            guard channelContext.channel.isActive else { return }
+            channelContext.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(chunk))), promise: nil)
+            channelContext.flush()
         }
     }
 }

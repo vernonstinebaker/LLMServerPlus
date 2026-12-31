@@ -522,3 +522,40 @@ func carriedSessionSettingsDefaultAndRoundTrip() throws {
     #expect(decoded.implicitSessionReuseFromPrefix == true)
     #expect(decoded.maxCarriedSessions == 2)
 }
+
+@Test("clampInvariants enforces slot, queue, and prefix bounds across init, decode, and with")
+func clampInvariantsAcrossEntryPoints() throws {
+    let initialized = ServerConfig(
+        maxConcurrentInferenceSlots: 0,
+        maxInferenceQueueDepth: -3,
+        maxPrefixCachesPerModel: 0,
+        maxPrefixKeyTokens: -10
+    )
+    #expect(initialized.maxConcurrentInferenceSlots == 1)
+    #expect(initialized.maxInferenceQueueDepth == 0)
+    #expect(initialized.maxPrefixCachesPerModel == 1)
+    #expect(initialized.maxPrefixKeyTokens == 0)
+
+    let modified = ServerConfig().with(
+        maxConcurrentInferenceSlots: -2,
+        maxInferenceQueueDepth: -5,
+        maxPrefixCachesPerModel: -1,
+        maxPrefixKeyTokens: -4
+    )
+    #expect(modified.maxConcurrentInferenceSlots == 1)
+    #expect(modified.maxInferenceQueueDepth == 0)
+    #expect(modified.maxPrefixCachesPerModel == 1)
+    #expect(modified.maxPrefixKeyTokens == 0)
+
+    let json = Data(
+        """
+        {"maxConcurrentInferenceSlots":0,"maxInferenceQueueDepth":-1,\
+        "maxPrefixCachesPerModel":0,"maxPrefixKeyTokens":-2}
+        """.utf8
+    )
+    let decoded = try JSONCoding.decode(ServerConfig.self, from: json)
+    #expect(decoded.maxConcurrentInferenceSlots == 1)
+    #expect(decoded.maxInferenceQueueDepth == 0)
+    #expect(decoded.maxPrefixCachesPerModel == 1)
+    #expect(decoded.maxPrefixKeyTokens == 0)
+}

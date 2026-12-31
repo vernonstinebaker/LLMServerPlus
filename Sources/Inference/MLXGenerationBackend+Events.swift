@@ -218,42 +218,18 @@ extension MLXGenerationBackend {
     func resolveGenerationParameters(
         _ parameters: GenerationParameters,
         messages: [OpenAIModels.ChatMessage],
-        tools: [OpenAIModels.ToolDefinition],
-        container: ModelContainer
-    ) async -> GenerationParameters {
+        tools: [OpenAIModels.ToolDefinition]
+    ) -> GenerationParameters {
         guard parameters.cacheHint == nil else { return parameters }
         let systemContent = messages.first { $0.role == "system" }?.textContent ?? ""
         let toolNames = tools.map(\.function.name)
-        let prefixTokens: [Int] = if prefixCachePolicy.maxPrefixKeyTokens > 0, container.cacheCoordinator != nil {
-            await (try? Self.tokenizeMessages(
-                container: container,
-                messages: mapOpenAIChatToMLX(messages),
-                toolsSpec: makeTokenizerTools(tools: tools, toolChoice: nil)
-            )) ?? []
-        } else {
-            []
-        }
         let cacheHint = PrefixCacheKeyBuilder.cacheKey(
             systemContent: systemContent,
             toolNames: toolNames,
-            prefixTokens: prefixTokens,
+            prefixTokens: [],
             policy: prefixCachePolicy
         )
         return parameters.with(cacheHint: .some(cacheHint))
-    }
-
-    private static func tokenizeMessages(
-        container: ModelContainer,
-        messages: [MLXLMCommon.Chat.Message],
-        toolsSpec: [[String: any Sendable]]?
-    ) async throws -> [Int] {
-        let capturedMessages = messages
-        let capturedToolsSpec = toolsSpec
-        return try await container.perform { context in
-            let fullInput = MLXLMCommon.UserInput(chat: capturedMessages, processing: .init(), tools: capturedToolsSpec)
-            let lmInput = try await context.processor.prepare(input: fullInput)
-            return lmInput.text.tokens.asArray(Int.self)
-        }
     }
 
     static func mappedDraftStrategy(parameters: GenerationParameters) -> (MLXLMCommon.DraftStrategy?, Int?) {

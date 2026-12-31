@@ -9,7 +9,7 @@ extension URLSession: HTTPTransport {
     public func byteStream(for request: URLRequest) async throws -> (AsyncThrowingStream<Data, Error>, URLResponse) {
         let (bytes, response) = try await self.bytes(for: request)
         let stream = AsyncThrowingStream<Data, Error> { continuation in
-            Task {
+            let task = Task {
                 do {
                     var buffer = Data(capacity: 1024)
                     for try await byte in bytes {
@@ -30,6 +30,9 @@ extension URLSession: HTTPTransport {
                 } catch {
                     continuation.finish(throwing: error)
                 }
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
             }
         }
         return (stream, response)

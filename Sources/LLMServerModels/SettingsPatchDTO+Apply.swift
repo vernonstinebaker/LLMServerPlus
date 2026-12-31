@@ -5,6 +5,7 @@ public extension SettingsPatchDTO {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(port, forKey: .port)
         try c.encodeIfPresent(modelsDirectory, forKey: .modelsDirectory)
+        try encodeOptional(authToken, into: &c, forKey: .authToken)
         try c.encodeIfPresent(allowedOrigins, forKey: .allowedOrigins)
         try c.encodeIfPresent(trustLoopback, forKey: .trustLoopback)
         try c.encodeIfPresent(listenHost, forKey: .listenHost)
@@ -49,7 +50,7 @@ public extension SettingsPatchDTO {
         // empty string clears it.
         let effectiveAuthToken: String?? = switch authToken {
         case nil, .some(.none):
-            authToken
+            nil
         case .some(.some("")):
             .some(nil)
         case let .some(.some(value)):
@@ -100,10 +101,13 @@ public extension SettingsPatchDTO {
         into container: inout KeyedEncodingContainer<CodingKeys>,
         forKey key: CodingKeys
     ) throws {
-        if let value {
-            try container.encode(value, forKey: key)
-        } else if value != nil {
+        switch value {
+        case .none:
+            break
+        case .some(.none):
             try container.encodeNil(forKey: key)
+        case let .some(.some(wrapped)):
+            try container.encode(wrapped, forKey: key)
         }
     }
 }

@@ -272,6 +272,55 @@ struct SSEStreamTests {
 
         #expect(processedCount == 2)
     }
+
+    @Test("buffered writer serializes concurrent comments, chunks, flushes, and done")
+    func bufferedWriterConcurrentOperations() async throws {
+        let channel = try await NIOAsyncTestingChannel { channel in
+            try channel.pipeline.syncOperations.addHandler(ContextCaptureHandler(), name: "capture")
+        }
+        try await channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 0)).get()
+        let loop = channel.testingEventLoop
+        let bound = try await loop.submit {
+            try NIOLoopBound(channel.pipeline.syncOperations.context(name: "capture"), eventLoop: loop)
+        }.get()
+        let writer = SSEStream.BufferedWriter(context: bound, eventLoop: loop, flushThresholdBytes: 64)
+
+        await withTaskGroup(of: Void.self) { group in
+            for idx in 0 ..< 25 {
+                group.addTask { writer.writeChunk(#"{"i":\#(idx)}"#) }
+                group.addTask { writer.writeComment("keep-alive-\(idx)") }
+                group.addTask { writer.flush() }
+            }
+        }
+        writer.writeDone()
+        writer.writeComment("late-comment")
+        writer.writeChunk(#"{"late":true}"#)
+        await loop.run()
+
+        var body = ""
+        var sawEnd = false
+        while let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
+            #expect(!sawEnd, "No response part may follow HTTPServerResponsePart.end")
+            switch part {
+            case let .body(.byteBuffer(buffer)):
+                body += String(buffer: buffer)
+            case .end:
+                sawEnd = true
+            default:
+                Issue.record("Unexpected response part: \(part)")
+            }
+        }
+
+        #expect(sawEnd)
+        #expect(body.hasSuffix("data: [DONE]\n\n"))
+        #expect(!body.contains("late-comment"))
+        #expect(!body.contains("late"))
+        for idx in 0 ..< 25 {
+            #expect(body.contains("data: {\"i\":\(idx)}\n\n"))
+            #expect(body.contains(": keep-alive-\(idx)\n\n"))
+        }
+        _ = try await channel.finish(acceptAlreadyClosed: true)
+    }
 }
 
 private actor ByteCollector {

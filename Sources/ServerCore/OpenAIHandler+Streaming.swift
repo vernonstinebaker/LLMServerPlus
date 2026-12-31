@@ -12,7 +12,6 @@ extension OpenAIHandler {
         let context: NIOLoopBound<ChannelHandlerContext>
         let eventLoop: EventLoop
         let keepAliveTask: Task<Void, Never>
-        let isChannelActive: @Sendable () async -> Bool
         let bp: BackpressureHeaders
     }
 
@@ -24,21 +23,21 @@ extension OpenAIHandler {
         corsHeaders: [(String, String)],
         forwardedSessionID: String? = nil
     ) async -> StreamUsage {
-        guard
-            let body,
-            let decoded = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else
-        {
+        guard let body, let decoded = try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: body) else {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
+            return Self.zeroUsage
+        }
+        if let validationError = OpenAIChatRequestValidator.validate(decoded) {
+            Self.writeBadRequest(validationError, context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
+            return Self.zeroUsage
         }
         let request = decoded.with(forwardedSessionID: forwardedSessionID)
         let bp = await modelService.backpressureHeaders()
         SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)
 
         let writer = SSEStream.BufferedWriter(context: context, eventLoop: eventLoop)
-        let isChannelActive = ChannelLiveness.liveness(context: context, eventLoop: eventLoop)
         let keepAliveTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -53,7 +52,6 @@ extension OpenAIHandler {
             context: context,
             eventLoop: eventLoop,
             keepAliveTask: keepAliveTask,
-            isChannelActive: isChannelActive,
             bp: bp
         )
         return request.includeReasoning == true
@@ -63,20 +61,11 @@ extension OpenAIHandler {
 
     private func streamDefault(_ session: StreamSession) async -> StreamUsage {
         let service = modelService
-        return await withTaskGroup(of: StreamUsage.self) { group in
-            group.addTask {
-                guard let stream = await Self.openDefaultStream(service: service, session: session) else {
-                    return Self.zeroUsage
-                }
-                return await Self.drainDefaultStream(stream, session: session)
+        return await Self.raceWithDisconnect(session: session) {
+            guard let stream = await Self.openDefaultStream(service: service, session: session) else {
+                return Self.zeroUsage
             }
-            group.addTask {
-                try? await ChannelLiveness.awaitDisconnect(isChannelActive: session.isChannelActive)
-                return StreamUsage(cancelled: true)
-            }
-            let result = await group.next() ?? Self.zeroUsage
-            group.cancelAll()
-            return result
+            return await Self.drainDefaultStream(stream, session: session)
         }
     }
 
@@ -136,27 +125,57 @@ extension OpenAIHandler {
         let id = "chatcmpl-\(UUID().uuidString.prefix(8))"
         let created = Int64(Date().timeIntervalSince1970)
         let service = modelService
+        let toChunk: @Sendable (NormalizedStreamEvent, Int) -> OpenAIModels.ChatCompletionChunk = {
+            Self.normalizedEventToChunk(
+                $0,
+                id: id,
+                created: created,
+                model: session.request.model,
+                toolCallIndex: $1
+            )
+        }
+        return await Self.raceWithDisconnect(session: session) {
+            await Self.drainNormalizedStream(service: service, session: session, toChunk: toChunk)
+        }
+    }
 
-        return await withTaskGroup(of: StreamUsage.self) { group in
-            let toChunk: @Sendable (NormalizedStreamEvent, Int) -> OpenAIModels.ChatCompletionChunk = {
-                Self.normalizedEventToChunk(
-                    $0,
-                    id: id,
-                    created: created,
-                    model: session.request.model,
-                    toolCallIndex: $1
-                )
-            }
+    private static func raceWithDisconnect(
+        session: StreamSession,
+        work: @escaping @Sendable () async -> StreamUsage
+    ) async -> StreamUsage {
+        await withTaskGroup(of: StreamUsage.self) { group in
+            group.addTask { await work() }
             group.addTask {
-                await Self.drainNormalizedStream(service: service, session: session, toChunk: toChunk)
-            }
-            group.addTask {
-                try? await ChannelLiveness.awaitDisconnect(isChannelActive: session.isChannelActive)
+                try? await ChannelLiveness.awaitDisconnect(context: session.context, eventLoop: session.eventLoop)
                 return StreamUsage(cancelled: true)
             }
-            let result = await group.next() ?? StreamUsage(promptTokens: nil, completionTokens: nil, queueWaitMs: nil)
+            let result = await group.next() ?? Self.zeroUsage
             group.cancelAll()
             return result
+        }
+    }
+
+    private static func writeBadRequest(
+        _ message: String,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        corsHeaders: [(String, String)]
+    ) {
+        let payload = #"{"error":{"message":"\#(SSEStream.jsonEscape(message))","type":"invalid_request_error"}}"#
+        eventLoop.execute {
+            let ctx = context.value
+            guard ctx.channel.isActive else { return }
+            var headers = HTTPHeaders(corsHeaders)
+            headers.replaceOrAdd(name: "Content-Type", value: "application/json")
+            headers.add(name: "Content-Length", value: String(payload.utf8.count))
+            headers.replaceOrAdd(name: "Connection", value: "close")
+            let head = HTTPResponseHead(version: .http1_1, status: .badRequest, headers: headers)
+            var buffer = ctx.channel.allocator.buffer(capacity: payload.utf8.count)
+            buffer.writeString(payload)
+            ctx.write(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
+            ctx.write(NIOAny(HTTPServerResponsePart.body(.byteBuffer(buffer))), promise: nil)
+            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)))
+                .whenComplete { _ in context.value.close(promise: nil) }
         }
     }
 
@@ -280,12 +299,8 @@ private struct DefaultStreamState {
         completionTokens = chunk.usage?.completionTokens ?? completionTokens
         queueWaitMs = chunk.usage?.xQueueWaitMs ?? queueWaitMs
         rejectedToolCalls = chunk.usage?.xRejectedToolCalls ?? rejectedToolCalls
-        if let reason = chunk.choices.first?.finishReason {
-            finishReason = reason
-        }
-        outputTokens += chunk.choices.reduce(0) { sum, choice in
-            sum + (choice.delta.content?.isEmpty == false ? 1 : 0)
-        }
+        if let reason = chunk.choices.first?.finishReason { finishReason = reason }
+        outputTokens += chunk.choices.reduce(0) { $0 + ($1.delta.content?.isEmpty == false ? 1 : 0) }
     }
 
     func usage(cancelled: Bool) -> OpenAIHandler.StreamUsage {
@@ -311,15 +326,9 @@ private struct NormalizedStreamState {
             promptTokens = prompt
             completionTokens = completion
         }
-        if case .toolInvocation = event {
-            finishReason = "tool_calls"
-        }
-        if case let .finish(reason) = event {
-            finishReason = finishReason ?? reason ?? "stop"
-        }
-        if case .rejectedToolCall = event {
-            rejectedToolCalls += 1
-        }
+        if case .toolInvocation = event { finishReason = "tool_calls" }
+        if case let .finish(reason) = event { finishReason = finishReason ?? reason ?? "stop" }
+        if case .rejectedToolCall = event { rejectedToolCalls += 1 }
     }
 
     func usage(cancelled: Bool) -> OpenAIHandler.StreamUsage {

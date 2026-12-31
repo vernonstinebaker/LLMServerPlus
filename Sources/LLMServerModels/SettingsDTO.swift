@@ -202,7 +202,9 @@ public struct SettingsDTO: Codable {
             speculativeDecodingProfile: speculativeDecodingProfile,
             speculativeBlockSize: speculativeBlockSize,
             draftModelPaths: draftModelPaths,
-            distributedInference: distributedInference
+            distributedInference: distributedInference,
+            maxPromptTokens: .some(maxPromptTokens),
+            maxQueueWaitMs: .some(maxQueueWaitMs)
         )
     }
 }

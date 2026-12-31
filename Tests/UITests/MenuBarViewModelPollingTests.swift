@@ -86,21 +86,54 @@ struct MenuBarViewModelPollingTests {
         #expect(await ticks.value() == count)
         #expect(count >= 1)
     }
+
+    @Test("diagnostics polling fetches MCP diagnostics only once on startup tick")
+    func diagnosticsPollingRunsSingleInitialMCPFetch() async {
+        let fetches = LockedCounter()
+        let server = MCPServerConfig(name: "demo", transport: .streamableHTTP, url: "http://127.0.0.1:18082/mcp")
+        let viewModel = makePollingViewModel(
+            mcpServers: [server],
+            healthProbe: { _ in true },
+            mcpDiagnosticsFetcher: { _, _ in
+                await fetches.increment()
+                return [MCPServerDiagnostic(name: "demo", connected: true, toolCount: 1)]
+            }
+        )
+        await viewModel.refreshEndpointReachability()
+
+        viewModel.setStatusPanelPolling(true, interval: .seconds(60))
+        for _ in 0 ..< 50 {
+            if await fetches.value() > 0 { break }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        try? await Task.sleep(for: .milliseconds(80))
+        viewModel.setStatusPanelPolling(false)
+
+        #expect(await fetches.value() == 1)
+    }
 }
 
 @MainActor
 private func makePollingViewModel(
+    mcpServers: [MCPServerConfig] = [],
     logPageLoader: (@Sendable (URL, ServerConfig) async throws -> RequestLogResponse)? = nil,
-    healthProbe: (@Sendable (ServerConfig) async -> Bool)? = nil
+    healthProbe: (@Sendable (ServerConfig) async -> Bool)? = nil,
+    mcpDiagnosticsFetcher: (@Sendable (ServerConfig, Bool) async -> [MCPServerDiagnostic])? = nil
 ) -> MenuBarViewModel {
     let store = InMemoryAppStateStore(
-        config: ServerConfig(port: 18081, listenHost: "127.0.0.1"),
+        config: ServerConfig(
+            port: 18081,
+            listenHost: "127.0.0.1",
+            mcpEnabled: !mcpServers.isEmpty,
+            mcpServers: mcpServers
+        ),
         launchState: .init(hasCompletedOnboarding: true)
     )
     return MenuBarViewModel(
         store: store,
         quitAction: {},
         diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+        mcpDiagnosticsFetcher: mcpDiagnosticsFetcher,
         healthProbe: healthProbe,
         logPageLoader: logPageLoader
     )

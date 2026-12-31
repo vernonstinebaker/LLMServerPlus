@@ -58,12 +58,7 @@ extension MCPServiceManager {
         let (stream, continuation) = AsyncThrowingStream<Data, Swift.Error>.makeStream(
             bufferingPolicy: .bufferingNewest(1024)
         )
-        continuation.onTermination = { _ in
-            Task {
-                await server.stop()
-            }
-        }
-        Task {
+        let forwardingTask = Task {
             do {
                 for try await data in source {
                     if case .terminated = continuation.yield(data) {
@@ -73,6 +68,12 @@ extension MCPServiceManager {
                 continuation.finish()
             } catch {
                 continuation.finish(throwing: error)
+            }
+        }
+        continuation.onTermination = { _ in
+            forwardingTask.cancel()
+            Task {
+                await server.stop()
             }
         }
         return stream
@@ -113,8 +114,6 @@ extension MCPServiceManager {
 
                 group.addTask {
                     try await Task.sleep(for: .milliseconds(timeoutMilliseconds))
-                    resultTask.cancel()
-                    try? await client.cancelRequest(requestContext.id, reason: "Tool call timed out")
                     throw MCPServiceError.toolCallTimeout(name)
                 }
 
@@ -125,8 +124,12 @@ extension MCPServiceManager {
                 group.cancelAll()
                 return firstResult
             }
-        } catch is CancellationError {
-            throw MCPServiceError.toolCallTimeout(name)
+        } catch let error as MCPServiceError {
+            resultTask.cancel()
+            if case .toolCallTimeout = error {
+                try? await client.cancelRequest(requestContext.id, reason: "Tool call timed out")
+            }
+            throw error
         } catch {
             resultTask.cancel()
             throw error

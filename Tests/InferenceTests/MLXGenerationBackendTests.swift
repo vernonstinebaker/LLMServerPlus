@@ -412,4 +412,34 @@ struct MLXGenerationBackendTests {
         #expect(stats.prefixCacheHits == 0)
         #expect(stats.prefixCacheMisses == 0)
     }
+
+    @Test("resolveGenerationParameters hashes system and tools without tokenizing messages")
+    func resolveGenerationParametersSkipsTokenization() async {
+        let policy = PrefixCachePolicy(maxPrefixCachesPerModel: 2, maxPrefixKeyTokens: 512)
+        let backend = MLXGenerationBackend(prefixCachePolicy: policy)
+        let messages: [OpenAIModels.ChatMessage] = [
+            .init(role: "system", content: .text("Be concise.")),
+            .init(role: "user", content: .text("Hello"))
+        ]
+        let tools = [OpenAIModels.ToolDefinition(function: .init(name: "lookup"))]
+        let resolved = await backend.resolveGenerationParameters(
+            GenerationParameters(temperature: 0, maxTokens: 16),
+            messages: messages,
+            tools: tools
+        )
+        let expected = PrefixCacheKeyBuilder.cacheKey(
+            systemContent: "Be concise.",
+            toolNames: ["lookup"],
+            prefixTokens: [],
+            policy: policy
+        )
+        #expect(resolved.cacheHint == expected)
+
+        let explicit = await backend.resolveGenerationParameters(
+            GenerationParameters(temperature: 0, maxTokens: 16, cacheHint: "caller-hint"),
+            messages: messages,
+            tools: tools
+        )
+        #expect(explicit.cacheHint == "caller-hint")
+    }
 }

@@ -21,11 +21,18 @@ struct PreambleRoutingTests {
         #expect(await backend._testPreambleCacheCount() == 0)
     }
 
-    @Test("routing eligibility separates Qwen4 and tool requests from plain non-Qwen4 and draft requests")
+    @Test("routing eligibility allows plain, Qwen4, developer, and tool requests; rejects draft and missing system")
     func routingEligibilityMatrix() {
         let tool = OpenAIModels.ToolDefinition(function: .init(name: "search"))
         let systemUser: [OpenAIModels.ChatMessage] = [
             .init(role: "system", content: .text("You are helpful.")),
+            .init(role: "user", content: .text("Hello"))
+        ]
+        let developerUser: [OpenAIModels.ChatMessage] = [
+            .init(role: "developer", content: .text("You are helpful.")),
+            .init(role: "user", content: .text("Hello"))
+        ]
+        let noSystem: [OpenAIModels.ChatMessage] = [
             .init(role: "user", content: .text("Hello"))
         ]
         #expect(PreambleCacheKey.isEligible(
@@ -42,8 +49,22 @@ struct PreambleRoutingTests {
             thinkingBudgetTokens: nil,
             hasDraftStrategy: false
         ))
-        #expect(!PreambleCacheKey.isEligible(
+        #expect(PreambleCacheKey.isEligible(
             messages: systemUser,
+            tools: [],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            hasDraftStrategy: false
+        ))
+        #expect(PreambleCacheKey.isEligible(
+            messages: developerUser,
+            tools: [],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            hasDraftStrategy: false
+        ))
+        #expect(!PreambleCacheKey.isEligible(
+            messages: noSystem,
             tools: [],
             isQwen4: false,
             thinkingBudgetTokens: nil,

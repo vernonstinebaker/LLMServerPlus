@@ -2,8 +2,18 @@ import Foundation
 import LLMServerModels
 
 extension CLICommandRunner {
+    static func loadConfigOrExit() -> ServerConfig {
+        switch ServerConfig.load() {
+        case let .success(config):
+            return config
+        case let .failure(error):
+            FileHandle.standardError.write(Data("Error loading config: \(error)\n".utf8))
+            exit(1)
+        }
+    }
+
     static func listMCPServers() {
-        let config = (try? ServerConfig.load().get()) ?? ServerConfig()
+        let config = loadConfigOrExit()
         if config.mcpServers.isEmpty {
             print("No MCP servers configured.")
             return
@@ -20,7 +30,7 @@ extension CLICommandRunner {
     }
 
     static func addMCPStdioServer(name: String, command: String, args: [String], env: [String: String]) {
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
+        var config = loadConfigOrExit()
         var servers = config.mcpServers.filter { $0.name != name }
         let expandedCommand = (command as NSString).expandingTildeInPath
         servers.append(MCPServerConfig(
@@ -40,7 +50,7 @@ extension CLICommandRunner {
     }
 
     static func addMCPHTTPServer(name: String, url: String, headers: [String: String]) {
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
+        var config = loadConfigOrExit()
         var servers = config.mcpServers.filter { $0.name != name }
         servers.append(MCPServerConfig(name: name, transport: .streamableHTTP, url: url, headers: headers))
         config = config.with(mcpEnabled: true, mcpServers: servers)
@@ -53,7 +63,7 @@ extension CLICommandRunner {
     }
 
     static func removeMCPServer(name: String) {
-        var config = (try? ServerConfig.load().get()) ?? ServerConfig()
+        var config = loadConfigOrExit()
         let oldCount = config.mcpServers.count
         config = config.with(mcpServers: config.mcpServers.filter { $0.name != name })
         if config.mcpServers.count == oldCount {

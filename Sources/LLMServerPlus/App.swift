@@ -22,20 +22,35 @@ extension CLICommandRunner {
             let handle = try await startEmbeddedServer(config: config)
             print("LLMServerPlus running on http://localhost:\(handle.config.port)")
             print("Models directory: \(handle.config.modelsDirectory)")
-            installSIGHUPHandler(
+            let reloadSource = installSIGHUPHandler(
                 server: handle.server,
                 initialPort: handle.config.port,
                 initialHost: handle.config.listenHost
             )
-            while true {
-                try? await Task.sleep(for: .seconds(3600))
+            let (shutdownStream, shutdownContinuation) = AsyncStream<Int32>.makeStream()
+            let termSources = installShutdownHandlers { sig in
+                shutdownContinuation.yield(sig)
+                shutdownContinuation.finish()
             }
+            defer {
+                termSources.forEach { $0.cancel() }
+            }
+            for await sig in shutdownStream {
+                print("Received signal \(sig) — shutting down...")
+                break
+            }
+            reloadSource.cancel()
+            try? await handle.server.stop()
         } catch {
             print("Server error: \(error)")
         }
     }
 
-    static func installSIGHUPHandler(server: LLMServer, initialPort: Int, initialHost: String) {
+    static func installSIGHUPHandler(
+        server: LLMServer,
+        initialPort: Int,
+        initialHost: String
+    ) -> any DispatchSourceSignal {
         signal(SIGHUP, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .global())
         source.setEventHandler {
@@ -64,6 +79,19 @@ extension CLICommandRunner {
             }
         }
         source.resume()
+        return source
+    }
+
+    static func installShutdownHandlers(
+        onSignal: @escaping @Sendable (Int32) -> Void
+    ) -> [any DispatchSourceSignal] {
+        [SIGTERM, SIGINT].map { sig in
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .global())
+            source.setEventHandler { onSignal(sig) }
+            source.resume()
+            return source
+        }
     }
 
     static func startEmbeddedServer(config: ServerConfig) async throws -> EmbeddedServerHandle {

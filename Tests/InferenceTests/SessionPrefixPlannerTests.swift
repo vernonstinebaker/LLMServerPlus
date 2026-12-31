@@ -144,4 +144,34 @@ struct SessionPrefixPlannerTests {
         let incoming = previous + [toolResult]
         #expect(SessionPrefixPlanner.suffixStart(previous: previous, incoming: incoming) == 3)
     }
+
+    @Test("assistant turn preserving text alongside tool calls reuses when echoed back")
+    func assistantTextWithToolCallsPreserved() {
+        let recorded = SessionMessageSignature(
+            role: "assistant",
+            content: "Checking status.",
+            hasTool: true,
+            toolCalls: [.init(name: "read_dms", argumentsJSON: #"{"key":"alpha"}"#)]
+        )
+        let droppedText = SessionMessageSignature(
+            role: "assistant",
+            content: "",
+            hasTool: true,
+            toolCalls: [.init(name: "read_dms", argumentsJSON: #"{"key":"alpha"}"#)]
+        )
+        let toolResult = SessionMessageSignature(
+            role: "tool",
+            content: #"{"status":"ok"}"#,
+            hasTool: true,
+            toolResultName: "read_dms"
+        )
+        let previous = [system, firstUser, recorded]
+        #expect(SessionPrefixPlanner.suffixStart(previous: previous, incoming: previous + [toolResult]) == 3)
+        #expect(
+            SessionPrefixPlanner.suffixStart(
+                previous: [system, firstUser, droppedText],
+                incoming: [system, firstUser, recorded, toolResult]
+            ) == nil
+        )
+    }
 }

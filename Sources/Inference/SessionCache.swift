@@ -82,25 +82,19 @@ actor SessionCache {
 
     func stream(_ request: SessionStreamRequest) async -> AsyncThrowingStream<Generation, Error>? {
         guard let last = request.incoming.last, last.role == "user" || last.role == "tool" else {
-            #if DEBUG || ENABLE_TESTING
-                lastOutcome = "last-not-user"
-            #endif
+            lastOutcome = "last-not-user"
             return nil
         }
         let signatures = request.incoming.map(Self.signature)
 
         if var entry = entries[request.key] {
             guard !entry.busy else {
-                #if DEBUG || ENABLE_TESTING
-                    lastOutcome = "busy"
-                #endif
+                lastOutcome = "busy"
                 return nil
             }
             if let start = SessionPrefixPlanner.suffixStart(previous: entry.history, incoming: signatures) {
-                #if DEBUG || ENABLE_TESTING
-                    lastReuse = true
-                    lastOutcome = "reuse"
-                #endif
+                lastReuse = true
+                lastOutcome = "reuse"
                 entry.session.value.generateParameters = request.parameters
                 entry.session.value.additionalContext = request.additionalContext
                 entry.session.value.tools = request.tools
@@ -112,9 +106,7 @@ actor SessionCache {
                 let suffixMessages = mapOpenAIChatToMLX(Array(request.incoming[start...]))
                 return entry.session.value.streamDetails(to: suffixMessages)
             }
-            #if DEBUG || ENABLE_TESTING
-                lastOutcome = "diverged"
-            #endif
+            lastOutcome = "diverged"
             entries.removeValue(forKey: request.key)
             await entry.session.value.clear()
         }
@@ -158,11 +150,9 @@ actor SessionCache {
         } else {
             nil
         }
-        #if DEBUG || ENABLE_TESTING
-            let didDiverge = lastOutcome == "diverged"
-            lastReuse = false
-            lastOutcome = didDiverge ? "diverged" : (forkedSession != nil ? "preamble-reuse" : "new")
-        #endif
+        let didDiverge = lastOutcome == "diverged"
+        lastReuse = false
+        lastOutcome = didDiverge ? "diverged" : (forkedSession != nil ? "preamble-reuse" : "new")
         let session = forkedSession?.value ?? ChatSession(
             request.container,
             instructions: split.instructions,
@@ -211,7 +201,7 @@ actor SessionCache {
             entry.history.append(
                 SessionMessageSignature(
                     role: "assistant",
-                    content: toolCalls.isEmpty ? assistantText : "",
+                    content: assistantText,
                     hasTool: !toolCalls.isEmpty,
                     toolCalls: toolCalls.isEmpty ? nil : toolCalls
                 )

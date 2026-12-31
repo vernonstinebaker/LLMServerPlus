@@ -13,7 +13,7 @@ public enum ServerLaunchCommandBuilder {
         if let wiredLimitMB = config.localWiredLimitMB {
             arguments += ["--wired-limit", String(wiredLimitMB)]
         }
-        if config.listenHost != "127.0.0.1" {
+        if config.listenHost == "0.0.0.0" {
             arguments.append("--expose")
         }
         return arguments

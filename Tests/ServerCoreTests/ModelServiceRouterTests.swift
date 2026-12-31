@@ -403,15 +403,93 @@ struct ModelServiceRouterTests {
         #expect(status.code == 400, "capability gaps must be client-facing 4xx, not opaque 5xx")
         #expect(json.contains("embeddings"))
     }
+
+    @Test("completeChat(request:priority:) forwards priority to local service")
+    func completeChatForwardsPriorityToLocalService() async throws {
+        let local = TestModelService(models: [])
+        let router = ModelServiceRouter(localService: local, providers: [:])
+
+        _ = try await router.completeChat(
+            request: .init(model: "mlx-community/test-model", messages: [.init(role: "user", content: .text("hi"))]),
+            priority: .high
+        )
+
+        #expect(await local.lastCompletedPriority == .high)
+        #expect(await local.lastCompletedRequest?.model == "mlx-community/test-model")
+    }
+
+    @Test("streamChat(request:priority:) forwards priority to local service")
+    func streamChatForwardsPriorityToLocalService() async throws {
+        let local = TestModelService(models: [])
+        let router = ModelServiceRouter(localService: local, providers: [:])
+
+        let stream = try await router.streamChat(
+            request: .init(model: "mlx-community/test-model", messages: [.init(role: "user", content: .text("hi"))]),
+            priority: .low
+        )
+        for try await _ in stream {}
+
+        #expect(await local.lastStreamChatPriority == .low)
+        #expect(await local.lastStreamChatRequest?.model == "mlx-community/test-model")
+    }
+
+    @Test("streamNormalizedEvents(request:priority:) forwards priority to local service")
+    func streamNormalizedEventsForwardsPriorityToLocalService() async throws {
+        let local = TestModelService(models: [])
+        let router = ModelServiceRouter(localService: local, providers: [:])
+
+        let stream = try await router.streamNormalizedEvents(
+            request: .init(model: "mlx-community/test-model", messages: [.init(role: "user", content: .text("hi"))]),
+            priority: .high
+        )
+        for try await _ in stream {}
+
+        #expect(await local.lastStreamNormalizedPriority == .high)
+        #expect(await local.lastStreamNormalizedRequest?.model == "mlx-community/test-model")
+    }
+
+    @Test("localMemoryDiagnostics() delegates to local service")
+    func localMemoryDiagnosticsDelegatesToLocalService() async {
+        let diagnostics = MemoryDiagnostics(
+            physicalMemoryBytes: 64 * 1024 * 1024 * 1024,
+            mlxMemoryCacheLimitBytes: 1024,
+            appliedWiredLimitMB: 8192,
+            limitation: "test-limit"
+        )
+        let local = TestModelService(models: [], memoryDiagnostics: diagnostics)
+        let remote = TestProviderService(models: [])
+        let router = ModelServiceRouter(localService: local, providers: ["openai": remote])
+
+        let result = await router.localMemoryDiagnostics()
+        #expect(result == diagnostics)
+    }
+
+    @Test("latestBenchmarkDiagnostics() delegates to local service")
+    func latestBenchmarkDiagnosticsDelegatesToLocalService() async {
+        let diagnostics = BenchmarkDiagnostics(status: .unavailable, message: "test-unavailable")
+        let local = TestModelService(models: [], benchmarkDiagnostics: diagnostics)
+        let remote = TestProviderService(models: [])
+        let router = ModelServiceRouter(localService: local, providers: ["openai": remote])
+
+        let result = await router.latestBenchmarkDiagnostics()
+        #expect(result == diagnostics)
+    }
 }
 
 private actor TestModelService: ModelService {
     let models: [ModelInfo]
     var lastCompletedRequest: OpenAIModels.ChatCompletionRequest?
+    var lastCompletedPriority: RequestPriority?
+    var lastStreamChatRequest: OpenAIModels.ChatCompletionRequest?
+    var lastStreamChatPriority: RequestPriority?
+    var lastStreamNormalizedRequest: OpenAIModels.ChatCompletionRequest?
+    var lastStreamNormalizedPriority: RequestPriority?
     var lastEmbeddingRequest: OpenAIModels.EmbeddingRequest?
     var lastEmbeddingPriority: RequestPriority?
     private let queueStatusSnapshotValue: QueueStatusSnapshot
     private let prefixCacheStatsValue: PrefixCacheStats
+    private let memoryDiagnosticsValue: MemoryDiagnostics
+    private let benchmarkDiagnosticsValue: BenchmarkDiagnostics
     private let distributedDiagnosticsValue: DistributedInferenceDiagnostics
 
     init(
@@ -422,6 +500,12 @@ private actor TestModelService: ModelService {
         slotCapacity: Int = 0,
         queueStatusSnapshot: QueueStatusSnapshot? = nil,
         prefixCacheStats: PrefixCacheStats = PrefixCacheStats(),
+        memoryDiagnostics: MemoryDiagnostics = MemoryDiagnostics(
+            physicalMemoryBytes: 0,
+            mlxMemoryCacheLimitBytes: nil,
+            appliedWiredLimitMB: nil
+        ),
+        benchmarkDiagnostics: BenchmarkDiagnostics = .noResult,
         distributedDiagnostics: DistributedInferenceDiagnostics? = nil
     ) {
         self.models = models
@@ -433,6 +517,8 @@ private actor TestModelService: ModelService {
                 slotCapacity: slotCapacity
             )
         prefixCacheStatsValue = prefixCacheStats
+        memoryDiagnosticsValue = memoryDiagnostics
+        benchmarkDiagnosticsValue = benchmarkDiagnostics
         distributedDiagnosticsValue = distributedDiagnostics
             ?? DistributedInferenceDiagnostics(
                 configuredMode: .off,
@@ -460,6 +546,14 @@ private actor TestModelService: ModelService {
         prefixCacheStatsValue
     }
 
+    func localMemoryDiagnostics() async -> MemoryDiagnostics {
+        memoryDiagnosticsValue
+    }
+
+    func latestBenchmarkDiagnostics() async -> BenchmarkDiagnostics {
+        benchmarkDiagnosticsValue
+    }
+
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
         distributedDiagnosticsValue
     }
@@ -483,8 +577,12 @@ private actor TestModelService: ModelService {
         )
     }
 
-    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastCompletedRequest = request
+        lastCompletedPriority = priority
         return OpenAIModels.ChatCompletionResponse(
             id: "local-response",
             created: 0,
@@ -497,13 +595,42 @@ private actor TestModelService: ModelService {
         )
     }
 
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request, priority: .normal)
+    }
+
     func streamChat(
-        request _: OpenAIModels
-            .ChatCompletionRequest
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
     ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
-        AsyncThrowingStream { continuation in
+        lastStreamChatRequest = request
+        lastStreamChatPriority = priority
+        return AsyncThrowingStream { continuation in
             continuation.finish()
         }
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        try await streamChat(request: request, priority: .normal)
+    }
+
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority: RequestPriority
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        lastStreamNormalizedRequest = request
+        lastStreamNormalizedPriority = priority
+        return AsyncThrowingStream { continuation in
+            continuation.finish()
+        }
+    }
+
+    func streamNormalizedEvents(
+        request: OpenAIModels.ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        try await streamNormalizedEvents(request: request, priority: .normal)
     }
 }
 

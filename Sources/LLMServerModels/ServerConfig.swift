@@ -159,6 +159,10 @@ public struct ServerConfig: Codable, Sendable {
     }
 
     mutating func clampInvariants() {
+        maxConcurrentInferenceSlots = max(1, maxConcurrentInferenceSlots)
+        maxInferenceQueueDepth = max(0, maxInferenceQueueDepth)
+        maxPrefixCachesPerModel = max(1, maxPrefixCachesPerModel)
+        maxPrefixKeyTokens = max(0, maxPrefixKeyTokens)
         maxCarriedSessions = max(1, maxCarriedSessions)
         diskCacheMaxGB = max(0.1, diskCacheMaxGB)
         maxBodySizeBytes = max(1024, maxBodySizeBytes)

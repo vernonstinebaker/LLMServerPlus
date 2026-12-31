@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import LLMServerModels
 import os
@@ -109,8 +110,7 @@ public enum DetachedServerController {
         }
     }
 
-    private static func configureLogging(for process: Process) {
-        let logURL = ServerLogStore.defaultLogURL
+    static func prepareLogFile(at logURL: URL) {
         let logDir = logURL.deletingLastPathComponent().path
         if !FileManager.default.fileExists(atPath: logDir) {
             do {
@@ -125,7 +125,18 @@ public enum DetachedServerController {
             }
         }
         ServerLogStore.rotateIfNeeded(logURL: logURL)
-        FileManager.default.createFile(atPath: logURL.path, contents: nil, attributes: nil)
+        if !FileManager.default.fileExists(atPath: logURL.path) {
+            FileManager.default.createFile(
+                atPath: logURL.path,
+                contents: nil,
+                attributes: [.posixPermissions: 0o600]
+            )
+        }
+    }
+
+    private static func configureLogging(for process: Process) {
+        let logURL = ServerLogStore.defaultLogURL
+        prepareLogFile(at: logURL)
         if let logHandle = FileHandle(forWritingAtPath: logURL.path) {
             logHandle.seekToEndOfFile()
             process.standardOutput = logHandle
@@ -165,24 +176,13 @@ public enum DetachedServerController {
 
     private static func stopProcess(process: Process, host: String, port: Int, authToken: String?) async {
         if await postShutdown(host: host, port: port, authToken: authToken) {
-            var attempts = 0
-            while attempts < 50, process.isRunning {
-                try? await Task.sleep(for: .milliseconds(100))
-                attempts += 1
-            }
+            await waitForExit(process: process, maxAttempts: 50)
             if !process.isRunning {
                 return
             }
         }
 
-        if process.isRunning {
-            process.terminate()
-            var attempts = 0
-            while attempts < 30, process.isRunning {
-                try? await Task.sleep(for: .milliseconds(100))
-                attempts += 1
-            }
-        }
+        await terminateAndWait(process: process)
     }
 
     private static func postShutdown(host: String, port: Int, authToken: String?) async -> Bool {
@@ -195,12 +195,23 @@ public enum DetachedServerController {
         }
     }
 
-    private static func terminateAndWait(process: Process) async {
+    static func terminateAndWait(process: Process, graceAttempts: Int = 30) async {
         if process.isRunning {
             process.terminate()
+            await waitForExit(process: process, maxAttempts: graceAttempts)
         }
+        if process.isRunning {
+            let pid = process.processIdentifier
+            if pid > 0 {
+                kill(pid, SIGKILL)
+                await waitForExit(process: process, maxAttempts: 20)
+            }
+        }
+    }
+
+    private static func waitForExit(process: Process, maxAttempts: Int) async {
         var attempts = 0
-        while attempts < 30, process.isRunning {
+        while attempts < maxAttempts, process.isRunning {
             try? await Task.sleep(for: .milliseconds(100))
             attempts += 1
         }

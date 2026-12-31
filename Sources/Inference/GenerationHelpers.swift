@@ -220,7 +220,7 @@ public func mapOpenAIChatToMLX(_ messages: [OpenAIModels.ChatMessage]) -> [MLXLM
     messages.map { message in
         let content = serializedPromptContent(for: message)
         switch message.role {
-        case "system":
+        case "system", "developer":
             return MLXLMCommon.Chat.Message(
                 role: .system,
                 content: content,

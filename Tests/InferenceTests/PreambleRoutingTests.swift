@@ -85,4 +85,35 @@ struct PreambleRoutingTests {
             hasDraftStrategy: false
         ))
     }
+
+    @Test("carried session draft filtering allows MTP while bypassing non-MTP mapped strategies")
+    func carriedSessionDraftFiltering() {
+        #expect(MLXGenerationBackend.effectiveCarriedDraftStrategy(
+            requestStrategy: nil, mappedStrategy: nil
+        ) == nil)
+        #expect(MLXGenerationBackend.effectiveCarriedDraftStrategy(
+            requestStrategy: .mtp(blockSize: 4), mappedStrategy: nil
+        ) == nil)
+        #expect(MLXGenerationBackend.effectiveCarriedDraftStrategy(
+            requestStrategy: .autoregressive(numDraftTokens: 2), mappedStrategy: nil
+        ) == nil)
+        #expect(MLXGenerationBackend.effectiveCarriedDraftStrategy(
+            requestStrategy: .dflash(blockSize: 4),
+            mappedStrategy: .dflash(drafterPath: URL(fileURLWithPath: "/tmp/d"), blockSize: 4)
+        ) == .dflash(blockSize: 4))
+    }
+
+    @Test("SessionCache reuses entries only when speculative block sizes match and resolves start outcome explicitly")
+    func sessionCacheSpeculativeReuseAndOutcome() {
+        #expect(SessionCache.shouldReuseEntry(existingBlockSize: nil, requestedBlockSize: nil))
+        #expect(SessionCache.shouldReuseEntry(existingBlockSize: 4, requestedBlockSize: 4))
+        #expect(!SessionCache.shouldReuseEntry(existingBlockSize: 4, requestedBlockSize: nil))
+        #expect(!SessionCache.shouldReuseEntry(existingBlockSize: nil, requestedBlockSize: 4))
+        #expect(!SessionCache.shouldReuseEntry(existingBlockSize: 4, requestedBlockSize: 8))
+
+        #expect(SessionCache.resolveStartOutcome(didDiverge: true, hasForkedSession: false) == "diverged")
+        #expect(SessionCache.resolveStartOutcome(didDiverge: true, hasForkedSession: true) == "diverged")
+        #expect(SessionCache.resolveStartOutcome(didDiverge: false, hasForkedSession: true) == "preamble-reuse")
+        #expect(SessionCache.resolveStartOutcome(didDiverge: false, hasForkedSession: false) == "new")
+    }
 }

@@ -3,6 +3,22 @@ import LLMServerModels
 import NIOCore
 import NIOHTTP1
 
+struct ChatRequestMetadata: Decodable, Sendable {
+    let model: String?
+    let stream: Bool
+
+    enum CodingKeys: String, CodingKey {
+        case model
+        case stream
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        model = try container.decodeIfPresent(String.self, forKey: .model)
+        stream = try container.decodeIfPresent(Bool.self, forKey: .stream) ?? false
+    }
+}
+
 extension RequestHandler {
     func handleChat(
         _ route: Router.ChatRoute,
@@ -42,13 +58,13 @@ extension RequestHandler {
         priority: RequestPriority,
         log: inout RequestLogContext
     ) async -> HTTPResponseOutcome {
-        let decoded = bodyData.flatMap { try? JSONCoding.decode(OpenAIModels.EmbeddingRequest.self, from: $0) }
-        log.model = decoded?.model
+        let metadata = bodyData.flatMap { try? JSONCoding.decode(ChatRequestMetadata.self, from: $0) }
+        log.model = metadata?.model
         let (status, json, extraHeaders) = await openAIHandler.handleEmbeddings(body: bodyData, priority: priority)
         log.status = status
         if
-            let data = json.data(using: .utf8),
-            let response = try? JSONCoding.decode(OpenAIModels.EmbeddingResponse.self, from: data)
+            status == .ok,
+            let response = try? JSONCoding.decode(OpenAIModels.EmbeddingResponse.self, from: Data(json.utf8))
         {
             log.promptTokens = response.usage.promptTokens
             log.completionTokens = response.usage.completionTokens
@@ -62,12 +78,13 @@ extension RequestHandler {
         sessionID: String?,
         log: inout RequestLogContext
     ) async -> HTTPResponseOutcome {
-        let decoded = request.bodyData.flatMap {
-            try? JSONCoding.decode(OpenAIModels.ChatCompletionRequest.self, from: $0)
+        let metadata = request.bodyData.flatMap {
+            try? JSONCoding.decode(ChatRequestMetadata.self, from: $0)
         }
-        log.model = decoded?.model
-        log.stream = (decoded?.stream == true) ? .streaming : .nonStreaming
-        if decoded?.stream == true {
+        log.model = metadata?.model
+        let isStreaming = metadata?.stream ?? false
+        log.stream = isStreaming ? .streaming : .nonStreaming
+        if isStreaming {
             let streamUsage = await openAIHandler.handleChatCompletionStream(
                 body: request.bodyData,
                 priority: priority,
@@ -112,13 +129,14 @@ extension RequestHandler {
         sessionID: String?,
         log: inout RequestLogContext
     ) async -> HTTPResponseOutcome {
-        let decoded = request.bodyData.flatMap {
-            try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: $0)
+        let metadata = request.bodyData.flatMap {
+            try? JSONCoding.decode(ChatRequestMetadata.self, from: $0)
         }
-        log.model = decoded?.model
-        log.stream = (decoded?.stream == true) ? .streaming : .nonStreaming
-        if decoded?.stream == true {
-            let usage = await anthropicHandler.handleMessagesStream(
+        log.model = metadata?.model
+        let isStreaming = metadata?.stream ?? false
+        log.stream = isStreaming ? .streaming : .nonStreaming
+        if isStreaming {
+            let result = await anthropicHandler.handleMessagesStreamResult(
                 body: request.bodyData,
                 priority: priority,
                 context: request.ctxBound,
@@ -126,14 +144,21 @@ extension RequestHandler {
                 corsHeaders: request.corsHeaders,
                 forwardedSessionID: sessionID
             )
-            log.promptTokens = usage.promptTokens
-            log.completionTokens = usage.completionTokens
-            applyCancellation(cancelled: usage.cancelled, closedStatus: AnthropicHandler.clientClosedStatus, log: &log)
-            recordTPS(completionTokens: usage.completionTokens, startedAt: request.requestStart, log: &log)
-            request.loop.execute { request.ctxBound.value.close(promise: nil) }
+            log.status = result.status
+            log.promptTokens = result.usage.promptTokens
+            log.completionTokens = result.usage.completionTokens
+            applyCancellation(
+                cancelled: result.usage.cancelled,
+                closedStatus: AnthropicHandler.clientClosedStatus,
+                log: &log
+            )
+            recordTPS(completionTokens: result.usage.completionTokens, startedAt: request.requestStart, log: &log)
+            if result.status == .ok {
+                request.loop.execute { request.ctxBound.value.close(promise: nil) }
+            }
             return .handled
         }
-        let (status, json, extraHeaders) = await anthropicHandler.handleMessages(
+        let result = await anthropicHandler.handleMessagesResult(
             body: request.bodyData,
             priority: priority,
             context: request.ctxBound,
@@ -141,12 +166,12 @@ extension RequestHandler {
             forwardedSessionID: sessionID
         )
         recordAnthropicResponseLog(
-            status: status,
-            json: json,
+            status: result.status,
+            response: result.response,
             startedAt: request.requestStart,
             log: &log
         )
-        return .json(status: status, body: json, extraHeaders: extraHeaders)
+        return .json(status: result.status, body: result.json, extraHeaders: result.headers)
     }
 
     private func handleGeminiGenerate(
@@ -158,7 +183,7 @@ extension RequestHandler {
     ) async -> HTTPResponseOutcome {
         log.model = model
         log.stream = .nonStreaming
-        let (status, json, extraHeaders) = await geminiHandler.handleGenerateContent(
+        let result = await geminiHandler.handleGenerateContentResult(
             model: model,
             body: request.bodyData,
             priority: priority,
@@ -166,15 +191,12 @@ extension RequestHandler {
             eventLoop: request.loop,
             forwardedSessionID: sessionID
         )
-        log.status = status
-        if status.code == GeminiHandler.clientClosedStatus.code {
+        log.status = result.status
+        if result.status.code == GeminiHandler.clientClosedStatus.code {
             log.finishReason = "cancelled"
-            return .json(status: status, body: json, extraHeaders: extraHeaders)
+            return .json(status: result.status, body: result.json, extraHeaders: result.headers)
         }
-        if
-            let data = json.data(using: .utf8),
-            let resp = try? JSONCoding.decode(GeminiModels.GenerateContentResponse.self, from: data)
-        {
+        if let resp = result.response {
             log.promptTokens = resp.usageMetadata?.promptTokenCount
             log.completionTokens = resp.usageMetadata?.candidatesTokenCount
             log.finishReason = resp.candidates?.first?.finishReason
@@ -184,7 +206,7 @@ extension RequestHandler {
                 log: &log
             )
         }
-        return .json(status: status, body: json, extraHeaders: extraHeaders)
+        return .json(status: result.status, body: result.json, extraHeaders: result.headers)
     }
 
     private func handleGeminiStream(
@@ -196,7 +218,7 @@ extension RequestHandler {
     ) async -> HTTPResponseOutcome {
         log.model = model
         log.stream = .streaming
-        let usage = await geminiHandler.handleStreamGenerateContent(
+        let result = await geminiHandler.handleStreamGenerateContentResult(
             model: model,
             body: request.bodyData,
             priority: priority,
@@ -205,11 +227,18 @@ extension RequestHandler {
             corsHeaders: request.corsHeaders,
             forwardedSessionID: sessionID
         )
-        log.promptTokens = usage.promptTokens
-        log.completionTokens = usage.completionTokens
-        applyCancellation(cancelled: usage.cancelled, closedStatus: GeminiHandler.clientClosedStatus, log: &log)
-        recordTPS(completionTokens: usage.completionTokens, startedAt: request.requestStart, log: &log)
-        request.loop.execute { request.ctxBound.value.close(promise: nil) }
+        log.status = result.status
+        log.promptTokens = result.usage.promptTokens
+        log.completionTokens = result.usage.completionTokens
+        applyCancellation(
+            cancelled: result.usage.cancelled,
+            closedStatus: GeminiHandler.clientClosedStatus,
+            log: &log
+        )
+        recordTPS(completionTokens: result.usage.completionTokens, startedAt: request.requestStart, log: &log)
+        if result.status == .ok {
+            request.loop.execute { request.ctxBound.value.close(promise: nil) }
+        }
         return .handled
     }
 
@@ -225,8 +254,11 @@ extension RequestHandler {
             return
         }
         guard
-            let data = json.data(using: .utf8),
-            let resp = try? JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: data) else { return }
+            status == .ok,
+            let resp = try? JSONCoding.decode(OpenAIModels.ChatCompletionResponse.self, from: Data(json.utf8)) else
+        {
+            return
+        }
         log.model = resp.model
         log.promptTokens = resp.usage?.promptTokens
         log.completionTokens = resp.usage?.completionTokens
@@ -238,7 +270,7 @@ extension RequestHandler {
 
     private func recordAnthropicResponseLog(
         status: HTTPResponseStatus,
-        json: String,
+        response: AnthropicModels.MessagesResponse?,
         startedAt: Date,
         log: inout RequestLogContext
     ) {
@@ -247,13 +279,11 @@ extension RequestHandler {
             log.finishReason = "cancelled"
             return
         }
-        guard
-            let data = json.data(using: .utf8),
-            let resp = try? JSONCoding.decode(AnthropicModels.MessagesResponse.self, from: data) else { return }
-        log.promptTokens = resp.usage.inputTokens
-        log.completionTokens = resp.usage.outputTokens
-        log.finishReason = resp.stopReason
-        recordTPS(completionTokens: resp.usage.outputTokens, startedAt: startedAt, log: &log)
+        guard let response else { return }
+        log.promptTokens = response.usage.inputTokens
+        log.completionTokens = response.usage.outputTokens
+        log.finishReason = response.stopReason
+        recordTPS(completionTokens: response.usage.outputTokens, startedAt: startedAt, log: &log)
     }
 
     private func applyCancellation(

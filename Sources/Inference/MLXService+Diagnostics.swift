@@ -63,7 +63,7 @@ extension MLXService {
         guard let modelPath = resolveModelPath(request.model) else {
             throw MLXServiceError.modelNotFound(request.model)
         }
-        try validateModelConfig(at: modelPath)
+        try await validateModelConfig(at: modelPath)
         await activeModelDiagnostics.update(modelID: request.model)
         let (generation, resolution) = generationParameters(for: request, priority: priority)
         await speculativeDiagnostics.update(resolution)
@@ -99,27 +99,26 @@ extension MLXService {
         return models
     }
 
-    private func validateModelConfig(at path: String) throws {
-        let configURL = URL(fileURLWithPath: path).appendingPathComponent("config.json")
-        guard
-            let data = try? Data(contentsOf: configURL),
-            let config = try? JSONDecoder.json5().decode(ModelQuantizationConfig.self, from: data),
-            let bits = config.quantization?.bits else { return }
-        guard [2, 3, 4, 5, 6, 8].contains(bits) else {
-            throw MLXServiceError.unsupportedQuantization(bits)
-        }
+    private func validateModelConfig(at path: String) async throws {
+        try await modelConfigValidationCache.validate(at: path)
     }
 
     private func generationParameters(
         for request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
     ) -> (GenerationParameters, SpeculativeDecodingResolution) {
+        let hasDraftOverride = request.draftStrategy != nil
+            || request.drafterPath != nil
+            || request.draftModel != nil
+        let cachedListing = (speculativeDecodingProfile != .off || hasDraftOverride)
+            ? cachedModelsListing()
+            : nil
         let resolution = speculativeResolver.resolve(
             request: request,
             modelsDirectory: modelsDirectory,
             profile: speculativeDecodingProfile,
             draftModelPaths: draftModelPaths,
-            cachedListing: cachedModelsListing(),
+            cachedListing: cachedListing,
             defaultBlockSize: speculativeBlockSize
         )
         let parameters = GenerationParameters(

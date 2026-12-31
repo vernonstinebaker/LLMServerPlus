@@ -35,12 +35,8 @@ public extension SettingsPatchDTO {
         try c.encodeIfPresent(runtimeProfile, forKey: .runtimeProfile)
         try c.encodeIfPresent(speculativeDecodingProfile, forKey: .speculativeDecodingProfile)
         try c.encodeIfPresent(speculativeBlockSize, forKey: .speculativeBlockSize)
-        if maxPromptTokens != nil {
-            try encodeOptional(maxPromptTokens, into: &c, forKey: .maxPromptTokens)
-        }
-        if maxQueueWaitMs != nil {
-            try encodeOptional(maxQueueWaitMs, into: &c, forKey: .maxQueueWaitMs)
-        }
+        try encodeOptional(maxPromptTokens, into: &c, forKey: .maxPromptTokens)
+        try encodeOptional(maxQueueWaitMs, into: &c, forKey: .maxQueueWaitMs)
         try c.encodeIfPresent(draftModelPaths, forKey: .draftModelPaths)
         try c.encodeIfPresent(distributedInference, forKey: .distributedInference)
     }

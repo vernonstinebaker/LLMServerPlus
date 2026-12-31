@@ -150,9 +150,9 @@ public extension MenuBarViewModel {
         let previousConfig = config
         guard
             let loadedConfig = try? store.loadConfig(),
-            Self.configData(loadedConfig) != Self.configData(previousConfig) else { return }
+            loadedConfig != previousConfig else { return }
         config = loadedConfig
-        if Self.configData(editableConfig) == Self.configData(previousConfig) {
+        if editableConfig == previousConfig {
             editableConfig = loadedConfig
         }
     }
@@ -210,9 +210,5 @@ public extension MenuBarViewModel {
         }
         loadingRemoteProviders = []
         remoteModelCount = discoveredRemoteModels.count
-    }
-
-    private nonisolated static func configData(_ config: ServerConfig) -> Data? {
-        try? JSONCoding.encode(config)
     }
 }

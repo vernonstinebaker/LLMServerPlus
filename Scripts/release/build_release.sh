@@ -214,8 +214,13 @@ fi
 
 # Final verification
 printf '\n=== Final verification ===\n'
-spctl --assess --type open --context context:primary-signature -v "$DMG_PATH" 2>&1 || true
-spctl --assess --type exec -vv "$APP_PATH" 2>&1 || true
+if [[ "$SKIP_NOTARIZE" == "false" ]]; then
+    spctl --assess --type open --context context:primary-signature -v "$DMG_PATH" 2>&1
+    spctl --assess --type exec -vv "$APP_PATH" 2>&1
+else
+    spctl --assess --type open --context context:primary-signature -v "$DMG_PATH" 2>&1 || true
+    spctl --assess --type exec -vv "$APP_PATH" 2>&1 || true
+fi
 
 printf '\nRelease artifacts:\n'
 printf '  DMG:  %s\n' "$DMG_PATH"

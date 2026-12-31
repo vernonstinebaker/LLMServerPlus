@@ -11,6 +11,8 @@ struct SessionStreamRequest {
     let tools: [[String: any Sendable]]?
     let preambleKey: PreambleCacheKey?
     let components: GenerationComponents
+    let speculativeDecoding: SpeculativeDecodingConfig?
+    let speculativeBlockSize: Int?
 
     init(
         key: String,
@@ -20,7 +22,9 @@ struct SessionStreamRequest {
         additionalContext: [String: any Sendable]?,
         tools: [[String: any Sendable]]?,
         preambleKey: PreambleCacheKey? = nil,
-        components: GenerationComponents = .init()
+        components: GenerationComponents = .init(),
+        speculativeDecoding: SpeculativeDecodingConfig? = nil,
+        speculativeBlockSize: Int? = nil
     ) {
         self.key = key
         self.container = container
@@ -30,6 +34,8 @@ struct SessionStreamRequest {
         self.tools = tools
         self.preambleKey = preambleKey
         self.components = components
+        self.speculativeDecoding = speculativeDecoding
+        self.speculativeBlockSize = speculativeBlockSize
     }
 }
 
@@ -43,6 +49,7 @@ actor SessionCache {
         var lastUsed: Date
         var busy: Bool
         var preambleRequest: PreambleAnchorRequest?
+        let speculativeBlockSize: Int?
     }
 
     private var entries: [String: Entry] = [:]
@@ -87,12 +94,19 @@ actor SessionCache {
         }
         let signatures = request.incoming.map(Self.signature)
 
+        var didDiverge = false
         if var entry = entries[request.key] {
             guard !entry.busy else {
                 lastOutcome = "busy"
                 return nil
             }
-            if let start = SessionPrefixPlanner.suffixStart(previous: entry.history, incoming: signatures) {
+            if
+                Self.shouldReuseEntry(
+                    existingBlockSize: entry.speculativeBlockSize,
+                    requestedBlockSize: request.speculativeBlockSize
+                ),
+                let start = SessionPrefixPlanner.suffixStart(previous: entry.history, incoming: signatures)
+            {
                 lastReuse = true
                 lastOutcome = "reuse"
                 entry.session.value.generateParameters = request.parameters
@@ -106,17 +120,19 @@ actor SessionCache {
                 let suffixMessages = mapOpenAIChatToMLX(Array(request.incoming[start...]))
                 return entry.session.value.streamDetails(to: suffixMessages)
             }
+            didDiverge = true
             lastOutcome = "diverged"
             entries.removeValue(forKey: request.key)
             await entry.session.value.clear()
         }
 
-        return await startNewSession(request, signatures: signatures)
+        return await startNewSession(request, signatures: signatures, didDiverge: didDiverge)
     }
 
     private func startNewSession(
         _ request: SessionStreamRequest,
-        signatures: [SessionMessageSignature]
+        signatures: [SessionMessageSignature],
+        didDiverge: Bool
     ) async -> AsyncThrowingStream<Generation, Error> {
         let split = PreambleCacheKey.splitLeadingSystem(request.incoming)
         let remaining = split.remaining
@@ -139,24 +155,22 @@ actor SessionCache {
         let forkedSession: SendableChatSession? = if let preambleRequest {
             await preambleCache?.forkSession(
                 PreambleForkRequest(
-                    key: preambleRequest.key,
+                    anchor: preambleRequest,
                     history: historyMessages,
-                    parameters: request.parameters,
-                    additionalContext: request.additionalContext,
-                    tools: request.tools,
-                    components: request.components
+                    components: request.components,
+                    speculativeDecoding: request.speculativeDecoding
                 )
             )
         } else {
             nil
         }
-        let didDiverge = lastOutcome == "diverged"
         lastReuse = false
-        lastOutcome = didDiverge ? "diverged" : (forkedSession != nil ? "preamble-reuse" : "new")
+        lastOutcome = Self.resolveStartOutcome(didDiverge: didDiverge, hasForkedSession: forkedSession != nil)
         let session = forkedSession?.value ?? ChatSession(
             request.container,
             instructions: split.instructions,
             history: historyMessages,
+            speculativeDecoding: request.speculativeDecoding,
             generateParameters: request.parameters,
             components: request.components,
             additionalContext: request.additionalContext,
@@ -168,7 +182,8 @@ actor SessionCache {
             pendingSuffix: [],
             lastUsed: Date(),
             busy: true,
-            preambleRequest: preambleRequest
+            preambleRequest: preambleRequest,
+            speculativeBlockSize: request.speculativeBlockSize
         )
         await evictIfNeeded(except: request.key)
         return session.streamDetails(to: lastMessage)
@@ -233,5 +248,15 @@ actor SessionCache {
             guard let victim, let entry = entries.removeValue(forKey: victim) else { return }
             await entry.session.value.clear()
         }
+    }
+}
+
+extension SessionCache {
+    static func shouldReuseEntry(existingBlockSize: Int?, requestedBlockSize: Int?) -> Bool {
+        existingBlockSize == requestedBlockSize
+    }
+
+    static func resolveStartOutcome(didDiverge: Bool, hasForkedSession: Bool) -> String {
+        didDiverge ? "diverged" : (hasForkedSession ? "preamble-reuse" : "new")
     }
 }

@@ -2,7 +2,37 @@ import Foundation
 import LLMServerModels
 @preconcurrency import MLXLMCommon
 
+struct MTPSpeculationContext: Sendable {
+    let config: SpeculativeDecodingConfig
+    let blockSize: Int
+}
+
 extension MLXGenerationBackend {
+    static func effectiveCarriedDraftStrategy(
+        requestStrategy: DraftStrategy?,
+        mappedStrategy: MLXLMCommon.DraftStrategy?
+    ) -> DraftStrategy? {
+        mappedStrategy == nil ? nil : requestStrategy
+    }
+
+    func resolveMTPSpeculativeDecoding(
+        for prepared: PreparedBatchGeneration,
+        mtpBlockSize: Int?
+    ) async throws -> MTPSpeculationContext? {
+        guard let blockSize = mtpBlockSize, blockSize >= 2 else { return nil }
+        let drafterContainer = try await loadMTPDrafter(
+            modelPath: prepared.request.generation.draftModelPath ?? prepared.request.modelPath,
+            name: prepared.request.modelName,
+            targetPath: prepared.request.modelPath
+        )
+        let config = try SpeculativeDecodingConfig(
+            mtpDrafter: drafterContainer,
+            blockSize: blockSize,
+            blockSizing: .adaptive
+        )
+        return MTPSpeculationContext(config: config, blockSize: blockSize)
+    }
+
     static func effectiveThinkingBudgetTokens(
         modelName: String,
         tools: [OpenAIModels.ToolDefinition],
@@ -46,7 +76,8 @@ extension MLXGenerationBackend {
     func tryCarriedSessionStream(
         prepared: PreparedBatchGeneration,
         genParams: GenerateParameters,
-        components: GenerationComponents
+        components: GenerationComponents,
+        mtpSpeculation: MTPSpeculationContext? = nil
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
         let hasMedia = prepared.mlxMessages.contains { !$0.images.isEmpty || !$0.videos.isEmpty || !$0.audios.isEmpty }
         guard !hasMedia else { return nil }
@@ -64,7 +95,10 @@ extension MLXGenerationBackend {
         let decision = SessionReusePolicy.decide(
             sessionKey: sessionKey,
             hasMedia: false,
-            draftStrategy: nil,
+            draftStrategy: Self.effectiveCarriedDraftStrategy(
+                requestStrategy: generation.draftStrategy,
+                mappedStrategy: genParams.draftStrategy
+            ),
             thinkingBudgetTokens: nil,
             laneAvailable: laneAvailable
         )
@@ -79,7 +113,9 @@ extension MLXGenerationBackend {
                 additionalContext: prepared.thinkingContext,
                 tools: makeToolTemplateSchemas(tools: prepared.request.tools, toolChoice: prepared.request.toolChoice),
                 preambleKey: preambleKey(for: prepared.request, thinkingContext: prepared.thinkingContext),
-                components: components
+                components: components,
+                speculativeDecoding: mtpSpeculation?.config,
+                speculativeBlockSize: mtpSpeculation?.blockSize
             )
             let gateToken: UUID
             do {
@@ -136,7 +172,7 @@ extension MLXGenerationBackend {
     func tryPreambleCachedStream(
         prepared: PreparedBatchGeneration,
         genParams: GenerateParameters,
-        mtpBlockSize: Int?,
+        mtpSpeculation: MTPSpeculationContext? = nil,
         components: GenerationComponents
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error>? {
         let request = prepared.request
@@ -146,7 +182,7 @@ extension MLXGenerationBackend {
                 tools: request.tools,
                 isQwen4: Self.isQwen4Model(modelName: request.modelName),
                 thinkingBudgetTokens: request.generation.thinkingBudgetTokens,
-                hasDraftStrategy: mtpBlockSize != nil || genParams.draftStrategy != nil
+                draftStrategy: request.generation.draftStrategy
             ) else { return nil }
 
         let split = PreambleCacheKey.splitLeadingSystem(request.messages)
@@ -172,33 +208,49 @@ extension MLXGenerationBackend {
             tools: toolSchemas
         )
         let gateToken = try await directGenerationGate.acquire()
-        let forked = await preambleCache.forkSession(
-            PreambleForkRequest(
-                key: key,
-                history: historyMessages,
-                parameters: params,
-                additionalContext: prepared.thinkingContext,
-                tools: toolSchemas,
-                components: components
-            )
-        )
-        let session = forked ?? SendableChatSession(
-            value: ChatSession(
-                prepared.container,
-                instructions: instructions,
-                history: historyMessages,
-                generateParameters: params,
-                components: components,
-                additionalContext: prepared.thinkingContext,
-                tools: toolSchemas
-            )
+        let (session, wasHit) = await makeOrForkPreambleSession(
+            anchor: anchorRequest,
+            history: historyMessages,
+            components: components,
+            speculativeDecoding: mtpSpeculation?.config
         )
         return streamPreambleSessionEvents(
             session.value.streamDetails(to: lastMessage),
             session: session,
             anchorRequest: anchorRequest,
-            wasHit: forked != nil,
+            wasHit: wasHit,
             gateToken: gateToken
         )
+    }
+
+    private func makeOrForkPreambleSession(
+        anchor: PreambleAnchorRequest,
+        history: [MLXLMCommon.Chat.Message],
+        components: GenerationComponents,
+        speculativeDecoding: SpeculativeDecodingConfig?
+    ) async -> (SendableChatSession, Bool) {
+        if
+            let forked = await preambleCache.forkSession(
+                PreambleForkRequest(
+                    anchor: anchor,
+                    history: history,
+                    components: components,
+                    speculativeDecoding: speculativeDecoding
+                )
+            )
+        {
+            return (forked, true)
+        }
+        let session = ChatSession(
+            anchor.container,
+            instructions: anchor.instructions,
+            history: history,
+            speculativeDecoding: speculativeDecoding,
+            generateParameters: anchor.parameters,
+            components: components,
+            additionalContext: anchor.additionalContext,
+            tools: anchor.tools
+        )
+        return (SendableChatSession(value: session), false)
     }
 }

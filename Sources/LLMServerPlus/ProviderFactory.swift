@@ -86,12 +86,30 @@ extension CLICommandRunner {
         )
     }
 
+    private struct ReloadBundle: Sendable {
+        let localService: MLXService
+        let providers: [String: any ProviderService]
+    }
+
+    private static func reloadBundle(for newConfig: ServerConfig) async -> ReloadBundle {
+        let build: @Sendable () async -> ReloadBundle = {
+            let wiredMB = await WiredMemoryIntegration.configureWiredLimit(megabytes: newConfig.localWiredLimitMB)
+            let localService = makeLocalService(config: newConfig, appliedWiredLimitMB: wiredMB)
+            let providers = buildProviders(from: newConfig)
+            return ReloadBundle(localService: localService, providers: providers)
+        }
+        guard let scope = LLMServerReloadContext.current else {
+            return await build()
+        }
+        return await scope.value(build: build)
+    }
+
     private static func makeModelServiceFactory() -> @Sendable (ServerConfig) async -> any ModelService {
         { newConfig in
-            let wiredMB = await WiredMemoryIntegration.configureWiredLimit(megabytes: newConfig.localWiredLimitMB)
-            let newLocal = makeLocalService(config: newConfig, appliedWiredLimitMB: wiredMB)
-            let newProviders = buildProviders(from: newConfig)
-            return newProviders.isEmpty ? newLocal : ModelServiceRouter(localService: newLocal, providers: newProviders)
+            let bundle = await reloadBundle(for: newConfig)
+            return bundle.providers.isEmpty
+                ? bundle.localService
+                : ModelServiceRouter(localService: bundle.localService, providers: bundle.providers)
         }
     }
 
@@ -99,11 +117,8 @@ extension CLICommandRunner {
         detail: ModelScanDetail
     ) -> @Sendable (ServerConfig) async -> (@Sendable () async -> [ModelInfo]) {
         { newConfig in
-            let wiredMB = WiredMemoryIntegration.limitBytes(forMegabytes: newConfig.localWiredLimitMB) == nil
-                ? nil
-                : newConfig.localWiredLimitMB
-            let newLocal = makeLocalService(config: newConfig, appliedWiredLimitMB: wiredMB)
-            return { await newLocal.listModels(detail: detail) }
+            let bundle = await reloadBundle(for: newConfig)
+            return { await bundle.localService.listModels(detail: detail) }
         }
     }
 
@@ -112,7 +127,8 @@ extension CLICommandRunner {
         build: @escaping @Sendable ([String: any ProviderService], RemoteModelListCache) -> T
     ) -> @Sendable (ServerConfig) async -> T {
         { newConfig in
-            build(buildProviders(from: newConfig), cache)
+            let bundle = await reloadBundle(for: newConfig)
+            return build(bundle.providers, cache)
         }
     }
 

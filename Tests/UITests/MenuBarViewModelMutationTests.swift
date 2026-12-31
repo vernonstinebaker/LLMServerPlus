@@ -472,6 +472,124 @@ struct MenuBarViewModelMutationTests {
         #expect(viewModel.discoveredRemoteModels.contains(fast))
         #expect(viewModel.discoveredRemoteModels.contains(slow))
     }
+
+    @Test("saveSettings keeps previous port and authToken available while configMutator runs")
+    func saveSettingsPreservesPreviousConfigDuringMutator() async throws {
+        let initial = ServerConfig(port: 5801, modelsDirectory: "/models", authToken: "old-token")
+        let store = InMemoryAppStateStore(config: initial, launchState: .init(hasCompletedOnboarding: true))
+        let capture = MutationCapture()
+        let box = ViewModelBox()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            configMutator: { updated in
+                let target = await MainActor.run { box.value?.config } ?? updated
+                await capture.record(target: target, updated: updated)
+                return updated.with(port: target.port)
+            }
+        )
+        box.value = viewModel
+        await viewModel.refreshDiagnostics()
+
+        viewModel.editableConfig.port = 5901
+        viewModel.editableConfig.authToken = "new-token"
+        try await viewModel.saveSettings()
+
+        let entries = await capture.entries
+        #expect(entries.count == 1)
+        let entry = try #require(entries.first)
+        #expect(entry.target.port == 5801)
+        #expect(entry.target.authToken == "old-token")
+        #expect(entry.updated.port == 5901)
+        #expect(entry.updated.authToken == "new-token")
+        #expect(viewModel.config.port == 5801)
+    }
+
+    @Test("resetToDefaults routes through applyMutation when server is reachable")
+    func resetToDefaultsRoutesThroughApplyMutationWhenOnline() async throws {
+        let initial = ServerConfig(
+            port: 9999,
+            modelsDirectory: "/models",
+            authToken: "old-token",
+            logLevel: .debug
+        )
+        let store = InMemoryAppStateStore(config: initial, launchState: .init(hasCompletedOnboarding: true))
+        let capture = MutationCapture()
+        let box = ViewModelBox()
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            configMutator: { updated in
+                let target = await MainActor.run { box.value?.config } ?? updated
+                await capture.record(target: target, updated: updated)
+                return updated.with(port: target.port)
+            }
+        )
+        box.value = viewModel
+        await viewModel.refreshDiagnostics()
+        viewModel.lastError = "stale"
+
+        try viewModel.resetToDefaults()
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < deadline {
+            if viewModel.config.logLevel == .info, viewModel.lastError == nil {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        let entries = await capture.entries
+        #expect(entries.count == 1)
+        let entry = try #require(entries.first)
+        #expect(entry.target.port == 9999)
+        #expect(entry.target.authToken == "old-token")
+        #expect(entry.updated.port == ServerConfig.defaultPort)
+        #expect(entry.updated.logLevel == .info)
+        #expect(viewModel.config.port == 9999)
+        #expect(viewModel.config.logLevel == .info)
+        #expect(viewModel.editableConfig.logLevel == .info)
+        #expect(try store.loadConfig().logLevel == .info)
+        #expect(viewModel.lastError == nil)
+    }
+
+    @Test("resetToDefaults rolls back disk and preserves config when live mutation fails")
+    func resetToDefaultsRollsBackDiskOnMutationFailure() async throws {
+        struct MutatorError: Error {}
+        let initial = ServerConfig(
+            port: 9999,
+            modelsDirectory: "/models",
+            authToken: "old-token",
+            logLevel: .debug
+        )
+        let store = InMemoryAppStateStore(config: initial, launchState: .init(hasCompletedOnboarding: true))
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics(endpointReachable: true) },
+            configMutator: { _ in throw MutatorError() }
+        )
+        await viewModel.refreshDiagnostics()
+
+        try viewModel.resetToDefaults()
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        while ContinuousClock.now < deadline {
+            if viewModel.lastError != nil {
+                break
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(viewModel.lastError != nil)
+        #expect(viewModel.config.port == 9999)
+        #expect(viewModel.config.logLevel == .debug)
+        #expect(viewModel.editableConfig.logLevel == .debug)
+        #expect(try store.loadConfig().port == 9999)
+        #expect(try store.loadConfig().logLevel == .debug)
+    }
 }
 
 private actor MutationCounter {
@@ -479,4 +597,22 @@ private actor MutationCounter {
     func increment() {
         value += 1
     }
+}
+
+private actor MutationCapture {
+    struct Entry: Sendable {
+        let target: ServerConfig
+        let updated: ServerConfig
+    }
+
+    private(set) var entries: [Entry] = []
+
+    func record(target: ServerConfig, updated: ServerConfig) {
+        entries.append(Entry(target: target, updated: updated))
+    }
+}
+
+@MainActor
+private final class ViewModelBox {
+    weak var value: MenuBarViewModel?
 }

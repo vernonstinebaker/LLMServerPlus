@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ServerConfig: Codable, Sendable {
+public struct ServerConfig: Codable, Sendable, Equatable {
     public var port: Int
     public var modelsDirectory: String
     public var authToken: String?

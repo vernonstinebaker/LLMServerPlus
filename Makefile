@@ -16,11 +16,11 @@ build:
 	swift build
 
 test:
-	swift test
+	Scripts/swift-test-safe.sh
 
 clean:
 	swift package clean
-	rm -rf .build
+	rm -rf .build .build-xcode .build-periphery
 
 install-hooks:
 	install -m 755 Scripts/pre-commit.sh .git/hooks/pre-commit

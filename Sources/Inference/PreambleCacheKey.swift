@@ -70,6 +70,26 @@ public struct PreambleCacheKey: Hashable, Sendable {
         tools: [OpenAIModels.ToolDefinition],
         isQwen4: Bool,
         thinkingBudgetTokens: Int?,
+        draftStrategy: DraftStrategy?
+    ) -> Bool {
+        let hasNonMTPStrategy = switch draftStrategy {
+        case nil, .autoregressive, .mtp: false
+        case .dflash, .ddtree, .dflash2: true
+        }
+        return isEligible(
+            messages: messages,
+            tools: tools,
+            isQwen4: isQwen4,
+            thinkingBudgetTokens: thinkingBudgetTokens,
+            hasDraftStrategy: hasNonMTPStrategy
+        )
+    }
+
+    public static func isEligible(
+        messages: [OpenAIModels.ChatMessage],
+        tools: [OpenAIModels.ToolDefinition],
+        isQwen4: Bool,
+        thinkingBudgetTokens: Int?,
         hasDraftStrategy: Bool
     ) -> Bool {
         guard !hasDraftStrategy else { return false }

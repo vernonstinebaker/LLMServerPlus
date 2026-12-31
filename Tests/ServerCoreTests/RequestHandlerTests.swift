@@ -654,6 +654,100 @@ struct RequestHandlerTests {
         )
         #expect(elapsedMs < 250, "Cancellation should happen promptly, took \(elapsedMs)ms")
     }
+
+    @Test("ChatRequestMetadata extracts model and stream without validating unrelated fields")
+    func chatRequestMetadataDecodesLightly() throws {
+        let streamPayload = Data(#"{"model":"test-model","stream":true,"messages":"ignored"}"#.utf8)
+        let streamMeta = try JSONCoding.decode(ChatRequestMetadata.self, from: streamPayload)
+        #expect(streamMeta.model == "test-model")
+        #expect(streamMeta.stream == true)
+
+        let nonStreamPayload = Data(#"{"model":"embed-model","input":["a","b"]}"#.utf8)
+        let nonStreamMeta = try JSONCoding.decode(ChatRequestMetadata.self, from: nonStreamPayload)
+        #expect(nonStreamMeta.model == "embed-model")
+        #expect(nonStreamMeta.stream == false)
+    }
+
+    @Test("RequestHandler reads sliced and multi-chunk ByteBuffer body intact")
+    func byteBufferConversionPreservesSlicedMultiChunkBody() async throws {
+        let logStore = RequestLogStore(logFileURL: nil)
+        let service = RecordingChatModelService()
+        let channel = try await makeChannel(modelService: service, logStore: logStore)
+        let body = try JSONCoding.encode(OpenAIModels.ChatCompletionRequest(
+            model: "slice-model",
+            messages: [.init(role: "user", content: .text("hello-sliced-buffer"))]
+        ))
+        let split = body.count / 2
+        var first = ByteBufferAllocator().buffer(capacity: split + 8)
+        first.writeString("PREFIX__")
+        first.moveReaderIndex(forwardBy: 8)
+        first.writeBytes(body[..<split])
+
+        var second = ByteBufferAllocator().buffer(capacity: body.count - split)
+        second.writeBytes(body[split...])
+
+        var head = HTTPRequestHead(version: .http1_1, method: .POST, uri: "/v1/chat/completions")
+        head.headers.add(name: "Host", value: "localhost")
+        head.headers.add(name: "Content-Type", value: "application/json")
+        try await channel.writeInbound(HTTPServerRequestPart.head(head))
+        try await channel.writeInbound(HTTPServerRequestPart.body(.init(buffer: first)))
+        try await channel.writeInbound(HTTPServerRequestPart.body(.init(buffer: second)))
+        try await channel.writeInbound(HTTPServerRequestPart.end(nil))
+
+        let status = try await pollStatus(channel: channel)
+        #expect(status == .ok)
+        let received = try #require(await service.lastRequest)
+        #expect(received.model == "slice-model")
+        if case let .text(text) = received.messages.first?.content {
+            #expect(text == "hello-sliced-buffer")
+        } else {
+            Issue.record("Expected sliced text message")
+        }
+        let entry = try await waitForLoggedEntry(logStore)
+        #expect(entry.bodyBytes == body.count)
+    }
+
+    @Test("streaming modelNotFound logs 404 for anthropic and gemini routes")
+    func streamingModelNotFoundLogs404() async throws {
+        let anthropicLog = RequestLogStore(logFileURL: nil)
+        let anthropicChannel = try await makeChannel(
+            modelService: FailingStreamModelService(error: MLXServiceError.modelNotFound("missing-a")),
+            logStore: anthropicLog
+        )
+        let anthropicBody = try JSONCoding.encode(AnthropicModels.MessagesRequest(
+            model: "missing-a",
+            maxTokens: 16,
+            messages: [.init(role: "user", content: .text("hi"))],
+            stream: true
+        ))
+        try await sendRequest(
+            channel: anthropicChannel,
+            method: .POST,
+            uri: "/v1/messages",
+            headers: [("Content-Type", "application/json")],
+            body: anthropicBody
+        )
+        #expect(try await pollStatus(channel: anthropicChannel) == .notFound)
+        #expect(try await waitForLoggedEntry(anthropicLog).statusCode == 404)
+
+        let geminiLog = RequestLogStore(logFileURL: nil)
+        let geminiChannel = try await makeChannel(
+            modelService: FailingStreamModelService(error: MLXServiceError.modelNotFound("missing-g")),
+            logStore: geminiLog
+        )
+        let geminiBody = try JSONCoding.encode(GeminiModels.GenerateContentRequest(
+            contents: [GeminiModels.Content(role: "user", parts: [GeminiModels.Part(text: "hi")])]
+        ))
+        try await sendRequest(
+            channel: geminiChannel,
+            method: .POST,
+            uri: "/v1beta/models/missing-g:streamGenerateContent",
+            headers: [("Content-Type", "application/json")],
+            body: geminiBody
+        )
+        #expect(try await pollStatus(channel: geminiChannel) == .notFound)
+        #expect(try await waitForLoggedEntry(geminiLog).statusCode == 404)
+    }
 }
 
 // MARK: - Helpers
@@ -1107,5 +1201,80 @@ private actor FinishReasonStreamingModelService: ModelService {
         request: OpenAIModels.ChatCompletionRequest
     ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         try await streamNormalizedEvents(request: request, priority: .normal)
+    }
+}
+
+private actor RecordingChatModelService: ModelService {
+    private(set) var lastRequest: OpenAIModels.ChatCompletionRequest?
+
+    func listModels() async -> [ModelInfo] { [] }
+
+    func completeChat(
+        request: OpenAIModels.ChatCompletionRequest,
+        priority _: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
+        lastRequest = request
+        return OpenAIModels.ChatCompletionResponse(
+            id: "rec-1",
+            created: 0,
+            model: request.model,
+            choices: [.init(
+                index: 0,
+                message: .init(role: "assistant", content: .text("ok")),
+                finishReason: "stop"
+            )],
+            usage: .init(promptTokens: 2, completionTokens: 1, totalTokens: 3)
+        )
+    }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        try await completeChat(request: request, priority: .normal)
+    }
+
+    func streamChat(
+        request _: OpenAIModels.ChatCompletionRequest,
+        priority _: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        throw StubError.notImplemented
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        try await streamChat(request: request, priority: .normal)
+    }
+}
+
+private actor FailingStreamModelService: ModelService {
+    let error: any Error
+
+    init(error: any Error) {
+        self.error = error
+    }
+
+    func listModels() async -> [ModelInfo] { [] }
+
+    func completeChat(
+        request _: OpenAIModels.ChatCompletionRequest,
+        priority _: RequestPriority
+    ) async throws -> OpenAIModels.ChatCompletionResponse {
+        throw error
+    }
+
+    func completeChat(request: OpenAIModels.ChatCompletionRequest) async throws -> OpenAIModels.ChatCompletionResponse {
+        throw error
+    }
+
+    func streamChat(
+        request _: OpenAIModels.ChatCompletionRequest,
+        priority _: RequestPriority
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        throw error
+    }
+
+    func streamChat(
+        request: OpenAIModels.ChatCompletionRequest
+    ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
+        throw error
     }
 }

@@ -226,4 +226,19 @@ struct ThinkingTemplateContextTests {
             modelName: qwen38, tools: [tool], toolChoice: .auto, maxTokens: 1024, explicit: nil
         ) == nil)
     }
+
+    @Test("mapOpenAIChatToMLX maps developer role to system and preserves other roles")
+    func developerRoleMapsToSystem() {
+        let messages: [OpenAIModels.ChatMessage] = [
+            .init(role: "developer", content: .text("Follow policy.")),
+            .init(role: "system", content: .text("Be concise.")),
+            .init(role: "user", content: .text("Hello")),
+            .init(role: "assistant", content: .text("Hi")),
+            .init(role: "tool", content: .text("ok"), toolCallId: "c1")
+        ]
+
+        let mapped = mapOpenAIChatToMLX(messages)
+        #expect(mapped.map(\.role) == [.system, .system, .user, .assistant, .tool])
+        #expect(mapped[0].content == "Follow policy.")
+    }
 }

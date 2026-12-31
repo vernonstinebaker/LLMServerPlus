@@ -18,6 +18,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     let speculativeDiagnostics: SpeculativeDiagnostics
     let activeModelDiagnostics = ActiveModelDiagnostics()
     let embeddingRuntime = EmbeddingRuntime()
+    let modelConfigValidationCache = ModelConfigValidationCache()
     let latencyTracker = RollingLatencyTracker()
     var listingCache: CachedModelListing?
 
@@ -194,18 +195,6 @@ public final class MLXService: ModelService, @unchecked Sendable {
         return makeNormalizedEventStream(eventStream: eventStream)
     }
 
-    public func pendingQueueDepth() async -> Int {
-        await runtime.pendingQueueDepth()
-    }
-
-    public func queueStatusSnapshot() async -> QueueStatusSnapshot {
-        await runtime.queueStatusSnapshot()
-    }
-
-    public func prefixCacheStats() async -> PrefixCacheStats {
-        await runtime.prefixCacheStats()
-    }
-
     public func unloadCachedModels() async throws -> [String] {
         let snapshot = await runtime.queueStatusSnapshot()
         if snapshot.activeSlots > 0 || snapshot.queueDepth > 0 {
@@ -213,7 +202,22 @@ public final class MLXService: ModelService, @unchecked Sendable {
         }
         await embeddingRuntime.clearAll()
         await activeModelDiagnostics.clear()
+        await modelConfigValidationCache.clearAll()
         return await runtime.unloadAllCachedModels()
+    }
+}
+
+public extension MLXService {
+    func pendingQueueDepth() async -> Int {
+        await runtime.pendingQueueDepth()
+    }
+
+    func queueStatusSnapshot() async -> QueueStatusSnapshot {
+        await runtime.queueStatusSnapshot()
+    }
+
+    func prefixCacheStats() async -> PrefixCacheStats {
+        await runtime.prefixCacheStats()
     }
 }
 
@@ -221,6 +225,10 @@ public final class MLXService: ModelService, @unchecked Sendable {
     extension MLXService {
         func _testPrefixCachePolicy() -> PrefixCachePolicy {
             prefixCachePolicy
+        }
+
+        func _testHasListingCache() -> Bool {
+            listingCache != nil
         }
     }
 #endif

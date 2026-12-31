@@ -8,11 +8,12 @@ import Providers
 extension AnthropicHandler {
     private struct StreamSession {
         let request: OpenAIModels.ChatCompletionRequest
+        let model: String
         let priority: RequestPriority
         let bp: BackpressureHeaders
+        let corsHeaders: [(String, String)]
         let context: NIOLoopBound<ChannelHandlerContext>
         let eventLoop: EventLoop
-        let keepAliveTask: Task<Void, Never>
     }
 
     public func handleMessagesStream(
@@ -23,6 +24,20 @@ extension AnthropicHandler {
         corsHeaders: [(String, String)],
         forwardedSessionID: String? = nil
     ) async -> StreamUsage {
+        await handleMessagesStreamResult(
+            body: body, priority: priority, context: context, eventLoop: eventLoop,
+            corsHeaders: corsHeaders, forwardedSessionID: forwardedSessionID
+        ).usage
+    }
+
+    func handleMessagesStreamResult(
+        body: Data?,
+        priority: RequestPriority = .normal,
+        context: NIOLoopBound<ChannelHandlerContext>,
+        eventLoop: EventLoop,
+        corsHeaders: [(String, String)],
+        forwardedSessionID: String? = nil
+    ) async -> (usage: StreamUsage, status: HTTPResponseStatus) {
         guard
             let body,
             let request = try? JSONCoding.decode(AnthropicModels.MessagesRequest.self, from: body) else
@@ -30,34 +45,80 @@ extension AnthropicHandler {
             SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders)
             SSEStream.writeError("Invalid request body", context: context, eventLoop: eventLoop)
             SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return Self.zeroUsage
+            return (Self.zeroUsage, .ok)
         }
 
         let openAIRequest = AnthropicFormatMapper.anthropicRequestToOpenAI(request)
             .with(forwardedSessionID: forwardedSessionID)
         let bp = await modelService.backpressureHeaders()
-        SSEStream.writeHeaders(context: context, eventLoop: eventLoop, corsHeaders: corsHeaders + bp.headers)
+        return await streamMessages(StreamSession(
+            request: openAIRequest,
+            model: request.model,
+            priority: priority,
+            bp: bp,
+            corsHeaders: corsHeaders,
+            context: context,
+            eventLoop: eventLoop
+        ))
+    }
 
-        guard Self.writeStreamPrologue(model: request.model, context: context, eventLoop: eventLoop) else {
-            SSEStream.writeDone(context: context, eventLoop: eventLoop)
-            return Self.zeroUsage
+    private func streamMessages(_ session: StreamSession) async -> (usage: StreamUsage, status: HTTPResponseStatus) {
+        let service = modelService
+        return await withTaskGroup(of: (usage: StreamUsage, status: HTTPResponseStatus).self) { group in
+            group.addTask { await Self.openAndDrainAnthropicStream(service: service, session: session) }
+            group.addTask {
+                try? await ChannelLiveness.awaitDisconnect(context: session.context, eventLoop: session.eventLoop)
+                return (StreamUsage(cancelled: true), Self.clientClosedStatus)
+            }
+            let result = await group.next() ?? (Self.zeroUsage, .ok)
+            group.cancelAll()
+            return result
+        }
+    }
+
+    private static func openAndDrainAnthropicStream(
+        service: any ModelService,
+        session: StreamSession
+    ) async -> (usage: StreamUsage, status: HTTPResponseStatus) {
+        let stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>
+        do {
+            stream = try await service.streamChat(request: session.request, priority: session.priority)
+        } catch is CancellationError {
+            return (StreamUsage(cancelled: true), Self.clientClosedStatus)
+        } catch {
+            let mapped = Self.mapError(error, bp: session.bp)
+            Self.writeJSONError(
+                status: mapped.status,
+                payload: mapped.json,
+                headers: session.corsHeaders + mapped.headers,
+                context: session.context,
+                eventLoop: session.eventLoop
+            )
+            return (Self.zeroUsage, mapped.status)
         }
 
+        guard !Task.isCancelled else { return (StreamUsage(cancelled: true), Self.clientClosedStatus) }
+        SSEStream.writeHeaders(
+            context: session.context,
+            eventLoop: session.eventLoop,
+            corsHeaders: session.corsHeaders + session.bp.headers
+        )
+        let wrotePrologue = Self.writeStreamPrologue(
+            model: session.model, context: session.context, eventLoop: session.eventLoop
+        )
+        guard wrotePrologue else {
+            SSEStream.writeDone(context: session.context, eventLoop: session.eventLoop)
+            return (Self.zeroUsage, .ok)
+        }
         let keepAliveTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled else { break }
-                SSEStream.writeComment("keep-alive", context: context, eventLoop: eventLoop)
+                SSEStream.writeComment("keep-alive", context: session.context, eventLoop: session.eventLoop)
             }
         }
-        return await streamMessages(StreamSession(
-            request: openAIRequest,
-            priority: priority,
-            bp: bp,
-            context: context,
-            eventLoop: eventLoop,
-            keepAliveTask: keepAliveTask
-        ))
+        defer { keepAliveTask.cancel() }
+        return await (Self.drainAnthropicStream(stream, session: session, keepAliveTask: keepAliveTask), .ok)
     }
 
     private static func writeStreamPrologue(
@@ -84,69 +145,20 @@ extension AnthropicHandler {
             && SSEStream.writeChunk(blockStart, context: context, eventLoop: eventLoop)
     }
 
-    private func streamMessages(_ session: StreamSession) async -> StreamUsage {
-        let isChannelActive = ChannelLiveness.liveness(context: session.context, eventLoop: session.eventLoop)
-        let service = modelService
-
-        return await withTaskGroup(of: StreamUsage.self) { group in
-            group.addTask {
-                defer { session.keepAliveTask.cancel() }
-                guard let stream = await Self.makeAnthropicStream(service: service, session: session) else {
-                    return Self.zeroUsage
-                }
-                return await Self.drainAnthropicStream(stream, session: session)
-            }
-            group.addTask {
-                try? await ChannelLiveness.awaitDisconnect(isChannelActive: isChannelActive)
-                return StreamUsage(cancelled: true)
-            }
-            let result = await group.next() ?? Self.zeroUsage
-            group.cancelAll()
-            return result
-        }
-    }
-
-    private static func makeAnthropicStream(
-        service: any ModelService,
-        session: StreamSession
-    ) async -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>? {
-        do {
-            return try await service.streamChat(request: session.request, priority: session.priority)
-        } catch is CancellationError {
-            session.keepAliveTask.cancel()
-            return nil
-        } catch SchedulerError.queueFull {
-            session.keepAliveTask.cancel()
-            SSEStream.writeError(
-                "Server queue is full. Retry after \(session.bp.retryAfterSeconds) seconds.",
-                context: session.context,
-                eventLoop: session.eventLoop
-            )
-            SSEStream.writeDone(context: session.context, eventLoop: session.eventLoop)
-            return nil
-        } catch {
-            session.keepAliveTask.cancel()
-            SSEStream.writeError(error.localizedDescription, context: session.context, eventLoop: session.eventLoop)
-            SSEStream.writeDone(context: session.context, eventLoop: session.eventLoop)
-            return nil
-        }
-    }
-
     private static func drainAnthropicStream(
         _ stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>,
-        session: StreamSession
+        session: StreamSession,
+        keepAliveTask: Task<Void, Never>
     ) async -> StreamUsage {
-        defer { session.keepAliveTask.cancel() }
         var writer = AnthropicSSEWriter(context: session.context, eventLoop: session.eventLoop)
-
         do {
             for try await chunk in stream {
-                session.keepAliveTask.cancel()
-                if let outcome = writer.consume(chunk) {
-                    return outcome
+                keepAliveTask.cancel()
+                if let aborted = writer.consume(chunk) {
+                    return aborted
                 }
             }
-            return writer.finishUnclosedStream()
+            return writer.finalize()
         } catch is CancellationError {
             return writer.cancelledUsage()
         } catch SchedulerError.queueFull {
@@ -158,10 +170,22 @@ extension AnthropicHandler {
             SSEStream.writeDone(context: session.context, eventLoop: session.eventLoop)
             return Self.zeroUsage
         } catch {
-            SSEStream.writeError(error.localizedDescription, context: session.context, eventLoop: session.eventLoop)
+            SSEStream.writeError(errorMessage(error), context: session.context, eventLoop: session.eventLoop)
             SSEStream.writeDone(context: session.context, eventLoop: session.eventLoop)
             return Self.zeroUsage
         }
+    }
+}
+
+private struct PendingToolCall {
+    var id: String
+    var name: String
+    var arguments: String
+
+    mutating func merge(_ toolCall: OpenAIModels.ToolCall) {
+        if id.isEmpty, !toolCall.id.isEmpty { id = toolCall.id }
+        if name.isEmpty, !toolCall.function.name.isEmpty { name = toolCall.function.name }
+        arguments += toolCall.function.arguments
     }
 }
 
@@ -172,6 +196,10 @@ private struct AnthropicSSEWriter {
     var completionTokens: Int?
     var outputTokens = 0
     var textBlockClosed = false
+    var pendingFinishReason: String?
+    var pendingToolCalls: [PendingToolCall] = []
+    var toolCallIndexByPosition: [Int: Int] = [:]
+    var toolCallIndexByID: [String: Int] = [:]
 
     mutating func consume(_ chunk: OpenAIModels.ChatCompletionChunk) -> AnthropicHandler.StreamUsage? {
         if let usage = chunk.usage {
@@ -179,39 +207,53 @@ private struct AnthropicSSEWriter {
             completionTokens = usage.completionTokens
         }
         for choice in chunk.choices {
-            if let outcome = consumeChoice(choice) {
-                return outcome
+            if let content = choice.delta.content, !content.isEmpty {
+                guard writeTextDelta(content) else { return abortedUsage() }
+                outputTokens += 1
+            }
+            if let toolCalls = choice.delta.toolCalls, !toolCalls.isEmpty {
+                recordToolCalls(toolCalls)
+            }
+            if let finishReason = choice.finishReason {
+                pendingFinishReason = finishReason
             }
         }
         return nil
     }
 
-    private mutating func consumeChoice(_ choice: OpenAIModels.ChunkChoice) -> AnthropicHandler.StreamUsage? {
-        if let content = choice.delta.content, !content.isEmpty {
-            guard writeTextDelta(content) else { return abortedUsage() }
-            outputTokens += 1
-        }
-        if let toolCalls = choice.delta.toolCalls, !toolCalls.isEmpty {
-            guard closeTextBlockIfNeeded(), writeToolCalls(toolCalls), writeMessageEnd(stopReason: "tool_use") else {
-                return abortedUsage()
-            }
-            return completedUsage()
-        }
-        if let finishReason = choice.finishReason {
-            let stopReason = finishReason == "length" ? "max_tokens" : "end_turn"
-            guard closeTextBlockIfNeeded(), writeMessageEnd(stopReason: stopReason) else {
-                return abortedUsage()
-            }
-            return completedUsage()
-        }
-        return nil
+    private func existingToolCallIndex(for toolCall: OpenAIModels.ToolCall) -> Int? {
+        if let position = toolCall.index { return toolCallIndexByPosition[position] }
+        return toolCall.id.isEmpty ? nil : toolCallIndexByID[toolCall.id]
     }
 
-    mutating func finishUnclosedStream() -> AnthropicHandler.StreamUsage {
-        guard closeTextBlockIfNeeded() else { return abortedUsage() }
-        SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)
-        SSEStream.writeDone(context: context, eventLoop: eventLoop)
+    private mutating func recordToolCalls(_ toolCalls: [OpenAIModels.ToolCall]) {
+        for toolCall in toolCalls {
+            if let idx = existingToolCallIndex(for: toolCall) {
+                pendingToolCalls[idx].merge(toolCall)
+                continue
+            }
+            let idx = pendingToolCalls.count
+            pendingToolCalls.append(.init(
+                id: toolCall.id,
+                name: toolCall.function.name,
+                arguments: toolCall.function.arguments
+            ))
+            if let position = toolCall.index { toolCallIndexByPosition[position] = idx }
+            if !toolCall.id.isEmpty { toolCallIndexByID[toolCall.id] = idx }
+        }
+    }
+
+    mutating func finalize() -> AnthropicHandler.StreamUsage {
+        guard closeTextBlockIfNeeded(), writeToolCalls() else { return abortedUsage() }
+        let stopReason = resolvedStopReason
+        guard writeMessageEnd(stopReason: stopReason) else { return abortedUsage() }
         return completedUsage()
+    }
+
+    private var resolvedStopReason: String {
+        if pendingFinishReason == "length" { return "max_tokens" }
+        if !pendingToolCalls.isEmpty || pendingFinishReason == "tool_calls" { return "tool_use" }
+        return "end_turn"
     }
 
     func cancelledUsage() -> AnthropicHandler.StreamUsage {
@@ -239,21 +281,21 @@ private struct AnthropicSSEWriter {
         return true
     }
 
-    private func writeToolCalls(_ toolCalls: [OpenAIModels.ToolCall]) -> Bool {
-        for (idx, tc) in toolCalls.enumerated() {
+    private func writeToolCalls() -> Bool {
+        for (idx, toolCall) in pendingToolCalls.enumerated() {
             let blockIndex = idx + 1
             let start = AnthropicModels.StreamEvent.ContentBlockStartEvent(
                 type: "content_block_start",
                 index: blockIndex,
                 contentBlock: .toolUse(AnthropicModels.ContentBlock.ToolUseBlock(
-                    id: tc.id, name: tc.function.name, input: .object([:])
+                    id: toolCall.id, name: toolCall.name, input: .object([:])
                 ))
             )
             let delta = AnthropicModels.StreamEvent.ContentBlockDeltaEvent(
                 type: "content_block_delta",
                 index: blockIndex,
                 delta: AnthropicModels.StreamEvent.ContentBlockDeltaEvent.Delta(
-                    type: "input_json_delta", partialJson: tc.function.arguments
+                    type: "input_json_delta", partialJson: toolCall.arguments
                 )
             )
             let stop = AnthropicModels.StreamEvent.ContentBlockStopEvent(type: "content_block_stop", index: blockIndex)
@@ -269,7 +311,7 @@ private struct AnthropicSSEWriter {
         let delta = AnthropicModels.StreamEvent.MessageDeltaEvent(
             type: "message_delta",
             delta: AnthropicModels.StreamEvent.MessageDeltaEvent.Delta(stopReason: stopReason),
-            usage: .init(inputTokens: 0, outputTokens: outputTokens)
+            usage: .init(inputTokens: promptTokens ?? 0, outputTokens: completionTokens ?? outputTokens)
         )
         guard SSEStream.writeChunk(delta, context: context, eventLoop: eventLoop) else { return false }
         SSEStream.writeChunk(#"{"type":"message_stop"}"#, context: context, eventLoop: eventLoop)

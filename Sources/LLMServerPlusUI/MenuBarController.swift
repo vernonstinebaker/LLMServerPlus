@@ -19,6 +19,7 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         let stopBox = ActionBox()
         let quitMenuBarBox = ActionBox()
         let quitAllBox = ActionBox()
+        let configProviderBox = ConfigProviderBox()
         let vm = MenuBarViewModel(
             quitAction: { NSApplication.shared.terminate(nil) },
             stopServerAction: { stopBox.action?() },
@@ -27,11 +28,15 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
             diagnosticsProvider: { config in
                 await ServerAPIClient.loadRuntimeDiagnostics(config: config, includeModels: false)
             },
-            configMutator: Self.mutateRemoteConfig,
+            configMutator: { updated in
+                let target = await configProviderBox.current() ?? updated
+                return try await Self.mutateRemoteConfig(updated, target: target)
+            },
             launchAtLoginToggle: Self.toggleLaunchAtLogin
         )
         viewModel = vm
         super.init()
+        configProviderBox.provider = { [weak vm] in vm?.config }
 
         stopBox.action = { [weak self] in self?.stopServerFromUI() }
         quitMenuBarBox.action = { [weak self] in
@@ -79,11 +84,14 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
         }
     }
 
-    private nonisolated static func mutateRemoteConfig(_ config: ServerConfig) async throws -> ServerConfig {
-        guard let url = config.localURL(path: "/settings") else {
+    private nonisolated static func mutateRemoteConfig(
+        _ config: ServerConfig,
+        target: ServerConfig
+    ) async throws -> ServerConfig {
+        guard let url = target.localURL(path: "/settings") else {
             throw URLError(.badURL)
         }
-        var request = config.authorizedRequest(url: url, method: "PUT", timeoutInterval: 15)
+        var request = target.authorizedRequest(url: url, method: "PUT", timeoutInterval: 15)
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONCoding.encode(SettingsDTO(from: config))
         let (data, response) = try await URLSession.shared.data(for: request)
@@ -103,6 +111,15 @@ final class MenuBarController: NSObject, ObservableObject, MenuBarActionPerformi
 
 private final class ActionBox {
     var action: (() -> Void)?
+}
+
+@MainActor
+private final class ConfigProviderBox {
+    var provider: (() -> ServerConfig?)?
+
+    func current() -> ServerConfig? {
+        provider?()
+    }
 }
 
 enum LoginItemError: LocalizedError {

@@ -175,11 +175,11 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             return
         }
         let path = Router.normalize(head.uri)
-        let bytes = buffer.readBytes(length: buffer.readableBytes) ?? []
+        let bodyData = buffer.withUnsafeReadableBytes { Data($0) }
         let loop = context.eventLoop
         let queued = QueuedRequest(
             head: head,
-            bodyData: Data(bytes),
+            bodyData: bodyData,
             corsHeaders: corsHeaders,
             path: path,
             route: Router.route(method: head.method, path: path),

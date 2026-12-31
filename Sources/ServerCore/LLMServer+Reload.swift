@@ -1,6 +1,26 @@
 import Foundation
 import LLMServerModels
 
+public enum LLMServerReloadContext {
+    @TaskLocal public static var current: ReloadScope?
+}
+
+public actor ReloadScope {
+    private var entries: [ObjectIdentifier: any Sendable] = [:]
+
+    public init() {}
+
+    public func value<T: Sendable>(build: @Sendable () async -> T) async -> T {
+        let key = ObjectIdentifier(T.self)
+        if let existing = entries[key] as? T {
+            return existing
+        }
+        let created = await build()
+        entries[key] = created
+        return created
+    }
+}
+
 extension LLMServer {
     struct HandlerDependenciesSnapshot {
         let modelService: any ModelService
@@ -90,7 +110,7 @@ extension LLMServer {
     }
 
     private func rebuiltDependencies(for candidate: ServerConfig) async -> RebuiltDependencies {
-        var deps = RebuiltDependencies(
+        let initialDeps = RebuiltDependencies(
             modelService: modelService,
             mcpService: mcpService,
             localModelLister: localModelLister,
@@ -99,14 +119,25 @@ extension LLMServer {
             remoteProviderLister: remoteProviderLister,
             remoteModelCounter: remoteModelCounter
         )
-        if let factory = modelServiceFactory { deps.modelService = await factory(candidate) }
-        if let factory = mcpServiceFactory { deps.mcpService = await factory(candidate) }
-        if let factory = localModelListerFactory { deps.localModelLister = await factory(candidate) }
-        if let factory = diagnosticModelListerFactory { deps.diagnosticModelLister = await factory(candidate) }
-        if let factory = remoteModelListerFactory { deps.remoteModelLister = await factory(candidate) }
-        if let factory = remoteProviderListerFactory { deps.remoteProviderLister = await factory(candidate) }
-        if let factory = remoteModelCounterFactory { deps.remoteModelCounter = await factory(candidate) }
-        return deps
+        let modelFactory = modelServiceFactory
+        let mcpFactory = mcpServiceFactory
+        let localListerFactory = localModelListerFactory
+        let diagnosticListerFactory = diagnosticModelListerFactory
+        let remoteListerFactory = remoteModelListerFactory
+        let providerListerFactory = remoteProviderListerFactory
+        let counterFactory = remoteModelCounterFactory
+        let scope = ReloadScope()
+        return await LLMServerReloadContext.$current.withValue(scope) {
+            var deps = initialDeps
+            if let factory = modelFactory { deps.modelService = await factory(candidate) }
+            if let factory = mcpFactory { deps.mcpService = await factory(candidate) }
+            if let factory = localListerFactory { deps.localModelLister = await factory(candidate) }
+            if let factory = diagnosticListerFactory { deps.diagnosticModelLister = await factory(candidate) }
+            if let factory = remoteListerFactory { deps.remoteModelLister = await factory(candidate) }
+            if let factory = providerListerFactory { deps.remoteProviderLister = await factory(candidate) }
+            if let factory = counterFactory { deps.remoteModelCounter = await factory(candidate) }
+            return deps
+        }
     }
 
     private func publish(candidate: ServerConfig, deps: RebuiltDependencies) async {

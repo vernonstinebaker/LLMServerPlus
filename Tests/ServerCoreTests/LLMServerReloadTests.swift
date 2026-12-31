@@ -435,6 +435,141 @@ struct LLMServerReloadTests {
 
         try await server.stop()
     }
+
+    @Test("reload scope builds local service and providers once per reload")
+    func reloadScopeBuildsOncePerReload() async throws {
+        let initialConfig = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let diskConfigHolder = DiskConfigHolder(config: initialConfig)
+        let counter = ReloadBuildCounter()
+        let server = LLMServer(
+            config: initialConfig,
+            modelService: StubReloadModelService(tag: "initial"),
+            modelServiceFactory: { config in
+                await scopedBundle(for: config, counter: counter).service
+            },
+            localModelListerFactory: { config in
+                let gen = await scopedBundle(for: config, counter: counter).generation
+                return { [ModelInfo(id: "local-\(gen)", name: "Local \(gen)", path: "", sizeBytes: 0)] }
+            },
+            diagnosticModelListerFactory: { config in
+                let gen = await scopedBundle(for: config, counter: counter).generation
+                return { [ModelInfo(id: "diag-\(gen)", name: "Diag \(gen)", path: "", sizeBytes: 0)] }
+            },
+            remoteModelListerFactory: { config in
+                let gen = await scopedBundle(for: config, counter: counter).providers["p"] ?? -1
+                return { [ModelInfo(id: "remote-\(gen)", name: "Remote \(gen)", path: "", sizeBytes: 0)] }
+            },
+            remoteProviderListerFactory: { config in
+                let providers = await scopedBundle(for: config, counter: counter).providers
+                return { name in
+                    guard let gen = providers[name] else { return [] }
+                    return [ModelInfo(id: "provider-\(gen)", name: "Provider \(gen)", path: "", sizeBytes: 0)]
+                }
+            },
+            remoteModelCounterFactory: { config in
+                let gen = await scopedBundle(for: config, counter: counter).providers["p"] ?? -1
+                return { gen }
+            },
+            persist: { _ in },
+            diskLoader: { diskConfigHolder.load() }
+        )
+        let boundPort = try await server.start()
+
+        _ = try await server.applyConfig(
+            ServerConfig(port: boundPort, listenHost: "127.0.0.1", maxConcurrentInferenceSlots: 2)
+        )
+        #expect(await counter.localBuilds == 1)
+        #expect(await counter.providerBuilds == 1)
+        #expect(await counter.generations(for: 2) == [1, 1, 1, 1, 1, 1])
+        #expect(await server.currentModelServiceTag == "gen-1")
+        let localLister = try #require(await server.localModelLister)
+        let diagLister = try #require(await server.diagnosticModelLister)
+        let remoteLister = try #require(await server.remoteModelLister)
+        let providerLister = try #require(await server.remoteProviderLister)
+        let remoteCounter = try #require(await server.remoteModelCounter)
+        #expect(await localLister().map(\.id) == ["local-1"])
+        #expect(await diagLister().map(\.id) == ["diag-1"])
+        #expect(await remoteLister().map(\.id) == ["remote-1"])
+        #expect(await providerLister("p").map(\.id) == ["provider-1"])
+        #expect(await remoteCounter() == 1)
+
+        diskConfigHolder.update(
+            ServerConfig(port: boundPort, listenHost: "127.0.0.1", maxConcurrentInferenceSlots: 3)
+        )
+        try await server.reloadFromDisk()
+        #expect(await counter.localBuilds == 2)
+        #expect(await counter.providerBuilds == 2)
+        #expect(await counter.generations(for: 3) == [2, 2, 2, 2, 2, 2])
+        #expect(await server.currentModelServiceTag == "gen-2")
+        let reloadedCounter = try #require(await server.remoteModelCounter)
+        #expect(await reloadedCounter() == 2)
+
+        try await server.stop()
+    }
+
+    @Test("concurrent reloads isolate reload scopes")
+    func concurrentReloadsIsolateScopes() async throws {
+        let initialConfig = ServerConfig(port: 0, listenHost: "127.0.0.1")
+        let counter = ReloadBuildCounter()
+        let server = LLMServer(
+            config: initialConfig,
+            modelService: StubReloadModelService(tag: "initial"),
+            modelServiceFactory: { config in
+                await scopedBundle(for: config, counter: counter, delayNanoseconds: 20_000_000).service
+            },
+            localModelListerFactory: { config in
+                let gen = await scopedBundle(for: config, counter: counter).generation
+                return { [ModelInfo(id: "local-\(gen)", name: "Local \(gen)", path: "", sizeBytes: 0)] }
+            },
+            diagnosticModelListerFactory: { config in
+                let gen = await scopedBundle(for: config, counter: counter).generation
+                return { [ModelInfo(id: "diag-\(gen)", name: "Diag \(gen)", path: "", sizeBytes: 0)] }
+            },
+            remoteModelListerFactory: { config in
+                let gen = await scopedBundle(for: config, counter: counter).providers["p"] ?? -1
+                return { [ModelInfo(id: "remote-\(gen)", name: "Remote \(gen)", path: "", sizeBytes: 0)] }
+            },
+            remoteProviderListerFactory: { config in
+                let providers = await scopedBundle(for: config, counter: counter).providers
+                return { name in
+                    guard let gen = providers[name] else { return [] }
+                    return [ModelInfo(id: "provider-\(gen)", name: "Provider \(gen)", path: "", sizeBytes: 0)]
+                }
+            },
+            remoteModelCounterFactory: { config in
+                let gen = await scopedBundle(for: config, counter: counter).providers["p"] ?? -1
+                return { gen }
+            },
+            persist: { _ in }
+        )
+        let boundPort = try await server.start()
+
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                _ = try await server.applyConfig(
+                    ServerConfig(port: boundPort, listenHost: "127.0.0.1", maxConcurrentInferenceSlots: 11)
+                )
+            }
+            group.addTask {
+                _ = try await server.applyConfig(
+                    ServerConfig(port: boundPort, listenHost: "127.0.0.1", maxConcurrentInferenceSlots: 22)
+                )
+            }
+            try await group.waitForAll()
+        }
+
+        #expect(await counter.localBuilds == 2)
+        #expect(await counter.providerBuilds == 2)
+        let gens11 = await counter.generations(for: 11)
+        let gens22 = await counter.generations(for: 22)
+        #expect(gens11.count == 6)
+        #expect(gens22.count == 6)
+        #expect(Set(gens11).count == 1)
+        #expect(Set(gens22).count == 1)
+        #expect(gens11.first != gens22.first)
+
+        try await server.stop()
+    }
 }
 
 private final class DiskConfigHolder: @unchecked Sendable {
@@ -592,4 +727,57 @@ private actor ActorBool {
     func set(_ v: Bool) {
         value = v
     }
+}
+
+private struct TestReloadBundle: Sendable {
+    let generation: Int
+    let service: StubReloadModelService
+    let providers: [String: Int]
+}
+
+private actor ReloadBuildCounter {
+    private(set) var localBuilds = 0
+    private(set) var providerBuilds = 0
+    private var nextGeneration = 0
+    private var records: [Int: [Int]] = [:]
+
+    func buildBundle(slots: Int, delayNanoseconds: UInt64 = 0) async -> TestReloadBundle {
+        nextGeneration += 1
+        let generation = nextGeneration
+        localBuilds += 1
+        providerBuilds += 1
+        if delayNanoseconds > 0 {
+            try? await Task.sleep(nanoseconds: delayNanoseconds)
+        }
+        return TestReloadBundle(
+            generation: generation,
+            service: StubReloadModelService(tag: "gen-\(generation)"),
+            providers: ["p": generation]
+        )
+    }
+
+    func record(slots: Int, generation: Int) {
+        records[slots, default: []].append(generation)
+    }
+
+    func generations(for slots: Int) -> [Int] {
+        records[slots] ?? []
+    }
+}
+
+private func scopedBundle(
+    for config: ServerConfig,
+    counter: ReloadBuildCounter,
+    delayNanoseconds: UInt64 = 0
+) async -> TestReloadBundle {
+    let build: @Sendable () async -> TestReloadBundle = {
+        await counter.buildBundle(slots: config.maxConcurrentInferenceSlots, delayNanoseconds: delayNanoseconds)
+    }
+    let bundle: TestReloadBundle = if let scope = LLMServerReloadContext.current {
+        await scope.value(build: build)
+    } else {
+        await build()
+    }
+    await counter.record(slots: config.maxConcurrentInferenceSlots, generation: bundle.generation)
+    return bundle
 }

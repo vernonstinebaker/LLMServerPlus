@@ -21,6 +21,34 @@ struct CachedModelListing {
     let models: [ModelInfo]
 }
 
+actor ModelConfigValidationCache {
+    private var results: [String: Result<Void, MLXServiceError>] = [:]
+
+    func validate(at path: String) throws {
+        if let cached = results[path] {
+            try cached.get()
+            return
+        }
+        let configURL = URL(fileURLWithPath: path).appendingPathComponent("config.json")
+        let result: Result<Void, MLXServiceError> = if
+            let data = try? Data(contentsOf: configURL),
+            let config = try? JSONDecoder.json5().decode(ModelQuantizationConfig.self, from: data),
+            let bits = config.quantization?.bits,
+            ![2, 3, 4, 5, 6, 8].contains(bits)
+        {
+            .failure(.unsupportedQuantization(bits))
+        } else {
+            .success(())
+        }
+        results[path] = result
+        try result.get()
+    }
+
+    func clearAll() {
+        results.removeAll()
+    }
+}
+
 actor SpeculativeDiagnostics {
     private var resolution: SpeculativeDecodingResolution
     private var lastGenerationStats: GenerationRuntimeStats?

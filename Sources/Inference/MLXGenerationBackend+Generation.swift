@@ -144,17 +144,19 @@ extension MLXGenerationBackend {
         if generation.draftStrategy != nil, !generation.draftStrategyFromProfile {
             return try await generateDirect(directInputs)
         }
+        let mtpSpeculation = try await resolveMTPSpeculativeDecoding(for: prepared, mtpBlockSize: mtpBlockSize)
         if
             let carriedStream = try await tryCarriedSessionStream(
                 prepared: prepared,
                 genParams: genParams,
-                components: components
+                components: components,
+                mtpSpeculation: mtpSpeculation
             ) { return carriedStream }
         if
             let stream = try await tryPreambleCachedStream(
                 prepared: prepared,
                 genParams: genParams,
-                mtpBlockSize: mtpBlockSize,
+                mtpSpeculation: mtpSpeculation,
                 components: components
             ) { return stream }
         if !prepared.request.tools.isEmpty || generation.draftStrategy != nil || effectiveBudget != nil || isQwen4 {

@@ -167,4 +167,59 @@ struct MenuBarViewModelMutationConsistencyTests {
 
         #expect(viewModel.config.providers.first?.baseURL == "https://api.openai.com/v2")
     }
+
+    @Test("reloadPersistedConfig updates config and clean editableConfig via Equatable")
+    func reloadPersistedConfigUpdatesCleanEditableConfig() async throws {
+        let initial = ServerConfig(
+            port: 5801,
+            modelsDirectory: "/models",
+            authToken: "v1",
+            maxPromptTokens: 1000
+        )
+        let store = InMemoryAppStateStore(config: initial)
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        let updated = initial.with(port: 5802, authToken: "v2", maxPromptTokens: .some(2000))
+        #expect(initial == ServerConfig(
+            port: 5801,
+            modelsDirectory: "/models",
+            authToken: "v1",
+            maxPromptTokens: 1000
+        ))
+        #expect(initial != updated)
+
+        try store.saveConfig(updated)
+        await viewModel.refreshDiagnostics()
+
+        #expect(viewModel.config == updated)
+        #expect(viewModel.editableConfig == updated)
+    }
+
+    @Test("reloadPersistedConfig preserves dirty editableConfig when persisted config changes")
+    func reloadPersistedConfigPreservesDirtyEditableConfig() async throws {
+        let initial = ServerConfig(port: 5801, modelsDirectory: "/models")
+        let store = InMemoryAppStateStore(config: initial)
+        let viewModel = MenuBarViewModel(
+            store: store,
+            quitAction: {},
+            diagnosticsProvider: { _ in RuntimeDiagnostics() }
+        )
+
+        viewModel.editableConfig.maxPromptTokens = 4096
+        await viewModel.refreshDiagnostics()
+        #expect(viewModel.config == initial)
+        #expect(viewModel.editableConfig.maxPromptTokens == 4096)
+
+        let updated = initial.with(authToken: "rotated")
+        try store.saveConfig(updated)
+        await viewModel.refreshDiagnostics()
+
+        #expect(viewModel.config == updated)
+        #expect(viewModel.editableConfig.maxPromptTokens == 4096)
+        #expect(viewModel.editableConfig.authToken == nil)
+    }
 }

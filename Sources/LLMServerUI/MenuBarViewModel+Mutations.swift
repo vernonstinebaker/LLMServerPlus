@@ -5,10 +5,25 @@ import LLMServerModels
 public extension MenuBarViewModel {
     func resetToDefaults() throws {
         let defaults = ServerConfig(modelsDirectory: config.modelsDirectory)
-        try store.saveConfig(defaults)
-        config = defaults
-        editableConfig = defaults
-        lastError = nil
+        guard endpointReachable, configMutator != nil else {
+            try store.saveConfig(defaults)
+            config = defaults
+            editableConfig = defaults
+            lastError = nil
+            return
+        }
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let result = try await applyMutation(defaults)
+                config = result
+                editableConfig = result
+                lastError = nil
+                scheduleDiagnosticsRefresh()
+            } catch {
+                lastError = error.localizedDescription
+            }
+        }
     }
 
     func openConfigInFinder() {

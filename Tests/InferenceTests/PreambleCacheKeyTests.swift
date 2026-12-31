@@ -310,4 +310,52 @@ struct PreambleCacheKeyTests {
             hasDraftStrategy: true
         ))
     }
+
+    @Test("draftStrategy eligibility allows nil, autoregressive, and MTP while rejecting block diffusion")
+    func eligibilityByDraftStrategy() {
+        let tool = OpenAIModels.ToolDefinition(function: .init(name: "ping"))
+        let messages: [OpenAIModels.ChatMessage] = [
+            .init(role: "system", content: .text("Be terse")),
+            .init(role: "user", content: .text("Hi"))
+        ]
+
+        #expect(PreambleCacheKey.isEligible(
+            messages: messages, tools: [tool], isQwen4: false, thinkingBudgetTokens: nil, draftStrategy: nil
+        ))
+        #expect(PreambleCacheKey.isEligible(
+            messages: messages,
+            tools: [tool],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            draftStrategy: .autoregressive(numDraftTokens: 4)
+        ))
+        #expect(PreambleCacheKey.isEligible(
+            messages: messages,
+            tools: [tool],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            draftStrategy: .mtp(blockSize: 4)
+        ))
+        #expect(!PreambleCacheKey.isEligible(
+            messages: messages,
+            tools: [tool],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            draftStrategy: .dflash(blockSize: 4)
+        ))
+        #expect(!PreambleCacheKey.isEligible(
+            messages: messages,
+            tools: [tool],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            draftStrategy: .ddtree(branchingBudget: 16, blockSize: 4)
+        ))
+        #expect(!PreambleCacheKey.isEligible(
+            messages: messages,
+            tools: [tool],
+            isQwen4: false,
+            thinkingBudgetTokens: nil,
+            draftStrategy: .dflash2(drafterPath: "/tmp/drafter", blockSize: 4)
+        ))
+    }
 }

@@ -1,6 +1,8 @@
 import Foundation
-import Inference
+@testable import Inference
 import LLMServerModels
+import MLXEmbedders
+import MLXLLM
 import Testing
 
 struct ModelDiscoveryValidationTests {
@@ -460,7 +462,127 @@ struct ModelDiscoveryValidationTests {
         #expect(models[0].capabilities.unsupportedReason == nil)
     }
 
+    @Test("all 20 drifted model types pass discovery validation with expected vision flags")
+    func newlySyncedModelTypesPassValidation() throws {
+        let tempDir = try createTempDir()
+        defer { try? FileManager.default.removeItem(atPath: tempDir) }
+
+        let allNewTypes = [
+            "qwen3_8", "qwen3_8_moe", "qwen3_8_text",
+            "qwen4_exp", "qwen4_moe", "qwen4_moe_text",
+            "prism_hadamard_qwen35", "helium", "lfm3", "mellum",
+            "nemotron_h_puzzle", "ricursive",
+            "diffusion_gemma", "lfm3_vl", "inkling2", "inkling2_loop", "granite_docling",
+            "embedding_gemma2", "embedding_gemma2_text", "modernbert"
+        ]
+        for modelType in allNewTypes {
+            _ = try createModelDir(
+                root: tempDir,
+                name: modelType,
+                config: #"{"model_type":"\#(modelType)"}"#
+            )
+        }
+
+        let discovery = ModelDiscovery()
+        let fullModels = Dictionary(
+            uniqueKeysWithValues: discovery.scanModels(at: tempDir, detail: .full).map { ($0.name, $0) }
+        )
+        let listingModels = Dictionary(
+            uniqueKeysWithValues: discovery.scanModels(at: tempDir, detail: .listing).map { ($0.name, $0) }
+        )
+        #expect(fullModels.count == allNewTypes.count)
+        for modelType in allNewTypes {
+            #expect(
+                fullModels[modelType]?.capabilities.unsupportedReason == nil,
+                "Expected \(modelType) to pass validation"
+            )
+        }
+        #expect(listingModels["prism_hadamard_qwen35"]?.capabilities.visionInput == false)
+        for vlmType in ["diffusion_gemma", "lfm3_vl", "inkling2", "inkling2_loop", "granite_docling"] {
+            #expect(
+                listingModels[vlmType]?.capabilities.visionInput == true,
+                "Expected \(vlmType) to report visionInput in listing detail"
+            )
+        }
+    }
+
+    @Test("ModelDiscovery stays in sync with live LLM, VLM, Embedder registries and Flint")
+    func registryDriftGuard() async throws {
+        await FlintModelRegistration.register()
+        let known = ModelDiscovery._testKnownModelTypes()
+
+        for modelType in known.llm where modelType != "qwen3_5_mtp" {
+            let registered = await LLMTypeRegistry.shared.contains(modelType)
+            #expect(registered, "knownLLMTypes entry '\(modelType)' is not registered in LLMTypeRegistry.shared")
+        }
+        for modelType in known.vlm {
+            let registered = await ModelDiscovery._testVLMRegistryContains(modelType)
+            #expect(registered, "knownVLMTypes entry '\(modelType)' is not registered in VLMTypeRegistry.shared")
+        }
+        for modelType in known.embedder {
+            let registered = await EmbedderTypeRegistry.shared.contains(modelType)
+            #expect(
+                registered,
+                "knownEmbedderTypes entry '\(modelType)' is not registered in EmbedderTypeRegistry.shared"
+            )
+        }
+
+        let repoRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+        let checkout = repoRoot.appendingPathComponent(".build/checkouts/mlx-swift-lm")
+        guard FileManager.default.fileExists(atPath: checkout.path) else { return }
+
+        let llmKeys = try parseRegistryKeys(
+            file: checkout.appendingPathComponent("Libraries/MLXLLM/LLMModelFactory.swift"),
+            enumMarker: "public enum LLMTypeRegistry"
+        )
+        let vlmKeys = try parseRegistryKeys(
+            file: checkout.appendingPathComponent("Libraries/MLXVLM/VLMModelFactory.swift"),
+            enumMarker: "public enum VLMTypeRegistry"
+        )
+        let embedderKeys = try parseRegistryKeys(
+            file: checkout.appendingPathComponent("Libraries/MLXEmbedders/ModelFactory.swift"),
+            enumMarker: "public enum EmbedderTypeRegistry"
+        )
+
+        #expect(llmKeys.count >= 50)
+        #expect(vlmKeys.count >= 20)
+        #expect(embedderKeys.count >= 10)
+        #expect(llmKeys.subtracting(known.llm).isEmpty, "Unrecognized LLM types: \(llmKeys.subtracting(known.llm))")
+        let vlmDrift = vlmKeys.subtracting(known.vlm).subtracting(["prism_hadamard_qwen35"])
+        #expect(vlmDrift.isEmpty, "Unrecognized VLM types: \(vlmDrift)")
+        #expect(
+            embedderKeys.subtracting(known.embedder).isEmpty,
+            "Unrecognized Embedder types: \(embedderKeys.subtracting(known.embedder))"
+        )
+    }
+
     // MARK: - Helpers
+
+    private func parseRegistryKeys(file: URL, enumMarker: String) throws -> Set<String> {
+        let source = try String(contentsOf: file, encoding: .utf8)
+        let lines = source.components(separatedBy: .newlines)
+        guard
+            let enumIndex = lines.firstIndex(where: { $0.contains(enumMarker) }),
+            let creatorsIndex = lines[enumIndex...].firstIndex(where: { $0.contains("creators: [") }) else
+        {
+            return []
+        }
+        var keys: Set<String> = []
+        let pattern = /^\s*"([^"]+)":/
+        for line in lines[(creatorsIndex + 1)...] {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed == "]," || trimmed == "])" {
+                break
+            }
+            if let match = line.firstMatch(of: pattern) {
+                keys.insert(String(match.1))
+            }
+        }
+        return keys
+    }
 
     private func createTempDir() throws -> String {
         let tempDir = NSTemporaryDirectory() + "llm-test-\(UUID().uuidString)"

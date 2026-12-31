@@ -8,15 +8,6 @@ import NIOHTTP1
 enum ChannelLiveness {
     static let clientClosedStatus = HTTPResponseStatus(statusCode: 499, reasonPhrase: "Client Closed Request")
 
-    static func liveness(
-        context: NIOLoopBound<ChannelHandlerContext>,
-        eventLoop: EventLoop
-    ) -> @Sendable () async -> Bool {
-        {
-            await (try? eventLoop.submit { context.value.channel.isActive }.get()) ?? false
-        }
-    }
-
     static func awaitDisconnect(
         context: NIOLoopBound<ChannelHandlerContext>,
         eventLoop: EventLoop
@@ -49,17 +40,6 @@ enum ChannelLiveness {
             eventLoop.execute { waiter.resumeOnce() }
         }
         try Task.checkCancellation()
-    }
-
-    static func awaitDisconnect(
-        isChannelActive: @escaping @Sendable () async -> Bool
-    ) async throws {
-        while !Task.isCancelled {
-            try await Task.sleep(nanoseconds: 500_000_000)
-            if await !isChannelActive() {
-                return
-            }
-        }
     }
 
     /// Runs `operation` while watching the channel close future, so a client that goes away stops

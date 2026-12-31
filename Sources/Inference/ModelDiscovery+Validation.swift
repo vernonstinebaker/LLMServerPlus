@@ -1,4 +1,7 @@
 import Foundation
+#if DEBUG || ENABLE_TESTING
+    import MLXVLM
+#endif
 
 extension ModelDiscovery {
     func validationReason(at url: URL, config: [String: Any]) -> String? {
@@ -177,38 +180,55 @@ extension ModelDiscovery {
     }
 }
 
-private let knownLLMTypes: Set<String> = [
+let knownLLMTypes: Set<String> = [
     "mistral", "mixtral", "llama", "phi", "phi3", "phimoe",
     "gemma", "gemma2", "gemma3", "gemma3_text", "gemma3n",
     "gemma4", "gemma4_unified", "gemma4_text",
     "qwen2", "qwen3", "qwen3_moe", "qwen3_next",
     "qwen3_5", "qwen3_5_moe", "qwen3_5_text", "qwen3_5_mtp",
+    "qwen3_8", "qwen3_8_moe", "qwen3_8_text",
+    "qwen4_exp", "qwen4_moe", "qwen4_moe_text",
+    "prism_hadamard_qwen35",
     "nanbeige", "minicpm", "starcoder2", "cohere", "openelm",
     "internlm2", "deepseek_v2", "deepseek_v3",
-    "granite", "granitemoehybrid",
+    "granite", "helium", "granitemoehybrid",
     "mimo", "mimo_v2_flash", "minimax",
     "glm4", "glm4_moe", "glm4_moe_lite",
     "acereason", "falcon_h1", "bitnet", "smollm3",
-    "ernie4_5", "lfm2", "baichuan_m1", "exaone4",
-    "gpt_oss", "lille-130m", "olmoe", "olmo2", "olmo3",
+    "ernie4_5", "lfm2", "lfm3", "baichuan_m1", "exaone4",
+    "gpt_oss", "lille-130m", "olmoe", "olmo2", "olmo3", "mellum",
     "bailing_moe", "lfm2_moe", "nanochat",
-    "nemotron_h", "afmoe", "jamba", "mamba2",
+    "nemotron_h", "nemotron_h_puzzle", "afmoe", "jamba", "mamba2",
     "mistral3", "apertus", "hunyuan_v1_dense",
-    "nemotron_labs_diffusion",
+    "nemotron_labs_diffusion", "ricursive",
     "flint"
 ]
 
-private let knownVLMTypes: Set<String> = [
+let knownVLMTypes: Set<String> = [
     "paligemma", "qwen2_vl", "qwen2_5_vl", "qwen3_vl", "qwen3_vl_moe",
-    "qwen3_5", "qwen3_5_moe",
-    "idefics3", "gemma3", "gemma4", "gemma4_unified",
+    "qwen3_5", "qwen3_5_moe", "qwen3_8", "qwen3_8_moe",
+    "qwen4_exp", "qwen4_moe",
+    "idefics3", "gemma3", "gemma4", "gemma4_unified", "diffusion_gemma",
     "smolvlm", "fastvlm", "llava_qwen2",
-    "pixtral", "mistral3", "lfm2_vl", "lfm2-vl",
-    "glm_ocr", "muse_glimmer"
+    "pixtral", "mistral3", "lfm2_vl", "lfm2-vl", "lfm3_vl",
+    "glm_ocr", "muse_glimmer", "inkling2", "inkling2_loop", "granite_docling"
 ]
 
-private let knownEmbedderTypes: Set<String> = [
+let knownEmbedderTypes: Set<String> = [
     "bert", "roberta", "xlm-roberta", "distilbert",
     "nomic_bert", "qwen3", "lfm2",
-    "gemma3", "gemma3_text", "gemma3n"
+    "gemma3", "gemma3_text", "gemma3n",
+    "embedding_gemma2", "embedding_gemma2_text", "modernbert"
 ]
+
+#if DEBUG || ENABLE_TESTING
+    extension ModelDiscovery {
+        static func _testKnownModelTypes() -> (llm: Set<String>, vlm: Set<String>, embedder: Set<String>) {
+            (knownLLMTypes, knownVLMTypes, knownEmbedderTypes)
+        }
+
+        static func _testVLMRegistryContains(_ modelType: String) async -> Bool {
+            await VLMTypeRegistry.shared.contains(modelType)
+        }
+    }
+#endif

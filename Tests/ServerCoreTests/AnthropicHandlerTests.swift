@@ -429,7 +429,24 @@ struct AnthropicHandlerTests {
         )
         let body = try JSONCoding.encode(request)
         let (_, json, _) = await handler.handleMessages(body: body)
-        #expect(json.contains("type"))
+        #expect(json.contains("rate_limit_error"))
+    }
+
+    @Test("handleMessages returns 404 for modelNotFound error")
+    func handleMessagesModelNotFound() async throws {
+        let service = MockHandlerModelService(customError: MLXServiceError.modelNotFound("missing-model"))
+        let handler = AnthropicHandler(modelService: service)
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "missing-model",
+            maxTokens: 100,
+            messages: [.init(role: "user", content: .text("Hello"))]
+        )
+        let body = try JSONCoding.encode(request)
+        let (status, json, _) = await handler.handleMessages(body: body)
+        #expect(status == .notFound)
+        #expect(json.contains("not_found_error"))
+        #expect(json.contains("missing-model"))
     }
 
     // MARK: - Backpressure headers
@@ -508,6 +525,147 @@ struct AnthropicHandlerTests {
         #expect(!usage.cancelled)
         _ = try channel.finish()
     }
+
+    @Test("handleMessagesStream returns 404 JSON error for modelNotFound")
+    func handleMessagesStreamModelNotFound() async throws {
+        let service = MockHandlerModelService(streamError: MLXServiceError.modelNotFound("missing-stream"))
+        let handler = AnthropicHandler(modelService: service)
+        let (channel, context, loop) = try await makeAsyncAnchorChannel()
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "missing-stream",
+            maxTokens: 64,
+            messages: [.init(role: "user", content: .text("Hello"))],
+            stream: true
+        )
+        let result = try await handler.handleMessagesStreamResult(
+            body: JSONCoding.encode(request),
+            context: context,
+            eventLoop: loop,
+            corsHeaders: []
+        )
+
+        #expect(result.status == .notFound)
+        #expect(!result.usage.cancelled)
+        let (status, body) = try await readAllOutbound(channel: channel)
+        #expect(status == .notFound)
+        #expect(body.contains("not_found_error"))
+        #expect(body.contains("missing-stream"))
+    }
+
+    @Test("handleMessagesStream preserves multi-chunk tool arguments and trailing usage")
+    func handleMessagesStreamMultiChunkToolCallsAndTrailingUsage() async throws {
+        let chunks: [OpenAIModels.ChatCompletionChunk] = [
+            .init(id: "c1", created: 0, model: "m", choices: [.init(index: 0, delta: .init(role: "assistant"))]),
+            .init(id: "c1", created: 0, model: "m", choices: [.init(index: 0, delta: .init(toolCalls: [
+                .init(index: 0, id: "call_1", function: .init(name: "get_weather", arguments: #"{"loc"#))
+            ]))]),
+            .init(id: "c1", created: 0, model: "m", choices: [.init(index: 0, delta: .init(toolCalls: [
+                .init(index: 0, id: "", function: .init(name: "", arguments: #"ation":"Paris"}"#)),
+                .init(index: 1, id: "call_2", function: .init(name: "get_time", arguments: #"{"tz":"#))
+            ]))]),
+            .init(id: "c1", created: 0, model: "m", choices: [.init(index: 0, delta: .init(toolCalls: [
+                .init(index: 1, id: "", function: .init(name: "", arguments: #""UTC"}"#))
+            ]))]),
+            .init(id: "c1", created: 0, model: "m", choices: [
+                .init(index: 0, delta: .init(), finishReason: "tool_calls")
+            ]),
+            .init(
+                id: "c1",
+                created: 0,
+                model: "m",
+                choices: [],
+                usage: .init(promptTokens: 17, completionTokens: 9, totalTokens: 26)
+            )
+        ]
+        let service = MockHandlerModelService(streamChunks: chunks)
+        let handler = AnthropicHandler(modelService: service)
+        let (channel, context, loop) = try await makeAsyncAnchorChannel()
+
+        let request = AnthropicModels.MessagesRequest(
+            model: "m",
+            maxTokens: 64,
+            messages: [.init(role: "user", content: .text("Weather and time"))],
+            stream: true
+        )
+        let result = try await handler.handleMessagesStreamResult(
+            body: JSONCoding.encode(request),
+            context: context,
+            eventLoop: loop,
+            corsHeaders: []
+        )
+
+        #expect(result.status == .ok)
+        #expect(result.usage.promptTokens == 17)
+        #expect(result.usage.completionTokens == 9)
+
+        let (status, raw) = try await readAllOutbound(channel: channel)
+        #expect(status == .ok)
+        let payloads = ssePayloads(from: raw)
+        let deltas = payloads.compactMap {
+            try? JSONCoding.decode(AnthropicModels.StreamEvent.ContentBlockDeltaEvent.self, from: Data($0.utf8))
+        }
+        #expect(deltas.count == 2)
+        #expect(deltas[0].index == 1)
+        #expect(deltas[0].delta.partialJson == #"{"location":"Paris"}"#)
+        #expect(deltas[1].index == 2)
+        #expect(deltas[1].delta.partialJson == #"{"tz":"UTC"}"#)
+
+        let messageDelta = try #require(payloads.compactMap {
+            try? JSONCoding.decode(AnthropicModels.StreamEvent.MessageDeltaEvent.self, from: Data($0.utf8))
+        }.first { $0.type == "message_delta" })
+        #expect(messageDelta.delta.stopReason == "tool_use")
+        #expect(messageDelta.usage?.inputTokens == 17)
+        #expect(messageDelta.usage?.outputTokens == 9)
+    }
+
+    private func makeAsyncAnchorChannel() async throws -> (
+        NIOAsyncTestingChannel,
+        NIOLoopBound<ChannelHandlerContext>,
+        EventLoop
+    ) {
+        let loop = NIOAsyncTestingEventLoop()
+        let channel = try await NIOAsyncTestingChannel(loop: loop) { channel in
+            try channel.pipeline.syncOperations.addHandler(ContextAnchorHandler(), name: "anchor")
+        }
+        let addr = try SocketAddress(ipAddress: "127.0.0.1", port: 8080)
+        let bound = try await loop.executeInContext {
+            channel.connect(to: addr, promise: nil)
+            let context = try channel.pipeline.syncOperations.context(name: "anchor")
+            return NIOLoopBound(context, eventLoop: loop)
+        }
+        return (channel, bound, loop)
+    }
+
+    private func readAllOutbound(channel: NIOAsyncTestingChannel) async throws -> (HTTPResponseStatus?, String) {
+        var status: HTTPResponseStatus?
+        var body = ""
+        let deadline = ContinuousClock.now + .milliseconds(500)
+        var sawEnd = false
+        while ContinuousClock.now < deadline, !sawEnd {
+            try await Task.sleep(nanoseconds: 5_000_000)
+            while let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
+                switch part {
+                case let .head(head):
+                    status = head.status
+                case let .body(.byteBuffer(buf)):
+                    var mutable = buf
+                    body += mutable.readString(length: mutable.readableBytes) ?? ""
+                case .body(.fileRegion):
+                    break
+                case .end:
+                    sawEnd = true
+                }
+            }
+        }
+        return (status, body)
+    }
+
+    private func ssePayloads(from raw: String) -> [String] {
+        raw.split(separator: "\n")
+            .filter { $0.hasPrefix("data: ") && !$0.hasPrefix("data: [DONE]") }
+            .map { String($0.dropFirst("data: ".count)) }
+    }
 }
 
 // MARK: - Mock
@@ -518,6 +676,8 @@ private actor MockHandlerModelService: ModelService {
     let finishReason: String
     let shouldThrow: Bool
     let throwQueueFull: Bool
+    let customError: (any Error)?
+    let streamError: (any Error)?
     let toolCallsResponse: [OpenAIModels.ToolCall]?
     let _queueDepth: Int
     let _activeSlots: Int
@@ -529,6 +689,8 @@ private actor MockHandlerModelService: ModelService {
         finishReason: String = "stop",
         shouldThrow: Bool = false,
         throwQueueFull: Bool = false,
+        customError: (any Error)? = nil,
+        streamError: (any Error)? = nil,
         toolCallsResponse: [OpenAIModels.ToolCall]? = nil,
         queueDepth: Int = 0,
         activeSlots: Int = 0,
@@ -539,6 +701,8 @@ private actor MockHandlerModelService: ModelService {
         self.finishReason = finishReason
         self.shouldThrow = shouldThrow
         self.throwQueueFull = throwQueueFull
+        self.customError = customError
+        self.streamError = streamError
         self.toolCallsResponse = toolCallsResponse
         _queueDepth = queueDepth
         _activeSlots = activeSlots
@@ -566,6 +730,9 @@ private actor MockHandlerModelService: ModelService {
     ) async throws -> OpenAIModels.ChatCompletionResponse {
         lastRequest = request
         lastPriority = priority
+        if let customError {
+            throw customError
+        }
         if throwQueueFull {
             throw SchedulerError.queueFull
         }
@@ -596,6 +763,9 @@ private actor MockHandlerModelService: ModelService {
     ) async throws -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error> {
         lastRequest = request
         lastPriority = priority
+        if let streamError {
+            throw streamError
+        }
         if !_streamChunks.isEmpty {
             return AsyncThrowingStream { continuation in
                 for chunk in _streamChunks {

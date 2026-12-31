@@ -6,6 +6,10 @@ struct SendableChatSession: @unchecked Sendable {
     let value: ChatSession
 }
 
+struct SendablePromptCacheSnapshot: @unchecked Sendable {
+    let value: PromptCacheSnapshot
+}
+
 struct PreambleAnchorRequest {
     let key: PreambleCacheKey
     let container: ModelContainer
@@ -16,33 +20,27 @@ struct PreambleAnchorRequest {
 }
 
 struct PreambleForkRequest {
-    let key: PreambleCacheKey
+    let anchor: PreambleAnchorRequest
     let history: [MLXLMCommon.Chat.Message]
-    let parameters: GenerateParameters
-    let additionalContext: [String: any Sendable]?
-    let tools: [[String: any Sendable]]?
     let components: GenerationComponents
+    let speculativeDecoding: SpeculativeDecodingConfig?
 
     init(
-        key: PreambleCacheKey,
+        anchor: PreambleAnchorRequest,
         history: [MLXLMCommon.Chat.Message],
-        parameters: GenerateParameters,
-        additionalContext: [String: any Sendable]?,
-        tools: [[String: any Sendable]]?,
-        components: GenerationComponents = .init()
+        components: GenerationComponents = .init(),
+        speculativeDecoding: SpeculativeDecodingConfig? = nil
     ) {
-        self.key = key
+        self.anchor = anchor
         self.history = history
-        self.parameters = parameters
-        self.additionalContext = additionalContext
-        self.tools = tools
         self.components = components
+        self.speculativeDecoding = speculativeDecoding
     }
 }
 
 actor PreambleCache {
     private struct AnchorEntry {
-        let session: SendableChatSession?
+        let snapshot: SendablePromptCacheSnapshot?
         let clearHandler: @Sendable () async -> Void
         var lastUsed: Date
     }
@@ -57,19 +55,36 @@ actor PreambleCache {
     }
 
     func forkSession(_ request: PreambleForkRequest) async -> SendableChatSession? {
-        guard var entry = anchors[request.key], let anchor = entry.session?.value else {
+        guard var entry = anchors[request.anchor.key], let snapshot = entry.snapshot?.value else {
             missCount += 1
             return nil
         }
         hitCount += 1
         entry.lastUsed = Date()
-        anchors[request.key] = entry
-        let forked = await anchor.fork(history: request.history)
-        forked.generateParameters = request.parameters
-        forked.additionalContext = request.additionalContext
-        forked.tools = request.tools
-        forked.components = request.components
-        return SendableChatSession(value: forked)
+        anchors[request.anchor.key] = entry
+        let copiedSnapshot = PromptCacheSnapshot(
+            cache: snapshot.cache.map { $0.copy() },
+            metadata: snapshot.metadata,
+            state: snapshot.state,
+            tokens: snapshot.tokens
+        )
+        let session = ChatSession(
+            request.anchor.container,
+            instructions: request.anchor.instructions,
+            history: request.history,
+            speculativeDecoding: request.speculativeDecoding,
+            generateParameters: request.anchor.parameters,
+            components: request.components,
+            additionalContext: request.anchor.additionalContext,
+            tools: request.anchor.tools
+        )
+        do {
+            try await session.attachCache(copiedSnapshot)
+        } catch {
+            await session.clear()
+            return nil
+        }
+        return SendableChatSession(value: session)
     }
 
     func record(
@@ -82,28 +97,8 @@ actor PreambleCache {
             return
         }
         guard let snapshot = await completedSession.value.preambleCache() else { return }
-        let anchor = ChatSession(
-            request.container,
-            instructions: request.instructions,
-            generateParameters: request.parameters,
-            additionalContext: request.additionalContext,
-            tools: request.tools
-        )
-        do {
-            try await anchor.attachCache(snapshot)
-        } catch {
-            await anchor.clear()
-            return
-        }
-        let boxed = SendableChatSession(value: anchor)
-        await insert(
-            AnchorEntry(
-                session: boxed,
-                clearHandler: { await boxed.value.clear() },
-                lastUsed: Date()
-            ),
-            for: request.key
-        )
+        let boxed = SendablePromptCacheSnapshot(value: snapshot)
+        await insert(AnchorEntry(snapshot: boxed, clearHandler: {}, lastUsed: Date()), for: request.key)
     }
 
     func clearModel(_ modelName: String) async {
@@ -156,7 +151,7 @@ actor PreambleCache {
         }
 
         func _testInsertAnchor(key: PreambleCacheKey, onClear: @escaping @Sendable () async -> Void) async {
-            await insert(AnchorEntry(session: nil, clearHandler: onClear, lastUsed: Date()), for: key)
+            await insert(AnchorEntry(snapshot: nil, clearHandler: onClear, lastUsed: Date()), for: key)
         }
 
         func _testTouch(key: PreambleCacheKey) {

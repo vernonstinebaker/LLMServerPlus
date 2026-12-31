@@ -1,5 +1,5 @@
 import Foundation
-import Inference
+@testable import Inference
 import LLMServerModels
 import Testing
 
@@ -2056,5 +2056,92 @@ extension MLXServiceTests {
             defaultEvents.append(event)
         }
         #expect(defaultEvents.last == .finish(reason: "stop"))
+    }
+
+    @Test("validateModelConfig caches valid and invalid results per path until unloadCachedModels")
+    func validateModelConfigCachesUntilUnload() async throws {
+        let root = try makeModelRoot(configJSON: #"{"quantization":{"bits":4}}"#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let configURL = URL(fileURLWithPath: root).appendingPathComponent("org/model/config.json")
+        let service = MLXService(modelsDirectory: root, runtime: StubRuntime())
+        let req = OpenAIModels.ChatCompletionRequest(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        )
+
+        _ = try await service.completeChat(request: req)
+        try #"{"quantization":{"bits":1}}"#.write(to: configURL, atomically: true, encoding: .utf8)
+        _ = try await service.completeChat(request: req)
+
+        _ = try await service.unloadCachedModels()
+        await #expect(throws: MLXServiceError.unsupportedQuantization(1)) {
+            _ = try await service.completeChat(request: req)
+        }
+
+        try #"{"quantization":{"bits":4}}"#.write(to: configURL, atomically: true, encoding: .utf8)
+        await #expect(throws: MLXServiceError.unsupportedQuantization(1)) {
+            _ = try await service.completeChat(request: req)
+        }
+
+        _ = try await service.unloadCachedModels()
+        let response = try await service.completeChat(request: req)
+        #expect(response.choices.first?.message.role == "assistant")
+    }
+
+    @Test("prepareGenerationRequest skips cachedModelsListing when speculative profile is off without overrides")
+    func skipsCachedModelsListingWhenSpeculativeOff() async throws {
+        let root = try makeModelRoot(configJSON: #"{"model_type":"qwen3_5"}"#)
+        defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
+
+        let offService = MLXService(modelsDirectory: root, runtime: StubRuntime(), speculativeDecodingProfile: .off)
+        _ = try await offService.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+        #expect(offService._testHasListingCache() == false)
+
+        let mtpService = MLXService(modelsDirectory: root, runtime: StubRuntime(), speculativeDecodingProfile: .mtp)
+        _ = try await mtpService.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))]
+        ))
+        #expect(mtpService._testHasListingCache() == true)
+
+        let strategyOverride = MLXService(
+            modelsDirectory: root,
+            runtime: StubRuntime(),
+            speculativeDecodingProfile: .off
+        )
+        _ = try await strategyOverride.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftStrategy: "mtp"
+        ))
+        #expect(strategyOverride._testHasListingCache() == true)
+
+        let modelOverride = MLXService(
+            modelsDirectory: root,
+            runtime: StubRuntime(),
+            speculativeDecodingProfile: .off
+        )
+        _ = try await modelOverride.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            draftModel: "org/draft"
+        ))
+        #expect(modelOverride._testHasListingCache() == true)
+
+        let pathOverride = MLXService(
+            modelsDirectory: root,
+            runtime: StubRuntime(),
+            speculativeDecodingProfile: .off
+        )
+        _ = try await pathOverride.completeChat(request: .init(
+            model: "org/model",
+            messages: [.init(role: "user", content: .text("hi"))],
+            drafterPath: "org/draft"
+        ))
+        #expect(pathOverride._testHasListingCache() == true)
     }
 }

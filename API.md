@@ -196,9 +196,10 @@ explicit stop or cancellation never schedules a restart.
 
 #### Log rotation
 
-The child server's stdout/stderr is redirected to
-`~/.llmserverplus/server.log`. Before each launch, if the log exceeds 5 MB
-it is rotated to `server.log.1` (replacing any previous backup). Recent
+The child server's stdout/stderr is appended to
+`~/.llmserverplus/server.log` across restarts (not truncated on relaunch;
+created with mode `0600` when missing). Before each launch, if the log exceeds
+5 MB it is rotated to `server.log.1` (replacing any previous backup). Recent
 log lines are available via `ServerLogStore.recentLines`.
 
 #### Login Items
@@ -427,9 +428,19 @@ The final chunk has `"finish_reason": "stop"` and an empty `delta`. When the bac
 }
 ```
 
-`usage` also carries `prompt_tokens_details.cached_tokens` when a carried session reused part of the prompt; `prompt_tokens` is the full rendered prompt (cached + prefilled), and `cached_tokens` is the authoritative reused count. `x_loop_detected: true` appears when the server's n-gram loop detector fired (repeated token window). Both are omitted when they do not apply. Carried reuse covers plain text and tool-bearing turns (assistant tool calls, tool results, and follow-ups reuse the prefix when the transcript extends the recorded history); speculative decoding, thinking budgets, and media turns rebuild the prefix. `finish_reason` is always `"stop"` regardless. Clients that do not want the extra chunk can ignore any chunk with an empty `choices` array.
+`usage` also carries `prompt_tokens_details.cached_tokens` when a carried session reused part of the prompt; `prompt_tokens` is the full rendered prompt (cached + prefilled), and `cached_tokens` is the authoritative reused count. `x_loop_detected: true` appears when the server's n-gram loop detector fired (repeated token window). Both are omitted when they do not apply. Carried reuse covers plain text and tool-bearing turns (assistant tool calls, tool results, and follow-ups reuse the prefix when the transcript extends the recorded history); speculative decoding (MTP is supported; DFlash/DDTree rebuild), thinking budgets, and media turns follow their respective session eligibility rules. `finish_reason` propagates the backend stop reason (`"length"` on `max_tokens`, `"tool_calls"` for tool calls, or `"stop"`). Clients that do not want the extra chunk can ignore any chunk with an empty `choices` array.
 
 Omitting `include_reasoning` or setting it to `false` returns the default OpenAI-compatible stream — reasoning tokens are not surfaced and the output is identical to the standard path.
+
+#### Chat request compatibility & streaming parity
+
+- **`max_completion_tokens`:** On `POST /v1/chat/completions`, `max_completion_tokens` is accepted as a fallback when `max_tokens` is omitted.
+- **`"developer"` role:** Messages with `"role": "developer"` are accepted alongside `"system"` (mapped to `.system` for local MLX models and eligible for leading-message preamble caching when no media is attached).
+- **Pre-header streaming errors:**
+  - `POST /v1/chat/completions` (`stream: true`): `OpenAIChatRequestValidator` rejections return HTTP `400` JSON before SSE headers are written. (Once SSE headers are written, downstream `service.streamChat` / `service.streamNormalizedEvents` errors emit SSE error events on current `main`.)
+  - `POST /v1/messages` (`stream: true`) and `POST /v1beta/models/<model>:streamGenerateContent`: `service.streamChat` is opened before SSE headers are written, so pre-stream failures return HTTP JSON error responses (`400` capability errors, `404` model not found, `413` admission limits, `429` queue full with `Retry-After`, `499` client disconnect, `503`, `500`) instead of upgrading to SSE. Gemini error bodies map statuses to `INVALID_ARGUMENT`, `NOT_FOUND`, `RESOURCE_EXHAUSTED`, `UNAVAILABLE`, `CANCELLED`, or `INTERNAL`.
+- **Anthropic streaming (`POST /v1/messages`, `stream: true`):** Accumulates multi-chunk `delta.toolCalls` (merged by `index`, falling back to `id`), emits `tool_use` content blocks with `input_json_delta` before closing, maps `finish_reason: "length"` to `stop_reason: "max_tokens"` (tool calls to `"tool_use"`, otherwise `"end_turn"`), and preserves trailing `usage` (`input_tokens` / `output_tokens`) in `message_delta`.
+- **Gemini streaming (`POST /v1beta/models/<model>:streamGenerateContent`):** Maps `finishReason: "length"` to `"MAX_TOKENS"` (`"stop"`, `"tool_calls"`, and `nil` to `"STOP"`), and includes `usageMetadata` in the final SSE chunk when token counts are reported.
 
 ---
 
@@ -946,9 +957,17 @@ Tool descriptors now preserve richer MCP metadata when the upstream server provi
 
 `POST /reload` loads the configuration from disk and applies it live without
 writing anything back — the in-memory snapshot is never persisted over the
-file. It is equivalent to SIGHUP. If the file is missing or malformed the
-server responds `500` with an `error` body and keeps serving with the current
-configuration.
+file. If the file is missing or malformed the server responds `500` with an
+`error` body and keeps serving with the current configuration.
+
+**Process signals (`llmserverplus serve`):**
+
+- `SIGHUP`: Retained for the lifetime of `runServe`; reloads config from disk,
+  re-applies `localWiredLimitMB`, and rebuilds providers, MCP service, and local
+  model service via `applyReload` (Wave 3 aligns `SIGHUP` with full
+  `reloadFromDisk()` parity with `POST /reload`).
+- `SIGTERM` / `SIGINT`: Stop signal handling cleanly and shut down the server
+  gracefully via `server.stop()`.
 
 **MCP proxy contract:** the `/mcp` endpoint is POST-only stateless
 Streamable-HTTP. One retained SDK server/transport serves all proxy requests

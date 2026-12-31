@@ -89,12 +89,9 @@ public extension GenerationBackend {
 
 public protocol GenerationSessionManaging: Sendable {
     func backendIdentifier() async -> GenerationBackendIdentifier
-    func respondWithTools(_ request: GenerationRequest) async throws -> String
     func respondWithToolsAndUsage(_ request: GenerationRequest) async throws -> UsageResult
     func streamEventsWithTools(_ request: GenerationRequest) async throws
         -> AsyncThrowingStream<ModelRuntimeEvent, Error>
-    // periphery:ignore
-    func streamWithTools(_ request: GenerationRequest) async throws -> AsyncThrowingStream<String, Error>
     func pendingQueueDepth() async -> Int
     func activeSlotCount() async -> Int
     func queueStatusSnapshot() async -> QueueStatusSnapshot
@@ -125,11 +122,6 @@ public extension GenerationSessionManaging {
 
     func unloadAllCachedModels() async -> [String] {
         []
-    }
-
-    func respondWithToolsAndUsage(_ request: GenerationRequest) async throws -> UsageResult {
-        let text = try await respondWithTools(request)
-        return UsageResult(text: text, promptTokens: 0, completionTokens: 0)
     }
 }
 

@@ -7,7 +7,7 @@ extension MLXService {
         let created: Int64
         let model: String
         let streamStartedAt: Date
-        var toolInvocations: [ServiceToolInvocation] = []
+        var toolInvocations: [ToolInvocation] = []
         var pendingLogprobs: [TokenLogprobData] = []
         var queueWaitMs: Double?
         var rejectedToolCalls = 0
@@ -31,24 +31,15 @@ extension MLXService {
                 finishReason: result.finishReason,
                 logprobs: result.logprobs.isEmpty ? nil : Self.makeChoiceLogprobs(from: result.logprobs)
             )],
-            usage: OpenAIModels.Usage(
-                promptTokens: result.promptTokens,
-                completionTokens: result.completionTokens,
-                totalTokens: result.promptTokens + result.completionTokens,
-                xLoopDetected: result.loopDetected ? true : nil,
-                xQueueWaitMs: result.queueWaitMs,
-                promptTokensDetails: result.cachedTokens > 0 ? .init(cachedTokens: result.cachedTokens) : nil
-            )
+            usage: Self.makeUsage(from: result)
         )
     }
 
     func toolCallCompletionResponse(
-        from invocation: ServiceToolInvocation,
+        from result: UsageResult,
         model: String
     ) -> OpenAIModels.ChatCompletionResponse {
-        let promptTokens = invocation.promptTokens ?? 0
-        let completionTokens = invocation.completionTokens ?? 0
-        return OpenAIModels.ChatCompletionResponse(
+        OpenAIModels.ChatCompletionResponse(
             id: "chatcmpl-\(UUID().uuidString.prefix(8))",
             created: Int64(Date().timeIntervalSince1970),
             model: model,
@@ -57,19 +48,24 @@ extension MLXService {
                 message: OpenAIModels.ChatMessage(
                     role: "assistant",
                     content: .text(""),
-                    toolCalls: toolCalls(from: invocation)
+                    toolCalls: toolCalls(from: result.toolInvocations),
+                    reasoningContent: result.reasoningText.isEmpty ? nil : result.reasoningText
                 ),
                 finishReason: "tool_calls"
             )],
-            usage: OpenAIModels.Usage(
-                promptTokens: promptTokens,
-                completionTokens: completionTokens,
-                totalTokens: promptTokens + completionTokens,
-                xQueueWaitMs: invocation.queueWaitMs,
-                promptTokensDetails: (invocation.cachedTokens ?? 0) > 0
-                    ? .init(cachedTokens: invocation.cachedTokens ?? 0)
-                    : nil
-            )
+            usage: Self.makeUsage(from: result)
+        )
+    }
+
+    private static func makeUsage(from result: UsageResult) -> OpenAIModels.Usage {
+        OpenAIModels.Usage(
+            promptTokens: result.promptTokens,
+            completionTokens: result.completionTokens,
+            totalTokens: result.promptTokens + result.completionTokens,
+            xLoopDetected: result.loopDetected ? true : nil,
+            xQueueWaitMs: result.queueWaitMs,
+            xRejectedToolCalls: result.rejectedToolCalls,
+            promptTokensDetails: result.cachedTokens > 0 ? .init(cachedTokens: result.cachedTokens) : nil
         )
     }
 
@@ -106,8 +102,8 @@ extension MLXService {
                     return
                 }
             }
-            if !state.toolInvocations.isEmpty, !state.emittedToolCalls, let first = state.toolInvocations.first {
-                let calls = toolCalls(from: first, fallback: state.toolInvocations, includeIndex: true)
+            if !state.toolInvocations.isEmpty, !state.emittedToolCalls {
+                let calls = toolCalls(from: state.toolInvocations, includeIndex: true)
                 guard yieldChunk(
                     to: continuation,
                     state: state,
@@ -117,17 +113,6 @@ extension MLXService {
             }
             continuation.finish()
         } catch is CancellationError {
-            continuation.finish()
-        } catch let invocation as ServiceToolInvocation {
-            let calls = toolCalls(from: invocation, fallback: state.toolInvocations, includeIndex: true)
-            guard yieldChunk(
-                to: continuation,
-                state: state,
-                delta: .init(toolCalls: calls),
-                finishReason: "tool_calls"
-            ) else {
-                return
-            }
             continuation.finish()
         } catch {
             continuation.finish(throwing: error)
@@ -153,7 +138,7 @@ extension MLXService {
             return true
         case let .toolInvocation(name, argsJSON):
             recordTTFTIfNeeded(streamStartedAt: state.streamStartedAt, recordedTTFT: &state.recordedTTFT)
-            state.toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
+            state.toolInvocations.append(ToolInvocation(toolName: name, jsonArguments: argsJSON))
             return true
         case .rejectedToolCall:
             state.rejectedToolCalls += 1
@@ -171,9 +156,9 @@ extension MLXService {
                 xRejectedToolCalls: state.rejectedToolCalls > 0 ? state.rejectedToolCalls : nil,
                 promptTokensDetails: cachedTokens > 0 ? .init(cachedTokens: cachedTokens) : nil
             )
-            if let first = state.toolInvocations.first {
+            if !state.toolInvocations.isEmpty {
                 state.emittedToolCalls = true
-                let calls = toolCalls(from: first, fallback: state.toolInvocations, includeIndex: true)
+                let calls = toolCalls(from: state.toolInvocations, includeIndex: true)
                 return yieldChunk(
                     to: continuation,
                     state: state,
@@ -205,12 +190,10 @@ extension MLXService {
     }
 
     private func toolCalls(
-        from invocation: ServiceToolInvocation,
-        fallback: [ServiceToolInvocation] = [],
+        from invocations: [ToolInvocation],
         includeIndex: Bool = false
     ) -> [OpenAIModels.ToolCall] {
-        let invocations = invocation.toolInvocations ?? (fallback.isEmpty ? [invocation] : fallback)
-        return invocations.enumerated().map { offset, item in
+        invocations.enumerated().map { offset, item in
             OpenAIModels.ToolCall(
                 index: includeIndex ? offset : nil,
                 id: item.toolCallId ?? "call_\(UUID().uuidString.prefix(8))",
@@ -290,13 +273,6 @@ extension MLXService {
             guard yieldNormalizedEvent(.finish(reason: finishReason), to: continuation) else { return }
             continuation.finish()
         } catch is CancellationError {
-            continuation.finish()
-        } catch let invocation as ServiceToolInvocation {
-            let event = NormalizedStreamEvent.toolInvocation(
-                name: invocation.toolName,
-                argsJSON: invocation.jsonArguments
-            )
-            guard yieldNormalizedEvent(event, to: continuation) else { return }
             continuation.finish()
         } catch {
             continuation.finish(throwing: error)

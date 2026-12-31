@@ -608,7 +608,218 @@ struct OpenAIHandlerTests {
         _ = try await channel.finish(acceptAlreadyClosed: true)
     }
 
+    @Test("streaming queueFull emits identical error event and DONE for default and normalized paths")
+    func streamingQueueFullParity() async throws {
+        let expected = #"data: {"error":{"message":"#
+            + #""Server queue is full. Retry after 3 seconds.","type":"server_error"}}"#
+            + "\n\ndata: [DONE]\n\n"
+        for mode in IncludeReasoningMode.allCases {
+            let service = MockOpenAIModelService(shouldThrow: .queueFull, queueDepth: 6, activeSlots: 2)
+            let body = try makeStreamRequestBody(includeReasoning: mode)
+            let result = try await runStreamingRequest(body: body, service: service)
+            let head = try #require(result.head)
+            #expect(head.status == .ok)
+            #expect(head.headers.first(name: "Content-Type") == "text/event-stream")
+            #expect(head.headers.first(name: "X-Queue-Depth") == "6")
+            #expect(head.headers.first(name: "X-Active-Slots") == "2")
+            #expect(result.body == expected)
+            #expect(result.sawEnd)
+            #expect(result.usage.promptTokens == nil)
+            #expect(result.usage.completionTokens == nil)
+            #expect(!result.usage.cancelled)
+        }
+    }
+
+    @Test("streaming open error emits identical error event and DONE for default and normalized paths")
+    func streamingOpenErrorParity() async throws {
+        let expected = #"data: {"error":{"message":"Unsupported model type: muse_glimmer","type":"server_error"}}"#
+            + "\n\ndata: [DONE]\n\n"
+        for mode in IncludeReasoningMode.allCases {
+            let service = MockOpenAIModelService(shouldThrow: .unsupported)
+            let body = try makeStreamRequestBody(includeReasoning: mode)
+            let result = try await runStreamingRequest(body: body, service: service)
+            let head = try #require(result.head)
+            #expect(head.status == .ok)
+            #expect(head.headers.first(name: "Content-Type") == "text/event-stream")
+            #expect(result.body == expected)
+            #expect(result.sawEnd)
+            #expect(result.usage.promptTokens == nil)
+            #expect(result.usage.completionTokens == nil)
+            #expect(!result.usage.cancelled)
+        }
+    }
+
+    @Test("default streaming forwards usage fields and preserves SSE chunk shape")
+    func defaultStreamingUsageForwardingAndShape() async throws {
+        let chunks: [OpenAIModels.ChatCompletionChunk] = [
+            .init(
+                id: "c1",
+                created: 0,
+                model: "test-model",
+                choices: [.init(index: 0, delta: .init(content: "Hi"), finishReason: nil)]
+            ),
+            .init(
+                id: "c1",
+                created: 0,
+                model: "test-model",
+                choices: [.init(index: 0, delta: .init(), finishReason: "stop")]
+            ),
+            .init(
+                id: "c1",
+                created: 0,
+                model: "test-model",
+                choices: [],
+                usage: .init(
+                    promptTokens: 12,
+                    completionTokens: 4,
+                    totalTokens: 16,
+                    xQueueWaitMs: 42.5,
+                    xRejectedToolCalls: 1,
+                    promptTokensDetails: .init(cachedTokens: 8)
+                )
+            )
+        ]
+        let service = MockOpenAIModelService(streamChunks: chunks)
+        let body = try makeStreamRequestBody(includeReasoning: .disabled)
+        let result = try await runStreamingRequest(body: body, service: service)
+        #expect(result.head?.status == .ok)
+        #expect(result.sawEnd)
+        #expect(result.usage.promptTokens == 12)
+        #expect(result.usage.completionTokens == 4)
+        #expect(result.usage.queueWaitMs == 42.5)
+        #expect(result.usage.rejectedToolCalls == 1)
+        #expect(result.usage.finishReason == "stop")
+        #expect(!result.usage.cancelled)
+
+        let payloads = ssePayloads(from: result.body)
+        #expect(payloads.count == 4)
+        #expect(payloads.last == "[DONE]")
+        #expect(payloads[0].contains("\"content\":\"Hi\""))
+        #expect(!payloads[0].contains("reasoning_content"))
+        #expect(payloads[1].contains("\"finish_reason\":\"stop\""))
+        let usageChunk = try JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: Data(payloads[2].utf8))
+        #expect(usageChunk.choices.isEmpty)
+        #expect(usageChunk.usage?.promptTokens == 12)
+        #expect(usageChunk.usage?.completionTokens == 4)
+        #expect(usageChunk.usage?.totalTokens == 16)
+        #expect(usageChunk.usage?.promptTokensDetails?.cachedTokens == 8)
+        #expect(usageChunk.usage?.xQueueWaitMs == 42.5)
+        #expect(usageChunk.usage?.xRejectedToolCalls == 1)
+    }
+
+    @Test("normalized streaming forwards usage fields and preserves SSE chunk shape")
+    func normalizedStreamingUsageForwardingAndShape() async throws {
+        let service = MockOpenAIModelService(normalizedEvents: [
+            .reasoning("plan"),
+            .content("answer"),
+            .finish(reason: "stop"),
+            .usage(promptTokens: 12, completionTokens: 4, cachedTokens: 8, loopDetected: false)
+        ])
+        let body = try makeStreamRequestBody(includeReasoning: .enabled)
+        let result = try await runStreamingRequest(body: body, service: service)
+        #expect(result.head?.status == .ok)
+        #expect(result.sawEnd)
+        #expect(result.usage.promptTokens == 12)
+        #expect(result.usage.completionTokens == 4)
+        #expect(result.usage.queueWaitMs == nil)
+        #expect(result.usage.rejectedToolCalls == nil)
+        #expect(result.usage.finishReason == "stop")
+        #expect(!result.usage.cancelled)
+
+        let payloads = ssePayloads(from: result.body)
+        #expect(payloads.count == 5)
+        #expect(payloads.last == "[DONE]")
+        #expect(payloads[0].contains("\"reasoning_content\":\"plan\""))
+        #expect(!payloads[0].contains("\"content\""))
+        #expect(payloads[1].contains("\"content\":\"answer\""))
+        #expect(!payloads[1].contains("reasoning_content"))
+        #expect(payloads[2].contains("\"finish_reason\":\"stop\""))
+        let usageChunk = try JSONCoding.decode(OpenAIModels.ChatCompletionChunk.self, from: Data(payloads[3].utf8))
+        #expect(usageChunk.choices.isEmpty)
+        #expect(usageChunk.usage?.promptTokens == 12)
+        #expect(usageChunk.usage?.completionTokens == 4)
+        #expect(usageChunk.usage?.totalTokens == 16)
+        #expect(usageChunk.usage?.promptTokensDetails?.cachedTokens == 8)
+    }
+
     // MARK: - Helpers
+
+    private enum IncludeReasoningMode: CaseIterable {
+        case omitted, disabled, enabled
+
+        func makeRequest() -> OpenAIModels.ChatCompletionRequest {
+            let messages: [OpenAIModels.ChatMessage] = [.init(role: "user", content: .text("Hello"))]
+            switch self {
+            case .omitted:
+                return .init(model: "test-model", messages: messages, maxTokens: 100, stream: true)
+            case .disabled:
+                return .init(
+                    model: "test-model",
+                    messages: messages,
+                    maxTokens: 100,
+                    stream: true,
+                    includeReasoning: false
+                )
+            case .enabled:
+                return .init(
+                    model: "test-model",
+                    messages: messages,
+                    maxTokens: 100,
+                    stream: true,
+                    includeReasoning: true
+                )
+            }
+        }
+    }
+
+    private func makeStreamRequestBody(includeReasoning mode: IncludeReasoningMode) throws -> Data {
+        try JSONCoding.encode(mode.makeRequest())
+    }
+
+    private func runStreamingRequest(
+        body: Data,
+        service: any ModelService
+    ) async throws -> (usage: OpenAIHandler.StreamUsage, head: HTTPResponseHead?, body: String, sawEnd: Bool) {
+        let channel = try await NIOAsyncTestingChannel { channel in
+            try channel.pipeline.syncOperations.addHandler(StreamContextAnchor(), name: "anchor")
+        }
+        try await channel.connect(to: SocketAddress(ipAddress: "127.0.0.1", port: 0)).get()
+        let loop = channel.testingEventLoop
+        let bound = try await loop.submit {
+            try NIOLoopBound(channel.pipeline.syncOperations.context(name: "anchor"), eventLoop: loop)
+        }.get()
+        let handler = OpenAIHandler(modelService: service)
+        let usage = await handler.handleChatCompletionStream(
+            body: body,
+            context: bound,
+            eventLoop: loop,
+            corsHeaders: []
+        )
+        await loop.run()
+        var head: HTTPResponseHead?
+        var responseBody = ""
+        var sawEnd = false
+        while let part = try await channel.readOutbound(as: HTTPServerResponsePart.self) {
+            switch part {
+            case let .head(responseHead):
+                head = responseHead
+            case let .body(.byteBuffer(buffer)):
+                responseBody += String(buffer: buffer)
+            case .body(.fileRegion):
+                break
+            case .end:
+                sawEnd = true
+            }
+        }
+        _ = try await channel.finish(acceptAlreadyClosed: true)
+        return (usage, head, responseBody, sawEnd)
+    }
+
+    private func ssePayloads(from raw: String) -> [String] {
+        raw.components(separatedBy: "\n\n")
+            .filter { $0.hasPrefix("data: ") }
+            .map { String($0.dropFirst(6)) }
+    }
 
     private func makeRequestBody(model: String = "test-model") throws -> Data {
         let request = OpenAIModels.ChatCompletionRequest(
@@ -656,6 +867,7 @@ private actor MockOpenAIModelService: ModelService {
     let _queueCapacity: Int
     let _slotCapacity: Int
     let _streamChunkCount: Int
+    let _streamChunks: [OpenAIModels.ChatCompletionChunk]?
     let _normalizedEvents: [NormalizedStreamEvent]
 
     init(
@@ -665,6 +877,7 @@ private actor MockOpenAIModelService: ModelService {
         queueCapacity: Int = 0,
         slotCapacity: Int = 0,
         streamChunkCount: Int = 0,
+        streamChunks: [OpenAIModels.ChatCompletionChunk]? = nil,
         normalizedEvents: [NormalizedStreamEvent] = []
     ) {
         self.shouldThrow = shouldThrow
@@ -673,6 +886,7 @@ private actor MockOpenAIModelService: ModelService {
         _queueCapacity = queueCapacity
         _slotCapacity = slotCapacity
         _streamChunkCount = streamChunkCount
+        _streamChunks = streamChunks
         _normalizedEvents = normalizedEvents
     }
 
@@ -754,6 +968,14 @@ private actor MockOpenAIModelService: ModelService {
         case .unsupported: throw UnsupportedModelTestError.museGlimmer
         case nil: break
         }
+        if let chunks = _streamChunks {
+            return AsyncThrowingStream { continuation in
+                for chunk in chunks {
+                    continuation.yield(chunk)
+                }
+                continuation.finish()
+            }
+        }
         let count = _streamChunkCount
         return AsyncThrowingStream { continuation in
             for i in 0 ..< count {
@@ -785,6 +1007,12 @@ private actor MockOpenAIModelService: ModelService {
         request _: OpenAIModels.ChatCompletionRequest,
         priority _: RequestPriority
     ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
+        switch shouldThrow {
+        case .generic: throw MockServiceError.intentional
+        case .queueFull: throw SchedulerError.queueFull
+        case .unsupported: throw UnsupportedModelTestError.museGlimmer
+        case nil: break
+        }
         let events = _normalizedEvents
             .isEmpty ? [NormalizedStreamEvent.content("normalized"), .finish(reason: "stop")] : _normalizedEvents
         return AsyncThrowingStream { continuation in

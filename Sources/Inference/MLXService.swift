@@ -149,15 +149,14 @@ public final class MLXService: ModelService, @unchecked Sendable {
         priority: RequestPriority
     ) async throws -> OpenAIModels.ChatCompletionResponse {
         let generationRequest = try await prepareGenerationRequest(for: request, priority: priority)
-        do {
-            let result = try await runtime.respondWithToolsAndUsage(generationRequest)
-            if let stats = result.generationStats {
-                await speculativeDiagnostics.recordGenerationStats(stats)
-            }
-            return chatCompletionResponse(from: result, model: request.model)
-        } catch let invocation as ServiceToolInvocation {
-            return toolCallCompletionResponse(from: invocation, model: request.model)
+        let result = try await runtime.respondWithToolsAndUsage(generationRequest)
+        if let stats = result.generationStats {
+            await speculativeDiagnostics.recordGenerationStats(stats)
         }
+        if !result.toolInvocations.isEmpty {
+            return toolCallCompletionResponse(from: result, model: request.model)
+        }
+        return chatCompletionResponse(from: result, model: request.model)
     }
 
     public func streamChat(

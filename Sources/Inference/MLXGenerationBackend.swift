@@ -193,10 +193,6 @@ public actor MLXGenerationBackend: GenerationBackend {
             maxConcurrentInferenceSlots == 1 || compiledDecodeMultiSlotEnabled
         }
 
-        func _testCacheCoordinator(for name: String) -> CacheCoordinator? {
-            modelSlots[name]?.readySlot?.entry.container.cacheCoordinator
-        }
-
         func _testPrefixCachePolicy() -> PrefixCachePolicy {
             prefixCachePolicy
         }

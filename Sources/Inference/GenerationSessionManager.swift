@@ -37,69 +37,19 @@ public actor GenerationSessionManager: GenerationSessionManaging {
         await generationBackend.unloadAllModels(except: nil)
     }
 
-    public func respondWithTools(_ request: GenerationRequest) async throws -> String {
-        try await respondWithToolsAndUsage(request).text
-    }
-
     public func respondWithToolsAndUsage(_ request: GenerationRequest) async throws -> UsageResult {
         var accumulator = GenerationUsageAccumulator()
         let events = try await scheduleGeneration(request)
         for try await event in events {
             accumulator.consume(event)
         }
-        return try accumulator.finalize()
+        return accumulator.finalize()
     }
 
     public func streamEventsWithTools(
         _ request: GenerationRequest
     ) async throws -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
         try await scheduleGeneration(request)
-    }
-
-    public func streamWithTools(_ request: GenerationRequest) async throws -> AsyncThrowingStream<String, Error> {
-        let events = try await streamEventsWithTools(request)
-        return AsyncThrowingStream { continuation in
-            let task = Task {
-                do {
-                    var toolInvocations: [ServiceToolInvocation] = []
-                    for try await event in events {
-                        Self.handleTextStreamEvent(event, toolInvocations: &toolInvocations, continuation: continuation)
-                    }
-                    if let first = toolInvocations.first {
-                        for invocation in toolInvocations {
-                            continuation.yield(StreamingToolHint.encode(invocation.toolName))
-                            continuation.yield(StreamingToolHint.encodeArgs(invocation.jsonArguments))
-                        }
-                        continuation.finish(throwing: ServiceToolInvocation(
-                            toolName: first.toolName,
-                            jsonArguments: first.jsonArguments,
-                            toolCallId: first.toolCallId,
-                            toolInvocations: toolInvocations
-                        ))
-                        return
-                    }
-                    continuation.finish()
-                } catch {
-                    continuation.finish(throwing: error)
-                }
-            }
-            continuation.onTermination = { @Sendable _ in task.cancel() }
-        }
-    }
-
-    private static func handleTextStreamEvent(
-        _ event: ModelRuntimeEvent,
-        toolInvocations: inout [ServiceToolInvocation],
-        continuation: AsyncThrowingStream<String, Error>.Continuation
-    ) {
-        switch event {
-        case let .tokens(text) where !text.isEmpty:
-            continuation.yield(text)
-        case let .toolInvocation(name, argsJSON):
-            toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
-        case .tokens, .rejectedToolCall, .scheduling, .reasoning, .finish, .usage, .tokenLogprobs, .generationStats:
-            break
-        }
     }
 
     public func cancelAllGenerations() async {
@@ -151,7 +101,7 @@ private struct GenerationUsageAccumulator {
     var cachedTokens = 0
     var loopDetected = false
     var logprobs: [TokenLogprobData] = []
-    var toolInvocations: [ServiceToolInvocation] = []
+    var toolInvocations: [ToolInvocation] = []
     var queueWaitMs: Double?
     var generationStats: GenerationRuntimeStats?
     var rejectedToolCalls = 0
@@ -173,7 +123,7 @@ private struct GenerationUsageAccumulator {
             cachedTokens = cached
             loopDetected = loop
         case let .toolInvocation(name, argsJSON):
-            toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
+            toolInvocations.append(ToolInvocation(toolName: name, jsonArguments: argsJSON))
         case .rejectedToolCall:
             rejectedToolCalls += 1
         case let .tokenLogprobs(data):
@@ -183,20 +133,8 @@ private struct GenerationUsageAccumulator {
         }
     }
 
-    func finalize() throws -> UsageResult {
-        if let firstInvocation = toolInvocations.first {
-            throw ServiceToolInvocation(
-                toolName: firstInvocation.toolName,
-                jsonArguments: firstInvocation.jsonArguments,
-                toolCallId: firstInvocation.toolCallId,
-                toolInvocations: toolInvocations,
-                promptTokens: promptTokens,
-                completionTokens: completionTokens,
-                cachedTokens: cachedTokens,
-                queueWaitMs: queueWaitMs
-            )
-        }
-        return UsageResult(
+    func finalize() -> UsageResult {
+        UsageResult(
             text: accumulated,
             reasoningText: reasoningAccumulated,
             promptTokens: promptTokens,
@@ -207,7 +145,8 @@ private struct GenerationUsageAccumulator {
             queueWaitMs: queueWaitMs,
             generationStats: generationStats,
             rejectedToolCalls: rejectedToolCalls > 0 ? rejectedToolCalls : nil,
-            finishReason: finishReason
+            finishReason: finishReason,
+            toolInvocations: toolInvocations
         )
     }
 }

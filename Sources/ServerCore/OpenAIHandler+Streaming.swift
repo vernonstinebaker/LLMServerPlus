@@ -54,27 +54,41 @@ extension OpenAIHandler {
             keepAliveTask: keepAliveTask,
             bp: bp
         )
-        return request.includeReasoning == true
-            ? await streamNormalized(session)
-            : await streamDefault(session)
-    }
-
-    private func streamDefault(_ session: StreamSession) async -> StreamUsage {
         let service = modelService
-        return await Self.raceWithDisconnect(session: session) {
-            guard let stream = await Self.openDefaultStream(service: service, session: session) else {
-                return Self.zeroUsage
+        if request.includeReasoning == true {
+            let state = NormalizedStreamState(
+                id: "chatcmpl-\(UUID().uuidString.prefix(8))",
+                created: Int64(Date().timeIntervalSince1970),
+                model: request.model
+            )
+            return await Self.runStream(session: session, initialState: state) {
+                try await service.streamNormalizedEvents(request: request, priority: priority)
             }
-            return await Self.drainDefaultStream(stream, session: session)
+        }
+        return await Self.runStream(session: session, initialState: DefaultStreamState()) {
+            try await service.streamChat(request: request, priority: priority)
         }
     }
 
-    private static func openDefaultStream(
-        service: any ModelService,
-        session: StreamSession
-    ) async -> AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>? {
+    private static func runStream<Accumulator: StreamAccumulator>(
+        session: StreamSession,
+        initialState: Accumulator,
+        open: @escaping @Sendable () async throws -> AsyncThrowingStream<Accumulator.Item, Error>
+    ) async -> StreamUsage {
+        await raceWithDisconnect(session: session) {
+            guard let stream = await openStream(session: session, open: open) else {
+                return zeroUsage
+            }
+            return await drainStream(stream, session: session, initialState: initialState)
+        }
+    }
+
+    private static func openStream<Item: Sendable>(
+        session: StreamSession,
+        open: @Sendable () async throws -> AsyncThrowingStream<Item, Error>
+    ) async -> AsyncThrowingStream<Item, Error>? {
         do {
-            return try await service.streamChat(request: session.request, priority: session.priority)
+            return try await open()
         } catch is CancellationError {
             session.keepAliveTask.cancel()
             return nil
@@ -95,17 +109,17 @@ extension OpenAIHandler {
         }
     }
 
-    private static func drainDefaultStream(
-        _ stream: AsyncThrowingStream<OpenAIModels.ChatCompletionChunk, Error>,
-        session: StreamSession
+    private static func drainStream<Accumulator: StreamAccumulator>(
+        _ stream: AsyncThrowingStream<Accumulator.Item, Error>,
+        session: StreamSession,
+        initialState: Accumulator
     ) async -> StreamUsage {
         defer { session.keepAliveTask.cancel() }
-        var state = DefaultStreamState()
+        var state = initialState
         do {
-            for try await chunk in stream {
+            for try await item in stream {
                 session.keepAliveTask.cancel()
-                state.record(chunk)
-                guard let json = try? JSONCoding.encodeString(chunk) else { break }
+                guard let json = try? JSONCoding.encodeString(state.nextChunk(for: item)) else { break }
                 session.writer.writeChunk(json)
             }
             session.keepAliveTask.cancel()
@@ -116,27 +130,9 @@ extension OpenAIHandler {
         } catch {
             session.keepAliveTask.cancel()
             session.writer.flush()
-            Self.reportStreamError(model: session.request.model, error: error, session: session)
+            reportStreamError(model: session.request.model, error: error, session: session)
         }
         return state.usage(cancelled: Task.isCancelled)
-    }
-
-    private func streamNormalized(_ session: StreamSession) async -> StreamUsage {
-        let id = "chatcmpl-\(UUID().uuidString.prefix(8))"
-        let created = Int64(Date().timeIntervalSince1970)
-        let service = modelService
-        let toChunk: @Sendable (NormalizedStreamEvent, Int) -> OpenAIModels.ChatCompletionChunk = {
-            Self.normalizedEventToChunk(
-                $0,
-                id: id,
-                created: created,
-                model: session.request.model,
-                toolCallIndex: $1
-            )
-        }
-        return await Self.raceWithDisconnect(session: session) {
-            await Self.drainNormalizedStream(service: service, session: session, toChunk: toChunk)
-        }
     }
 
     private static func raceWithDisconnect(
@@ -149,7 +145,7 @@ extension OpenAIHandler {
                 try? await ChannelLiveness.awaitDisconnect(context: session.context, eventLoop: session.eventLoop)
                 return StreamUsage(cancelled: true)
             }
-            let result = await group.next() ?? Self.zeroUsage
+            let result = await group.next() ?? zeroUsage
             group.cancelAll()
             return result
         }
@@ -177,47 +173,6 @@ extension OpenAIHandler {
             ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil as HTTPHeaders?)))
                 .whenComplete { _ in context.value.close(promise: nil) }
         }
-    }
-
-    private static func drainNormalizedStream(
-        service: any ModelService,
-        session: StreamSession,
-        toChunk: @Sendable (NormalizedStreamEvent, Int) -> OpenAIModels.ChatCompletionChunk
-    ) async -> StreamUsage {
-        defer { session.keepAliveTask.cancel() }
-        let eventStream: AsyncThrowingStream<NormalizedStreamEvent, Error>
-        do {
-            eventStream = try await service.streamNormalizedEvents(request: session.request, priority: session.priority)
-        } catch is CancellationError {
-            return Self.zeroUsage
-        } catch {
-            SSEStream.writeError(errorMessage(error), context: session.context, eventLoop: session.eventLoop)
-            SSEStream.writeDone(context: session.context, eventLoop: session.eventLoop)
-            return Self.zeroUsage
-        }
-
-        var state = NormalizedStreamState()
-        var toolCallIndex = 0
-        do {
-            for try await event in eventStream {
-                session.keepAliveTask.cancel()
-                state.record(event)
-                let currentIndex = toolCallIndex
-                if case .toolInvocation = event { toolCallIndex += 1 }
-                guard let json = try? JSONCoding.encodeString(toChunk(event, currentIndex)) else { break }
-                session.writer.writeChunk(json)
-            }
-            session.keepAliveTask.cancel()
-            session.writer.writeDone()
-        } catch is CancellationError {
-            session.writer.flush()
-            return state.usage(cancelled: true)
-        } catch {
-            session.keepAliveTask.cancel()
-            session.writer.flush()
-            reportStreamError(model: session.request.model, error: error, session: session)
-        }
-        return state.usage(cancelled: Task.isCancelled)
     }
 
     private static func reportStreamError(model: String, error: Error, session: StreamSession) {
@@ -286,7 +241,13 @@ extension OpenAIHandler {
     }
 }
 
-private struct DefaultStreamState {
+private protocol StreamAccumulator: Sendable {
+    associatedtype Item: Sendable
+    mutating func nextChunk(for item: Item) -> OpenAIModels.ChatCompletionChunk
+    func usage(cancelled: Bool) -> OpenAIHandler.StreamUsage
+}
+
+private struct DefaultStreamState: StreamAccumulator {
     var promptTokens: Int?
     var completionTokens: Int?
     var outputTokens = 0
@@ -294,13 +255,14 @@ private struct DefaultStreamState {
     var rejectedToolCalls: Int?
     var finishReason: String?
 
-    mutating func record(_ chunk: OpenAIModels.ChatCompletionChunk) {
+    mutating func nextChunk(for chunk: OpenAIModels.ChatCompletionChunk) -> OpenAIModels.ChatCompletionChunk {
         promptTokens = chunk.usage?.promptTokens ?? promptTokens
         completionTokens = chunk.usage?.completionTokens ?? completionTokens
         queueWaitMs = chunk.usage?.xQueueWaitMs ?? queueWaitMs
         rejectedToolCalls = chunk.usage?.xRejectedToolCalls ?? rejectedToolCalls
         if let reason = chunk.choices.first?.finishReason { finishReason = reason }
         outputTokens += chunk.choices.reduce(0) { $0 + ($1.delta.content?.isEmpty == false ? 1 : 0) }
+        return chunk
     }
 
     func usage(cancelled: Bool) -> OpenAIHandler.StreamUsage {
@@ -315,20 +277,39 @@ private struct DefaultStreamState {
     }
 }
 
-private struct NormalizedStreamState {
+private struct NormalizedStreamState: StreamAccumulator {
+    let id: String
+    let created: Int64
+    let model: String
     var promptTokens: Int?
     var completionTokens: Int?
     var rejectedToolCalls = 0
     var finishReason: String?
+    var toolCallIndex = 0
 
-    mutating func record(_ event: NormalizedStreamEvent) {
-        if case let .usage(prompt, completion, _, _) = event {
+    mutating func nextChunk(for event: NormalizedStreamEvent) -> OpenAIModels.ChatCompletionChunk {
+        let currentIndex = toolCallIndex
+        switch event {
+        case let .usage(prompt, completion, _, _):
             promptTokens = prompt
             completionTokens = completion
+        case .toolInvocation:
+            finishReason = "tool_calls"
+            toolCallIndex += 1
+        case let .finish(reason):
+            finishReason = finishReason ?? reason ?? "stop"
+        case .rejectedToolCall:
+            rejectedToolCalls += 1
+        case .content, .reasoning:
+            break
         }
-        if case .toolInvocation = event { finishReason = "tool_calls" }
-        if case let .finish(reason) = event { finishReason = finishReason ?? reason ?? "stop" }
-        if case .rejectedToolCall = event { rejectedToolCalls += 1 }
+        return OpenAIHandler.normalizedEventToChunk(
+            event,
+            id: id,
+            created: created,
+            model: model,
+            toolCallIndex: currentIndex
+        )
     }
 
     func usage(cancelled: Bool) -> OpenAIHandler.StreamUsage {

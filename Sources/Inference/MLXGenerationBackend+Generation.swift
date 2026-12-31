@@ -106,13 +106,7 @@ extension MLXGenerationBackend {
             toolSchemas: toolSchemas,
             thinkingContext: thinkingContext
         )
-        let stream = try await generateWithBatchEngine(prepared)
-        return attachCacheCommit(
-            to: stream,
-            modelName: request.modelName,
-            sessionId: resolvedParameters.sessionId,
-            cacheHint: resolvedParameters.cacheHint
-        )
+        return try await generateWithBatchEngine(prepared)
     }
 
     private func generateWithBatchEngine(

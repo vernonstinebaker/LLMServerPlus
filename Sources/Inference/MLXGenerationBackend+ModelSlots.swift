@@ -1,5 +1,4 @@
 import Foundation
-import LLMServerModels
 import MLX
 import MLXHuggingFace
 @preconcurrency import MLXLMCommon
@@ -78,14 +77,9 @@ extension MLXGenerationBackend {
 
         try await enforceResidencyBudget(candidatePath: modelPath)
 
-        let policy = prefixCachePolicy
         let task = Task<ModelEntry, Error> {
             try await MLXInferenceStream.withDefaultStream { @Sendable in
-                try await Self.loadModelEntry(
-                    from: URL(fileURLWithPath: modelPath),
-                    modelName: name,
-                    policy: policy
-                )
+                try await Self.loadModelEntry(from: URL(fileURLWithPath: modelPath))
             }
         }
         modelSlots[name] = .loading(task)
@@ -165,7 +159,8 @@ extension MLXGenerationBackend {
                 task.cancel()
             case let .ready(slot):
                 slot.idleEvictionTask?.cancel()
-                clearCacheCoordinator(for: modelName, container: slot.entry.container)
+                prefixCacheTracker.clear(modelName: modelName)
+                cacheInvalidationCount += 1
                 if let engine = slot.batchEngine {
                     enginesToShutdown.append(engine)
                 }
@@ -225,13 +220,6 @@ extension MLXGenerationBackend {
         await evictSlots(named: [name], clearSessions: false, settleDelay: true)
     }
 
-    private func clearCacheCoordinator(for name: String, container: ModelContainer) {
-        prefixCacheTracker.clear(modelName: name)
-        guard let coordinator = container.cacheCoordinator else { return }
-        coordinator.clear()
-        cacheInvalidationCount += 1
-    }
-
     private func purgeGPU() {
         MLXInferenceStream.withDefaultStream {
             MLXInferenceStream.withLock {
@@ -242,16 +230,9 @@ extension MLXGenerationBackend {
         }
     }
 
-    private static func loadModelEntry(
-        from modelURL: URL,
-        modelName: String,
-        policy: PrefixCachePolicy
-    ) async throws -> ModelEntry {
+    private static func loadModelEntry(from modelURL: URL) async throws -> ModelEntry {
         let isVLM = isVisionModel(at: modelURL)
         let container = try await loadContainerForURL(modelURL, isVLM: isVLM)
-        if container.cacheCoordinator == nil {
-            try container.enableCaching(config: policy.makeCacheCoordinatorConfig(modelKey: modelName))
-        }
         return ModelEntry(container: container, weightsSizeBytes: computeWeightsSizeBytes(at: modelURL))
     }
 

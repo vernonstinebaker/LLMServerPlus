@@ -61,8 +61,8 @@ A task is **not done** until all of the following are true:
 - `swift test` compiles all test targets
 
 ### 2. Tests Pass
-- `swift test` passes with zero failures for the default package test suite
-- `Scripts/xcode-mlx.sh test` passes for MLX-backed live package tests when the change touches live local inference
+- `make test` (`Scripts/swift-test-safe.sh`) passes with zero failures for the default package test suite (cleans up orphaned SwiftPM test helpers on exit; `swift test` runs the same suite directly)
+- `Scripts/xcode-mlx.sh test` passes for MLX-backed live package tests when the change touches live local inference (defaults `LLM_MODELS_DIR` to `$HOME/MLXModels`)
 - New functionality requires tests per the tiers below
 
 ### 3. Test Coverage Requirements
@@ -138,7 +138,8 @@ Sources/
 
 ```bash
 swift build                                # Build all targets
-swift test                                 # Run all tests
+make test                                  # Run all tests via Scripts/swift-test-safe.sh
+make clean                                 # Remove .build, .build-xcode, .build-periphery (preserves .build-release)
 swiftlint --strict                         # Lint all source files
 swiftformat --lint .                       # Check formatting
 swiftformat .                              # Auto-fix formatting
@@ -154,7 +155,7 @@ swift run llmserverplus status             # Check server status
 
 # Xcode build (required for live MLX inference)
 Scripts/xcode-mlx.sh build
-Scripts/xcode-mlx.sh test                  # MLX-backed package tests
+Scripts/xcode-mlx.sh test                  # MLX-backed package tests (LLM_MODELS_DIR defaults to $HOME/MLXModels)
 Scripts/xcode-mlx.sh test-ui               # noninteractive macOS settings/view tests
 Scripts/xcode-mlx.sh test-ui-interactive   # native macOS UI automation (takes desktop focus)
 Scripts/xcode-mlx.sh run serve --port 5801 --models-dir /path/to/models --expose
@@ -205,13 +206,16 @@ curl -X POST http://127.0.0.1:5802/v1/shutdown
   staples both the DMG and app bundle by default. Run
   `Scripts/release/check_version.sh <app>` against a fresh archive **before**
   any new commit: it compares the plist with `HEAD` and fails once `HEAD`
-  moves. Details: `docs/release-process.md`.
+  moves. When notarizing (`SKIP_NOTARIZE=false`), `spctl --assess` fails
+  closed on both the DMG and app bundle. Details: `docs/release-process.md`.
 - **Server crashes are silent — check `~/Library/Logs/DiagnosticReports`.** The
-  menu bar app restarts the server about 1 s after a crash and truncates
-  `~/.llmserverplus/server.log` on relaunch, so a trap leaves no log line and
-  no request-log entry. From 2026-12-20 to 2026-12-26 production trapped
-  ~every 20–60 min (128 reports) before anyone noticed. When production
-  looks "fine", count `llmserverplus-*.ips` reports first.
+  menu bar app restarts the server about 1 s after a crash; a trap leaves no
+  application request-log entry (since `b0942b0`, `DetachedServerController`
+  appends to `~/.llmserverplus/server.log` instead of truncating on relaunch,
+  rotating above 5 MB, creating missing files with mode `0600`). From
+  2026-12-20 to 2026-12-26 production trapped ~every 20–60 min (128 reports)
+  before anyone noticed. When production looks "fine", count
+  `llmserverplus-*.ips` reports first.
 - **Streamed HTTP responses must write the head before any body or end part,
   and never a second head while one is open.** NIO's
   `HTTPServerProtocolErrorHandler` enforces this with `precondition`, which
@@ -240,6 +244,15 @@ and record the upstream commit that replaced it. Do not accumulate local
 reimplementations of upstream features; a divergence that survives two
 upstream releases without an open tracking issue is debt. The ordered clean
 exits and quarry policy are at the end of this section.
+
+  - **Phase 61 Wave 2 notes (2026-12-31, `ad676bd`):**
+    - `MTPSpeculativeTokenIterator` in `mlx-swift-lm` `8382da0` does not pass
+      `checkpointsAt` or record `conversation.checkpoints.preamble`, so
+      cold-start MTP turns return `nil` from `preambleCache()`; warm MTP turns
+      reuse a non-MTP preamble snapshot and `SessionCache` carries MTP turns
+      directly.
+    - `ModelDiscovery+Validation.swift` synced 20 unique model types (`+12`
+      LLM, `+9` VLM, `+3` embedder) with the pinned registries.
 
 - **Adopted 2026-12-23 (lane advance to upstream `0566fdf7`, in place; logprob correctness + Pixtral memory):**
   - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** at **`8382da0`**

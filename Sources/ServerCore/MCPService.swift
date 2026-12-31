@@ -183,7 +183,7 @@ public final actor MCPServiceManager: MCPService {
         )
         return MCPCallResponse(
             content: result.content.map(MCPValueCodec.fromMCPContent),
-            isError: result.isError ?? false,
+            isError: result.isError,
             structuredContent: result.structuredContent.map(MCPValueCodec.valueObjectToJSONValue),
             meta: result.meta.map(MCPValueCodec.metadataToJSONValue)
         )

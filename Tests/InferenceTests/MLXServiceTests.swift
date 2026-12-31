@@ -10,7 +10,7 @@ struct MLXServiceTests {
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
 
         let runtime = StubRuntime(
-            response: .failure(ServiceToolInvocation(toolName: "lookup_weather", jsonArguments: #"{"city":"SF"}"#))
+            response: .toolCalls([ToolInvocation(toolName: "lookup_weather", jsonArguments: #"{"city":"SF"}"#)])
         )
         let service = MLXService(modelsDirectory: root, runtime: runtime)
 
@@ -24,20 +24,16 @@ struct MLXServiceTests {
         #expect(response.choices.first?.message.toolCalls?.first?.function.name == "lookup_weather")
     }
 
-    @Test("streamChat converts streaming tool hints into chunk tool call")
+    @Test("streamChat converts toolInvocation events into chunk tool call")
     func streamChatToolInvocation() async throws {
         let root = try makeModelRoot()
         defer { try? FileManager.default.removeItem(at: URL(fileURLWithPath: root)) }
 
         let runtime = StubRuntime(
-            streamFactory: {
+            eventStreamFactory: {
                 AsyncThrowingStream { continuation in
-                    continuation.yield(StreamingToolHint.encode("lookup_weather"))
-                    continuation.yield(StreamingToolHint.encodeArgs(#"{"city":"SF"}"#))
-                    continuation.finish(throwing: ServiceToolInvocation(
-                        toolName: "lookup_weather",
-                        jsonArguments: #"{"city":"SF"}"#
-                    ))
+                    continuation.yield(.toolInvocation(name: "lookup_weather", argsJSON: #"{"city":"SF"}"#))
+                    continuation.finish()
                 }
             }
         )
@@ -1629,7 +1625,7 @@ struct MLXServiceTests {
 private actor StubRuntime: GenerationSessionManaging {
     enum Response {
         case success(String)
-        case failure(ServiceToolInvocation)
+        case toolCalls([ToolInvocation])
     }
 
     private let response: Response
@@ -1706,7 +1702,7 @@ private actor StubRuntime: GenerationSessionManaging {
             var cachedTokens = 0
             var loopDetected = false
             var logprobs: [TokenLogprobData] = []
-            var toolInvocations: [ServiceToolInvocation] = []
+            var toolInvocations: [ToolInvocation] = []
             var generationStats: GenerationRuntimeStats?
             var finishReason = "stop"
             for try await event in factory() {
@@ -1726,14 +1722,6 @@ private actor StubRuntime: GenerationSessionManaging {
                     generationStats: &generationStats
                 )
             }
-            if let firstInvocation = toolInvocations.first {
-                throw ServiceToolInvocation(
-                    toolName: firstInvocation.toolName,
-                    jsonArguments: firstInvocation.jsonArguments,
-                    toolCallId: firstInvocation.toolCallId,
-                    toolInvocations: toolInvocations
-                )
-            }
             return UsageResult(
                 text: text,
                 promptTokens: promptTokens,
@@ -1742,24 +1730,15 @@ private actor StubRuntime: GenerationSessionManaging {
                 loopDetected: loopDetected,
                 logprobs: logprobs,
                 generationStats: generationStats,
-                finishReason: finishReason
+                finishReason: finishReason,
+                toolInvocations: toolInvocations
             )
         }
         switch response {
         case let .success(text):
             return UsageResult(text: text, promptTokens: 0, completionTokens: 0)
-        case let .failure(invocation):
-            throw invocation
-        }
-    }
-
-    func respondWithTools(_ request: GenerationRequest) async throws -> String {
-        lastGeneration = request.generation
-        switch response {
-        case let .success(text):
-            return text
-        case let .failure(invocation):
-            throw invocation
+        case let .toolCalls(invocations):
+            return UsageResult(text: "", promptTokens: 0, completionTokens: 0, toolInvocations: invocations)
         }
     }
 
@@ -1784,11 +1763,6 @@ private actor StubRuntime: GenerationSessionManaging {
             }
         }
     }
-
-    func streamWithTools(_ request: GenerationRequest) async throws -> AsyncThrowingStream<String, Error> {
-        lastGeneration = request.generation
-        return streamFactory()
-    }
 }
 
 private func applyStubRuntimeEvent(
@@ -1799,7 +1773,7 @@ private func applyStubRuntimeEvent(
     cachedTokens: inout Int,
     loopDetected: inout Bool,
     logprobs: inout [TokenLogprobData],
-    toolInvocations: inout [ServiceToolInvocation],
+    toolInvocations: inout [ToolInvocation],
     generationStats: inout GenerationRuntimeStats?
 ) {
     switch event {
@@ -1815,7 +1789,7 @@ private func applyStubRuntimeEvent(
         cachedTokens = cached
         loopDetected = loop
     case let .toolInvocation(name, argsJSON):
-        toolInvocations.append(ServiceToolInvocation(toolName: name, jsonArguments: argsJSON))
+        toolInvocations.append(ToolInvocation(toolName: name, jsonArguments: argsJSON))
     case let .tokenLogprobs(data):
         logprobs.append(data)
     case let .generationStats(stats):

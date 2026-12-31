@@ -164,12 +164,12 @@ public func applyingToolChoiceDirective(
     case .some(.auto), .some(.none), nil:
         return messages
     }
-    guard let first = messages.first, first.role == "system" else {
+    guard let first = messages.first, first.role == "system" || first.role == "developer" else {
         return [.init(role: "system", content: .text(directive))] + messages
     }
     var updated = messages
     let combined = first.textContent.isEmpty ? directive : "\(first.textContent)\n\n\(directive)"
-    updated[0] = .init(role: "system", content: .text(combined))
+    updated[0] = .init(role: first.role, content: .text(combined))
     return updated
 }
 

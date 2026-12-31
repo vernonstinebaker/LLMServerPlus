@@ -341,6 +341,28 @@ struct ModelDiscoveryTests {
         #expect(discovery.isDrafterSidecar(at: URL(filePath: path)))
     }
 
+    @Test("isMTPDrafter and capabilities recognize qwen3_8_mtp sidecars")
+    func recognizesQwen38MTPSidecars() throws {
+        let fm = FileManager.default
+        let tempDir = NSTemporaryDirectory() + "llmserverplus-test-\(UUID().uuidString)"
+        try fm.createDirectory(atPath: tempDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(atPath: tempDir) }
+        let path = try createModel(
+            root: tempDir,
+            org: "mlx-community",
+            name: "Qwen3.8-Next-MTP-4bit",
+            config: #"{"model_type":"qwen3_8_mtp","text_config":{"mtp_num_hidden_layers":1}}"#
+        )
+
+        let discovery = ModelDiscovery(fileManager: fm)
+        let url = URL(filePath: path)
+        #expect(discovery.isMTPDrafter(at: url))
+        #expect(discovery.isDrafterSidecar(at: url))
+        let caps = discovery.capabilities(at: url)
+        #expect(caps.textGeneration == false)
+        #expect(caps.speculativeDecoding == true)
+    }
+
     @Test("draftModelCandidates ranks BF16 MTP above same-quant, then other MTP quants")
     func ranksCrossQuantMTPSidecars() {
         let listing = [

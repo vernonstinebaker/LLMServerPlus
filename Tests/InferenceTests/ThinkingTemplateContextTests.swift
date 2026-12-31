@@ -147,7 +147,8 @@ struct ThinkingTemplateContextTests {
         ]
         #expect(applyingToolChoiceDirective(to: messages, toolChoice: .auto).map(\.textContent) == messages
             .map(\.textContent))
-        #expect(applyingToolChoiceDirective(to: messages, toolChoice: .none).map(\.textContent) == messages
+        #expect(applyingToolChoiceDirective(to: messages, toolChoice: ToolChoiceOption.none)
+            .map(\.textContent) == messages
             .map(\.textContent))
         #expect(applyingToolChoiceDirective(to: messages, toolChoice: nil).map(\.textContent) == messages
             .map(\.textContent))
@@ -164,6 +165,16 @@ struct ThinkingTemplateContextTests {
         #expect(named.count == 2)
         #expect(named[0].role == "system")
         #expect(named[0].textContent.contains("post_chat"))
+
+        let developerMessages: [OpenAIModels.ChatMessage] = [
+            .init(role: "developer", content: .text("Base developer policy.")),
+            .init(role: "user", content: .text("Status?"))
+        ]
+        let developerRequired = applyingToolChoiceDirective(to: developerMessages, toolChoice: .required)
+        #expect(developerRequired.count == 2)
+        #expect(developerRequired[0].role == "developer")
+        #expect(developerRequired[0].textContent.contains("Base developer policy."))
+        #expect(developerRequired[0].textContent.contains("must call one of the provided tools"))
     }
 
     @Test("effectiveReasoningEffort defaults Qwen4 tool-bearing requests to low unless explicit or tool_choice none")

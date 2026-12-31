@@ -23,7 +23,7 @@ LLMServerPlus ships as two independent binaries:
 ## Features
 
 - Serve local MLX models from a configurable directory (default `~/MLXModels`)
-- OpenAI-compatible endpoint: `POST /v1/chat/completions`
+- OpenAI-compatible endpoint: `POST /v1/chat/completions` (supports `max_completion_tokens` fallback and `"developer"` role)
 - Anthropic-compatible endpoint: `POST /v1/messages`
 - Gemini-compatible endpoint: `POST /v1beta/models/<model>:generateContent`
 - Model listing: `GET /v1/models`
@@ -125,7 +125,8 @@ Use this split:
 - `Scripts/xcode-mlx.sh test-ui` for macOS UI tests
 
 `Scripts/xcode-mlx.sh test` uses
-`/path/to/models/prism-ml/Ternary-Bonsai-2-9B-mlx-2bit`
+`prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` under `LLM_MODELS_DIR`
+(default: `$HOME/MLXModels`)
 for its live two-request Metal test (the previous Phi-4-mini default was
 removed from disk on 2026-12-04). Set `LLM_MODELS_DIR` to use another model
 root, or `LLMSERVERPLUS_TEST_MODEL_PATH` to select an exact model directory.
@@ -148,7 +149,7 @@ llmserverplus list                           # List available local models (fast
 llmserverplus list --validate                # Full validation scan (shards, tokenizer, unsupported reasons)
 llmserverplus status                         # Check server status
 llmserverplus stop                           # Stop the running server
-llmserverplus reload                         # Reload config without restart
+llmserverplus reload                         # Reload config without restart (or send SIGHUP; SIGTERM/SIGINT shut down gracefully)
 ```
 
 Full CLI and HTTP API reference: see [API.md](API.md).
@@ -181,7 +182,7 @@ The `LLMServerPlusUI.app` menu bar app automatically starts the bundled `llmserv
 
 **Launch at login**: Opt-in via Settings (uses macOS Login Items / `SMAppService`). The app launches on next login and follows its normal server lifecycle workflow.
 
-**Log rotation**: Server logs are written to `~/.llmserverplus/server.log` and rotated to `server.log.1` when they exceed 5 MB.
+**Log rotation**: Server logs are appended to `~/.llmserverplus/server.log` (not truncated on restart; created with mode `0600` when missing) and rotated to `server.log.1` when they exceed 5 MB.
 
 ## Remote Providers
 
@@ -330,7 +331,8 @@ LLMSERVERPLUS_CONFIG_PATH=/custom/config.json llmserverplus serve
 
 ```bash
 swift test                          # Compiles package tests; raw MLX runtime tests need staged Metal resources
-Scripts/swift-test-safe.sh          # Same, but cleans up orphaned SwiftPM test helpers on exit
+make test                           # Same, via Scripts/swift-test-safe.sh (cleans up orphaned test helpers on exit)
+make clean                          # Removes .build, .build-xcode, and .build-periphery (preserves .build-release)
 
 # MLX-backed package tests (builds with Xcode, stages Metal resources, then runs swift test --skip-build)
 Scripts/xcode-mlx.sh test

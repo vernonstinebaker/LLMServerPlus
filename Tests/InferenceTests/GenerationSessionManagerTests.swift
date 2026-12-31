@@ -297,26 +297,6 @@ struct GenerationSessionManagerTests {
         #expect(events == [.scheduling(queueWaitMs: 0), .reasoning("because"), .tokens("answer")])
     }
 
-    @Test("streamWithTools flattens only tokens and drops reasoning")
-    func streamWithToolsFlattensTokensDropsReasoning() async throws {
-        let backend = EventStubBackend(events: [
-            .reasoning("because"),
-            .tokens("answer")
-        ])
-        let runtime = GenerationSessionManager(generationBackend: backend)
-        let stream = try await runtime.streamWithTools(GenerationRequest(
-            modelPath: "/fake",
-            modelName: "m",
-            messages: [],
-            generation: GenerationParameters(temperature: nil, maxTokens: 100)
-        ))
-        var text = ""
-        for try await chunk in stream {
-            text += chunk
-        }
-        #expect(text == "answer")
-    }
-
     @Test("streamEventsWithTools preserves toolInvocation event")
     func streamEventsPreservesToolInvocation() async throws {
         let backend = EventStubBackend(events: [
@@ -336,76 +316,69 @@ struct GenerationSessionManagerTests {
         #expect(events == [.scheduling(queueWaitMs: 0), .toolInvocation(name: "lookup", argsJSON: #"{"q":"hi"}"#)])
     }
 
-    @Test("respondWithTools returns only token text, reasoning excluded")
+    @Test("respondWithToolsAndUsage returns only token text, reasoning separated")
     func respondWithToolsExcludesReasoning() async throws {
         let backend = EventStubBackend(events: [
             .reasoning("deep thought"),
             .tokens("the answer")
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        let result = try await runtime.respondWithTools(GenerationRequest(
+        let result = try await runtime.respondWithToolsAndUsage(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
             generation: GenerationParameters(temperature: nil, maxTokens: 100)
         ))
-        #expect(result == "the answer")
+        #expect(result.text == "the answer")
+        #expect(result.reasoningText == "deep thought")
     }
 
-    @Test("respondWithTools returns empty string for reasoning-only output")
+    @Test("respondWithToolsAndUsage returns empty text for reasoning-only output")
     func respondWithToolsReasoningOnlyIsEmpty() async throws {
         let backend = EventStubBackend(events: [
             .reasoning("only reasoning here")
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        let result = try await runtime.respondWithTools(GenerationRequest(
+        let result = try await runtime.respondWithToolsAndUsage(GenerationRequest(
             modelPath: "/fake",
             modelName: "m",
             messages: [],
             generation: GenerationParameters(temperature: nil, maxTokens: 100)
         ))
-        #expect(result.isEmpty)
+        #expect(result.text.isEmpty)
+        #expect(result.reasoningText == "only reasoning here")
     }
 
-    @Test("respondWithTools throws on toolInvocation event")
-    func respondWithToolsThrowsOnToolInvocation() async throws {
+    @Test("respondWithToolsAndUsage returns toolInvocation in result")
+    func respondWithToolsAndUsageReturnsToolInvocation() async throws {
         let backend = EventStubBackend(events: [
             .toolInvocation(name: "search", argsJSON: #"{"q":"x"}"#)
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        do {
-            _ = try await runtime.respondWithTools(GenerationRequest(
-                modelPath: "/fake",
-                modelName: "m",
-                messages: [],
-                generation: GenerationParameters(temperature: nil, maxTokens: 100)
-            ))
-            Issue.record("Expected ServiceToolInvocation to be thrown")
-        } catch let invocation as ServiceToolInvocation {
-            #expect(invocation.toolName == "search")
-        }
+        let result = try await runtime.respondWithToolsAndUsage(GenerationRequest(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 100)
+        ))
+        #expect(result.toolInvocations == [ToolInvocation(toolName: "search", jsonArguments: #"{"q":"x"}"#)])
     }
 
-    @Test("respondWithTools throws multiple tool invocations together")
-    func respondWithToolsThrowsMultipleToolInvocations() async throws {
+    @Test("respondWithToolsAndUsage returns multiple tool invocations in order")
+    func respondWithToolsAndUsageReturnsMultipleToolInvocations() async throws {
         let backend = EventStubBackend(events: [
             .toolInvocation(name: "search", argsJSON: #"{"q":"x"}"#),
             .toolInvocation(name: "lookup_weather", argsJSON: #"{"city":"SF"}"#)
         ])
         let runtime = GenerationSessionManager(generationBackend: backend)
-        do {
-            _ = try await runtime.respondWithTools(GenerationRequest(
-                modelPath: "/fake",
-                modelName: "m",
-                messages: [],
-                generation: GenerationParameters(temperature: nil, maxTokens: 100)
-            ))
-            Issue.record("Expected ServiceToolInvocation to be thrown")
-        } catch let invocation as ServiceToolInvocation {
-            #expect(invocation.toolName == "search")
-            #expect(invocation.toolInvocations?.count == 2)
-            #expect(invocation.toolInvocations?.map(\.toolName) == ["search", "lookup_weather"])
-        }
+        let result = try await runtime.respondWithToolsAndUsage(GenerationRequest(
+            modelPath: "/fake",
+            modelName: "m",
+            messages: [],
+            generation: GenerationParameters(temperature: nil, maxTokens: 100)
+        ))
+        #expect(result.toolInvocations.count == 2)
+        #expect(result.toolInvocations.map(\.toolName) == ["search", "lookup_weather"])
     }
 
     // MARK: - enableThinking propagation through dispatchSlot ephemeral copy

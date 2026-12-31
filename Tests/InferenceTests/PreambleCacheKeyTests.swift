@@ -163,7 +163,7 @@ struct PreambleCacheKeyTests {
             modelName: "qwen4",
             instructions: "Sys",
             tools: [tool1],
-            toolChoice: .none,
+            toolChoice: ToolChoiceOption.none,
             additionalContext: ["enable_thinking": true]
         )
         let diffContext = PreambleCacheKey.make(

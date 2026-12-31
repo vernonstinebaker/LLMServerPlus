@@ -8,11 +8,11 @@ private enum BatchingTestTimeoutError: Error {
 }
 
 private func collectBatchingStream(
-    _ stream: AsyncThrowingStream<String, Error>
-) async throws -> [String] {
-    var result: [String] = []
-    for try await token in stream {
-        result.append(token)
+    _ stream: AsyncThrowingStream<ModelRuntimeEvent, Error>
+) async throws -> [ModelRuntimeEvent] {
+    var result: [ModelRuntimeEvent] = []
+    for try await event in stream {
+        result.append(event)
     }
     return result
 }
@@ -62,7 +62,7 @@ struct VMLXBatchingTests {
         let modelName = "test-model"
         let msg = OpenAIModels.ChatMessage(role: "user", content: .text("hi"))
         let first = Task {
-            let stream = try await runtime.streamWithTools(GenerationRequest(
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
@@ -72,7 +72,7 @@ struct VMLXBatchingTests {
             _ = try? await collectBatchingStream(stream)
         }
         let second = Task {
-            let stream = try await runtime.streamWithTools(GenerationRequest(
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
@@ -82,7 +82,7 @@ struct VMLXBatchingTests {
             _ = try? await collectBatchingStream(stream)
         }
         let third = Task {
-            let stream = try await runtime.streamWithTools(GenerationRequest(
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
@@ -96,7 +96,7 @@ struct VMLXBatchingTests {
         #expect(await runtime.activeSlotCount() == 1)
 
         do {
-            _ = try await runtime.streamWithTools(GenerationRequest(
+            _ = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: modelPath,
                 modelName: modelName,
                 messages: [msg],
@@ -135,7 +135,7 @@ struct VMLXBatchingTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamWithTools(GenerationRequest(
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
@@ -145,7 +145,7 @@ struct VMLXBatchingTests {
             return try await collectBatchingStream(stream)
         }
         let second = Task {
-            let stream = try await runtime.streamWithTools(GenerationRequest(
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
@@ -210,7 +210,7 @@ struct VMLXBatchingTests {
         )
 
         let first = Task {
-            let stream = try await runtime.streamWithTools(GenerationRequest(
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
@@ -220,7 +220,7 @@ struct VMLXBatchingTests {
             _ = try? await collectBatchingStream(stream)
         }
         let second = Task {
-            let stream = try await runtime.streamWithTools(GenerationRequest(
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
@@ -237,7 +237,7 @@ struct VMLXBatchingTests {
             #expect(await runtime.pendingQueueDepth() == 1)
 
             do {
-                _ = try await runtime.streamWithTools(GenerationRequest(
+                _ = try await runtime.streamEventsWithTools(GenerationRequest(
                     modelPath: "/tmp/test-model",
                     modelName: "test-model",
                     messages: [.init(role: "user", content: .text("hi"))],
@@ -280,7 +280,7 @@ struct VMLXBatchingTests {
         )
 
         let consumer = Task {
-            let stream = try await runtime.streamWithTools(GenerationRequest(
+            let stream = try await runtime.streamEventsWithTools(GenerationRequest(
                 modelPath: "/tmp/test-model",
                 modelName: "test-model",
                 messages: [.init(role: "user", content: .text("hi"))],
@@ -288,8 +288,10 @@ struct VMLXBatchingTests {
                 toolChoice: .auto
             ))
 
-            for try await chunk in stream {
-                #expect(chunk == "first")
+            for try await event in stream {
+                if case let .tokens(chunk) = event {
+                    #expect(chunk == "first")
+                }
             }
         }
 

@@ -27,8 +27,6 @@ private let runtimeTestsEnabled =
 struct Qwen38MTPFactoryLoadTests {
     @Test("factory loads the unprefixed mlx-community Qwen3.8 MTP sidecar")
     func factoryLoadsUnprefixedSidecar() async throws {
-        await Qwen35TextMTPRegistration.register()
-
         let container = try await MTPDrafterModelFactory.shared.loadContainer(
             from: qwen38MTPSidecar,
             using: #huggingFaceTokenizerLoader()

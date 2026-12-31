@@ -22,11 +22,7 @@ extension CLICommandRunner {
             let handle = try await startEmbeddedServer(config: config)
             print("LLMServerPlus running on http://localhost:\(handle.config.port)")
             print("Models directory: \(handle.config.modelsDirectory)")
-            let reloadSource = installSIGHUPHandler(
-                server: handle.server,
-                initialPort: handle.config.port,
-                initialHost: handle.config.listenHost
-            )
+            let reloadSource = installSIGHUPHandler(server: handle.server)
             let (shutdownStream, shutdownContinuation) = AsyncStream<Int32>.makeStream()
             let termSources = installShutdownHandlers { sig in
                 shutdownContinuation.yield(sig)
@@ -46,36 +42,18 @@ extension CLICommandRunner {
         }
     }
 
-    static func installSIGHUPHandler(
-        server: LLMServer,
-        initialPort: Int,
-        initialHost: String
-    ) -> any DispatchSourceSignal {
+    static func installSIGHUPHandler(server: LLMServer) -> any DispatchSourceSignal {
         signal(SIGHUP, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .global())
         source.setEventHandler {
             Task {
                 print("Received SIGHUP — reloading config...")
-                let newConfig = loadConfig(serveOptions: ServeConfigOptions(
-                    port: initialPort,
-                    expose: initialHost == "0.0.0.0"
-                ))
-                let appliedWiredLimitMB = await WiredMemoryIntegration.configureWiredLimit(
-                    megabytes: newConfig.localWiredLimitMB
-                )
-                let providers = buildProviders(from: newConfig)
-                let localService = makeLocalService(config: newConfig, appliedWiredLimitMB: appliedWiredLimitMB)
-                let service: any ModelService = providers.isEmpty
-                    ? localService
-                    : ModelServiceRouter(localService: localService, providers: providers)
-                await server.applyReload(
-                    config: newConfig,
-                    mcpService: buildMCPService(from: newConfig),
-                    modelService: service,
-                    remoteModelLister: buildRemoteLister(from: providers),
-                    remoteModelCounter: buildRemoteModelCounter(from: providers)
-                )
-                print("Config reloaded.")
+                do {
+                    try await server.reloadFromDisk()
+                    print("Config reloaded.")
+                } catch {
+                    print("Config reload failed: \(error)")
+                }
             }
         }
         source.resume()

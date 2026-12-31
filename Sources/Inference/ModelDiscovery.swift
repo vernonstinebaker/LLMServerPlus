@@ -78,8 +78,10 @@ public struct ModelDiscovery {
         jsonObject(at: url.appendingPathComponent("config.json"))["dflash_config"] != nil
     }
 
+    private static let mtpDrafterModelTypes: Set<String> = ["qwen3_5_mtp", "qwen3_8_mtp"]
+
     public func isMTPDrafter(at url: URL) -> Bool {
-        modelType(at: url) == "qwen3_5_mtp"
+        Self.mtpDrafterModelTypes.contains(modelType(at: url))
     }
 
     /// Whether this checkpoint is a speculative-decoding drafter rather than
@@ -113,7 +115,7 @@ public struct ModelDiscovery {
         let architectures = (config["architectures"] as? [String] ?? []).map { $0.lowercased() }
         let id = (modelID ?? url.lastPathComponent).lowercased()
 
-        if modelType == "qwen3_5_mtp" {
+        if Self.mtpDrafterModelTypes.contains(modelType) {
             return ModelCapabilities(
                 textGeneration: false,
                 visionInput: false,

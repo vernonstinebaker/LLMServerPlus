@@ -185,36 +185,6 @@ extension MLXGenerationBackend {
         return output
     }
 
-    func attachCacheCommit(
-        to stream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
-        modelName: String,
-        sessionId: String?,
-        cacheHint: String?
-    ) -> AsyncThrowingStream<ModelRuntimeEvent, Error> {
-        let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
-        let maxCaches = prefixCachePolicy.maxPrefixCachesPerModel
-        let task = Task {
-            do {
-                for try await event in stream {
-                    if case .terminated = continuation.yield(event) { break }
-                }
-                if !Task.isCancelled {
-                    prefixCacheTracker.commit(
-                        modelName: modelName,
-                        sessionId: sessionId,
-                        cacheHint: cacheHint,
-                        maxPrefixCachesPerModel: maxCaches
-                    )
-                }
-                continuation.finish()
-            } catch {
-                continuation.finish(throwing: error)
-            }
-        }
-        continuation.onTermination = { @Sendable _ in task.cancel() }
-        return output
-    }
-
     func resolveGenerationParameters(
         _ parameters: GenerationParameters,
         messages: [OpenAIModels.ChatMessage],

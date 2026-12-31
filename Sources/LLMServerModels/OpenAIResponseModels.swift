@@ -142,6 +142,7 @@ public extension OpenAIModels {
             try container.encode(totalTokens, forKey: .totalTokens)
             try container.encodeIfPresent(xLoopDetected, forKey: .xLoopDetected)
             try container.encodeIfPresent(xQueueWaitMs, forKey: .xQueueWaitMs)
+            try container.encodeIfPresent(xRejectedToolCalls, forKey: .xRejectedToolCalls)
             try container.encodeIfPresent(promptTokensDetails, forKey: .promptTokensDetails)
         }
     }

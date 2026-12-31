@@ -201,49 +201,19 @@ public enum ToolChoiceOption: Sendable, Equatable {
     case function(String)
 }
 
-public struct ServiceToolInvocation: Error, Sendable {
+public struct ToolInvocation: Sendable, Equatable {
     public let toolName: String
     public let jsonArguments: String
     public let toolCallId: String?
-    public let toolInvocations: [ServiceToolInvocation]?
-    public let promptTokens: Int?
-    public let completionTokens: Int?
-    public let cachedTokens: Int?
-    public let queueWaitMs: Double?
 
     public init(
         toolName: String,
         jsonArguments: String,
-        toolCallId: String? = nil,
-        toolInvocations: [ServiceToolInvocation]? = nil,
-        promptTokens: Int? = nil,
-        completionTokens: Int? = nil,
-        cachedTokens: Int? = nil,
-        queueWaitMs: Double? = nil
+        toolCallId: String? = nil
     ) {
         self.toolName = toolName
         self.jsonArguments = jsonArguments
         self.toolCallId = toolCallId
-        self.toolInvocations = toolInvocations
-        self.promptTokens = promptTokens
-        self.completionTokens = completionTokens
-        self.cachedTokens = cachedTokens
-        self.queueWaitMs = queueWaitMs
-    }
-}
-
-public enum StreamingToolHint: Sendable {
-    // periphery:ignore
-    private static let sentinel: Character = "\u{FFFE}"
-    private static let toolPrefix = "\u{FFFE}tool:"
-    private static let argsPrefix = "\u{FFFE}args:"
-
-    public static func encode(_ toolName: String) -> String {
-        toolPrefix + toolName
-    }
-
-    public static func encodeArgs(_ fragment: String) -> String {
-        argsPrefix + fragment
     }
 }
 
@@ -292,6 +262,7 @@ public struct UsageResult: Sendable {
     public let generationStats: GenerationRuntimeStats?
     public let rejectedToolCalls: Int?
     public let finishReason: String
+    public let toolInvocations: [ToolInvocation]
 
     public init(
         text: String,
@@ -304,7 +275,8 @@ public struct UsageResult: Sendable {
         queueWaitMs: Double? = nil,
         generationStats: GenerationRuntimeStats? = nil,
         rejectedToolCalls: Int? = nil,
-        finishReason: String = "stop"
+        finishReason: String = "stop",
+        toolInvocations: [ToolInvocation] = []
     ) {
         self.text = text
         self.reasoningText = reasoningText
@@ -317,5 +289,6 @@ public struct UsageResult: Sendable {
         self.generationStats = generationStats
         self.rejectedToolCalls = rejectedToolCalls
         self.finishReason = finishReason
+        self.toolInvocations = toolInvocations
     }
 }

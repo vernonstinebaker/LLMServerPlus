@@ -4,6 +4,60 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2027-01-01 — Phase 61 full benchmark (`cc47776`)
+
+Uncontended runs on isolated port `5802` against Developer ID–signed Release
+`2027-01-01` / `cc47776` (Phase 61 Waves 1–4: `b0942b0`, `ad676bd`, `790a9e4`,
+`458e2e4`, `cc47776`; TensorFold and production `5801` stopped; **zero crashes**
+— `llmserverplus-*.ips` count unchanged at 25).
+
+> Note on cache telemetry: during this run, Wave 3A (`790a9e4`) had removed
+> `attachCacheCommit(...)` alongside no-op `CacheCoordinator` wiring, leaving
+> `prefixCacheTracker.commit(...)` uncalled (`session hits=0`, `prefix hits=19`
+> from `recordCarriedOutcome`). Actual KV reuse worked as shown by the speedups
+> below; `attachCacheCommit(...)` was restored immediately after benchmarking
+> before releasing.
+
+### 10-Model Local Matrix (`run_bench.sh`, c1, 3 turns × 300 tok)
+
+**30/30 turns succeeded** (`+4%` to `+64%` p50 decode vs `a186e91` across all
+10 models). Artifacts: `results/2027-01-01-cc47776-local-10model-c1-c1`.
+
+| Model | Wall | Mean TTFT | p50 TTFT | Mean Total | p50 Decode | vs `a186e91` |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `joaoalvarenga/Muse-Glimmer-1.5-30B-5bit-mlx` | 103.2s | 3856ms | 5207ms | 32402ms | **10.4 tok/s** | +28% |
+| `lmstudio-community/GLM-4.7-Flash-MLX-6bit` | 47.2s | 2259ms | 842ms | 13746ms | **40.2 tok/s** | +4% |
+| `mlx-community/Inkling-2-Mini-4bit` | 38.8s | 2384ms | 1173ms | 10940ms | **39.8 tok/s** | +14% |
+| `mlx-community/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-4bit` | 25.5s | 2143ms | 771ms | 6498ms | **73.9 tok/s** | +9% |
+| `mlx-community/Qwen3.6-27B-4bit` | 89.4s | 3258ms | 3469ms | 27784ms | **12.2 tok/s** | +22% |
+| `mlx-community/Qwen3.6-35B-A3B-4bit` | 25.1s | 2085ms | 572ms | 6372ms | **81.2 tok/s** | +64% |
+| `mlx-community/Qwen3.8-27B-4bit` | 57.3s | 3179ms | 3641ms | 17091ms | **14.3 tok/s** | +42% |
+| `mlx-community/Qwen4-35B-A3B-4bit` | 33.6s | 2142ms | 712ms | 9206ms | **84.0 tok/s** | +40% |
+| `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` | 20.8s | 919ms | 908ms | 4944ms | **74.4 tok/s** | +43% |
+| `prism-ml/Ternary-Bonsai-2.5-27B-mlx-2bit` | 52.7s | 3179ms | 3529ms | 15572ms | **23.9 tok/s** | +37% |
+
+### Agent Serving Preset (`Qwen3.8-27B-4bit` + MTP, `large-system`)
+
+- **1/1 (3/3 turns OK)**, wall `70.9s` (was `94.7s`), p50 TTFT `5180ms`,
+  **p50 decode `17.3 tok/s`** (was `12.3 tok/s`, **+41%**; turn 2 peak `20.5 tok/s`).
+- Artifact: `results/2027-01-01-cc47776-mtp-agent-c1-c1`.
+
+### LocalFrontier Suites 1, 2 & 3 (`mlx-community/Qwen4-35B-A3B-4bit`)
+
+MCP schemas loaded from `/Users/vds/.gemini/antigravity/mcp/`.
+
+| Suite / Battery | `a186e91` | `cc47776` | Notes |
+| --- | ---: | ---: | --- |
+| **A (48 MC tools)** | 48/48 (warm 1.33s) | **48/48 (warm 1.10s)** | 0 leaks, 0 errors (−17% warm avg) |
+| **B (SSE stream)** | 8/8 (100.0%) | **8/8 (100.0%)** | 0 leaks, 0 errors |
+| **C (Run #81 replays)** | 4/6 (66.7%) | **4/6 (66.7%)** | 0 leaks, 0 errors (`r81_inventory_no_halluc`, `r81_claim_and_wall`) |
+| **D (Prefix cache)** | 2/2 (28.92× / 19.27×) | **2/2 (5.78× / 12.12×)** | `~4k`: 7.32s → 1.27s; `~8k`: 11.75s → 0.97s (cold prefill 2.1–2.4× faster) |
+| **E (FIFO queue)** | 3/3 (100.0%, 5.83s) | **3/3 (100.0%, 3.71s)** | `busy_errors=0` (−36% total wall) |
+| **F (Modes & 400s)** | 5/8 (62.5%) | **5/8 (62.5%)** | Exact parity; all 4 `400`s pass |
+| **G (20 MCP schemas)** | 19/21 (avg 3.18s) | **19/21 (avg 2.75s)** | 0 leaks, 0 errors (−14% avg) |
+| **E debug (3 concurrent)** | 3/3 (100.0%) | **3/3 (100.0%, 3.96s)** | `c1_sleep` passed cleanly (`c=93`) |
+| **H (25 new MCP schemas)** | 25/27 (warm 1.79s) | **25/27 (warm 1.50s)** | 0 leaks, 0 errors (−16% warm avg) |
+
 ## 2026-12-30 — Post-hardening full benchmark baseline (`a186e91`)
 
 Uncontended runs on isolated port `5802` against Developer ID–signed

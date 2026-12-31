@@ -124,6 +124,7 @@ public enum MCPTransportAdapter {
                     nioHeaders.add(name: key, value: value)
                 }
                 nioHeaders.add(name: "Transfer-Encoding", value: "chunked")
+                nioHeaders.replaceOrAdd(name: "Connection", value: "close")
                 head.headers = nioHeaders
 
                 ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.head(head)), promise: nil)
@@ -164,8 +165,10 @@ public enum MCPTransportAdapter {
         loop.execute {
             let ctx = ctxBound.value
             guard ctx.channel.isActive else { return }
-            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil)), promise: nil)
-            ctx.close(promise: nil)
+            let loopBoundContext = ctx.loopBound
+            ctx.writeAndFlush(NIOAny(HTTPServerResponsePart.end(nil))).whenComplete { _ in
+                loopBoundContext.value.close(promise: nil)
+            }
         }
     }
 }

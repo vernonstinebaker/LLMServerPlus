@@ -8951,7 +8951,7 @@ Completed 2026-12-30 (`dd41a7e`). Track: OpenAI Tool-Call Contract.
 - `2f91443` — Recorded post-hardening full benchmark baseline in `docs/benchmark-matrix.md` (10-model local matrix 30/30, Qwen3.8 + MTP preset 3/3, LocalFrontier Suites 1–3).
 - Tagged baseline: **`pre-redteam-hardening-2026-12-31`** at `2f91443`.
 
-## Phase 61: Red Team Hardening, Speed & Simplification Plan (in progress)
+## Phase 61: Red Team Hardening, Speed & Simplification Plan (complete)
 
 Initiated 2026-12-31 after verifying upstream status (ZCode session `sess_e1a1e971-1c7d-44ef-a73e-2a804bba85ca` + live `git ls-remote`: `mlx-swift-lm` `main` `e1862000`, `mlx-swift` `0.33.1` still vendoring MLX core v0.32.5, `mcp-swift-sdk` `1.0.0`, `swift-nio` `2.106.1`) and running a 4-agent Red Team audit.
 
@@ -9021,10 +9021,18 @@ Initiated 2026-12-31 after verifying upstream status (ZCode session `sess_e1a1e9
 - **3C — Documentation sync:** Synced `PLAN.md`, `AGENTS.md`, `README.md`, and `API.md`.
 - **Verified CPU-only gates (`790a9e4`, 31 files, +601/−764):** `swiftformat --lint .` 0/354, `make lint` 0/353, `make test` 1,465/1,465 passed, `make dead-code` exit 0.
 
-### Wave 4 — Notable Findings & Upstream `swift-nio` Update (complete, pending commit)
+### Wave 4 — Notable Findings & Upstream `swift-nio` Update (complete: `458e2e4`)
 
 - **Upstream dependency hygiene:** Bumped `swift-nio` `2.104.0` → `2.106.1` (`ba59188d`) with no change to `mlx-swift`, `mlx-swift-lm`, `swift-sdk`, or `swift-jinja` pins (`mlx-swift-lm` `main` remains `e1862000` with only `#973` LoRA past `8382da0`; `mlx-swift` stays `0.33.1` / MLX core `v0.32.5`; `swift-sdk` stays `1.0.0`).
 - **UI `authToken` rotation/clearing:** Moved `mutateRemoteConfig` into `ServerAPIClient` (`Sources/LLMServerUI/ServerAPIClient+Settings.swift`) with follow-up `PATCH /settings` using the previous Bearer token when `authToken` changes (`""` clears); delegated `MenuBarController` to it and added `URLProtocol` tests (`ServerAPIClientSettingsTests.swift`).
 - **`LLM_MODELS_DIR` reload preservation:** Wired `ProviderFactory.makeDiskConfigLoader()` into `LLMServer` so `SIGHUP` and `POST /v1/reload` preserve `LLM_MODELS_DIR` when set, plus reload test coverage.
-- **Remaining gated checks:** Live MLX tests (`Scripts/xcode-mlx.sh test`), benchmarks (plus deferred fork/upstream experiments: `PromptLookupConfiguration` `#643`, `BatchEngine` single-slot optimizations, `MTPSpeculativeTokenIterator` preamble checkpoints), and release deployment remain gated on explicit user approval because production `5801` is actively serving.
+- **Verified CPU-only gates (`458e2e4`):** `swiftformat --lint .` 0/356, `make lint` 0/355, `make test` 1,470/1,470 passed, `make dead-code` exit 0.
+
+### Live Gate, Benchmarks & Release Closure (`cc47776` → `2027-01-01`)
+
+- **Test isolation fix (`cc47776`):** Injected `healthProbe: { _ in true }` in `MenuBarViewModelMCPDiagnosticsTests.pollingWarmsMCPOnceThenUsesCacheOnlyRefreshes` so `UITests` passes 157/157 with production `5801` stopped.
+- **Live MLX gate (`xcode-mlx.sh test`):** 401/401 `InferenceTests` (including live Qwen4/Metal/MTP/registry tests), 432/432 `ServerCoreTests`, 97/97 `ProviderTests`, 233/233 `ModelTests`, 137/137 `IntegrationTests`, 157/157 `UITests` (after `cc47776`); zero crashes.
+- **Benchmarks (`docs/benchmark-matrix.md`, `2027-01-01`):** Beat `a186e91` across all 10 local models (+4% to +64% p50 decode, 30/30 OK), `Qwen3.8-27B-4bit + MTP` (+41%, 12.3 → 17.3 tok/s, wall 94.7s → 70.9s), and LocalFrontier Suites 1–3 (0 leaks, 0 errors, A warm 1.33s → 1.10s, E wall 5.83s → 3.71s, G avg 3.18s → 2.75s, H warm 1.79s → 1.50s). Zero new `.ips` crash reports (count stayed at 25).
+- **Telemetry fix:** Restored `attachCacheCommit` (`prefixCacheTracker.commit(...)`, without `CacheCoordinator`) accidentally removed in `790a9e4`.
+- **Deferred (future benchmark-gated experiments):** `PromptLookupConfiguration` (`#643`), fork `BatchEngine` single-slot optimizations, and upstream/fork `MTPSpeculativeTokenIterator` preamble checkpoints.
 

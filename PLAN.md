@@ -8941,3 +8941,72 @@ Completed 2026-12-30 (`dd41a7e`). Track: OpenAI Tool-Call Contract.
   `/Applications/LLMServerPlusUI.app` (backup at
   `/Applications/LLMServerPlusUI.app.bak-2026-12-30-dd41a7e`); production
   healthy on 5801 with original flags; TensorFold left stopped.
+
+### Follow-up Hardening & Baseline (`de93db3` → `2f91443`, 2026-12-30)
+
+- `de93db3` — Propagated `GenerateCompletionInfo.stopReason` as `finish_reason` (`"length"` on `max_tokens`, `"stop"` / `"tool_calls"` otherwise).
+- `1bf1d85` — Added `DirectGenerationGate` (FIFO async actor) to serialize non-`BatchEngine` MLX generations (`SessionCache`, `PreambleCache`, `generateDirect`), fixing multi-slot `mlx_async_eval` `SIGTRAP` crashes.
+- `ab4fed6` — Decoded `max_completion_tokens` as fallback for `max_tokens` (fixing `OpenAI/JS 6.x` / `pi-ai` hitting `2048` instead of `1024`).
+- `a186e91` — Wired `ThinkingBudgetConfiguration` (`.immediate` transition override for Qwen4) through `ChatSession` (`SessionCache` + `PreambleCache`) with default tool-bearing cap `min(512, maxTokens - 384)` when `maxTokens >= 768`, and logged streaming `finishReason` in `inference-log.jsonl`.
+- `2f91443` — Recorded post-hardening full benchmark baseline in `docs/benchmark-matrix.md` (10-model local matrix 30/30, Qwen3.8 + MTP preset 3/3, LocalFrontier Suites 1–3).
+- Tagged baseline: **`pre-redteam-hardening-2026-12-31`** at `2f91443`.
+
+## Phase 61: Red Team Hardening, Speed & Simplification Plan (in progress)
+
+Initiated 2026-12-31 after verifying upstream status (ZCode session `sess_e1a1e971-1c7d-44ef-a73e-2a804bba85ca` + live `git ls-remote`: `mlx-swift-lm` `main` `e1862000`, `mlx-swift` `0.33.1` still vendoring MLX core v0.32.5, `mcp-swift-sdk` `1.0.0`, `swift-nio` `2.106.1`) and running a 4-agent Red Team audit.
+
+**Production constraint:** Do NOT stop production `5801` / `LLMServerPlusUI`, run `Scripts/xcode-mlx.sh test`, or run benchmarks without explicit user sign-off. All wave validation uses CPU-only SwiftPM gates (`swiftformat --lint .`, `make lint`, `make dead-code`, `swift test`).
+
+### Wave 1 — P0/P1 Stability, Protocol & Inference Speed Fixes (parallel, disjoint ownership)
+
+- **1A — ServerCore & Providers (`Sources/ServerCore/`, `Sources/Providers/`):**
+  - `SSEStream.swift`: Fix `BufferedWriter` data race by routing buffer mutations/writes onto `eventLoop.execute` while preserving API.
+  - `ModelServiceRouter.swift`: Forward `completeChat(request:priority:)`, `streamChat(request:priority:)`, `streamNormalizedEvents(request:priority:)`, `localMemoryDiagnostics()`, and `latestBenchmarkDiagnostics()`.
+  - `MCPService+Connection.swift`: Set `process.standardError = FileHandle.nullDevice` to prevent >64KB stderr pipe deadlock.
+  - `MCPService+Proxy.swift`: Cancel `resultTask` on `CancellationError` and rethrow it; cancel `relay` forwarding task in `onTermination`.
+  - `OpenAIHandler+Streaming.swift`: Validate `OpenAIChatRequestValidator.validate(decoded)` before writing SSE headers (emit HTTP 400 JSON before upgrading to SSE on failure).
+  - `ChannelLiveness.swift`: Replace 500ms polling loop with `channel.closeFuture.whenComplete` via `CheckedContinuation`.
+  - `HTTPTransport.swift`: Cancel `URLSession.byteStream` task in `continuation.onTermination`.
+  - `OpenAIProvider+Streaming.swift`: Decode `StreamChunk` once; only check `upstreamError(from:)` on decode failure or missing `choices`.
+  - **Tests:** `ModelServiceRouterTests`, `SSEStreamTests`, `OpenAIHandlerTests`, `OpenAIProviderTests`.
+
+- **1B — Models, CLI, App Lifecycle & UI (`Sources/LLMServerModels/`, `Sources/LLMServerCLI/`, `Sources/LLMServerPlus/`, `Sources/LLMServerPlusUI/`, `Sources/LLMServerUI/`):**
+  - `SettingsDTO.swift`: Forward `maxPromptTokens` and `maxQueueWaitMs` in `apply(to:)`.
+  - `SettingsPatchDTO+Apply.swift`: Encode `authToken` in `encode(to:)`, keep stored token on `.some(.none)` (only explicit `""` clears), simplify `encodeOptional`.
+  - `ServerConfig.swift` & `ServerConfig+Persistence.swift`: Move numeric bounds clamping into `clampInvariants()`.
+  - `DetachedServerController.swift` & `ServerLogStore.swift`: Guard `createFile` to stop truncating `server.log` on restart; derive `defaultLogURL` from `ServerConfig.configDirectory`; escalate to `SIGKILL` after `SIGTERM` grace period.
+  - `ServerLaunchCommandBuilder.swift`: Append `--expose` only when `config.listenHost == "0.0.0.0"`.
+  - `MCPBridgeCommand.swift`: Use `config.authorizedRequest(url:endpoint, method: "POST")`.
+  - `App.swift`: Retain `SIGHUP` signal source for `runServe` lifetime and install `SIGTERM`/`SIGINT` graceful shutdown handlers.
+  - `CLIMCPCommands.swift` & `CLIProviderCommands.swift`: Abort with error instead of overwriting corrupted `config.json` with defaults.
+  - `ManagedRuntimeController.swift`: Reset `unexpectedRestartAttempts` only after a stability window (60s); fix `applicationShouldTerminate` (`reply` misuse + external server shutdown).
+  - `MenuBarViewModel+Polling.swift`: Remove duplicate pre-loop `refreshModelCounts()` / `refreshMCPDiagnostics(forceConnect: false)`.
+  - **Tests:** `SettingsDTOTests`, `ServerConfigTests`, `CLITests` / `DetachedServerHandleTests`, `ServerAutoStartTests` / `MenuBarViewModelPollingTests`.
+
+- **1C — Inference Speed & Correctness (`Sources/Inference/`):**
+  - `MLXGenerationBackend+Generation.swift`: Fix double `effectiveStopSequences` bug (`genParams.extraStopStrings = prepared.stopSequences`); enable `MTPBlockSizing.adaptive` when supported by pinned `mlx-swift-lm`.
+  - `MLXGenerationBackend+Events.swift`: Remove redundant full `processor.prepare` / `tokenizeMessages` pass in `resolveGenerationParameters` (pass `prefixTokens: []`).
+  - `SessionCache.swift`: Update `lastReuse` / `lastOutcome` unconditionally (Release telemetry fix); preserve `assistantText` alongside `toolCalls` in `finish(...)`.
+  - `PreambleCacheKey.swift`: Broaden `isEligible` to all models with leading `system` or `developer` messages; support `"developer"` role in `splitLeadingSystem`.
+  - `ModelDiscovery+Validation.swift`: Query live `LLMTypeRegistry.shared.contains`, `VLMTypeRegistry.shared.contains`, and `EmbedderTypeRegistry.shared.contains` instead of drifted static sets.
+  - **Tests:** `ThinkingTemplateContextTests`, `SessionPrefixPlannerTests`, `PreambleCacheKeyTests`, `PreambleRoutingTests`, `ModelDiscoveryValidationTests`, `MLXGenerationBackendTests`.
+
+- **Exit criteria (Wave 1):** All 3 subagents merged cleanly, `swiftformat --lint .` (0 issues), `make lint` (0 violations), `make dead-code` (0 unused), `swift test` (0 failures), committed on `main`.
+
+### Wave 2 — Zero-Quality-Loss Speed Wins (planned; after Wave 1)
+
+- Delete no-op `CacheCoordinator` / `DiskCache` / `PrefixCacheCoordinatorConfig` wiring and `attachCacheCommit`; report authoritative stats directly from `SessionCache` and `PreambleCache`.
+- Enable native `ChatSession` MTP (`SpeculativeDecodingConfig`) on carried/preamble-cached sessions so MTP + KV reuse work simultaneously.
+- Wire opt-in/default evaluation for `PromptLookupConfiguration` (`#643`) and `BatchEngine` single-slot fixes (`prefill: slot.parameters.prefill`, `asyncEval` pipelining, remove per-token `Task.yield()`), gated on user-approved uncontended benchmarks.
+- Cache `validateModelConfig` per model path and compute `mapOpenAIChatToMLX` once per request.
+- Eliminate double JSON decode/encode in `RequestHandler+Chat.swift`.
+
+### Wave 3 — Simplification & Protocol Parity (planned; after Wave 2)
+
+- Unify `streamDefault` (`streamChat`) and `streamNormalized` (`streamNormalizedEvents`) onto one streaming pipeline.
+- Retire dead legacy inference surface (`streamWithTools`, `respondWithTools`, `StreamingToolHint`, exception-based `ServiceToolInvocation`, `MLXStreamMode`, `MLXInferenceStream.withDefaultStream`, `SessionReusePolicy`).
+- Consolidate `ProviderFactory` / `LLMServer+Reload.swift` (1 `MLXService` and 1 providers map per reload) and `URLSession` pooling.
+- Fix `AnthropicHandler+Streaming`, `GeminiHandler+Streaming`, and remote tool-call mapper parity gaps; update `Makefile` / `Scripts/release/build_release.sh` hygiene (`spctl` fail-closed, `swift-test-safe.sh`, `make clean`).
+- Update `docs/`, `API.md`, `README.md`, and `AGENTS.md` to match final behavior.
+- **Benchmarks & release deployment:** Ask user before stopping production `5801` or running live MLX tests / benchmarks.
+

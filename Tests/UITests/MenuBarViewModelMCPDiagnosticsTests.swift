@@ -128,7 +128,8 @@ struct MenuBarViewModelMCPDiagnosticsTests {
                 return [MCPServerDiagnostic(
                     name: "poll-now", connected: true, toolCount: 1, tools: tools
                 )]
-            }
+            },
+            healthProbe: { _ in true }
         )
 
         await viewModel.refreshDiagnostics()

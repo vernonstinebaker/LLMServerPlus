@@ -11,6 +11,7 @@ public actor MLXGenerationBackend: GenerationBackend {
     public nonisolated let streamMode: MLXStreamMode
     let maxPromptTokens: Int?
     let residencyBudget: ModelResidencyBudget?
+    let enablePromptLookup: Bool
 
     enum BackendError: LocalizedError {
         case promptExceedsKVCacheLimit(tokenCount: Int, limit: Int)
@@ -89,7 +90,8 @@ public actor MLXGenerationBackend: GenerationBackend {
         residencyBudget: ModelResidencyBudget? = nil,
         maxCarriedSessions: Int = 1,
         implicitSessionReuseFromUser: Bool = true,
-        implicitSessionReuseFromPrefix: Bool = false
+        implicitSessionReuseFromPrefix: Bool = false,
+        enablePromptLookup: Bool = false
     ) {
         self.idleTimeoutSeconds = idleTimeoutSeconds
         self.maxCachedModels = maxCachedModels
@@ -121,6 +123,7 @@ public actor MLXGenerationBackend: GenerationBackend {
         self.streamMode = effectiveStreamMode
         self.maxPromptTokens = maxPromptTokens
         self.residencyBudget = residencyBudget
+        self.enablePromptLookup = enablePromptLookup
     }
 
     static func validatePromptTokenCount(_ tokenCount: Int, maxKVSize: Int?, maxPromptTokens: Int? = nil) throws {

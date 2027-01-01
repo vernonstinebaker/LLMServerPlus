@@ -9034,5 +9034,26 @@ Initiated 2026-12-31 after verifying upstream status (ZCode session `sess_e1a1e9
 - **Live MLX gate (`xcode-mlx.sh test`):** 401/401 `InferenceTests` (including live Qwen4/Metal/MTP/registry tests), 432/432 `ServerCoreTests`, 97/97 `ProviderTests`, 233/233 `ModelTests`, 137/137 `IntegrationTests`, 157/157 `UITests` (after `cc47776`); zero crashes.
 - **Benchmarks (`docs/benchmark-matrix.md`, `2027-01-01`):** Beat `a186e91` across all 10 local models (+4% to +64% p50 decode, 30/30 OK), `Qwen3.8-27B-4bit + MTP` (+41%, 12.3 → 17.3 tok/s, wall 94.7s → 70.9s), and LocalFrontier Suites 1–3 (0 leaks, 0 errors, A warm 1.33s → 1.10s, E wall 5.83s → 3.71s, G avg 3.18s → 2.75s, H warm 1.79s → 1.50s). Zero new `.ips` crash reports (count stayed at 25).
 - **Telemetry fix:** Restored `attachCacheCommit` (`prefixCacheTracker.commit(...)`, without `CacheCoordinator`) accidentally removed in `790a9e4`.
-- **Deferred (future benchmark-gated experiments):** `PromptLookupConfiguration` (`#643`), fork `BatchEngine` single-slot optimizations, and upstream/fork `MTPSpeculativeTokenIterator` preamble checkpoints.
+- **Release & baseline tag:** Deployed Developer ID–signed `2027-01-01` (`c2cbf8d`) to `/Applications/LLMServerPlusUI.app` (no backup per user request). Annotated tag **`v2027-01-01`** on `c2cbf8d` pushed to both `origin` (`orangepi`) and `github` (`vernonstinebaker/LLMServerPlus`).
+
+## Phase 62: Upstream MTP Checkpoints, BatchEngine Single-Slot & Prompt Lookup (CPU gates complete; live benchmarks pending)
+
+Baseline tag: **`v2027-01-01`** (`c2cbf8d`, currently deployed on port `5801`).
+
+- **Upstream-ready PR branch (`vernonstinebaker/mlx-swift-lm`, `upstream-pr/mtp-prefill-checkpoints` at `50205335`):**
+  - Based on `lmupstream/main` `e1862000` (3 files, `+253/−29`).
+  - `MTPSpeculativeTokenIterator`: added `package private(set) var prefillCheckpoints: [PrefillCheckpoint] = []`, `checkpointsAt` / `checkpointsBeforeRemainder` on `package init(...)` (leaving `public init(...)` unchanged), balanced-chunk checkpoint capture for both stateless and full-prompt-hidden stateful/resumable drafters, and `persistentTargetState(from: mainState)`.
+  - `ChatSession`: extracted `recordPrefillCheckpoints(_:)` and wired `MTPSpeculativeTokenIterator` checkpoint capture so cold-start MTP turns populate `conversation.checkpoints.preamble`.
+  - `MTPSpeculativeTokenIteratorTests`: added 4 tests covering requested positions, empty/non-balanced skip, stateful hidden concatenation, and greedy-only passthrough.
+  - Verified with `xcodebuild test -scheme mlx-swift-lm-Package` (XCTest 1,359 passed / 11 skipped / 0 failures; Swift Testing 2,193 in 208 suites + 84 + 206 + 8 passed, 0 unexpected failures) and `./scripts/verify-docs.sh` (all doc builds passed). PR intentionally not opened per `mlx-swift-lm/AGENTS.md`.
+- **Fork pin advance (`llmserverplus/mlx-swift-0.33.1`, `8382da0` → `0508ea0c`):**
+  - `1197c36e`: cherry-pick of `50205335` (keeps fork lane at upstream `0566fdf7`, excluding `#973` LoRA training).
+  - `0508ea0c`: `BatchEngine` single-slot optimizations — forward `prefill: slot.parameters.prefill`, compute `slot.sample(...)` before `MLX.eval` on prefill and decode (`decodeStateful` / `decodeCompiled`) to fuse forward + sampling into one eval sync, and yield in `schedulingLoop()` only when `!waitQueue.isEmpty || stepsSinceYield >= 16`. Added 2 XCTest tests in `BatchEngineTests` (2/2 passed).
+  - Rollback pair: `8382da0` + `mlx-swift` `0.33.1`.
+- **App-side wiring (`LLMServerPlus`, `main`):**
+  - Bumped `Package.swift` / `Package.resolved` to `0508ea0c95ef716f9ff169c2a4c399eb994cc9d3`.
+  - Added `MLXGenerationBackend.routesExplicitDraftDirectly(_:)` so explicit request-level `draft_strategy: "mtp"` routes through `SessionCache` / `PreambleCache` while `.dflash`, `.ddtree`, and `.dflash2` stay direct.
+  - Added opt-in `enablePromptLookup: Bool = false` across `ServerConfig`, `SettingsDTO`, `SettingsPatchDTO`, `RuntimeConfig.makeParameters`, `MLXGenerationBackend`, `MLXService`, and `ProviderFactory`.
+  - Added unit tests in `ServerConfigTests.enablePromptLookupFlag`, `PreambleRoutingTests.explicitDraftDirectRouting`, and `VMLXBatchingTests`.
+- **Pending user approval (do not interrupt production `5801`):** pause `5801` to run `Scripts/xcode-mlx.sh test` and uncontended A/B benchmarks covering `BatchEngine` single-slot, explicit MTP + cold-start preamble checkpoints, `enablePromptLookup`, and `localKVBits`.
 

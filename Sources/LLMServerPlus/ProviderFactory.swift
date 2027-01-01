@@ -174,7 +174,8 @@ extension CLICommandRunner {
             maxQueueWaitMs: config.maxQueueWaitMs,
             maxCarriedSessions: config.maxCarriedSessions,
             implicitSessionReuseFromUser: config.implicitSessionReuseFromUser,
-            implicitSessionReuseFromPrefix: config.implicitSessionReuseFromPrefix
+            implicitSessionReuseFromPrefix: config.implicitSessionReuseFromPrefix,
+            enablePromptLookup: config.enablePromptLookup
         )
     }
 

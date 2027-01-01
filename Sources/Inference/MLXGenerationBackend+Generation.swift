@@ -140,7 +140,7 @@ extension MLXGenerationBackend {
             draftModelPath: generation.draftModelPath
         )
 
-        if generation.draftStrategy != nil, !generation.draftStrategyFromProfile {
+        if Self.routesExplicitDraftDirectly(generation) {
             return try await generateDirect(directInputs)
         }
         let mtpSpeculation = try await resolveMTPSpeculativeDecoding(for: prepared, mtpBlockSize: mtpBlockSize)
@@ -192,7 +192,8 @@ extension MLXGenerationBackend {
             repetitionPenalty: parameters.repetitionPenalty,
             presencePenalty: parameters.presencePenalty,
             frequencyPenalty: parameters.frequencyPenalty,
-            enableCompiledBatchDecode: maxConcurrentInferenceSlots == 1 || compiledDecodeMultiSlotEnabled
+            enableCompiledBatchDecode: maxConcurrentInferenceSlots == 1 || compiledDecodeMultiSlotEnabled,
+            enablePromptLookup: enablePromptLookup
         )
         genParams.extraStopStrings = prepared.stopSequences
         genParams.toolCallPolicy = Self.generationToolCallPolicy
@@ -213,6 +214,16 @@ extension MLXGenerationBackend {
             genParams.maxKVSize = nil
         }
         return genParams
+    }
+
+    static func routesExplicitDraftDirectly(_ generation: GenerationParameters) -> Bool {
+        guard let strategy = generation.draftStrategy, !generation.draftStrategyFromProfile else {
+            return false
+        }
+        if case .mtp = strategy {
+            return false
+        }
+        return true
     }
 
     /// Qwen4 carries two server-side incompatibilities with the batch tier:

@@ -123,6 +123,9 @@ struct VMLXBatchingTests {
         #expect(parameters.enableCompiledBatchDecode)
         #expect(parameters.compiledBatchBuckets == [1, 2, 4])
         #expect(parameters.promptLookup == nil)
+
+        let enabled = config.makeParameters(temperature: 0.7, maxTokens: 123, enablePromptLookup: true)
+        #expect(enabled.promptLookup != nil)
     }
 
     @Test("batch-aware runtime dispatches queued requests when slots free")

@@ -350,7 +350,7 @@ Local chat requests may set `draft_strategy` to `"dflash"`, `"ddtree"`, or `"mtp
 
 `"mtp"` uses Multi-Token Prediction heads. Those heads may ship in the target checkpoint (`qwen3_5` architecture bundles that declare `mtp_num_hidden_layers` and retain `mtp.*` weights) or as a split mlx-community sidecar (`model_type: qwen3_5_mtp`, named `{stem}-MTP-{quant}` next to `{stem}-{quant}`). In-checkpoint heads do not need a separate drafter; a sidecar is selected automatically when the 4-bit conversion dropped `mtp.*` tensors. Vision targets are eligible. The official Qwen 3.8 pair is `mlx-community/Qwen3.8-27B-4bit` plus `mlx-community/Qwen3.8-27B-MTP-4bit`. The `auto` speculative-decoding profile prefers in-checkpoint MTP, then a discovered MTP sidecar, otherwise DFlash discovery. Official DFlash exists upstream for Qwen 3.6; the local `z-lab/Qwen3.6-27B-DFlash` sidecar was removed from disk on 2026-12-04 (the `Qwen3.6-27B-4bit` target remains; requesting `dflash` without the sidecar falls back to autoregressive decoding). Qwen 3.8 DFlash 2 (`incoai/Qwen3.8-27B-DFlash2`) exists upstream but is not loaded until the vMLX-gated follow-up in PLAN Phase 29; the local mlx-community / z-lab / arbora DFlash 2 drafter bundles were removed from disk on 2026-12-04. Persisted `speculativeBlockSize` (default `4`, max `16`) is the profile draft width; request `block_size` overrides it.
 
-Request draft fields override the persisted settings profile and mapping. Drafters outside the models root, incomplete model directories, non-text DFlash/DDTree drafters, missing MTP layers, and model-type mismatches are never passed to the runtime; the request safely uses autoregressive decoding and reports a fallback reason through runtime diagnostics.
+Request draft fields override the persisted settings profile and mapping. Explicit request-level `draft_strategy: "mtp"` stays eligible for `SessionCache` / `PreambleCache` KV reuse, while explicit `"dflash"` and `"ddtree"` requests route directly. Drafters outside the models root, incomplete model directories, non-text DFlash/DDTree drafters, missing MTP layers, and model-type mismatches are never passed to the runtime; the request safely uses autoregressive decoding and reports a fallback reason through runtime diagnostics.
 
 Decode-only throughput (median tok/s after TTFT) is measured with `Scripts/benchmark/run_decode_bench.sh`. That harness sends `temperature: 0` and optional `block_size` / `draft_strategy` on independent prompts; it is not the 3-turn session matrix.
 
@@ -544,6 +544,7 @@ Omitting `include_reasoning` or setting it to `false` returns the default OpenAI
   "localPrefillStepSize": null,
   "localWiredLimitMB": null,
   "localStreamMode": "scoped_new_stream",
+  "enablePromptLookup": false,
   "maxBodySizeBytes": 67108864,
   "runtimeProfile": "balanced",
   "speculativeDecodingProfile": "off",
@@ -634,6 +635,7 @@ Advanced local runtime override fields are optional. When unset or `null`, the s
 - `localPrefillStepSize`: Override the prefill chunk size used for long prompts.
 - `localWiredLimitMB`: Set the macOS wired memory limit in MB for local model serving. On macOS 26+, this uses the MLX `WiredMemoryManager` API to reserve wired memory at startup, eliminating the need for manual `sysctl` configuration. When unset or `null`, the server uses the default system wired memory limit.
 - `localStreamMode`: Local MLX stream mode. Values are `"scoped_new_stream"`, `"reused_task_local_stream"`, or `"thread_default_stream"`. The default is `"scoped_new_stream"`; alternate modes are exposed for benchmarking and diagnostics and do not change the production execution path until validated.
+- `enablePromptLookup`: Opt-in model-free prompt lookup speculative decoding (`PromptLookupConfiguration`, default `false`). Enabled only when explicitly set to `true`.
 - `maxBodySizeBytes`: Maximum accepted HTTP request body size in bytes. Default 67108864 (64 MiB); values below 1024 are clamped to 1024. Oversized requests receive `413 Payload Too Large`.
 - `runtimeProfile`: Local runtime profile. Values are `"fast"`, `"balanced"`, `"long_context"`, or `"agent"`. The default is `"balanced"`. Profile defaults are applied before the advanced local runtime override fields above, so explicit numeric overrides still win. For a documented agent workload preset (Qwen 3.8 MTP, prefix cache, wired limit), see `docs/agent-serving.md` and `config/agent-serving.example.json`.
 - `speculativeDecodingProfile`: Local speculative decoding profile. Values are `"off"`, `"auto"`, `"mtp"`, `"dflash"`, and `"ddtree"`; the safe default is `"off"`. `"auto"` prefers in-checkpoint MTP when the target declares and retains MTP heads, then a discovered MTP sidecar (`{stem}-MTP-bf16` before `{stem}-MTP-{target-quant}`), otherwise a validated DFlash/draft-model naming pair. Configured `draftModelPaths` still win.

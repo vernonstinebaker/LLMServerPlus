@@ -50,7 +50,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
         maxQueueWaitMs: Double? = nil,
         maxCarriedSessions: Int = 1,
         implicitSessionReuseFromUser: Bool = true,
-        implicitSessionReuseFromPrefix: Bool = false
+        implicitSessionReuseFromPrefix: Bool = false,
+        enablePromptLookup: Bool = false
     ) {
         self.discovery = discovery
         streamMode = localStreamMode
@@ -90,7 +91,8 @@ public final class MLXService: ModelService, @unchecked Sendable {
                 ),
                 maxCarriedSessions: maxCarriedSessions,
                 implicitSessionReuseFromUser: implicitSessionReuseFromUser,
-                implicitSessionReuseFromPrefix: implicitSessionReuseFromPrefix
+                implicitSessionReuseFromPrefix: implicitSessionReuseFromPrefix,
+                enablePromptLookup: enablePromptLookup
             )
             self.runtime = GenerationSessionManager(
                 generationBackend: backend,

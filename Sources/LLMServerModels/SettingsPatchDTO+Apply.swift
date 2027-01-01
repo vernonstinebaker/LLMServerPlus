@@ -32,6 +32,7 @@ public extension SettingsPatchDTO {
         try encodeOptional(localPrefillStepSize, into: &c, forKey: .localPrefillStepSize)
         try encodeOptional(localWiredLimitMB, into: &c, forKey: .localWiredLimitMB)
         try c.encodeIfPresent(localStreamMode, forKey: .localStreamMode)
+        try c.encodeIfPresent(enablePromptLookup, forKey: .enablePromptLookup)
         try c.encodeIfPresent(runtimeProfile, forKey: .runtimeProfile)
         try c.encodeIfPresent(speculativeDecodingProfile, forKey: .speculativeDecodingProfile)
         try c.encodeIfPresent(speculativeBlockSize, forKey: .speculativeBlockSize)
@@ -82,6 +83,7 @@ public extension SettingsPatchDTO {
             localPrefillStepSize: localPrefillStepSize,
             localWiredLimitMB: localWiredLimitMB,
             localStreamMode: localStreamMode,
+            enablePromptLookup: enablePromptLookup,
             runtimeProfile: runtimeProfile,
             speculativeDecodingProfile: speculativeDecodingProfile,
             speculativeBlockSize: speculativeBlockSize,

@@ -253,6 +253,19 @@ exits and quarry policy are at the end of this section.
       directly.
     - `ModelDiscovery+Validation.swift` synced 20 unique model types (`+12`
       LLM, `+9` VLM, `+3` embedder) with the pinned registries.
+  - **Phase 62 note (2027-01-01, fork `0508ea0c`):**
+    - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** bumped `8382da0` →
+      **`0508ea0c`** (`0508ea0c95ef716f9ff169c2a4c399eb994cc9d3`): adds
+      `1197c36e` (cherry-pick of upstream PR branch
+      `upstream-pr/mtp-prefill-checkpoints` `50205335`, capturing prefill
+      checkpoints in `MTPSpeculativeTokenIterator` / `ChatSession`) and
+      `0508ea0c` (`BatchEngine` single-slot prefill forwarding, fused
+      sample+eval, and 16-step yield cadence). Upstream base stays `0566fdf7`;
+      `mlx-swift` stays `0.33.1` and `swift-jinja` `3.4.0`. Rollback pair:
+      `8382da0` + `mlx-swift` `0.33.1`.
+    - Explicit request-level `draft_strategy: "mtp"` now uses `SessionCache` /
+      `PreambleCache` (`routesExplicitDraftDirectly`); `enablePromptLookup` is
+      exposed as an opt-in setting (default `false`).
   - **Phase 61 Wave 4 note (2026-12-31):**
     - `swift-nio` bumped `2.104.0` → `2.106.1` (`ba59188d`); `mlx-swift`,
       `mlx-swift-lm` (`8382da0`), `swift-sdk` (`1.0.0`), and `swift-jinja`

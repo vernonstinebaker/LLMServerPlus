@@ -58,6 +58,7 @@ public extension ServerConfig {
             forKey: .enableCompiledBatchDecodeMultiSlot
         ) ?? enableCompiledBatchDecodeMultiSlot
         runtimeProfile = try c.decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile) ?? runtimeProfile
+        enablePromptLookup = try c.decodeIfPresent(Bool.self, forKey: .enablePromptLookup) ?? enablePromptLookup
         speculativeDecodingProfile = try c
             .decodeIfPresent(SpeculativeDecodingProfile.self, forKey: .speculativeDecodingProfile)
             ?? speculativeDecodingProfile
@@ -218,6 +219,7 @@ public extension ServerConfig {
         localStreamMode: MLXStreamMode? = nil,
         maxBodySizeBytes: Int? = nil,
         enableCompiledBatchDecodeMultiSlot: Bool? = nil,
+        enablePromptLookup: Bool? = nil,
         runtimeProfile: RuntimeProfile? = nil,
         speculativeDecodingProfile: SpeculativeDecodingProfile? = nil,
         speculativeBlockSize: Int? = nil,
@@ -263,6 +265,7 @@ public extension ServerConfig {
         updated.maxBodySizeBytes = maxBodySizeBytes ?? updated.maxBodySizeBytes
         updated.enableCompiledBatchDecodeMultiSlot = enableCompiledBatchDecodeMultiSlot
             ?? updated.enableCompiledBatchDecodeMultiSlot
+        updated.enablePromptLookup = enablePromptLookup ?? updated.enablePromptLookup
         updated.runtimeProfile = runtimeProfile ?? updated.runtimeProfile
         updated.speculativeDecodingProfile = speculativeDecodingProfile ?? updated.speculativeDecodingProfile
         updated.speculativeBlockSize = speculativeBlockSize ?? updated.speculativeBlockSize

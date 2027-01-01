@@ -30,6 +30,7 @@ public struct SettingsPatchDTO: Codable {
     public var localPrefillStepSize: Int??
     public var localWiredLimitMB: Int??
     public var localStreamMode: MLXStreamMode?
+    public var enablePromptLookup: Bool?
     public var runtimeProfile: RuntimeProfile?
     public var speculativeDecodingProfile: SpeculativeDecodingProfile?
     public var speculativeBlockSize: Int?
@@ -47,7 +48,7 @@ public struct SettingsPatchDTO: Codable {
              implicitSessionReuseFromUser, implicitSessionReuseFromPrefix, maxCarriedSessions,
              enableDiskCache, diskCacheDirectory, diskCacheMaxGB, kvCachePolicy,
              localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize,
-             localPrefillStepSize, localWiredLimitMB, localStreamMode, runtimeProfile,
+             localPrefillStepSize, localWiredLimitMB, localStreamMode, enablePromptLookup, runtimeProfile,
              speculativeDecodingProfile, speculativeBlockSize, maxPromptTokens, maxQueueWaitMs,
              draftModelPaths, distributedInference
     }
@@ -91,6 +92,7 @@ public struct SettingsPatchDTO: Codable {
         localPrefillStepSize = try Self.decodeOptional(Int.self, c, key: .localPrefillStepSize)
         localWiredLimitMB = try Self.decodeOptional(Int.self, c, key: .localWiredLimitMB)
         localStreamMode = try c.decodeIfPresent(MLXStreamMode.self, forKey: .localStreamMode)
+        enablePromptLookup = try c.decodeIfPresent(Bool.self, forKey: .enablePromptLookup)
         runtimeProfile = try c.decodeIfPresent(RuntimeProfile.self, forKey: .runtimeProfile)
         speculativeDecodingProfile = try c.decodeIfPresent(
             SpeculativeDecodingProfile.self,

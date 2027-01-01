@@ -116,4 +116,28 @@ struct PreambleRoutingTests {
         #expect(SessionCache.resolveStartOutcome(didDiverge: false, hasForkedSession: true) == "preamble-reuse")
         #expect(SessionCache.resolveStartOutcome(didDiverge: false, hasForkedSession: false) == "new")
     }
+
+    @Test("explicit request-level MTP stays eligible for SessionCache/PreambleCache while other drafts go direct")
+    func explicitDraftDirectRouting() {
+        #expect(!MLXGenerationBackend.routesExplicitDraftDirectly(
+            .init(temperature: 0, maxTokens: 64, draftStrategy: nil, draftStrategyFromProfile: false)
+        ))
+        #expect(!MLXGenerationBackend.routesExplicitDraftDirectly(
+            .init(temperature: 0, maxTokens: 64, draftStrategy: .mtp(blockSize: 4), draftStrategyFromProfile: false)
+        ))
+        #expect(!MLXGenerationBackend.routesExplicitDraftDirectly(
+            .init(temperature: 0, maxTokens: 64, draftStrategy: .dflash(blockSize: 4), draftStrategyFromProfile: true)
+        ))
+        #expect(MLXGenerationBackend.routesExplicitDraftDirectly(
+            .init(temperature: 0, maxTokens: 64, draftStrategy: .dflash(blockSize: 4), draftStrategyFromProfile: false)
+        ))
+        #expect(MLXGenerationBackend.routesExplicitDraftDirectly(
+            .init(
+                temperature: 0,
+                maxTokens: 64,
+                draftStrategy: .ddtree(branchingBudget: 16, blockSize: 4),
+                draftStrategyFromProfile: false
+            )
+        ))
+    }
 }

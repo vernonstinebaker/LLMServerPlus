@@ -43,6 +43,7 @@ public struct ServerConfig: Codable, Sendable, Equatable {
     public var localStreamMode: MLXStreamMode
     public var maxBodySizeBytes: Int
     public var enableCompiledBatchDecodeMultiSlot: Bool
+    public var enablePromptLookup: Bool
     public var runtimeProfile: RuntimeProfile
     public var speculativeDecodingProfile: SpeculativeDecodingProfile
     public var speculativeBlockSize: Int
@@ -66,7 +67,7 @@ public struct ServerConfig: Codable, Sendable, Equatable {
         case enableDiskCache, diskCacheDirectory, diskCacheMaxGB, kvCachePolicy
         case localTopP, localKVBits, localKVGroupSize, localQuantizedKVStart, localMaxKVSize
         case localPrefillStepSize, localWiredLimitMB, localStreamMode, maxBodySizeBytes
-        case enableCompiledBatchDecodeMultiSlot, runtimeProfile, speculativeDecodingProfile
+        case enableCompiledBatchDecodeMultiSlot, enablePromptLookup, runtimeProfile, speculativeDecodingProfile
         case speculativeBlockSize, draftModelPaths, maxPromptTokens, maxQueueWaitMs
         case distributedInference = "distributed_inference"
     }
@@ -106,6 +107,7 @@ public struct ServerConfig: Codable, Sendable, Equatable {
         localStreamMode: MLXStreamMode = .scopedNewStream,
         maxBodySizeBytes: Int = 67_108_864,
         enableCompiledBatchDecodeMultiSlot: Bool = false,
+        enablePromptLookup: Bool = false,
         runtimeProfile: RuntimeProfile = .balanced,
         speculativeDecodingProfile: SpeculativeDecodingProfile = .off,
         speculativeBlockSize: Int = SpeculativeDecodingLimits.defaultBlockSize,
@@ -148,6 +150,7 @@ public struct ServerConfig: Codable, Sendable, Equatable {
         self.localStreamMode = localStreamMode
         self.maxBodySizeBytes = maxBodySizeBytes
         self.enableCompiledBatchDecodeMultiSlot = enableCompiledBatchDecodeMultiSlot
+        self.enablePromptLookup = enablePromptLookup
         self.runtimeProfile = runtimeProfile
         self.speculativeDecodingProfile = speculativeDecodingProfile
         self.speculativeBlockSize = speculativeBlockSize

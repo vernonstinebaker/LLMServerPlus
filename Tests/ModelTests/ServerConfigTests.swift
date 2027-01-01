@@ -90,6 +90,31 @@ struct ServerConfigTests {
         #expect(!plainDecoded.enableCompiledBatchDecodeMultiSlot, "absent key must decode to false")
     }
 
+    @Test("enablePromptLookup defaults to false and round-trips through ServerConfig and Settings DTOs")
+    func enablePromptLookupFlag() throws {
+        let config = ServerConfig(modelsDirectory: "/tmp/models")
+        #expect(!config.enablePromptLookup)
+
+        let optedIn = config.with(enablePromptLookup: true)
+        #expect(optedIn.enablePromptLookup)
+        #expect(!config.enablePromptLookup)
+
+        let data = try JSONCoding.encode(optedIn)
+        let decoded = try JSONCoding.decode(ServerConfig.self, from: data)
+        #expect(decoded.enablePromptLookup)
+
+        let dto = SettingsDTO(from: optedIn)
+        #expect(dto.enablePromptLookup)
+        #expect(dto.apply(to: config).enablePromptLookup)
+
+        var patch = SettingsPatchDTO()
+        patch.enablePromptLookup = true
+        let patchData = try JSONCoding.encode(patch)
+        let decodedPatch = try JSONCoding.decode(SettingsPatchDTO.self, from: patchData)
+        #expect(decodedPatch.enablePromptLookup == true)
+        #expect(decodedPatch.apply(to: config).enablePromptLookup)
+    }
+
     @Test("Config Codable round-trip")
     func codableRoundTrip() throws {
         let config = ServerConfig(

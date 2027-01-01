@@ -253,19 +253,23 @@ exits and quarry policy are at the end of this section.
       directly.
     - `ModelDiscovery+Validation.swift` synced 20 unique model types (`+12`
       LLM, `+9` VLM, `+3` embedder) with the pinned registries.
-  - **Phase 62 note (2027-01-01, fork `d11a01b1`):**
+  - **Phase 62 note (2027-01-01, fork `e2303977`):**
     - vMLX lane **`llmserverplus/mlx-swift-0.33.1`** bumped `8382da0` →
-      **`d11a01b1`** (`d11a01b17d1c68dfe1e472b60e15eb2fd984feb5`): adds
-      `1197c36e` (cherry-pick of `50205335`), `0508ea0c` (`BatchEngine`
-      single-slot prefill forwarding, fused sample+eval, and 16-step yield
-      cadence), and `d11a01b1` (cherry-picked as `6ca16cc9` onto
-      `upstream-pr/mtp-prefill-checkpoints`, fixing 2D VLM input rank
-      expansion in `MTPSpeculativeTokenIterator`). Upstream base stays
+      **`e2303977`** (`e230397787d82600e814ad1a4694831335eb02e2`): keeps
+      `1197c36e` (cherry-pick of `50205335`) and `d11a01b1` (cherry-picked as
+      `6ca16cc9` onto `upstream-pr/mtp-prefill-checkpoints`, fixing 2D VLM
+      input rank expansion in `MTPSpeculativeTokenIterator`). `0508ea0c`
+      (`BatchEngine` single-slot patch) was reverted in `e2303977` after
+      same-window A/B showed no measurable speedup. Upstream base stays
       `0566fdf7`; `mlx-swift` stays `0.33.1` and `swift-jinja` `3.4.0`.
       Rollback pair: `8382da0` + `mlx-swift` `0.33.1`.
-    - Explicit request-level `draft_strategy: "mtp"` now uses `SessionCache` /
-      `PreambleCache` (`routesExplicitDraftDirectly`); `enablePromptLookup` is
-      exposed as an opt-in setting (default `false`).
+    - Explicit request-level `draft_strategy: "mtp"` stays eligible for
+      `SessionCache` / `PreambleCache` (`routesExplicitDraftDirectly`), and
+      `streamPreambleSessionEvents` gates hit telemetry on
+      `cachedPromptTokenCount > 0` (`effectivePreambleReuse`) because
+      `ChatSession.swift:1895-1903` rebuilds stateful/resumable MTP when
+      `PromptCacheSnapshot` lacks `MTPDrafterContinuation`.
+      `enablePromptLookup` is exposed as an opt-in setting (default `false`).
   - **Phase 61 Wave 4 note (2026-12-31):**
     - `swift-nio` bumped `2.104.0` → `2.106.1` (`ba59188d`); `mlx-swift`,
       `mlx-swift-lm` (`8382da0`), `swift-sdk` (`1.0.0`), and `swift-jinja`

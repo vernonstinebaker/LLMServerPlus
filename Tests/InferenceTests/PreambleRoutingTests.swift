@@ -140,4 +140,12 @@ struct PreambleRoutingTests {
             )
         ))
     }
+
+    @Test("preamble reuse telemetry requires both a fork hit and cached prompt tokens")
+    func preambleReuseTelemetryRequiresCachedTokens() {
+        #expect(MLXGenerationBackend.effectivePreambleReuse(wasForkHit: true, cachedPromptTokens: 1024))
+        #expect(!MLXGenerationBackend.effectivePreambleReuse(wasForkHit: true, cachedPromptTokens: 0))
+        #expect(!MLXGenerationBackend.effectivePreambleReuse(wasForkHit: false, cachedPromptTokens: 1024))
+        #expect(!MLXGenerationBackend.effectivePreambleReuse(wasForkHit: false, cachedPromptTokens: 0))
+    }
 }

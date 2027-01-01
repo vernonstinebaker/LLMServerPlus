@@ -147,6 +147,10 @@ extension MLXGenerationBackend {
         return output
     }
 
+    static func effectivePreambleReuse(wasForkHit: Bool, cachedPromptTokens: Int) -> Bool {
+        wasForkHit && cachedPromptTokens > 0
+    }
+
     func streamPreambleSessionEvents(
         _ stream: AsyncThrowingStream<Generation, Error>,
         session: SendableChatSession,
@@ -157,10 +161,14 @@ extension MLXGenerationBackend {
         let (output, continuation) = AsyncThrowingStream<ModelRuntimeEvent, Error>.makeStream()
         let forwardTask = Task {
             var sawInfo = false
+            var cachedPromptTokens = 0
             var consumerTerminated = false
             do {
                 outer: for try await event in stream {
-                    if case .info = event { sawInfo = true }
+                    if case let .info(info) = event {
+                        sawInfo = true
+                        cachedPromptTokens = info.cachedPromptTokenCount
+                    }
                     for mapped in Self.runtimeEvents(from: event) {
                         if case .terminated = continuation.yield(mapped) {
                             consumerTerminated = true
@@ -170,7 +178,12 @@ extension MLXGenerationBackend {
                 }
                 if sawInfo, !Task.isCancelled, !consumerTerminated {
                     await preambleCache.record(from: session, request: anchorRequest)
-                    prefixCacheTracker.recordCarriedOutcome(reused: wasHit)
+                    prefixCacheTracker.recordCarriedOutcome(
+                        reused: Self.effectivePreambleReuse(
+                            wasForkHit: wasHit,
+                            cachedPromptTokens: cachedPromptTokens
+                        )
+                    )
                 }
                 await session.value.clear()
                 await directGenerationGate.release(token: gateToken)

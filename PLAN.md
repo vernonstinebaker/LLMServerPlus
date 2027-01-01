@@ -9036,24 +9036,32 @@ Initiated 2026-12-31 after verifying upstream status (ZCode session `sess_e1a1e9
 - **Telemetry fix:** Restored `attachCacheCommit` (`prefixCacheTracker.commit(...)`, without `CacheCoordinator`) accidentally removed in `790a9e4`.
 - **Release & baseline tag:** Deployed Developer ID–signed `2027-01-01` (`c2cbf8d`) to `/Applications/LLMServerPlusUI.app` (no backup per user request). Annotated tag **`v2027-01-01`** on `c2cbf8d` pushed to both `origin` (`orangepi`) and `github` (`vernonstinebaker/LLMServerPlus`).
 
-## Phase 62: Upstream MTP Checkpoints, BatchEngine Single-Slot & Prompt Lookup (CPU gates complete; live benchmarks pending)
+## Phase 62: Upstream MTP Checkpoints, BatchEngine Single-Slot & Prompt Lookup (benchmarked; deploy decision pending)
 
 Baseline tag: **`v2027-01-01`** (`c2cbf8d`, currently deployed on port `5801`).
 
-- **Upstream-ready PR branch (`vernonstinebaker/mlx-swift-lm`, `upstream-pr/mtp-prefill-checkpoints` at `50205335`):**
-  - Based on `lmupstream/main` `e1862000` (3 files, `+253/−29`).
-  - `MTPSpeculativeTokenIterator`: added `package private(set) var prefillCheckpoints: [PrefillCheckpoint] = []`, `checkpointsAt` / `checkpointsBeforeRemainder` on `package init(...)` (leaving `public init(...)` unchanged), balanced-chunk checkpoint capture for both stateless and full-prompt-hidden stateful/resumable drafters, and `persistentTargetState(from: mainState)`.
+- **Upstream-ready PR branch (`vernonstinebaker/mlx-swift-lm`, `upstream-pr/mtp-prefill-checkpoints` at `6ca16cc9`):**
+  - Based on `lmupstream/main` `e1862000`: `50205335` (3 files, `+253/−29`) + `6ca16cc9` (2 files, `+96/−6`, fixing 2D VLM input rank expansion in `MTPSpeculativeTokenIterator`).
+  - `MTPSpeculativeTokenIterator`: added `package private(set) var prefillCheckpoints: [PrefillCheckpoint] = []`, `checkpointsAt` / `checkpointsBeforeRemainder` on `package init(...)` (leaving `public init(...)` unchanged), balanced-chunk checkpoint capture for both stateless and full-prompt-hidden stateful/resumable drafters, routed `needsFullPromptHidden` segments through `mainModel.prepare` with a `.ndim == 1` guard (and guarded `case .tokens` bonus forward at line 454), and stored `persistentTargetState(from: mainState)`.
   - `ChatSession`: extracted `recordPrefillCheckpoints(_:)` and wired `MTPSpeculativeTokenIterator` checkpoint capture so cold-start MTP turns populate `conversation.checkpoints.preamble`.
-  - `MTPSpeculativeTokenIteratorTests`: added 4 tests covering requested positions, empty/non-balanced skip, stateful hidden concatenation, and greedy-only passthrough.
-  - Verified with `xcodebuild test -scheme mlx-swift-lm-Package` (XCTest 1,359 passed / 11 skipped / 0 failures; Swift Testing 2,193 in 208 suites + 84 + 206 + 8 passed, 0 unexpected failures) and `./scripts/verify-docs.sh` (all doc builds passed). PR intentionally not opened per `mlx-swift-lm/AGENTS.md`.
-- **Fork pin advance (`llmserverplus/mlx-swift-0.33.1`, `8382da0` → `0508ea0c`):**
+  - `MTPSpeculativeTokenIteratorTests`: added 5 tests including `testMTPIteratorRecordsCheckpointsWithBatched2DInputAndStatefulDrafter`.
+  - Verified with `xcodebuild test -scheme mlx-swift-lm-Package` (2,218/2,219 pre-fix; targeted 2D regression test 1/1 in 0.041s post-fix) and `./scripts/verify-docs.sh` (all doc builds passed). PR intentionally not opened per `mlx-swift-lm/AGENTS.md`.
+- **Fork pin advance (`llmserverplus/mlx-swift-0.33.1`, `8382da0` → `d11a01b1`):**
   - `1197c36e`: cherry-pick of `50205335` (keeps fork lane at upstream `0566fdf7`, excluding `#973` LoRA training).
-  - `0508ea0c`: `BatchEngine` single-slot optimizations — forward `prefill: slot.parameters.prefill`, compute `slot.sample(...)` before `MLX.eval` on prefill and decode (`decodeStateful` / `decodeCompiled`) to fuse forward + sampling into one eval sync, and yield in `schedulingLoop()` only when `!waitQueue.isEmpty || stepsSinceYield >= 16`. Added 2 XCTest tests in `BatchEngineTests` (2/2 passed).
+  - `0508ea0c`: `BatchEngine` single-slot optimizations — forward `prefill: slot.parameters.prefill`, compute `slot.sample(...)` before `MLX.eval` on prefill and decode (`decodeStateful` / `decodeCompiled`), and yield in `schedulingLoop()` only when `!waitQueue.isEmpty || stepsSinceYield >= 16`. Added 2 XCTest tests in `BatchEngineTests` (2/2 passed).
+  - `d11a01b1`: cherry-picked as `6ca16cc9` onto PR branch; fixes `[reshape] Cannot reshape array of size 0 into shape (1,1,48,128)` `SIGTRAP` caught on `Qwen3.8-27B-4bit + MTP` (`llmserverplus-2027-01-01-104903.ips`).
   - Rollback pair: `8382da0` + `mlx-swift` `0.33.1`.
-- **App-side wiring (`LLMServerPlus`, `main`):**
-  - Bumped `Package.swift` / `Package.resolved` to `0508ea0c95ef716f9ff169c2a4c399eb994cc9d3`.
+- **App-side wiring (`LLMServerPlus`, `main` `9f1b0dd` → `d29f054`):**
+  - Pinned `Package.swift` / `Package.resolved` to `d11a01b17d1c68dfe1e472b60e15eb2fd984feb5`.
   - Added `MLXGenerationBackend.routesExplicitDraftDirectly(_:)` so explicit request-level `draft_strategy: "mtp"` routes through `SessionCache` / `PreambleCache` while `.dflash`, `.ddtree`, and `.dflash2` stay direct.
-  - Added opt-in `enablePromptLookup: Bool = false` across `ServerConfig`, `SettingsDTO`, `SettingsPatchDTO`, `RuntimeConfig.makeParameters`, `MLXGenerationBackend`, `MLXService`, and `ProviderFactory`.
-  - Added unit tests in `ServerConfigTests.enablePromptLookupFlag`, `PreambleRoutingTests.explicitDraftDirectRouting`, and `VMLXBatchingTests`.
-- **Pending user approval (do not interrupt production `5801`):** pause `5801` to run `Scripts/xcode-mlx.sh test` and uncontended A/B benchmarks covering `BatchEngine` single-slot, explicit MTP + cold-start preamble checkpoints, `enablePromptLookup`, and `localKVBits`.
+  - Added opt-in `enablePromptLookup: Bool = false` across `ServerConfig`, `SettingsDTO` (`SettingsDTO+Apply.swift`), `SettingsPatchDTO`, `RuntimeConfig.makeParameters`, `MLXGenerationBackend`, `MLXService`, and `ProviderFactory`.
+- **Live gate & benchmarks (2027-01-01, `docs/benchmark-matrix.md`):**
+  - `Scripts/xcode-mlx.sh test`: `InferenceTests` 402/402, `LiveInferenceIntegrationTests` 13/13 (zero crashes).
+  - `Qwen3.8 + MTP` crash fixed (3/3 turns OK, zero new `.ips`; count stayed at 26).
+  - Same-window A/B (`d29f054` vs `c2cbf8d`): parity within ±1–2% on 4 local models (`Qwen4` 68.3 vs 69.4, `Qwen3.8` 11.3 vs 11.0, `Qwen3.6-35B` 67.0 vs 66.8, `Bonsai-2-9B` 61.6 vs 62.0 tok/s); `Qwen3.8 + MTP` 14.2 tok/s / 84.6s (`prefix hits=2/4`) vs 15.0 tok/s / 83.3s (`prefix hits=0/1`).
+  - `enablePromptLookup`: keep opt-in (`false` default; mixed −3.5% / +6.8% on Qwen4, flat/slower on Qwen3.8).
+  - `localKVBits`: `int8` −5.2% total / +3.6% decode vs `fp16` on Qwen3.8 (4,830 prompt tok).
+  - Cold-start explicit MTP probe: `speculativeActive: true`, `prefixCacheHits` incremented (1/4 Session B, 3/8 Stateless B), though `cached_tokens` stayed `0` and TTFT stayed ~21–22s (follow-up needed if fast cold-start MTP preamble reuse is desired).
+  - LocalFrontier Suites 1–3 (`Qwen4`): A 48/48, B 7/8, C 4/6, D 2/2 (10.60×/15.73×), E 3/3 (4.58s), F 7/8 (+2), G 21/21 (+2, avg 2.60s), E debug 2/3, H 25/27 (warm 1.77s), 0 leaks / 0 errors.
+  - Production `5801` restored cleanly on `2027-01-01` / `c2cbf8d`; awaiting user decision on deploying `d29f054`.
 

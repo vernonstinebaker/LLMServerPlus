@@ -4,6 +4,83 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2027-01-01 — Phase 62 benchmarks (`d29f054` vs `c2cbf8d`)
+
+Uncontended runs on isolated port `5802` against Developer ID–signed Release
+`2027-01-01` / `d29f054` (fork `llmserverplus/mlx-swift-0.33.1` at **`d11a01b1`**,
+containing `1197c36e` MTP checkpoints, `0508ea0c` `BatchEngine` single-slot
+optimizations, and `d11a01b1` 2D VLM input rank fix; `upstream-pr/mtp-prefill-checkpoints`
+updated to **`6ca16cc9`**).
+
+> Mid-run crash caught & fixed: `9f1b0dd` (`0508ea0c`) trapped on
+> `Qwen3.8-27B-4bit + MTP` Turn 1 (`llmserverplus-2027-01-01-104903.ips`,
+> `.ips` count 25 → 26: `[reshape] Cannot reshape array of size 0 into shape
+> (1,1,48,128)`). Symbolicated to `MTPSpeculativeTokenIterator.prefillToCheckpoints`
+> expanding `MLXVLM.Qwen35`'s already-2D `[1, T]` input via `[text: .newAxis]`.
+> Fixed in `d11a01b1` / `6ca16cc9` (verified with `RankCheckingMainModel` test
+> and live `Qwen3.8 + MTP` run); zero new crashes afterward (`.ips` stayed at 26).
+
+### Same-Window A/B (`d29f054` vs installed `c2cbf8d`, 4 models + MTP)
+
+Back-to-back on port `5802` under identical host load (`WindowServer` ~49%,
+`WebKit.GPU` ~44%, accounting for the uniform ~15–20% shift below the
+midnight `cc47776` run). Artifacts: `results/2027-01-01-ab-d29f054-4model-c1-c1`,
+`results/2027-01-01-ab-c2cbf8d-4model-c1-c1`,
+`results/2027-01-01-phase62-mtp-agent-c1-c1`,
+`results/2027-01-01-ab-c2cbf8d-mtp-agent-c1-c1`.
+
+| Model | `c2cbf8d` (`8382da0`) | `d29f054` (`d11a01b1`) | Delta |
+| --- | ---: | ---: | ---: |
+| `mlx-community/Qwen4-35B-A3B-4bit` | 69.4 tok/s (30.4s) | 68.3 tok/s (30.2s) | −1.6% (wall −0.7%) |
+| `mlx-community/Qwen3.8-27B-4bit` | 11.0 tok/s (93.9s) | 11.3 tok/s (122.3s) | +2.7% (cold turn 1 spike) |
+| `mlx-community/Qwen3.6-35B-A3B-4bit` | 66.8 tok/s (27.3s) | 67.0 tok/s (27.5s) | +0.3% |
+| `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` | 62.0 tok/s (23.4s) | 61.6 tok/s (23.7s) | −0.6% |
+| `Qwen3.8-27B-4bit + MTP` (`large-system`) | 15.0 tok/s (83.3s) | 14.2 tok/s (84.6s) | −5.3% (wall +1.6%) |
+
+Cache delta on `Qwen3.8 + MTP`: `c2cbf8d` `prefix hits=0/1 (0.0%)` vs
+`d29f054` `prefix hits=2/4 (50.0%)` (both `session hits=2/3 (66.7%)`).
+
+### Initial 10-Model Matrix (`9f1b0dd`, `results/2027-01-01-9f1b0dd-local-10model-c1-c1`)
+
+30/30 turns OK (non-MTP), recorded under the same daytime `WindowServer`/`WebKit.GPU` load:
+`Muse-Glimmer` 8.9 tok/s (119.2s), `GLM-4.7-Flash` 40.6 (45.6s),
+`Inkling-2-Mini` 38.5 (39.1s), `Nemotron-3.5` 59.6 (27.4s),
+`Qwen3.6-27B` 10.7 (103.9s), `Qwen3.6-35B-A3B` 66.3 (29.0s),
+`Qwen3.8-27B` 11.1 (98.3s), `Qwen4-35B-A3B` 68.1 (35.8s),
+`Bonsai-2-9B` 61.6 (23.9s), `Bonsai-2.5-27B` 20.3 (61.3s).
+
+### Targeted Feature Probes (`d29f054`)
+
+- **Cold-start explicit MTP (`draft_strategy: "mtp"`, `draft_model: Qwen3.8-27B-MTP-4bit`, 1,709–1,710 prompt tok):**
+  - `speculativeActive: true`, `speculativeFallbackReason: null`.
+  - Session A (`mtp-cold-a`): `ttft=27098.0ms`, `cached_tokens=0`, `prefixCacheHits=0/2`.
+  - Session B (`mtp-cold-b`): `ttft=21265.5ms`, `cached_tokens=0`, `prefixCacheHits=1/4` (`hits=1`).
+  - Stateless A: `ttft=23620.3ms`, `cached_tokens=0`, `prefixCacheHits=1/6`.
+  - Stateless B: `ttft=21943.5ms`, `cached_tokens=0`, `prefixCacheHits=3/8` (`hits=3`).
+  - Note: `prefixCacheHits` incremented, but `usage.prompt_tokens_details.cached_tokens` stayed `0` and TTFT remained ~21–22s on Session B / Stateless B (no fast preamble reuse yet on `MLXVLM.Qwen35` with explicit MTP).
+- **`enablePromptLookup` A/B (`false` vs `true`):**
+  - `Qwen3.8-27B-4bit`: `code_edit` 32.30s (12.39 tok/s) → 32.41s (12.26); `standard` 27.66s (12.43) → 29.04s (11.82).
+  - `Qwen4-35B-A3B-4bit`: `code_edit` 5.00s → 4.83s (−3.5%); `standard` 4.38s → 4.68s (+6.8%).
+  - Verdict: keep `enablePromptLookup` opt-in (`false` default).
+- **`localKVBits` A/B (`Qwen3.8-27B-4bit`, 4,830 prompt tok, 256 out):**
+  - `fp16` (`kvCachePolicy: "disabled"`): `ttft=59470.5ms`, `total=81103.2ms`, `11.83 tok/s`.
+  - `int8` (`localKVBits: 8`): `ttft=56032.1ms`, `total=76910.0ms`, `12.26 tok/s` (−5.2% total, +3.6% decode).
+  - `int4` (`localKVBits: 4`): `ttft=56372.3ms`, `total=77288.6ms`, `12.24 tok/s` (−4.7% total, +3.5% decode).
+
+### LocalFrontier Suites 1, 2 & 3 (`d29f054`, `mlx-community/Qwen4-35B-A3B-4bit`)
+
+| Suite / Battery | `cc47776` | `d29f054` | Notes |
+| --- | ---: | ---: | --- |
+| **A (48 MC tools)** | 48/48 (warm 1.10s) | **48/48 (warm 1.34s)** | 0 leaks, 0 errors |
+| **B (SSE stream)** | 8/8 | **7/8** | `sse_neg_coords` called `inventory({})`; 0 leaks, 0 errors |
+| **C (Run #81 replays)** | 4/6 | **4/6** | Same 2 misses (`r81_inventory_no_halluc`, `r81_claim_and_wall`) |
+| **D (Prefix cache)** | 2/2 (5.78× / 12.12×) | **2/2 (10.60× / 15.73×)** | `~4k`: 8.90s→0.84s; `~8k`: 14.05s→0.89s |
+| **E (FIFO queue)** | 3/3 (3.71s) | **3/3 (4.58s)** | `busy_errors=0`, 0 errors |
+| **F (Modes & 400s)** | 5/8 | **7/8 (88%)** | +2 over `cc47776`; all 4 `400`s pass (`tc_none_no_call` missed) |
+| **G (20 MCP schemas)** | 19/21 (avg 2.75s) | **21/21 (100.0%, avg 2.60s)** | +2 over `cc47776`; 0 leaks, 0 errors |
+| **E debug (3 concurrent)** | 3/3 (3.96s) | **2/3 (5.04s)** | `c1_sleep` hit `c=128` (`fin=length`) |
+| **H (25 new MCP schemas)** | 25/27 (warm 1.50s) | **25/27 (warm 1.77s)** | Same 2 misses; 0 leaks, 0 errors |
+
 ## 2027-01-01 — Phase 61 full benchmark (`cc47776`)
 
 Uncontended runs on isolated port `5802` against Developer ID–signed Release

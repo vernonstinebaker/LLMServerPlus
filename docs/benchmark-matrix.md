@@ -4,6 +4,40 @@ This is the authoritative benchmark target list for LLMServerPlus. Run the
 local and remote suites sequentially against an isolated server. Store the
 resulting JSON and CSV artifacts with the benchmark date in `results/`.
 
+## 2027-01-02 — Prometheus `/metrics` & enriched `/health` release (`b203d8b`)
+
+Uncontended run on isolated port `5802` against Developer ID–signed,
+notarized Release `2027-01-02` / `b203d8b` (`LLMServerPlusUI-2027-01-02.dmg`,
+`--max-concurrent-slots 1 --max-queue-depth 10 --wired-limit 32768`;
+production `5801` stopped; **zero crashes** — `llmserverplus-*.ips` count
+unchanged at `26`).
+
+Artifacts: `results/2027-01-02-metrics-release-4model-c1-c1-c1`.
+
+| Model | Turn 1 / 2 / 3 Decode (tok/s) | P50 Decode | Mean TTFT | P50 TTFT | Wall |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `mlx-community/Qwen4-35B-A3B-4bit` | 28.0 / 69.8 / 70.6 | **69.8 tok/s** | 2,283 ms | 946 ms | 32.0 s |
+| `mlx-community/Qwen3.6-35B-A3B-4bit` | 41.4 / 64.1 / 65.8 | **64.1 tok/s** | 2,128 ms | 627 ms | 28.8 s |
+| `prism-ml/Ternary-Bonsai-2-9B-mlx-2bit` | 59.8 / 56.9 / 55.7 | **56.9 tok/s** | 1,081 ms | 1,203 ms | 24.9 s |
+| `mlx-community/Inkling-2-Mini-4bit` | 40.6 / 40.1 / 39.4 | **40.1 tok/s** | 2,106 ms | 1,198 ms | 34.7 s |
+
+All 4/4 models passed (12/12 turns OK, 0 errors, 0 cancellations). Harness
+cache delta matched `/metrics` exactly: `prefix hits=8/16 (50.0%)`,
+`session hits=8/12 (66.7%)`, `invalidations=2`.
+
+Post-benchmark live probe verified:
+- `GET /health` returned `version: "2027-01-02"`, `uptime_seconds: 121.5`,
+  `loaded_models: ["mlx-community/Inkling-2-Mini-4bit", "prism-ml/Ternary-Bonsai-2-9B-mlx-2bit"]`,
+  and slot/queue capacities (`active_slots: 0`, `slot_capacity: 1`, `queue_depth: 0`, `queue_capacity: 10`).
+- `GET /metrics` returned `200 OK` with `Content-Type: text/plain; version=0.0.4; charset=utf-8`,
+  per-model `prompt_tokens_total` (`promptIncludesCached: true`), `prompt_tokens_cached_total`,
+  `generation_tokens_total` (`900` each), `requests_total{status="ok"}` (`3` each),
+  `time_to_first_token_seconds_count 12` (`sum 32.15s`),
+  `time_per_output_token_seconds_count 12` (`sum 0.215s`),
+  `last_decode_tokens_per_second` (`39.27 tok/s` for Inkling-2-Mini),
+  `mlx_active_bytes` (`19.66 GB`), `mlx_peak_bytes` (`32.16 GB`),
+  `resident_weights_bytes` (`20.77 GB`), and `applied_wired_limit_bytes` (`34.36 GB`).
+
 ## 2027-01-01 — Phase 62 benchmarks (`d29f054` vs `c2cbf8d`)
 
 Uncontended runs on isolated port `5802` against Developer ID–signed Release

@@ -91,6 +91,10 @@ public actor GenerationSessionManager: GenerationSessionManaging {
     public func prefixCacheStats() async -> PrefixCacheStats {
         await generationBackend.prefixCacheStats()
     }
+
+    public func residentModelsSnapshot() async -> [ResidentModelSnapshot] {
+        await generationBackend.residentModelsSnapshot()
+    }
 }
 
 private struct GenerationUsageAccumulator {

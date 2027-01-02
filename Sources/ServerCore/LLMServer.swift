@@ -16,6 +16,7 @@ public actor LLMServer {
     public nonisolated let mcpServiceBox: MCPServiceBox
     public nonisolated let logStore: RequestLogStore
     public nonisolated let inferenceLogStore: RequestLogStore
+    public nonisolated let processStartTime: Double
     var localModelLister: (@Sendable () async -> [ModelInfo])?
     var diagnosticModelLister: (@Sendable () async -> [ModelInfo])?
     var remoteModelLister: (@Sendable () async -> [ModelInfo])?
@@ -78,6 +79,7 @@ public actor LLMServer {
         self.processTerminator = processTerminator ?? { exit(0) }
         logStore = RequestLogStore(logFileURL: logFileURL)
         inferenceLogStore = RequestLogStore(logFileURL: inferenceLogFileURL, shouldCompactPersistedFile: false)
+        processStartTime = Date().timeIntervalSince1970
     }
 
     public static func eventLoopThreadCount() -> Int {
@@ -163,7 +165,8 @@ public actor LLMServer {
             remoteModelCounter: deps.remoteModelCounter,
             configProvider: { capturedBox.config },
             diskLoader: diskLoader,
-            mcpServiceProvider: { capturedMCP.service }
+            mcpServiceProvider: { capturedMCP.service },
+            processStartTime: processStartTime
         )
     }
 

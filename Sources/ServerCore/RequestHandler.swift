@@ -26,6 +26,7 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
     let modelsHandler: ModelsHandler
     let mcpServersHandler: MCPServersHandler
     let diagnosticsHandler: DiagnosticsHandler
+    let metricsHandler: MetricsHandler
     let mcpServiceProvider: @Sendable () -> (any MCPService)?
 
     init(dependencies deps: RequestHandlerDependencies, eventLoop: EventLoop) {
@@ -74,6 +75,10 @@ final class RequestHandler: ChannelInboundHandler, @unchecked Sendable {
             },
             memoryProvider: { await deps.modelService.localMemoryDiagnostics() },
             benchmarksProvider: { await deps.modelService.latestBenchmarkDiagnostics() }
+        )
+        metricsHandler = MetricsHandler(
+            metricsProvider: { await deps.modelService.localMetricsSnapshot() },
+            processStartTime: deps.processStartTime
         )
     }
 

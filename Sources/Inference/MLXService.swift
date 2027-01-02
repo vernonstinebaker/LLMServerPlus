@@ -20,6 +20,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     let embeddingRuntime = EmbeddingRuntime()
     let modelConfigValidationCache = ModelConfigValidationCache()
     let latencyTracker = RollingLatencyTracker()
+    let metricsCollector = LocalMetricsCollector()
     var listingCache: CachedModelListing?
 
     public init(
@@ -151,10 +152,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
         priority: RequestPriority
     ) async throws -> OpenAIModels.ChatCompletionResponse {
         let generationRequest = try await prepareGenerationRequest(for: request, priority: priority)
-        let result = try await runtime.respondWithToolsAndUsage(generationRequest)
-        if let stats = result.generationStats {
-            await speculativeDiagnostics.recordGenerationStats(stats)
-        }
+        let result = try await runMeasuredCompletion(generationRequest, model: request.model)
         if !result.toolInvocations.isEmpty {
             return toolCallCompletionResponse(from: result, model: request.model)
         }
@@ -193,7 +191,7 @@ public final class MLXService: ModelService, @unchecked Sendable {
     ) async throws -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         let generationRequest = try await prepareGenerationRequest(for: request, priority: priority)
         let eventStream = try await runtime.streamEventsWithTools(generationRequest)
-        return makeNormalizedEventStream(eventStream: eventStream)
+        return makeNormalizedEventStream(eventStream: eventStream, model: request.model)
     }
 
     public func unloadCachedModels() async throws -> [String] {

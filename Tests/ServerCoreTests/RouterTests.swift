@@ -92,6 +92,13 @@ struct RouterTests {
         #expect(Router.route(method: .GET, path: "/queue/status") == .system(.queueStatus))
     }
 
+    @Test("GET /metrics and /v1/metrics route to system.metrics")
+    func routeMetrics() {
+        #expect(Router.route(method: .GET, path: "/metrics") == .system(.metrics))
+        #expect(Router.normalize("/v1/metrics") == "/metrics")
+        #expect(Router.route(method: .POST, path: "/metrics") == .notFound)
+    }
+
     @Test("GET /diagnostics/cache routes to diagnostics.cache")
     func routeDiagnosticsCache() {
         #expect(Router.route(method: .GET, path: "/diagnostics/cache") == .diagnostics(.cache))

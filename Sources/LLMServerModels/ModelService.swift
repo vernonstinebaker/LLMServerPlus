@@ -35,6 +35,8 @@ public protocol ModelService: Sendable {
     func localMemoryDiagnostics() async -> MemoryDiagnostics
     func latestBenchmarkDiagnostics() async -> BenchmarkDiagnostics
     func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics
+    func residentModelsSnapshot() async -> [ResidentModelSnapshot]
+    func localMetricsSnapshot() async -> LocalMetricsSnapshot
     func unloadCachedModels() async throws -> [String]
 }
 
@@ -140,6 +142,22 @@ public extension ModelService {
             jacclAvailable: false,
             anyDistributedBackendAvailable: false,
             recommendedAction: "Distributed inference is disabled."
+        )
+    }
+
+    func residentModelsSnapshot() async -> [ResidentModelSnapshot] {
+        []
+    }
+
+    func localMetricsSnapshot() async -> LocalMetricsSnapshot {
+        async let queue = queueStatusSnapshot()
+        async let cache = prefixCacheStats()
+        async let resident = residentModelsSnapshot()
+        return await LocalMetricsSnapshot(
+            processStartTimeSeconds: Date().timeIntervalSince1970,
+            queueStatus: queue,
+            prefixCache: cache,
+            residentModels: resident
         )
     }
 

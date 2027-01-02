@@ -105,6 +105,14 @@ public struct ModelServiceRouter: ModelService {
         await localService.distributedInferenceDiagnostics()
     }
 
+    public func residentModelsSnapshot() async -> [ResidentModelSnapshot] {
+        await localService.residentModelsSnapshot()
+    }
+
+    public func localMetricsSnapshot() async -> LocalMetricsSnapshot {
+        await localService.localMetricsSnapshot()
+    }
+
     public func unloadCachedModels() async throws -> [String] {
         try await localService.unloadCachedModels()
     }

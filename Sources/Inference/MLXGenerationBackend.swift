@@ -152,6 +152,23 @@ public actor MLXGenerationBackend: GenerationBackend {
         return BackendConcurrencySnapshot(pendingCount: pendingCount, activeCount: activeCount)
     }
 
+    public func residentModelsSnapshot() async -> [ResidentModelSnapshot] {
+        modelSlots.keys.sorted().compactMap { name in
+            guard let state = modelSlots[name] else { return nil }
+            switch state {
+            case .loading:
+                return ResidentModelSnapshot(model: name, state: .loading, weightsBytes: 0, activeGenerations: 0)
+            case let .ready(slot):
+                return ResidentModelSnapshot(
+                    model: name,
+                    state: .ready,
+                    weightsBytes: slot.entry.weightsSizeBytes,
+                    activeGenerations: slot.activeGenerations
+                )
+            }
+        }
+    }
+
     func getConfig() async -> RuntimeConfig {
         if let cachedConfig { return cachedConfig }
         let config = await RuntimeConfig.snapshot(

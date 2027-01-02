@@ -3,7 +3,7 @@ import NIOHTTP1
 
 public enum Router {
     public enum SystemRoute: Equatable, Sendable {
-        case head, health, log, logClear, inferenceLog, inferenceLogClear, shutdown, reload, queueStatus
+        case head, health, metrics, log, logClear, inferenceLog, inferenceLogClear, shutdown, reload, queueStatus
     }
 
     public enum DiagnosticsRoute: Equatable, Sendable {
@@ -63,6 +63,7 @@ public enum Router {
         "HEAD /health": .system(.head),
         "GET /": .system(.health),
         "GET /health": .system(.health),
+        "GET /metrics": .system(.metrics),
         "GET /log": .system(.log),
         "DELETE /log": .system(.logClear),
         "GET /log/inference": .system(.inferenceLog),

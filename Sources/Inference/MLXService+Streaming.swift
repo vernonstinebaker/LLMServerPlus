@@ -14,6 +14,7 @@ extension MLXService {
         var recordedTTFT = false
         var emittedToolCalls = false
         var finishReason = "stop"
+        var metrics: StreamMetricsState
     }
 
     func chatCompletionResponse(from result: UsageResult, model: String) -> OpenAIModels.ChatCompletionResponse {
@@ -90,15 +91,25 @@ extension MLXService {
         created: Int64,
         model: String
     ) async {
-        var state = ChatStreamContext(id: id, created: created, model: model, streamStartedAt: Date())
-        guard yieldChunk(to: continuation, state: state, delta: .init(role: "assistant")) else { return }
+        let startedAt = Date()
+        var state = ChatStreamContext(
+            id: id,
+            created: created,
+            model: model,
+            streamStartedAt: startedAt,
+            metrics: StreamMetricsState(id: UUID(), model: model, startedAt: startedAt)
+        )
+        await metricsCollector.beginRequest(id: state.metrics.id, model: model, startedAt: startedAt)
+        guard yieldChunk(to: continuation, state: state, delta: .init(role: "assistant")) else {
+            await metricsCollector.abortRequest(id: state.metrics.id, model: model, cancelled: true)
+            return
+        }
         do {
             for try await event in eventStream {
                 try Task.checkCancellation()
-                if case let .generationStats(stats) = event {
-                    await speculativeDiagnostics.recordGenerationStats(stats)
-                }
+                await observeStreamEvent(event, state: &state.metrics)
                 guard handleChatEvent(event, state: &state, continuation: continuation) else {
+                    await finalizeStreamMetrics(state.metrics, status: .cancelled)
                     return
                 }
             }
@@ -109,12 +120,18 @@ extension MLXService {
                     state: state,
                     delta: .init(toolCalls: calls),
                     finishReason: "tool_calls"
-                ) else { return }
+                ) else {
+                    await finalizeStreamMetrics(state.metrics, status: .cancelled)
+                    return
+                }
             }
+            await finalizeStreamMetrics(state.metrics, status: .ok)
             continuation.finish()
         } catch is CancellationError {
+            await finalizeStreamMetrics(state.metrics, status: .cancelled)
             continuation.finish()
         } catch {
+            await finalizeStreamMetrics(state.metrics, status: .error)
             continuation.finish(throwing: error)
         }
     }
@@ -235,11 +252,12 @@ extension MLXService {
     }
 
     func makeNormalizedEventStream(
-        eventStream: AsyncThrowingStream<ModelRuntimeEvent, Error>
+        eventStream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
+        model: String = ""
     ) -> AsyncThrowingStream<NormalizedStreamEvent, Error> {
         AsyncThrowingStream { continuation in
             let task = Task {
-                await forwardNormalizedEvents(from: eventStream, to: continuation)
+                await forwardNormalizedEvents(from: eventStream, model: model, to: continuation)
             }
             continuation.onTermination = { @Sendable _ in task.cancel() }
         }
@@ -247,20 +265,21 @@ extension MLXService {
 
     private func forwardNormalizedEvents(
         from eventStream: AsyncThrowingStream<ModelRuntimeEvent, Error>,
+        model: String,
         to continuation: AsyncThrowingStream<NormalizedStreamEvent, Error>.Continuation
     ) async {
         var recordedTTFT = false
         var finishReason = "stop"
         let streamStartedAt = Date()
+        var metrics = StreamMetricsState(id: UUID(), model: model, startedAt: streamStartedAt)
+        await metricsCollector.beginRequest(id: metrics.id, model: model, startedAt: streamStartedAt)
         do {
             for try await event in eventStream {
                 try Task.checkCancellation()
+                await observeStreamEvent(event, state: &metrics)
                 if case let .finish(reason) = event {
                     finishReason = reason
                     continue
-                }
-                if case let .generationStats(stats) = event {
-                    await speculativeDiagnostics.recordGenerationStats(stats)
                 }
                 guard
                     propagateNormalizedRuntimeEvent(
@@ -268,13 +287,23 @@ extension MLXService {
                         streamStartedAt: streamStartedAt,
                         recordedTTFT: &recordedTTFT,
                         to: continuation
-                    ) else { return }
+                    ) else
+                {
+                    await finalizeStreamMetrics(metrics, status: .cancelled)
+                    return
+                }
             }
-            guard yieldNormalizedEvent(.finish(reason: finishReason), to: continuation) else { return }
+            guard yieldNormalizedEvent(.finish(reason: finishReason), to: continuation) else {
+                await finalizeStreamMetrics(metrics, status: .cancelled)
+                return
+            }
+            await finalizeStreamMetrics(metrics, status: .ok)
             continuation.finish()
         } catch is CancellationError {
+            await finalizeStreamMetrics(metrics, status: .cancelled)
             continuation.finish()
         } catch {
+            await finalizeStreamMetrics(metrics, status: .error)
             continuation.finish(throwing: error)
         }
     }

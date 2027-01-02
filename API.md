@@ -142,8 +142,46 @@ For requests routed to a remote provider, all four headers reflect local MLX run
 
 **Response** `GET /health`:
 ```json
-{"status":"healthy","name":"llmserverplus"}
+{
+  "status": "healthy",
+  "name": "llmserverplus",
+  "version": "2027-01-02",
+  "uptime_seconds": 42.15,
+  "loaded_models": ["mlx-community/Qwen3-8B-4bit"],
+  "active_slots": 0,
+  "slot_capacity": 1,
+  "queue_depth": 0,
+  "queue_capacity": 10
+}
 ```
+
+`loaded_models` lists only local MLX models currently resident in unified memory (`ready` state), not the full installed catalog or models still loading.
+
+---
+
+### Metrics
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/metrics` | Local MLX Prometheus metrics (`text/plain; version=0.0.4; charset=utf-8`) |
+| `GET` | `/v1/metrics` | Alias for `/metrics` |
+
+`GET /metrics` exposes read-only Prometheus telemetry for the **local MLX runtime only** (remote provider proxy traffic is excluded) using the `llmserverplus_*` prefix. Authentication matches `/v1/models`: loopback requests are permitted when `trustLoopback` is enabled; non-loopback requests require `Authorization: Bearer <authToken>` when `authToken` is configured. Scraping `/metrics` does not write entries to the request log.
+
+**Token accounting semantics:** `llmserverplus_prompt_tokens_total` includes cached prompt tokens (`promptIncludesCached: true`, matching OpenAI `usage.prompt_tokens` and `GenerateCompletionInfo.totalPromptTokenCount`). `llmserverplus_prompt_tokens_cached_total` reports the reused prefix portion separately.
+
+**Emitted metric families:**
+- `llmserverplus_build_info{version="..."}`, `llmserverplus_process_start_time_seconds`
+- `llmserverplus_requests_running`, `llmserverplus_requests_waiting`, `llmserverplus_requests_prefilling`, `llmserverplus_requests_decoding`, `llmserverplus_slot_capacity`, `llmserverplus_queue_capacity`
+- `llmserverplus_live_decode_tokens_per_second`, `llmserverplus_last_decode_tokens_per_second{model="..."}`, `llmserverplus_last_prefill_tokens_per_second{model="..."}`
+- `llmserverplus_model_loaded{model="...",state="ready|loading"}`, `llmserverplus_model_weights_bytes{model="..."}`, `llmserverplus_model_active_generations{model="..."}`
+- `llmserverplus_prompt_tokens_total{model="..."}`, `llmserverplus_prompt_tokens_cached_total{model="..."}`, `llmserverplus_generation_tokens_total{model="..."}`, `llmserverplus_requests_total{model="...",status="ok|error|cancelled"}`
+- `llmserverplus_spec_decode_draft_tokens_total{model="..."}`, `llmserverplus_spec_decode_accepted_tokens_total{model="..."}` (emitted once speculative tokens are observed)
+- `llmserverplus_prefix_cache_hits_total`, `llmserverplus_prefix_cache_misses_total`, `llmserverplus_session_cache_hits_total`, `llmserverplus_session_cache_misses_total`, `llmserverplus_prefix_cache_invalidations_total` (request-level counters)
+- `llmserverplus_time_to_first_token_seconds` (histogram, streaming requests) and `llmserverplus_time_per_output_token_seconds` (histogram, completed requests with `completionTokens > 1`)
+- `llmserverplus_mlx_active_bytes`, `llmserverplus_mlx_cache_bytes`, `llmserverplus_mlx_peak_bytes`, `llmserverplus_mlx_cache_limit_bytes`, `llmserverplus_resident_weights_bytes`, `llmserverplus_applied_wired_limit_bytes` (omitted when no wired limit is configured)
+
+KV cache utilization percentage is intentionally omitted until the underlying MLX runtime exposes a global KV pool denominator.
 
 ### Server Lifecycle
 

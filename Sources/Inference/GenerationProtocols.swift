@@ -67,6 +67,7 @@ public protocol GenerationBackend: Sendable {
     func unloadAllModels(except name: String?) async -> [String]
     func prefixCacheStats() async -> PrefixCacheStats
     func concurrencySnapshot() async -> BackendConcurrencySnapshot?
+    func residentModelsSnapshot() async -> [ResidentModelSnapshot]
 }
 
 public extension GenerationBackend {
@@ -85,6 +86,10 @@ public extension GenerationBackend {
     func concurrencySnapshot() async -> BackendConcurrencySnapshot? {
         nil
     }
+
+    func residentModelsSnapshot() async -> [ResidentModelSnapshot] {
+        []
+    }
 }
 
 public protocol GenerationSessionManaging: Sendable {
@@ -96,6 +101,7 @@ public protocol GenerationSessionManaging: Sendable {
     func activeSlotCount() async -> Int
     func queueStatusSnapshot() async -> QueueStatusSnapshot
     func prefixCacheStats() async -> PrefixCacheStats
+    func residentModelsSnapshot() async -> [ResidentModelSnapshot]
     func unloadAllCachedModels() async -> [String]
 }
 
@@ -118,6 +124,10 @@ public extension GenerationSessionManaging {
 
     func prefixCacheStats() async -> PrefixCacheStats {
         PrefixCacheStats()
+    }
+
+    func residentModelsSnapshot() async -> [ResidentModelSnapshot] {
+        []
     }
 
     func unloadAllCachedModels() async -> [String] {

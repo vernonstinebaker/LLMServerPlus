@@ -31,6 +31,7 @@ struct APIManifestTests {
         let samples: [(HTTPMethod, String, Router.Route)] = [
             (.GET, "/health", .system(.health)),
             (.HEAD, "/health", .system(.head)),
+            (.GET, "/metrics", .system(.metrics)),
             (.GET, "/models", .models(.list)),
             (.POST, "/embeddings", .chat(.embeddings)),
             (.POST, "/chat/completions", .chat(.openAIChat)),
@@ -98,6 +99,7 @@ private enum APIManifestError: Error {
 private extension APIManifestTests {
     static let httpNeedles = [
         "`/health`",
+        "`/metrics`",
         "`/v1/models`",
         "`/v1/embeddings`",
         "`/v1/chat/completions`",

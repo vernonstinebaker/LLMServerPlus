@@ -21,10 +21,12 @@ struct RequestHandlerDependencies: @unchecked Sendable {
     var configProvider: (@Sendable () -> ServerConfig)?
     var diskLoader: (@Sendable () -> ServerConfig?)?
     var mcpServiceProvider: (@Sendable () -> (any MCPService)?)?
+    var processStartTime: Double = Date().timeIntervalSince1970
 }
 
 enum HTTPResponseOutcome {
     case json(status: HTTPResponseStatus, body: String, extraHeaders: [(String, String)] = [])
+    case text(status: HTTPResponseStatus, contentType: String, body: String, extraHeaders: [(String, String)] = [])
     case empty(status: HTTPResponseStatus)
     case shutdown(status: HTTPResponseStatus, body: String)
     case handled
@@ -170,6 +172,19 @@ extension RequestHandler {
                     closeAfter: request.closeAfter
                 )
             }
+        case let .text(status, contentType, body, extraHeaders):
+            request.loop.execute {
+                let ctx = request.ctxBound.value
+                guard ctx.channel.isActive else { return }
+                self.writeResponse(
+                    context: ctx,
+                    status: status,
+                    headers: request.corsHeaders + extraHeaders,
+                    body: body,
+                    contentType: contentType,
+                    closeAfter: request.closeAfter
+                )
+            }
         case let .empty(status):
             request.loop.execute {
                 let ctx = request.ctxBound.value
@@ -260,6 +275,7 @@ extension RequestHandler {
         headers: [(String, String)],
         body: String,
         isJSON: Bool = false,
+        contentType: String? = nil,
         closeAfter: Bool,
         onClosed: (@Sendable () -> Void)? = nil
     ) {
@@ -269,7 +285,9 @@ extension RequestHandler {
         for (name, value) in headers {
             nioHeaders.add(name: name, value: value)
         }
-        if isJSON {
+        if let contentType {
+            nioHeaders.replaceOrAdd(name: "Content-Type", value: contentType)
+        } else if isJSON {
             nioHeaders.replaceOrAdd(name: "Content-Type", value: "application/json")
         }
         nioHeaders.add(name: "Content-Length", value: String(body.utf8.count))

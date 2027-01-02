@@ -2,8 +2,8 @@ import Foundation
 import LLMServerModels
 import MLX
 
-extension MLXService {
-    public func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
+public extension MLXService {
+    func localRuntimeDiagnostics() async -> LocalRuntimeDiagnostics {
         let backendIdentifier = await runtime.backendIdentifier()
         let speculative = await speculativeDiagnostics.current()
         let lastGenerationStats = await speculativeDiagnostics.lastGenerationStatsSnapshot()
@@ -31,7 +31,7 @@ extension MLXService {
         )
     }
 
-    public func localMemoryDiagnostics() async -> MemoryDiagnostics {
+    func localMemoryDiagnostics() async -> MemoryDiagnostics {
         MemoryDiagnostics(
             physicalMemoryBytes: Int64(ProcessInfo.processInfo.physicalMemory),
             mlxMemoryCacheLimitBytes: Memory.cacheLimit,
@@ -39,7 +39,35 @@ extension MLXService {
         )
     }
 
-    public func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
+    func residentModelsSnapshot() async -> [ResidentModelSnapshot] {
+        await runtime.residentModelsSnapshot()
+    }
+
+    func localMetricsSnapshot() async -> LocalMetricsSnapshot {
+        async let queueStatus = runtime.queueStatusSnapshot()
+        async let prefixCache = runtime.prefixCacheStats()
+        async let residentModels = runtime.residentModelsSnapshot()
+        let resolvedResident = await residentModels
+        let weightsBytes = resolvedResident.reduce(Int64(0)) { partial, entry in
+            partial + (entry.state == .ready ? entry.weightsBytes : 0)
+        }
+        let memory = MLXMemorySnapshot(
+            activeBytes: Int64(Memory.activeMemory),
+            cacheBytes: Int64(Memory.cacheMemory),
+            peakBytes: Int64(Memory.peakMemory),
+            cacheLimitBytes: Int64(Memory.cacheLimit),
+            residentWeightsBytes: weightsBytes,
+            appliedWiredLimitBytes: appliedWiredLimitMB.map { Int64($0) * 1024 * 1024 }
+        )
+        return await metricsCollector.snapshot(MetricsSnapshotInputs(
+            queueStatus: queueStatus,
+            prefixCache: prefixCache,
+            residentModels: resolvedResident,
+            memory: memory
+        ))
+    }
+
+    func distributedInferenceDiagnostics() async -> DistributedInferenceDiagnostics {
         let anyBackend = DistributedRuntimeProbe.backendAvailable(named: nil)
         let jacclAvailable = DistributedRuntimeProbe.backendAvailable(named: "jaccl")
         let mode = distributedInference.mode
@@ -56,7 +84,7 @@ extension MLXService {
         )
     }
 
-    func prepareGenerationRequest(
+    internal func prepareGenerationRequest(
         for request: OpenAIModels.ChatCompletionRequest,
         priority: RequestPriority
     ) async throws -> GenerationRequest {
@@ -78,7 +106,7 @@ extension MLXService {
         )
     }
 
-    func resolveModelPath(_ modelID: String) -> String? {
+    internal func resolveModelPath(_ modelID: String) -> String? {
         let parts = modelID.split(separator: "/").map(String.init)
         let url = parts.reduce(URL(fileURLWithPath: modelsDirectory)) { $0.appendingPathComponent($1) }
         let rootPath = URL(fileURLWithPath: modelsDirectory).standardized.path

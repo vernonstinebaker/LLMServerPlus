@@ -44,7 +44,12 @@ extension RequestHandler {
             return .empty(status: .ok)
         case .health:
             log.shouldLog = false
-            return .json(status: .ok, body: #"{"status":"healthy","name":"llmserverplus"}"#)
+            let (status, body) = await metricsHandler.handleHealth()
+            return .json(status: status, body: body)
+        case .metrics:
+            log.shouldLog = false
+            let (status, body) = await metricsHandler.handleMetrics()
+            return .text(status: status, contentType: MetricsHandler.prometheusContentType, body: body)
         case .log:
             log.shouldLog = false
             return await handleLogPage(uri: uri, store: logStore)

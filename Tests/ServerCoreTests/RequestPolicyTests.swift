@@ -134,4 +134,44 @@ struct RequestPolicyTests {
 
         #expect(error?.contains("Invalid access key") == true)
     }
+
+    @Test("auth gates /metrics identically to /v1/models")
+    func authGatesMetricsLikeModels() throws {
+        let missing = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/metrics")
+        let remoteAddress = try SocketAddress(ipAddress: "192.0.2.1", port: 8080)
+        #expect(
+            RequestPolicy.authError(
+                for: missing,
+                config: ServerConfig(authToken: "secret", trustLoopback: true),
+                remoteAddress: remoteAddress
+            )?.contains("Invalid access key") == true
+        )
+
+        var authorized = HTTPRequestHead(version: .http1_1, method: .GET, uri: "/metrics")
+        authorized.headers.add(name: "Authorization", value: "Bearer secret")
+        #expect(
+            RequestPolicy.authError(
+                for: authorized,
+                config: ServerConfig(authToken: "secret", trustLoopback: true),
+                remoteAddress: remoteAddress
+            ) == nil
+        )
+
+        let loopback = try SocketAddress(ipAddress: "127.0.0.1", port: 8080)
+        #expect(
+            RequestPolicy.authError(
+                for: missing,
+                config: ServerConfig(authToken: "secret", trustLoopback: true),
+                remoteAddress: loopback
+            ) == nil
+        )
+
+        #expect(
+            RequestPolicy.authError(
+                for: missing,
+                config: ServerConfig(authToken: "secret", trustLoopback: false),
+                remoteAddress: loopback
+            )?.contains("Invalid access key") == true
+        )
+    }
 }

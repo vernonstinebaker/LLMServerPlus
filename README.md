@@ -27,6 +27,8 @@ LLMServerPlus ships as two independent binaries:
 - Anthropic-compatible endpoint: `POST /v1/messages`
 - Gemini-compatible endpoint: `POST /v1beta/models/<model>:generateContent`
 - Model listing: `GET /v1/models`
+- Enriched health check: `GET /health` (version, uptime, ready resident models, slot/queue status)
+- Read-only Prometheus telemetry: `GET /metrics` (`llmserverplus_*` local MLX metrics, auth matching `/v1/models`)
 - Remote proxy to OpenAI, Gemini, Anthropic, or any OpenAI-compatible provider
 - MCP stdio and Streamable HTTP servers, with tool counts and a chevron
   disclosure of tools in the menu bar Settings MCP tab
